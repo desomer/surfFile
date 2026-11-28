@@ -17,6 +17,7 @@ import '../../models/business_object_spec.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_initiative.dart';
+import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
@@ -24,6 +25,7 @@ import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../spec_split_handle.dart';
 import 'attribute_constraints_editor.dart';
+import 'business_object_diff_dialog.dart';
 import 'business_objects/business_object_inspector_panes.dart';
 import 'business_objects/business_object_tree_models.dart';
 import 'business_objects/business_object_tree_tooltip_card.dart';
@@ -787,6 +789,29 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
       );
     }
 
+    final diffBundles = BusinessObjectDiffAnalyzer.analyzeActiveFeature(
+      project: project,
+      domainCatalog: widget.controller.domainCatalog,
+    );
+
+    void openObjectDiffDialog(
+      BuildContext dialogContext,
+      BusinessObjectSpec obj, {
+      ObjectMultiSourceDiffBundle? bundle,
+      String? initialTargetKey,
+    }) {
+      unawaited(
+        BusinessObjectDiffDialog.show(
+          dialogContext,
+          controller: widget.controller,
+          project: project,
+          object: obj,
+          initialBundle: bundle ?? diffBundles[obj.id],
+          initialTargetKey: initialTargetKey,
+        ),
+      );
+    }
+
     final selectedEntry = _selectedObjectId != null
         ? _repoEntries
               .where((e) => e.object.id == _selectedObjectId)
@@ -804,6 +829,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
             selectedObject.attributes,
             target.attributePath,
           );
+    final selectedBundle = diffBundles[selectedObject.id];
+    final selectedPrimaryReport = selectedBundle?.primaryReport;
+    final selectedAttrDiff = (target != null && target.attributePath.isNotEmpty)
+        ? selectedPrimaryReport?.entryForAttributePath(target.attributePath)
+        : null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1002,6 +1032,14 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                     project,
                                     entry,
                                     crossReport: crossReport,
+                                    bundle: diffBundles[entry.object.id],
+                                    onOpenDiffDialog: ({initialTargetKey}) =>
+                                        openObjectDiffDialog(
+                                          context,
+                                          entry.object,
+                                          bundle: diffBundles[entry.object.id],
+                                          initialTargetKey: initialTargetKey,
+                                        ),
                                     treeWidth: treeWidth,
                                     theme: theme,
                                     colors: colors,
@@ -1064,6 +1102,17 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                       object: selectedObject,
                       attribute: selectedAttr,
                       attributePath: target.attributePath,
+                      attributeDiffEntry: selectedAttrDiff,
+                      diffReferenceLabel: selectedPrimaryReport?.target.label,
+                      onOpenDiffDialog:
+                          (selectedBundle != null &&
+                              selectedBundle.hasAnyReference)
+                          ? () => openObjectDiffDialog(
+                              context,
+                              selectedObject,
+                              bundle: selectedBundle,
+                            )
+                          : null,
                       onBackToObject: () {
                         _clearTreeSelections();
                         _lastFocusedObjectId = selectedObject.id;
@@ -1110,6 +1159,16 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                       project: project,
                       object: selectedObject,
                       controller: widget.controller,
+                      diffBundle: selectedBundle,
+                      onOpenDiffDialog:
+                          (selectedBundle != null &&
+                              selectedBundle.hasAnyReference)
+                          ? () => openObjectDiffDialog(
+                              context,
+                              selectedObject,
+                              bundle: selectedBundle,
+                            )
+                          : null,
                       onEditMeta: () => _editObjectDialog(
                         context,
                         project,
@@ -1139,76 +1198,257 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
     );
   }
 
+  bool _isPurelyAdditiveReport(BusinessObjectDiffReport report) =>
+      !report.isIdentical &&
+      report.addedCount > 0 &&
+      report.modifiedCount == 0 &&
+      report.removedCount == 0 &&
+      report.metadataDiffs.isEmpty &&
+      report.relations.every(
+        (r) =>
+            r.kind == AttributeDiffKind.unchanged ||
+            r.kind == AttributeDiffKind.added,
+      ) &&
+      report.lifecycle.every(
+        (l) =>
+            l.kind == AttributeDiffKind.unchanged ||
+            l.kind == AttributeDiffKind.added,
+      );
+
   Widget? _buildObjectSyncBadge({
     required BuildContext context,
     required SpecForgeProject project,
     required BusinessObjectSpec object,
     required ObjectCrossFeatureReport? objReport,
     required FeatureObjectSyncBaseline? syncBase,
+    required ObjectMultiSourceDiffBundle? bundle,
+    required void Function({String? initialTargetKey}) onOpenDiffDialog,
     required ColorScheme colors,
     required bool isDark,
   }) {
+    final badgeWidgets = <Widget>[];
+
+    BusinessObjectDiffReport? siblingDiffReport;
+    if (bundle != null && bundle.siblingFeatureReports.isNotEmpty) {
+      if (syncBase != null &&
+          syncBase.sourceKind == ObjectSyncSourceKind.feature &&
+          syncBase.sourceFeatureId.trim().isNotEmpty) {
+        siblingDiffReport = bundle.siblingFeatureReports
+            .where((r) => r.target.featureId == syncBase.sourceFeatureId.trim())
+            .firstOrNull;
+      }
+      siblingDiffReport ??= bundle.siblingFeatureReports
+          .where((r) => r.target.isValidatedFeature)
+          .firstOrNull;
+      siblingDiffReport ??= bundle.siblingFeatureReports.first;
+    }
+
     if (objReport != null && objReport.isSharedAcrossFeatures) {
       if (objReport.hasBreakingValidatedWarning) {
-        return _ObjectSyncBadgePill(
-          key: ValueKey('spec-object-shared-badge-${object.id}'),
-          label: '⚠ Impact ${objReport.sharedFeaturesSummary}',
-          backgroundColor: Colors.orange.withValues(
-            alpha: isDark ? 0.24 : 0.15,
+        badgeWidgets.add(
+          Flexible(
+            child: _ObjectSyncBadgePill(
+              key: ValueKey('spec-object-shared-badge-${object.id}'),
+              label: '⚠ Impact ${objReport.sharedFeaturesSummary}',
+              deltaLabel:
+                  siblingDiffReport != null && !siblingDiffReport.isIdentical
+                  ? siblingDiffReport.compactDeltaLabel
+                  : null,
+              tooltip:
+                  'Impact inter-features (${objReport.sharedFeaturesSummary})'
+                  '${siblingDiffReport == null ? '' : ' — ${siblingDiffReport.detailedDeltaLabel}'}',
+              backgroundColor: Colors.orange.withValues(
+                alpha: isDark ? 0.24 : 0.15,
+              ),
+              foregroundColor: isDark
+                  ? Colors.amber.shade200
+                  : Colors.deepOrange.shade900,
+              borderColor: Colors.orange.withValues(alpha: isDark ? 0.55 : 0.42),
+              onTap: () => _openCrossFeatureImpactDialog(
+                context,
+                project,
+                <ObjectCrossFeatureReport>[objReport],
+                focusedObjectName: object.name,
+              ),
+            ),
           ),
-          foregroundColor: isDark
-              ? Colors.amber.shade200
-              : Colors.deepOrange.shade900,
-          borderColor: Colors.orange.withValues(alpha: isDark ? 0.55 : 0.42),
-          onTap: () => _openCrossFeatureImpactDialog(
-            context,
-            project,
-            <ObjectCrossFeatureReport>[objReport],
-            focusedObjectName: object.name,
+        );
+      } else {
+        final deltaLabel = siblingDiffReport?.compactDeltaLabel ?? '=';
+        final isIdentical =
+            siblingDiffReport == null || siblingDiffReport.isIdentical;
+        final isAdditive =
+            siblingDiffReport != null &&
+            _isPurelyAdditiveReport(siblingDiffReport);
+
+        final Color bgColor;
+        final Color fgColor;
+        final Color borderColor;
+        if (isIdentical) {
+          bgColor = Colors.teal.withValues(alpha: isDark ? 0.22 : 0.12);
+          fgColor = isDark ? Colors.teal.shade200 : Colors.teal.shade800;
+          borderColor = Colors.teal.withValues(alpha: isDark ? 0.48 : 0.34);
+        } else if (isAdditive) {
+          bgColor = Colors.blue.withValues(alpha: isDark ? 0.22 : 0.12);
+          fgColor = isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800;
+          borderColor = Colors.blue.withValues(alpha: isDark ? 0.48 : 0.36);
+        } else {
+          bgColor = Colors.orange.withValues(alpha: isDark ? 0.22 : 0.13);
+          fgColor = isDark ? Colors.amber.shade200 : Colors.orange.shade900;
+          borderColor = Colors.orange.withValues(alpha: isDark ? 0.50 : 0.38);
+        }
+
+        badgeWidgets.add(
+          Flexible(
+            child: _ObjectSyncBadgePill(
+              key: ValueKey('spec-object-shared-badge-${object.id}'),
+              icon: objReport.sharedWithValidatedFeature
+                  ? Icons.verified_rounded
+                  : Icons.share_outlined,
+              label: 'Partagé · ${objReport.sharedFeaturesSummary}',
+              deltaLabel: deltaLabel,
+              tooltip:
+                  'Partagé · ${objReport.sharedFeaturesSummary} · $deltaLabel'
+                  ' (cliquer pour voir le diff)',
+              backgroundColor: bgColor,
+              foregroundColor: fgColor,
+              borderColor: borderColor,
+              onTap: () {
+                if (bundle != null && bundle.hasAnyReference) {
+                  onOpenDiffDialog(
+                    initialTargetKey: siblingDiffReport?.target.key,
+                  );
+                } else {
+                  _openCrossFeatureImpactDialog(
+                    context,
+                    project,
+                    <ObjectCrossFeatureReport>[objReport],
+                    focusedObjectName: object.name,
+                  );
+                }
+              },
+            ),
           ),
         );
       }
-      return _ObjectSyncBadgePill(
-        key: ValueKey('spec-object-shared-badge-${object.id}'),
-        icon: objReport.sharedWithValidatedFeature
-            ? Icons.verified_rounded
-            : Icons.share_outlined,
-        label: 'Partagé · ${objReport.sharedFeaturesSummary}',
-        backgroundColor: Colors.teal.withValues(alpha: isDark ? 0.22 : 0.12),
-        foregroundColor: isDark ? Colors.teal.shade200 : Colors.teal.shade800,
-        borderColor: Colors.teal.withValues(alpha: isDark ? 0.48 : 0.34),
-        onTap: () => _openCrossFeatureImpactDialog(
-          context,
-          project,
-          <ObjectCrossFeatureReport>[objReport],
-          focusedObjectName: object.name,
-        ),
-      );
+    }
+
+    BusinessObjectDiffReport? designReport;
+    if (bundle != null && bundle.designDomainReports.isNotEmpty) {
+      if (syncBase != null && syncBase.sourceDomainId.trim().isNotEmpty) {
+        designReport = bundle.designDomainReports
+            .where((r) => r.target.domainId == syncBase.sourceDomainId.trim())
+            .firstOrNull;
+      }
+      designReport ??= bundle.designDomainReports.first;
     }
 
     if (syncBase != null &&
         syncBase.sourceKind == ObjectSyncSourceKind.designDomain) {
-      return _ObjectSyncBadgePill(
-        key: ValueKey('spec-object-design-sync-badge-${object.id}'),
-        icon: Icons.architecture_rounded,
-        label: 'Sync · ${syncBase.sourceDisplayLabel}',
-        backgroundColor: Colors.indigo.withValues(alpha: isDark ? 0.22 : 0.11),
-        foregroundColor: isDark
-            ? Colors.indigo.shade200
-            : Colors.indigo.shade800,
-        borderColor: Colors.indigo.withValues(alpha: isDark ? 0.48 : 0.34),
-        onTap: () => _openImportSyncDialog(
-          context,
-          initialSourceKind: ObjectSyncSourceKind.designDomain,
-          initialSourceDomainId: syncBase.sourceDomainId,
-          preselectedObjectIdOrTechName: syncBase.sourceEntryId.isNotEmpty
-              ? syncBase.sourceEntryId
-              : object.technicalName,
+      final effectiveDesignReport = designReport ?? bundle?.syncBaselineReport;
+      final isIdentical = effectiveDesignReport?.isIdentical ?? true;
+      final isAdditive =
+          effectiveDesignReport != null &&
+          _isPurelyAdditiveReport(effectiveDesignReport);
+
+      final Color bgColor;
+      final Color fgColor;
+      final Color borderColor;
+      if (isIdentical) {
+        bgColor = Colors.indigo.withValues(alpha: isDark ? 0.22 : 0.11);
+        fgColor = isDark ? Colors.indigo.shade200 : Colors.indigo.shade800;
+        borderColor = Colors.indigo.withValues(alpha: isDark ? 0.48 : 0.34);
+      } else if (isAdditive) {
+        bgColor = Colors.teal.withValues(alpha: isDark ? 0.22 : 0.12);
+        fgColor = isDark ? Colors.teal.shade200 : Colors.teal.shade800;
+        borderColor = Colors.teal.withValues(alpha: isDark ? 0.48 : 0.35);
+      } else {
+        bgColor = Colors.orange.withValues(alpha: isDark ? 0.22 : 0.13);
+        fgColor = isDark ? Colors.amber.shade200 : Colors.orange.shade900;
+        borderColor = Colors.orange.withValues(alpha: isDark ? 0.50 : 0.38);
+      }
+
+      badgeWidgets.add(
+        Flexible(
+          child: _ObjectSyncBadgePill(
+            key: ValueKey('spec-object-design-sync-badge-${object.id}'),
+            icon: Icons.architecture_rounded,
+            label: 'Sync · ${syncBase.sourceDisplayLabel}',
+            deltaLabel: effectiveDesignReport?.compactDeltaLabel,
+            tooltip: effectiveDesignReport == null
+                ? 'Synchronisé avec ${syncBase.sourceDisplayLabel}'
+                : '${effectiveDesignReport.target.label} — '
+                      '${effectiveDesignReport.detailedDeltaLabel} (cliquer pour voir le diff)',
+            backgroundColor: bgColor,
+            foregroundColor: fgColor,
+            borderColor: borderColor,
+            onTap: () {
+              if (bundle != null && bundle.hasAnyReference) {
+                onOpenDiffDialog(
+                  initialTargetKey: effectiveDesignReport?.target.key,
+                );
+              } else {
+                _openImportSyncDialog(
+                  context,
+                  initialSourceKind: ObjectSyncSourceKind.designDomain,
+                  initialSourceDomainId: syncBase.sourceDomainId,
+                  preselectedObjectIdOrTechName:
+                      syncBase.sourceEntryId.isNotEmpty
+                      ? syncBase.sourceEntryId
+                      : object.technicalName,
+                );
+              }
+            },
+          ),
+        ),
+      );
+    } else if (designReport != null) {
+      badgeWidgets.add(
+        Flexible(
+          child: ObjectDeltaSummaryBadge(
+            key: ValueKey('spec-object-design-sync-badge-${object.id}'),
+            report: designReport,
+            compact: true,
+            onTap: () =>
+                onOpenDiffDialog(initialTargetKey: designReport!.target.key),
+          ),
         ),
       );
     }
 
-    return null;
+    if (bundle != null && bundle.hasAnyReference) {
+      badgeWidgets.add(
+        Tooltip(
+          message:
+              'Voir le diff détaillé (${bundle.primaryReport?.detailedDeltaLabel ?? ''})',
+          child: IconButton(
+            key: ValueKey('spec-object-open-diff-${object.id}'),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 22, height: 22),
+            style: IconButton.styleFrom(
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: () => onOpenDiffDialog(),
+            icon: Icon(
+              Icons.difference_outlined,
+              size: 15,
+              color: colors.primary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (badgeWidgets.isEmpty) return null;
+
+    return ClipRect(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: badgeWidgets,
+      ),
+    );
   }
 
   List<Widget> _buildRepositorySlivers(
@@ -1216,6 +1456,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
     SpecForgeProject project,
     RepoTreeEntry entry, {
     required FeatureCrossObjectReport crossReport,
+    required ObjectMultiSourceDiffBundle? bundle,
+    required void Function({String? initialTargetKey}) onOpenDiffDialog,
     required double treeWidth,
     required ThemeData theme,
     required ColorScheme colors,
@@ -1241,18 +1483,26 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
       object: obj,
       objReport: objReport,
       syncBase: syncBase,
+      bundle: bundle,
+      onOpenDiffDialog: onOpenDiffDialog,
       colors: colors,
       isDark: isDark,
     );
-    final badgeSignature = objReport != null && objReport.isSharedAcrossFeatures
-        ? 'shared:${objReport.hasBreakingValidatedWarning}:'
-              '${objReport.sharedWithValidatedFeature}:'
-              '${objReport.sharedFeaturesSummary}:'
-              '${objReport.totalDownstreamImpactCount}'
-        : (syncBase != null &&
-                  syncBase.sourceKind == ObjectSyncSourceKind.designDomain
-              ? 'design:${syncBase.sourceDomainId}:${syncBase.sourceDisplayLabel}'
-              : '');
+    final badgeSignature = <String>[
+      if (objReport != null && objReport.isSharedAcrossFeatures)
+        'shared:${objReport.hasBreakingValidatedWarning}:'
+            '${objReport.sharedWithValidatedFeature}:'
+            '${objReport.sharedFeaturesSummary}:'
+            '${objReport.totalDownstreamImpactCount}',
+      if (syncBase != null)
+        'sync:${syncBase.sourceKind.name}:${syncBase.sourceFeatureId}:'
+            '${syncBase.sourceDomainId}:${syncBase.sourceDisplayLabel}',
+      if (bundle != null && bundle.hasAnyReference)
+        for (final t in bundle.availableTargets)
+          'diff:${t.key}:'
+              '${bundle.reportsByTargetKey[t.key]?.compactDeltaLabel ?? ''}:'
+              '${bundle.reportsByTargetKey[t.key]?.detailedDeltaLabel ?? ''}',
+    ].join('|');
 
     void handleSelectObject() {
       _clearTreeSelections();
@@ -1411,6 +1661,15 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                     ? entry.targetsByNodePath[listScope!
                                           .nodePath!]
                                     : null;
+                                final attrDiff =
+                                    (meta != null &&
+                                        !meta.isRelation &&
+                                        meta.attributePath.isNotEmpty)
+                                    ? bundle?.primaryReport
+                                          ?.entryForAttributePath(
+                                            meta.attributePath,
+                                          )
+                                    : null;
                                 final visual = visualForBusinessObjectNode(
                                   meta,
                                   colors,
@@ -1460,6 +1719,20 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                               fontWeight: FontWeight.w800,
                                               fontSize: 14,
                                             ),
+                                          ),
+                                        ),
+                                      if (attrDiff != null &&
+                                          attrDiff.hasSubtreeChanges)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            left: 5,
+                                          ),
+                                          child: AttributeDiffStatusPill(
+                                            key: ValueKey(
+                                              'spec-tree-attr-diff-${obj.id}-${meta!.attributePath.join('_')}',
+                                            ),
+                                            entry: attrDiff,
+                                            compact: true,
                                           ),
                                         ),
                                     ],
@@ -1886,10 +2159,14 @@ class _ObjectSyncBadgePill extends StatelessWidget {
     required this.borderColor,
     required this.onTap,
     this.icon,
+    this.deltaLabel,
+    this.tooltip,
     super.key,
   });
 
   final String label;
+  final String? deltaLabel;
+  final String? tooltip;
   final Color backgroundColor;
   final Color foregroundColor;
   final Color borderColor;
@@ -1898,7 +2175,7 @@ class _ObjectSyncBadgePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final pill = Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: onTap,
@@ -1910,29 +2187,70 @@ class _ObjectSyncBadgePill extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: borderColor),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              if (icon != null) Icon(icon, size: 12, color: foregroundColor),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: foregroundColor,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    height: 1.15,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final hasBoundedWidth = constraints.maxWidth.isFinite;
+              final showDelta =
+                  deltaLabel != null &&
+                  deltaLabel!.isNotEmpty &&
+                  (!hasBoundedWidth || constraints.maxWidth >= 90);
+              final maxDeltaWidth = hasBoundedWidth
+                  ? (constraints.maxWidth * 0.45).clamp(0.0, 96.0)
+                  : 96.0;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  if (icon != null)
+                    Icon(icon, size: 12, color: foregroundColor),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: foregroundColor,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.15,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
+                  if (showDelta) ...[
+                    Text(
+                      '·',
+                      style: TextStyle(
+                        color: foregroundColor.withValues(alpha: 0.72),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxDeltaWidth),
+                      child: Text(
+                        deltaLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: foregroundColor,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.15,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ),
     );
+    if (tooltip == null || tooltip!.isEmpty) return pill;
+    return Tooltip(message: tooltip!, child: pill);
   }
 }
 
@@ -1954,7 +2272,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
     required this.onToggleExpanded,
   });
 
-  static const double _headerHeight = 84.0;
+  static const double _headerHeight = 88.0;
 
   final RepoTreeEntry entry;
   final bool isExpanded;

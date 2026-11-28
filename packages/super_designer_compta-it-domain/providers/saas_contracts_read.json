@@ -1,0 +1,17 @@
+{
+  "id": "saas_contracts_read",
+  "label": "Contrat SaaS (Read)",
+  "type": "http",
+  "target": {
+    "repositoryId": "saas_contracts_repo",
+    "path": "selectedItem"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/saas-contracts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

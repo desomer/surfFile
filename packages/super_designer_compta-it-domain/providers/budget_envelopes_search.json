@@ -1,0 +1,27 @@
+{
+  "id": "budget_envelopes_search",
+  "label": "Enveloppe budgétaire (Search)",
+  "type": "http",
+  "filter": "budget_envelopes_filter",
+  "target": {
+    "repositoryId": "budget_envelopes_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "budget_envelopes_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "budget_envelopes_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/budget-envelopes",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

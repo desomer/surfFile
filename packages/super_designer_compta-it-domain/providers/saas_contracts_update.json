@@ -1,0 +1,14 @@
+{
+  "id": "saas_contracts_update",
+  "label": "Contrat SaaS (Update)",
+  "type": "http",
+  "filter": "saas_contracts_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/saas-contracts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

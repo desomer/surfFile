@@ -1,0 +1,35 @@
+{
+  "id": null,
+  "vendorId": {
+    "id": null,
+    "vendorNumber": null,
+    "legalName": null,
+    "siretNumber": null,
+    "vatNumber": null,
+    "websiteUrl": null,
+    "primaryContact": {
+      "fullName": null,
+      "email": null,
+      "phoneNumber": null,
+      "roleLabel": ""
+    },
+    "isActive": false,
+    "contracts": []
+  },
+  "contractNumber": null,
+  "vendorRef": "",
+  "name": null,
+  "billingFrequency": "monthly",
+  "annualAmountHt": 0,
+  "startDate": null,
+  "endDate": null,
+  "noticePeriodDaysCount": 0,
+  "noticeDeadlineDate": null,
+  "hasAutoRenewal": false,
+  "status": "draft",
+  "licenseTiers": [],
+  "contractAttachments": [],
+  "vendor": [],
+  "renewalAlerts": [],
+  "arbitrations": []
+}

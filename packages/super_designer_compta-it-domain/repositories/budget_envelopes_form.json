@@ -1,0 +1,13 @@
+{
+  "id": null,
+  "budgetCampaignId": null,
+  "envelopeCode": null,
+  "departmentCode": null,
+  "departmentLabel": null,
+  "expenseType": "capex",
+  "allocatedAmountHt": 0,
+  "committedAmountHt": 0,
+  "actualAmountHt": 0,
+  "isActive": false,
+  "engagementRequests": []
+}

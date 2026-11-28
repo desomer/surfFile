@@ -9,10 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../../models/business_object_spec.dart';
 import '../../../models/spec_forge_project.dart';
 import '../../../models/value_object_spec.dart';
+import '../../../services/business_object_diff_analyzer.dart';
 import '../../../services/business_object_operations.dart';
 import '../../../services/exporters/spec_super_designer_exporter.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../attribute_constraints_editor.dart';
+import '../business_object_diff_dialog.dart';
 
 /// Panneau inspecteur détaillé d'un [BusinessObjectSpec].
 class BusinessObjectInspectorPane extends StatelessWidget {
@@ -25,6 +27,8 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     required this.onAddAttribute,
     required this.onEditAttribute,
     required this.onDeleteAttribute,
+    this.diffBundle,
+    this.onOpenDiffDialog,
     super.key,
   });
 
@@ -49,6 +53,12 @@ class BusinessObjectInspectorPane extends StatelessWidget {
   /// Action de suppression d'un attribut.
   final ValueChanged<BusinessAttribute> onDeleteAttribute;
 
+  /// Agrégat optionnel de comparaison multi-sources de l'objet métier.
+  final ObjectMultiSourceDiffBundle? diffBundle;
+
+  /// Action optionnelle ouvrant la modale de comparatif multi-sources.
+  final VoidCallback? onOpenDiffDialog;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -59,6 +69,12 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     final gaugeColor = totalAttrs > BusinessObjectSpec.maxAttributesPerObject
         ? colors.error
         : (totalAttrs >= 160 ? colors.tertiary : colors.primary);
+    final activeBundle = diffBundle;
+    final primaryReport = (activeBundle != null && activeBundle.hasAnyReference)
+        ? activeBundle.primaryReport
+        : null;
+    final removedAttributes =
+        primaryReport?.removedAttributes ?? const <AttributeDiffEntry>[];
 
     return ListView(
       padding: const EdgeInsets.all(18),
@@ -138,6 +154,25 @@ class BusinessObjectInspectorPane extends StatelessWidget {
             '${object.relations.length} relation(s)',
           ],
         ),
+        if (primaryReport != null && activeBundle != null) ...[
+          const SizedBox(height: 12),
+          _InspectorObjectDiffBanner(
+            key: ValueKey('inspector-object-diff-banner-${object.id}'),
+            objectId: object.id,
+            bundle: activeBundle,
+            primaryReport: primaryReport,
+            onOpenDiffDialog: onOpenDiffDialog,
+          ),
+          if (removedAttributes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _InspectorRemovedAttributesSection(
+              key: ValueKey('inspector-removed-attrs-${object.id}'),
+              primaryReport: primaryReport,
+              removedAttributes: removedAttributes,
+              onOpenDiffDialog: onOpenDiffDialog,
+            ),
+          ],
+        ],
         const SizedBox(height: 16),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
@@ -169,81 +204,97 @@ class BusinessObjectInspectorPane extends StatelessWidget {
           )
         else
           for (final attr in object.attributes)
-            Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 6),
-              color: colors.surfaceContainerLow,
-              child: ListTile(
-                dense: true,
-                title: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      attr.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    Chip(
-                      label: Text(
-                        attr.isArray
-                            ? '${attr.type.dslKeyword}[]'
-                            : attr.type.dslKeyword,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    if (attr.type == BusinessAttributeType.object)
-                      Chip(
-                        label: Text('${attr.children.length} sous-champ(s)'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    if (attr.isArray && attr.estimatedMaxRows != null)
-                      Chip(
-                        label: Text('max ${attr.estimatedMaxRows} lignes'),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    if (attr.schemaConstraints.isNotEmpty)
-                      Chip(
-                        label: Text(attr.schemaConstraints.formatSummary()),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                  ],
-                ),
-                subtitle: (attr.description.isEmpty &&
-                        attr.schemaConstraints.examples.isEmpty)
-                    ? null
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (attr.description.isNotEmpty)
-                            Text(attr.description),
-                          if (attr.schemaConstraints.examples.isNotEmpty)
-                            Text(
-                              'Exemples : ${attr.schemaConstraints.examples.map(_formatExampleValue).join(', ')}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.primary,
-                                fontFamily: 'monospace',
-                              ),
+            Builder(
+              builder: (context) {
+                final attrDiff = primaryReport?.entryForAttributePath(<String>[
+                  attr.id,
+                ]);
+                return Card(
+                  elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  color: colors.surfaceContainerLow,
+                  child: ListTile(
+                    dense: true,
+                    title: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          attr.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (attrDiff != null && attrDiff.hasSubtreeChanges)
+                          AttributeDiffStatusPill(
+                            entry: attrDiff,
+                            compact: false,
+                            onTap: onOpenDiffDialog,
+                          ),
+                        Chip(
+                          label: Text(
+                            attr.isArray
+                                ? '${attr.type.dslKeyword}[]'
+                                : attr.type.dslKeyword,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (attr.type == BusinessAttributeType.object)
+                          Chip(
+                            label: Text(
+                              '${attr.children.length} sous-champ(s)',
                             ),
-                        ],
-                      ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      onPressed: () => onEditAttribute(attr),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        if (attr.isArray && attr.estimatedMaxRows != null)
+                          Chip(
+                            label: Text('max ${attr.estimatedMaxRows} lignes'),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        if (attr.schemaConstraints.isNotEmpty)
+                          Chip(
+                            label: Text(attr.schemaConstraints.formatSummary()),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      onPressed: () => onDeleteAttribute(attr),
+                    subtitle:
+                        (attr.description.isEmpty &&
+                            attr.schemaConstraints.examples.isEmpty)
+                        ? null
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (attr.description.isNotEmpty)
+                                Text(attr.description),
+                              if (attr.schemaConstraints.examples.isNotEmpty)
+                                Text(
+                                  'Exemples : ${attr.schemaConstraints.examples.map(_formatExampleValue).join(', ')}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.primary,
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                            ],
+                          ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          onPressed: () => onEditAttribute(attr),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          onPressed: () => onDeleteAttribute(attr),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
         if (object.relations.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -325,6 +376,9 @@ class AttributeInspectorPane extends StatelessWidget {
     required this.onExtractToSeparateObject,
     this.availableValueObjects = const <ResolvedValueObject>[],
     this.onPromoteToValueObject,
+    this.attributeDiffEntry,
+    this.diffReferenceLabel,
+    this.onOpenDiffDialog,
     super.key,
   });
 
@@ -360,6 +414,15 @@ class AttributeInspectorPane extends StatelessWidget {
 
   /// Action optionnelle pour promouvoir un attribut primitif/sous-objet en Value Object.
   final VoidCallback? onPromoteToValueObject;
+
+  /// Entrée d'écart optionnelle de l'attribut inspecté par rapport à la référence principale.
+  final AttributeDiffEntry? attributeDiffEntry;
+
+  /// Libellé de la source de référence comparée pour [attributeDiffEntry].
+  final String? diffReferenceLabel;
+
+  /// Action optionnelle ouvrant la modale de comparatif multi-sources complet.
+  final VoidCallback? onOpenDiffDialog;
 
   @override
   Widget build(BuildContext context) {
@@ -451,6 +514,17 @@ class AttributeInspectorPane extends StatelessWidget {
               ),
           ],
         ),
+        if (attributeDiffEntry != null &&
+            attributeDiffEntry!.hasSubtreeChanges &&
+            diffReferenceLabel != null) ...[
+          const SizedBox(height: 10),
+          AttributePropertyDiffCard(
+            key: ValueKey('inspector-attr-diff-card-${attribute.id}'),
+            entry: attributeDiffEntry!,
+            referenceLabel: diffReferenceLabel!,
+            onOpenFullDiff: onOpenDiffDialog,
+          ),
+        ],
         if (attribute.description.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(attribute.description),
@@ -540,9 +614,7 @@ class AttributeInspectorPane extends StatelessWidget {
         AttributeSchemaPreviewCard(
           schemaMap: SpecSuperDesignerExporter.attributeToJsonSchema(
             attribute,
-            valueObjects: [
-              for (final item in availableValueObjects) item.spec,
-            ],
+            valueObjects: [for (final item in availableValueObjects) item.spec],
             valueObjectScopes: {
               for (final item in availableValueObjects)
                 item.spec.id: item.scope,
@@ -616,22 +688,278 @@ class AttributeInspectorPane extends StatelessWidget {
             )
           else
             for (final child in attribute.children)
-              Card(
-                elevation: 0,
-                color: colors.surfaceContainerLow,
-                margin: const EdgeInsets.only(bottom: 6),
-                child: ListTile(
-                  dense: true,
-                  title: Text(
-                    '${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}',
-                  ),
-                  subtitle: child.description.isEmpty
-                      ? null
-                      : Text(child.description),
-                ),
+              Builder(
+                builder: (context) {
+                  final childDiff = attributeDiffEntry?.children
+                      .where(
+                        (c) =>
+                            c.currentAttributePath.isNotEmpty &&
+                            c.currentAttributePath.last == child.id,
+                      )
+                      .firstOrNull;
+                  return Card(
+                    elevation: 0,
+                    color: colors.surfaceContainerLow,
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      dense: true,
+                      title: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}',
+                          ),
+                          if (childDiff != null && childDiff.hasSubtreeChanges)
+                            AttributeDiffStatusPill(
+                              entry: childDiff,
+                              compact: true,
+                              onTap: onOpenDiffDialog,
+                            ),
+                        ],
+                      ),
+                      subtitle: child.description.isEmpty
+                          ? null
+                          : Text(child.description),
+                    ),
+                  );
+                },
               ),
         ],
       ],
+    );
+  }
+}
+
+class _InspectorObjectDiffBanner extends StatelessWidget {
+  const _InspectorObjectDiffBanner({
+    required this.objectId,
+    required this.bundle,
+    required this.primaryReport,
+    this.onOpenDiffDialog,
+    super.key,
+  });
+
+  final String objectId;
+  final ObjectMultiSourceDiffBundle bundle;
+  final BusinessObjectDiffReport primaryReport;
+  final VoidCallback? onOpenDiffDialog;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
+    final extraSourceCount = bundle.availableTargets.length - 1;
+
+    final ({Color bg, Color fg, Color border, IconData icon}) palette;
+    if (primaryReport.isIdentical) {
+      palette = (
+        bg: Colors.teal.withValues(alpha: isDark ? 0.20 : 0.10),
+        fg: isDark ? Colors.teal.shade200 : Colors.teal.shade800,
+        border: Colors.teal.withValues(alpha: isDark ? 0.46 : 0.34),
+        icon: Icons.check_circle_outline_rounded,
+      );
+    } else if (primaryReport.modifiedCount == 0 &&
+        primaryReport.removedCount == 0 &&
+        primaryReport.metadataDiffs.isEmpty &&
+        primaryReport.addedCount > 0) {
+      palette = (
+        bg: Colors.blue.withValues(alpha: isDark ? 0.20 : 0.10),
+        fg: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800,
+        border: Colors.blue.withValues(alpha: isDark ? 0.46 : 0.34),
+        icon: Icons.compare_arrows_rounded,
+      );
+    } else {
+      palette = (
+        bg: Colors.orange.withValues(alpha: isDark ? 0.20 : 0.11),
+        fg: isDark ? Colors.amber.shade200 : Colors.orange.shade900,
+        border: Colors.orange.withValues(alpha: isDark ? 0.48 : 0.36),
+        icon: Icons.compare_arrows_rounded,
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: palette.bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.border),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  Icon(palette.icon, size: 16, color: palette.fg),
+                  Flexible(
+                    child: Text(
+                      'Comparé à ${primaryReport.target.label} : ${primaryReport.detailedDeltaLabel}',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: palette.fg,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (extraSourceCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Text(
+                    '+ $extraSourceCount autre(s) source(s)',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.fg,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          TextButton.icon(
+            key: ValueKey('inspector-open-diff-btn-$objectId'),
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            onPressed: onOpenDiffDialog,
+            icon: const Icon(Icons.difference_outlined, size: 15),
+            label: const Text('Voir le diff'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectorRemovedAttributesSection extends StatelessWidget {
+  const _InspectorRemovedAttributesSection({
+    required this.primaryReport,
+    required this.removedAttributes,
+    this.onOpenDiffDialog,
+    super.key,
+  });
+
+  final BusinessObjectDiffReport primaryReport;
+  final List<AttributeDiffEntry> removedAttributes;
+  final VoidCallback? onOpenDiffDialog;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
+    final fg = isDark ? Colors.red.shade200 : Colors.red.shade800;
+    final border = Colors.red.withValues(alpha: isDark ? 0.45 : 0.32);
+    final bg = Colors.red.withValues(alpha: isDark ? 0.14 : 0.07);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 6,
+            children: [
+              Icon(Icons.remove_circle_outline_rounded, size: 16, color: fg),
+              Expanded(
+                child: Text(
+                  'Attributs non repris / supprimés de '
+                  '${primaryReport.target.shortBadgePrefix} '
+                  '(-${removedAttributes.length})',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          for (final entry in removedAttributes)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: colors.surface.withValues(alpha: 0.72),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: border.withValues(alpha: 0.65)),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        entry.displayPath,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.lineThrough,
+                          color: fg,
+                        ),
+                      ),
+                      if (entry.typeSummary.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            entry.typeSummary,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  AttributeDiffStatusPill(
+                    entry: entry,
+                    compact: false,
+                    onTap: onOpenDiffDialog,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -715,8 +1043,7 @@ class EnumValuesTable extends StatelessWidget {
                         ? names[i].trim()
                         : '—',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight:
-                          i < names.length && names[i].trim().isNotEmpty
+                      fontWeight: i < names.length && names[i].trim().isNotEmpty
                           ? FontWeight.w600
                           : FontWeight.w400,
                       color: i < names.length && names[i].trim().isNotEmpty

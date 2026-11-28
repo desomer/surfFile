@@ -8,9 +8,11 @@ import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../models/architecture_decision_record.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/company_glossary.dart';
+import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -192,6 +194,8 @@ Règles de fusion :
     bool forceFollowUpQuestions = false,
     String domainId = '',
     CompanyGlossary? companyGlossary,
+    AdrCatalog? adrCatalog,
+    DomainCatalog? domainCatalog,
     List<ResolvedValueObject> valueObjects = const <ResolvedValueObject>[],
     List<String> focusedAttributePath = const <String>[],
     String filter = '',
@@ -227,6 +231,15 @@ Règles de fusion :
       buf
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+    final adrBlock = adrCatalog?.formatPromptConstraintsSection(
+      domainId: domainId.trim().isEmpty ? null : domainId,
+      catalog: domainCatalog,
+    );
+    if (adrBlock != null && adrBlock.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(adrBlock);
     }
     buf
       ..writeln()

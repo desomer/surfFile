@@ -1,0 +1,17 @@
+{
+  "id": "context_notes_read",
+  "label": "Note de contexte (Read)",
+  "type": "http",
+  "target": {
+    "repositoryId": "context_notes_repo",
+    "path": "selectedItem"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/context-notes/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

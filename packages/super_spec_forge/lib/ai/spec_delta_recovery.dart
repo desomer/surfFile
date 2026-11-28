@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../models/domain_catalog.dart';
 import '../models/spec_forge_project.dart';
 import 'cost_patch_applier.dart';
 import 'spec_patch_applier.dart';
@@ -58,6 +59,8 @@ abstract final class SpecDeltaRecovery {
     required SpecForgeProject workingProject,
     required String rawResponse,
     Map<String, Object?>? decodedPatch,
+    DomainCatalog? domainCatalog,
+    DateTime? now,
   }) {
     final wasTruncated = decodedPatch == null;
     final candidatePatch =
@@ -70,7 +73,12 @@ abstract final class SpecDeltaRecovery {
       );
     }
 
-    final partial = SpecPatchApplier.applyPartial(workingProject, candidatePatch);
+    final partial = SpecPatchApplier.applyPartial(
+      workingProject,
+      candidatePatch,
+      domainCatalog: domainCatalog,
+      now: now,
+    );
     final hasCheckpoint = partial.project != workingProject;
     return SpecSalvageOutcome(
       hasCheckpoint: hasCheckpoint,

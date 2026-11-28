@@ -5,7 +5,9 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -32,7 +34,14 @@ void main() {
           const GeminiSpecAiService().warmUp(SpecForgeStage.vision),
         );
       }
-      runApp(const SuperSpecForgeApp());
+      // Contournement Flutter Windows (flutter/flutter#182444) : les Tooltips
+      // dans les ListView corrompent ui::AXTree et font planter le processus
+      // nativement (STATUS_FATAL_USER_CALLBACK_EXCEPTION) lors des mises à jour.
+      Widget app = const SuperSpecForgeApp();
+      if (!kIsWeb && Platform.isWindows) {
+        app = ExcludeSemantics(child: app);
+      }
+      runApp(app);
     },
     (error, stack) {
       final message = '[DART ERROR] $error\n$stack';
@@ -52,6 +61,9 @@ void main() {
 
 /// Widget racine de l'application `SuperSpecForge`.
 class SuperSpecForgeApp extends StatefulWidget {
+  /// Couleur principale (seed) par défaut de `SuperSpecForge`.
+  static const Color defaultSeedColor = Color(0xFF3F51B5);
+
   /// Crée l'application avec un contrôleur optionnel (utile pour les tests).
   const SuperSpecForgeApp({
     this.controller,
@@ -61,6 +73,9 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.pickDirectory,
+    this.initialThemeMode,
+    this.initialSeedColor,
+    this.persistThemeSettings = true,
     super.key,
   });
 
@@ -85,6 +100,15 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Sélecteur de dossier personnalisable pour le choix du workspace Git.
   final DirectoryPickerCallback? pickDirectory;
 
+  /// Mode de thème initial optionnel (`ThemeMode.system` par défaut).
+  final ThemeMode? initialThemeMode;
+
+  /// Couleur seed initiale optionnelle ([defaultSeedColor] par défaut).
+  final Color? initialSeedColor;
+
+  /// Persiste localement les préférences de thème via `SharedPreferences`.
+  final bool persistThemeSettings;
+
   @override
   State<SuperSpecForgeApp> createState() => _SuperSpecForgeAppState();
 }
@@ -92,10 +116,20 @@ class SuperSpecForgeApp extends StatefulWidget {
 class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final SpecForgeController _controller;
   late final bool _ownsController;
+  late final AppThemeSettingsController _themeController;
 
   @override
   void initState() {
     super.initState();
+    _themeController = AppThemeSettingsController(
+      defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
+      defaultThemeMode: ThemeMode.system,
+      initialThemeMode: widget.initialThemeMode,
+      initialSeedColor: widget.initialSeedColor,
+      storageKeyPrefix: 'super_spec_forge.theme',
+      persist: widget.persistThemeSettings,
+    );
+    unawaited(_themeController.load());
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? SpecForgeController();
     unawaited(
@@ -105,6 +139,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
 
   @override
   void dispose() {
+    _themeController.dispose();
     if (_ownsController) {
       _controller.dispose();
     }
@@ -113,30 +148,38 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'SuperSpecForge',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF3F51B5),
-        brightness: Brightness.light,
-        appBarTheme: const AppBarTheme(toolbarHeight: 40),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF5C6BC0),
-        brightness: Brightness.dark,
-        appBarTheme: const AppBarTheme(toolbarHeight: 40),
-      ),
-      themeMode: ThemeMode.system,
-      home: SpecForgeShell(
-        controller: _controller,
-        pickAttachments: widget.pickAttachments,
-        pasteAttachments: widget.pasteAttachments,
-        hasClipboardMedia: widget.hasClipboardMedia,
-        pasteClipboardMedia: widget.pasteClipboardMedia,
-        pickDirectory: widget.pickDirectory,
-      ),
+    return ValueListenableBuilder<AppThemeSettings>(
+      valueListenable: _themeController,
+      builder: (context, themeSettings, _) {
+        return MaterialApp(
+          title: 'SuperSpecForge',
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: themeSettings.seedColor,
+            brightness: Brightness.light,
+            appBarTheme: const AppBarTheme(toolbarHeight: 40),
+          ),
+          darkTheme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: themeSettings.seedColor,
+            brightness: Brightness.dark,
+            appBarTheme: const AppBarTheme(toolbarHeight: 40),
+          ),
+          themeMode: themeSettings.themeMode,
+          home: SpecForgeShell(
+            controller: _controller,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+            pickDirectory: widget.pickDirectory,
+            themeSettings: _themeController,
+            defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
+            onThemeSettingsChanged: _themeController.update,
+          ),
+        );
+      },
     );
   }
 }

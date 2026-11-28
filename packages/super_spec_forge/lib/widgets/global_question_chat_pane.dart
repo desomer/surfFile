@@ -12,6 +12,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../services/spec_forge_controller.dart';
 import 'spec_ai_context_dialog.dart';
+import 'spec_chat_widgets.dart';
 
 /// Chat IA dédié aux questions globales sur le projet (lexique, cadrage, cahier des charges, objets et règles).
 class GlobalQuestionChatPane extends StatefulWidget {
@@ -443,15 +444,12 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ),
               const SizedBox(width: 8),
               if (widget.controller.isSending)
-                FilledButton.icon(
-                  key: const ValueKey('spec-global-chat-stop'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    foregroundColor: colors.onError,
+                SpecStopAiButton(
+                  buttonKey: const ValueKey('spec-global-chat-stop'),
+                  indicatorKey: const ValueKey(
+                    'spec-global-chat-stop-indicator',
                   ),
-                  onPressed: widget.controller.stopAiGeneration,
-                  icon: const Icon(Icons.stop_rounded, size: 18),
-                  label: const Text('Arrêter'),
+                  onStop: widget.controller.stopAiGeneration,
                 )
               else
                 FilledButton.icon(

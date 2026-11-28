@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/build_design_item.dart';
 import '../../models/domain_catalog.dart';
@@ -16,6 +17,7 @@ import '../../models/domain_contracts.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/build_hexa_prompt_generator.dart';
+import '../../services/exporters/build_prompts_folder_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../design/contract_entry_view.dart'
     show
@@ -91,6 +93,9 @@ class BuildDesignItemsView extends StatefulWidget {
     this.editableIndicators = true,
     this.showFilters = true,
     this.onCopiedPrompt,
+    this.pickDirectory,
+    this.onExportedPrompts,
+    this.nowProvider,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -120,6 +125,15 @@ class BuildDesignItemsView extends StatefulWidget {
 
   /// Callback optionnelle notifiée avec le Markdown copié dans la page Prompts IA (tests).
   final ValueChanged<String>? onCopiedPrompt;
+
+  /// Sélecteur de dossier injectable pour l'export des prompts (natif Windows par défaut).
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Callback optionnelle notifiée après l'export des prompts vers un dossier.
+  final ValueChanged<BuildPromptsFolderExportResult>? onExportedPrompts;
+
+  /// Fournisseur d'horodatage injectable pour les tests déterministes.
+  final DateTime Function()? nowProvider;
 
   /// Substitut optionnel de la WebView pour l'aperçu Markdown des prompts (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -521,6 +535,29 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     }
   }
 
+  Future<void> _updateDomainPromptsExportDirectory(
+    FunctionalDomain domain,
+    String directoryPath,
+  ) async {
+    final catalog = widget.controller.domainCatalog;
+    final normalized = directoryPath.trim();
+    if (normalized.isEmpty || domain.promptsExportDirectory == normalized) {
+      return;
+    }
+    await widget.controller.updateDomainCatalog(
+      catalog.copyWith(
+        domains: <FunctionalDomain>[
+          for (final item in catalog.domains)
+            if (item.id == domain.id)
+              item.copyWith(promptsExportDirectory: normalized)
+            else
+              item,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
   Future<void> _openTechStacksDialog(
     BuildContext context,
     FunctionalDomain domain,
@@ -552,6 +589,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
             domain: domain,
             selectedItems: selectedItems,
             catalog: catalog,
+            adrCatalog: widget.controller.adrCatalog,
             glossary: widget.controller.companyGlossary,
             modelPreferences: widget.controller.modelPreferences,
             mode: _promptMode,
@@ -580,6 +618,12 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               ? (item, stage) => unawaited(_cycleItemStage(domain, item, stage))
               : null,
           onCopiedPrompt: widget.onCopiedPrompt,
+          exportDirectory: domain.promptsExportDirectory,
+          onExportDirectoryChanged: (dirPath) =>
+              _updateDomainPromptsExportDirectory(domain, dirPath),
+          pickDirectory: widget.pickDirectory,
+          onExportedPrompts: widget.onExportedPrompts,
+          nowProvider: widget.nowProvider,
           markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
           markdownBrowserLauncher: widget.markdownBrowserLauncher,
           promptMode: _promptMode,

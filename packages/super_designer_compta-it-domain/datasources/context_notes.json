@@ -1,0 +1,49 @@
+{
+  "id": "context_notes",
+  "label": "Note de contexte",
+  "keyPath": "id",
+  "search": {
+    "provider": "context_notes_search",
+    "state": {
+      "repositoryId": "context_notes_repo",
+      "path": "pageState"
+    },
+    "sort": {
+      "fieldParam": "sort",
+      "directionParam": "direction",
+      "fields": [
+        "id",
+        "authorUserId",
+        "markdownContent",
+        "status",
+        "createdAt",
+        "lockAt",
+        "accountId",
+        "contactId",
+        "account",
+        "contact"
+      ]
+    },
+    "pagination": {
+      "mode": "page",
+      "pageSize": 20,
+      "pageParam": "page",
+      "sizeParam": "size",
+      "firstPage": 1,
+      "totalPath": "total"
+    }
+  },
+  "create": {
+    "provider": "context_notes_create",
+    "insert": "end"
+  },
+  "read": {
+    "provider": "context_notes_read"
+  },
+  "update": {
+    "provider": "context_notes_update"
+  },
+  "delete": {
+    "provider": "context_notes_delete"
+  }
+}

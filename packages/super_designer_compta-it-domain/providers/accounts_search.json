@@ -1,0 +1,27 @@
+{
+  "id": "accounts_search",
+  "label": "Compte (Search)",
+  "type": "http",
+  "filter": "accounts_filter",
+  "target": {
+    "repositoryId": "accounts_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "accounts_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "accounts_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/accounts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

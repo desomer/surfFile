@@ -8,6 +8,7 @@ import '../models/qa/qa_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard QA BDD/TDD.
 const String qaChatKeyPrefix = 'qa-chat';
@@ -215,6 +216,16 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
               ],
             ),
           ),
+        SpecChatQuickActionsBar(
+          barKey: ValueKey('$qaChatKeyPrefix-${stage.name}-quick-actions'),
+          sending: widget.controller.isSending,
+          actions: buildQaStageQuickActions(
+            project: project,
+            stage: stage,
+            onSendPrompt: (prompt) =>
+                widget.controller.sendQaUserMessage(prompt),
+          ),
+        ),
         SpecChatComposer(
           keyPrefix: qaChatKeyPrefix,
           sending: widget.controller.isSending,

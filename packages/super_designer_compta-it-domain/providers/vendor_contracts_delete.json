@@ -1,0 +1,13 @@
+{
+  "id": "vendor_contracts_delete",
+  "label": "Contrat fournisseur & SaaS (Delete)",
+  "type": "http",
+  "request": {
+    "method": "DELETE",
+    "url": "http://127.0.0.1:8080/api/vendor-contracts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

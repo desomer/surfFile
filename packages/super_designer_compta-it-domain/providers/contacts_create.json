@@ -1,0 +1,14 @@
+{
+  "id": "contacts_create",
+  "label": "Contact (Create)",
+  "type": "http",
+  "filter": "contacts_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/contacts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

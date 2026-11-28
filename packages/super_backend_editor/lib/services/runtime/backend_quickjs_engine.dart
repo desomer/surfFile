@@ -219,11 +219,7 @@ class BackendScriptExecutionException extends SuperBackendException {
     String message, {
     this.scriptPath,
     super.cause,
-  }) : super(
-         code: 'script_execution_error',
-         message: message,
-         statusCode: 500,
-       );
+  }) : super(code: 'script_execution_error', message: message, statusCode: 500);
 
   /// Chemin relatif optionnel du script en échec.
   final String? scriptPath;
@@ -252,7 +248,9 @@ class BackendScriptExecutionContext {
     this.scriptPath,
     this.sourceKind,
   }) : input = freezeJsonValue(input ?? const <String, Object?>{}),
-       params = Map<String, String>.unmodifiable(Map<String, String>.of(params)),
+       params = Map<String, String>.unmodifiable(
+         Map<String, String>.of(params),
+       ),
        query = Map<String, String>.unmodifiable(Map<String, String>.of(query)),
        environmentVariables = Map<String, String>.unmodifiable(
          Map<String, String>.of(environmentVariables),
@@ -878,7 +876,18 @@ class QuickJsBackendScriptEvaluator implements BackendScriptEvaluator {
             for (final e in rawParams.entries) '${e.key}': e.value,
           };
         }
-        final includeSoftDeleted = paramsMap?.remove('includeSoftDeleted') == true;
+        if (paramsMap != null && paramsMap.containsKey('pageSize')) {
+          final rawPageSize = paramsMap.remove('pageSize');
+          if (!paramsMap.containsKey('size') &&
+              !paramsMap.containsKey('limit') &&
+              rawPageSize != null) {
+            paramsMap['size'] = rawPageSize is String
+                ? (int.tryParse(rawPageSize.trim()) ?? rawPageSize)
+                : rawPageSize;
+          }
+        }
+        final includeSoftDeleted =
+            paramsMap?.remove('includeSoftDeleted') == true;
         final page = await backendService.search(
           collection,
           parameters: (paramsMap == null || paramsMap.isEmpty)
@@ -958,15 +967,14 @@ class BackendQuickJsEngine extends ChangeNotifier {
   BackendQuickJsEngine({
     required this.backendService,
     this.workspaceStore,
-    BackendDomainProject? project,
+    this._project,
     Map<String, Map<String, String>> localSecretValues =
         const <String, Map<String, String>>{},
     Map<String, String> inMemoryScripts = const <String, String>{},
     BackendScriptEvaluator? evaluator,
     this.maxEventLogEntries = 500,
     this.onChanged,
-  }) : _project = project,
-       _localSecretValues = freezeNestedStringMap(localSecretValues),
+  }) : _localSecretValues = freezeNestedStringMap(localSecretValues),
        _ownsEvaluator = evaluator == null,
        _evaluator = evaluator ?? QuickJsBackendScriptEvaluator() {
     for (final entry in inMemoryScripts.entries) {
@@ -1175,60 +1183,59 @@ class BackendQuickJsEngine extends ChangeNotifier {
 
   /// Crée un [CollectionInvariantHook] injectable dans [ProvisionedBackendService]
   /// exécutant tout script d'invariant rattaché à la collection ou à son modèle.
-  CollectionInvariantHook createInvariantHook({String? environmentId}) => ({
-    required BackendCollectionConfig collection,
-    required ImportedContractEntry? contract,
-    required Map<String, Object?> entity,
-    required String operation,
-  }) async {
-    final candidatePaths = <String>[];
-    void addPath(String? rawPath) {
-      if (rawPath == null) return;
-      final clean = _normalizePathKey(rawPath);
-      if (clean.isNotEmpty && !candidatePaths.contains(clean)) {
-        candidatePaths.add(clean);
-      }
-    }
+  CollectionInvariantHook createInvariantHook({String? environmentId}) =>
+      ({
+        required BackendCollectionConfig collection,
+        required ImportedContractEntry? contract,
+        required Map<String, Object?> entity,
+        required String operation,
+      }) async {
+        final candidatePaths = <String>[];
+        void addPath(String? rawPath) {
+          if (rawPath == null) return;
+          final clean = _normalizePathKey(rawPath);
+          if (clean.isNotEmpty && !candidatePaths.contains(clean)) {
+            candidatePaths.add(clean);
+          }
+        }
 
-    addPath(collection.invariantScriptPath);
+        addPath(collection.invariantScriptPath);
 
-    final targetIds = <String>{
-      collection.id,
-      collection.collectionName,
-      if (collection.contractEntryId != null &&
-          collection.contractEntryId!.trim().isNotEmpty)
-        collection.contractEntryId!.trim(),
-      if (contract != null) contract.entryId,
-    };
+        final targetIds = <String>{
+          collection.id,
+          collection.collectionName,
+          if (collection.contractEntryId != null &&
+              collection.contractEntryId!.trim().isNotEmpty)
+            collection.contractEntryId!.trim(),
+          if (contract != null) contract.entryId,
+        };
 
-    for (final binding in backendService.overlay.scripts) {
-      if (!binding.enabled) continue;
-      if (binding.targetKind != BackendScriptTargetKind.modelInvariant) {
-        continue;
-      }
-      if (targetIds.contains(binding.targetId)) {
-        addPath(binding.scriptPath);
-      }
-    }
+        for (final binding in backendService.overlay.scripts) {
+          if (!binding.enabled) continue;
+          if (binding.targetKind != BackendScriptTargetKind.modelInvariant) {
+            continue;
+          }
+          if (targetIds.contains(binding.targetId)) {
+            addPath(binding.scriptPath);
+          }
+        }
 
-    for (final scriptPath in candidatePaths) {
-      await executeScriptAtPath(
-        scriptPath,
-        environmentId: environmentId,
-        context: BackendScriptExecutionContext(
-          input: entity,
-          operation: operation,
-          scriptPath: scriptPath,
-          sourceKind: BackendScriptTargetKind.modelInvariant.name,
-        ),
-      );
-    }
-  };
+        for (final scriptPath in candidatePaths) {
+          await executeScriptAtPath(
+            scriptPath,
+            environmentId: environmentId,
+            context: BackendScriptExecutionContext(
+              input: entity,
+              operation: operation,
+              scriptPath: scriptPath,
+              sourceKind: BackendScriptTargetKind.modelInvariant.name,
+            ),
+          );
+        }
+      };
 
-  static String _normalizePathKey(String rawPath) => rawPath
-      .trim()
-      .replaceAll('\\', '/')
-      .replaceFirst(RegExp(r'^/+'), '');
+  static String _normalizePathKey(String rawPath) =>
+      rawPath.trim().replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
 
   @override
   void dispose() {
@@ -1282,7 +1289,9 @@ abstract final class BackendQuickJsTemplates {
 
     buf
       ..writeln('')
-      ..writeln('  return { valid: true, model: \'${escapeJsSingleQuoted(model.technicalName)}\', operation: ctx.operation };')
+      ..writeln(
+        '  return { valid: true, model: \'${escapeJsSingleQuoted(model.technicalName)}\', operation: ctx.operation };',
+      )
       ..writeln('}');
     return buf.toString();
   }
@@ -1296,15 +1305,14 @@ abstract final class BackendQuickJsTemplates {
   }) {
     final methodName = _extractLabel(methodSpec, fallback: 'executeCommand');
     final desc = _extractDescription(methodSpec);
-    final targetCollection = (collectionName != null && collectionName.trim().isNotEmpty)
+    final targetCollection =
+        (collectionName != null && collectionName.trim().isNotEmpty)
         ? collectionName.trim()
         : _defaultCollectionSlug(model.technicalName);
     final events = _extractEventNames(methodSpec);
 
     final buf = StringBuffer()
-      ..writeln(
-        '// Commande d’agrégat ${model.technicalName}.$methodName',
-      );
+      ..writeln('// Commande d’agrégat ${model.technicalName}.$methodName');
     if (desc.isNotEmpty) {
       buf.writeln('// ${_sanitizeCommentLine(desc)}');
     }
@@ -1328,7 +1336,9 @@ abstract final class BackendQuickJsTemplates {
     buf
       ..writeln('  return {')
       ..writeln('    executed: true,')
-      ..writeln("    aggregate: '${escapeJsSingleQuoted(model.technicalName)}',")
+      ..writeln(
+        "    aggregate: '${escapeJsSingleQuoted(model.technicalName)}',",
+      )
       ..writeln("    command: '${escapeJsSingleQuoted(methodName)}',")
       ..writeln('    aggregateId: aggregateId,')
       ..writeln('    entity: existing,')
@@ -1354,7 +1364,9 @@ abstract final class BackendQuickJsTemplates {
         '// Use Case ${useCase.code} — ${_sanitizeCommentLine(useCase.effectiveTitle)} (${useCase.cqrsType.toUpperCase()})',
       );
     if (useCase.businessGoal.trim().isNotEmpty) {
-      buf.writeln('// Objectif : ${_sanitizeCommentLine(useCase.businessGoal)}');
+      buf.writeln(
+        '// Objectif : ${_sanitizeCommentLine(useCase.businessGoal)}',
+      );
     }
     for (final rule in useCase.businessRules) {
       buf.writeln('// Règle métier : ${_sanitizeCommentLine(rule)}');

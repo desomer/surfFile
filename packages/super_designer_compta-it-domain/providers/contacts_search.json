@@ -1,0 +1,27 @@
+{
+  "id": "contacts_search",
+  "label": "Contact (Search)",
+  "type": "http",
+  "filter": "contacts_filter",
+  "target": {
+    "repositoryId": "contacts_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "contacts_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "contacts_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/contacts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

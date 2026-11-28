@@ -1,0 +1,14 @@
+{
+  "id": "context_notes_update",
+  "label": "Note de contexte (Update)",
+  "type": "http",
+  "filter": "context_notes_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/context-notes/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

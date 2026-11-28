@@ -1,4 +1,4 @@
-/// Interface de gouvernance des domaines, environnements, microservices et
+/// Interface de gouvernance des domaines, environnements, applicatifs et
 /// configurations du workspace ([DomainManagementView]).
 library;
 
@@ -8,12 +8,20 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../ai/systems_services_ai.dart';
+import '../../models/architecture_decision_record.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_iteration_snapshot.dart';
 import '../../services/domain_env_exporter.dart';
 import '../../services/domain_secret_cipher.dart';
+import '../../services/event_storming_operations.dart';
+import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/exporters/domain_design_spec_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../workspace/event_storming/event_storming_step_column.dart'
+    show EventStormPostItColors;
+import '../workspace/markdown_viewer_dialog.dart';
+import 'adr_management_view.dart';
 
 /// Vue de gestion des domaines fonctionnels depuis le menu Design.
 class DomainManagementView extends StatefulWidget {
@@ -21,6 +29,8 @@ class DomainManagementView extends StatefulWidget {
   const DomainManagementView({
     required this.controller,
     this.onDomainSelected,
+    this.onOpenAdrWorkspace,
+    this.onOpenSystemsServices,
     super.key,
   });
 
@@ -30,16 +40,26 @@ class DomainManagementView extends StatefulWidget {
   /// Signale au shell le domaine affiché dans le panneau de détail.
   final ValueChanged<String?>? onDomainSelected;
 
+  /// Ouvre l'atelier complet ADR filtré sur [domainId].
+  final ValueChanged<String>? onOpenAdrWorkspace;
+
+  /// Ouvre la vue « Systèmes & Services » contextualisée sur [domainId].
+  final ValueChanged<String>? onOpenSystemsServices;
+
   @override
   State<DomainManagementView> createState() => _DomainManagementViewState();
 }
 
 class _DomainManagementViewState extends State<DomainManagementView> {
   String? _selectedDomainId;
+  DomainSystemKind? _selectedApplicatifKind;
   final DomainSecretCipher _cipher = DomainSecretCipher();
 
   void _selectDomain(String? id) {
-    setState(() => _selectedDomainId = id);
+    setState(() {
+      _selectedDomainId = id;
+      _selectedApplicatifKind = null;
+    });
     widget.controller.setActiveDesignDomainId(id);
     widget.onDomainSelected?.call(id);
   }
@@ -152,7 +172,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   Text(
                     '${catalog.domains.length} domaine(s) · '
                     '${catalog.environments.length} environnement(s) · '
-                    '${catalog.microservices.length} microservice(s)',
+                    '${catalog.microservices.length} applicatif(s)',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -269,7 +289,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
-            '${domain.domainCode} · $environmentCount env. · $serviceCount svc.'
+            '${domain.domainCode} · $environmentCount env. · $serviceCount app.'
             '${domain.isActive ? '' : ' · inactif'}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -299,7 +319,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           Icon(Icons.hub_outlined, size: 42, color: colors.outline),
           const SizedBox(height: 12),
           Text(
-            catalog.domains.isEmpty ? 'Créez un domaine pour commencer.' : 'Sélectionnez un domaine pour gérer ses environnements et services.',
+            catalog.domains.isEmpty ? 'Créez un domaine pour commencer.' : 'Sélectionnez un domaine pour gérer ses environnements et applicatifs.',
             style: Theme.of(context).textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),
@@ -321,8 +341,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         .where((item) => item.domainId == domain.id)
         .length;
     final techStack = catalog.techStackForDomain(domain);
+    final adrCount = widget.controller.adrCatalog.forDomain(domain.id).length;
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -344,7 +365,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     ),
                     Text(
                       '${domain.domainCode} · $environmentCount environnement(s) · '
-                      '$serviceCount microservice(s)'
+                      '$serviceCount applicatif(s) · $adrCount ADR'
                       '${techStack == null ? '' : ' · Stack : ${techStack.name}'}',
                       style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: colors.onSurfaceVariant),
@@ -401,16 +422,18 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 key: ValueKey('domain-tab-environments'),
                 text: 'Environnements',
               ),
-              Tab(key: ValueKey('domain-tab-services'), text: 'Microservices'),
+              Tab(key: ValueKey('domain-tab-services'), text: 'Applicatifs'),
               Tab(key: ValueKey('domain-tab-audit'), text: 'Audit'),
+              Tab(key: ValueKey('domain-tab-adr'), text: 'ADR'),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: [
                 _buildEnvironments(context, catalog, domain),
-                _buildMicroservices(context, catalog, domain),
+                _buildApplicatifs(context, catalog, domain),
                 _buildAudit(context, catalog, domain),
+                _buildAdrs(context, catalog, domain),
               ],
             ),
           ),
@@ -677,73 +700,711 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     );
   }
 
-  Widget _buildMicroservices(
+  IconData _iconForApplicatifKind(DomainSystemKind kind) => switch (kind) {
+    DomainSystemKind.externalApp => Icons.public_rounded,
+    DomainSystemKind.openSourceTool => Icons.handyman_rounded,
+    DomainSystemKind.webFront => Icons.web_rounded,
+    DomainSystemKind.mobileApp => Icons.smartphone_rounded,
+    DomainSystemKind.bff => Icons.mediation_rounded,
+    DomainSystemKind.microservice => Icons.dns_outlined,
+    DomainSystemKind.monolith => Icons.apartment_rounded,
+  };
+
+  Color _accentForApplicatifKind(
+    DomainSystemKind kind,
+    ColorScheme colors,
+    bool isDark,
+  ) => switch (kind) {
+    DomainSystemKind.externalApp =>
+      EventStormPostItColors.externalSystem(isDark).foreground,
+    DomainSystemKind.openSourceTool => colors.tertiary,
+    DomainSystemKind.webFront || DomainSystemKind.mobileApp => colors.secondary,
+    DomainSystemKind.bff ||
+    DomainSystemKind.microservice ||
+    DomainSystemKind.monolith => colors.primary,
+  };
+
+  String _familyLabelForKind(DomainSystemKind kind) => switch (kind) {
+    DomainSystemKind.externalApp => 'Externe',
+    DomainSystemKind.openSourceTool => 'Open-Source',
+    DomainSystemKind.webFront || DomainSystemKind.mobileApp => 'Frontend',
+    DomainSystemKind.bff ||
+    DomainSystemKind.microservice ||
+    DomainSystemKind.monolith => 'Backend',
+  };
+
+  Widget _buildApplicatifs(
     BuildContext context,
     DomainCatalog catalog,
     FunctionalDomain domain,
   ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final services =
         catalog.microservices
             .where((item) => item.domainId == domain.id)
             .toList()
-          ..sort((a, b) => a.serviceCode.compareTo(b.serviceCode));
+          ..sort((a, b) {
+            final kindCmp = a.kind.index.compareTo(b.kind.index);
+            if (kindCmp != 0) return kindCmp;
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
+
+    final countByKind = <DomainSystemKind, int>{
+      for (final kind in DomainSystemKind.values)
+        kind: services.where((s) => s.kind == kind).length,
+    };
+    final activeFilter =
+        _selectedApplicatifKind != null &&
+            (countByKind[_selectedApplicatifKind] ?? 0) > 0
+        ? _selectedApplicatifKind
+        : null;
+    final filteredServices = activeFilter == null
+        ? services
+        : services.where((s) => s.kind == activeFilter).toList();
+    final activeCount = services.where((s) => s.isActive).length;
+    final inactiveCount = services.length - activeCount;
+
     return ListView(
-      key: const ValueKey('domain-microservices-list'),
+      key: const ValueKey('domain-applicatifs-list'),
       padding: const EdgeInsets.all(16),
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            key: const ValueKey('domain-add-microservice-btn'),
-            onPressed: () => _editMicroservice(context, catalog, domain),
-            icon: const Icon(Icons.add_rounded, size: 17),
-            label: const Text('Ajouter un microservice'),
-          ),
-        ),
-        const SizedBox(height: 10),
-        if (services.isEmpty)
-          const _DomainEmptyCard(
-            message: 'Aucun microservice inventorié pour ce domaine.',
-          ),
-        for (final service in services)
-          Card(
-            key: ValueKey('domain-microservice-${service.id}'),
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
-              leading: const Icon(Icons.apps_rounded),
-              title: Text(service.name),
-              subtitle: Text(
-                '${service.serviceCode} · ${service.kind.shortLabel}'
-                '${service.vendor.isNotEmpty ? ' (${service.vendor})' : ''}'
-                '${service.description.isNotEmpty ? ' · ${service.description}' : ''}'
-                '${service.isActive ? '' : ' · inactif'}',
-              ),
-              trailing: Wrap(
-                children: [
-                  IconButton(
-                    tooltip: 'Modifier ${service.name}',
-                    onPressed: () => _editMicroservice(
-                      context,
-                      catalog,
-                      domain,
-                      existing: service,
-                    ),
-                    icon: const Icon(Icons.edit_outlined),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Applicatifs du domaine (${services.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                  IconButton(
-                    tooltip: 'Supprimer ${service.name}',
-                    onPressed: () =>
-                        _deleteMicroservice(context, catalog, domain, service),
-                    icon: const Icon(Icons.delete_outline_rounded),
+                ),
+                if (services.isNotEmpty)
+                  Text(
+                    inactiveCount == 0
+                        ? '$activeCount actif(s)'
+                        : '$activeCount actif(s) · $inactiveCount inactif(s)',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (widget.onOpenSystemsServices != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('domain-open-systems-services-btn'),
+                    onPressed: () => widget.onOpenSystemsServices!(domain.id),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: const Text('Systèmes & Services'),
+                  ),
+                FilledButton.icon(
+                  key: const ValueKey('domain-add-applicatif-btn'),
+                  onPressed: () => _editApplicatif(
+                    context,
+                    catalog,
+                    domain,
+                    defaultKind: activeFilter,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Ajouter un applicatif'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        if (services.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                key: const ValueKey('domain-applicatifs-filter-all'),
+                visualDensity: VisualDensity.compact,
+                label: Text('Tous (${services.length})'),
+                selected: activeFilter == null,
+                onSelected: (_) =>
+                    setState(() => _selectedApplicatifKind = null),
+              ),
+              for (final kind in DomainSystemKind.values)
+                if ((countByKind[kind] ?? 0) > 0)
+                  FilterChip(
+                    key: ValueKey('domain-applicatifs-filter-${kind.name}'),
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(_iconForApplicatifKind(kind), size: 15),
+                    label: Text('${kind.shortLabel} (${countByKind[kind]})'),
+                    selected: activeFilter == kind,
+                    onSelected: (selected) => setState(
+                      () => _selectedApplicatifKind = selected ? kind : null,
+                    ),
+                  ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (services.isEmpty)
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: colors.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 10,
+                children: [
+                  Icon(Icons.apps_rounded, size: 32, color: colors.outline),
+                  Text(
+                    'Aucun applicatif inventorié pour ce domaine.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  Text(
+                    'Recensez les fronts Web/Mobile, BFF, (micro)services, monolithes, '
+                    'applications externes ou outils open-source du domaine.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final kind in DomainSystemKind.values)
+                        ActionChip(
+                          key: ValueKey(
+                            'domain-applicatifs-empty-add-${kind.name}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          avatar: Icon(_iconForApplicatifKind(kind), size: 15),
+                          label: Text('+ ${kind.shortLabel}'),
+                          onPressed: () => _editApplicatif(
+                            context,
+                            catalog,
+                            domain,
+                            defaultKind: kind,
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
             ),
-          ),
+          )
+        else
+          for (final service in filteredServices)
+            _buildApplicatifCard(context, catalog, domain, service),
       ],
     );
   }
+
+  Widget _buildApplicatifCard(
+    BuildContext context,
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+    Microservice service,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final kindAccent = _accentForApplicatifKind(service.kind, colors, isDark);
+    final extPalette = EventStormPostItColors.externalSystem(isDark);
+    final extSuggestedId = service.kind.isOffTheShelf
+        ? EventStormingOperations.nextCatalogId(
+            'EXT',
+            service.name,
+            const <String>{},
+          )
+        : null;
+
+    final explicitStack = catalog.techStackForService(service);
+    final domainStack = catalog.techStackForDomain(domain);
+
+    final boundEntries = catalog.configurationEntries
+        .where((entry) => entry.microserviceId == service.id)
+        .toList();
+    final plainCount = boundEntries
+        .where((e) => e.entryType == ConfigurationEntryType.plainVariable)
+        .length;
+    final secretCount = boundEntries
+        .where((e) => e.entryType == ConfigurationEntryType.secret)
+        .length;
+    final uninitSecrets = boundEntries
+        .where(
+          (e) =>
+              e.entryType == ConfigurationEntryType.secret && !e.isInitialized,
+        )
+        .length;
+    final envCount = boundEntries.map((e) => e.environmentId).toSet().length;
+
+    final impactingAdrs = widget.controller.adrCatalog
+        .forSystem(service.id)
+        .where(
+          (adr) =>
+              adr.status == AdrStatus.accepted ||
+              adr.status == AdrStatus.proposed,
+        )
+        .toList();
+    final hasBreakingImpact = impactingAdrs.any(
+      (adr) => adr.systemImpacts.any(
+        (imp) => imp.systemId == service.id && imp.breakingChange,
+      ),
+    );
+
+    final configParts = <String>[
+      if (plainCount > 0) '$plainCount var.',
+      if (secretCount > 0) '$secretCount secret(s)',
+    ];
+    final configSummary = configParts.isEmpty
+        ? '0 config'
+        : '${configParts.join(' · ')} ($envCount env.)';
+
+    final vendorLabel = switch (service.kind) {
+      DomainSystemKind.externalApp => 'Fournisseur : ${service.vendor}',
+      DomainSystemKind.openSourceTool => 'Licence / Projet : ${service.vendor}',
+      _ => 'Équipe / Éditeur : ${service.vendor}',
+    };
+    final vendorIcon = switch (service.kind) {
+      DomainSystemKind.externalApp => Icons.business_rounded,
+      DomainSystemKind.openSourceTool => Icons.code_rounded,
+      _ => Icons.groups_outlined,
+    };
+
+    return Card(
+      key: ValueKey('domain-applicatif-${service.id}'),
+      elevation: 0,
+      margin: const EdgeInsets.only(bottom: 12),
+      color: service.isActive
+          ? colors.surfaceContainerLow
+          : colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: service.kind.isOffTheShelf
+              ? extPalette.border.withValues(alpha: 0.75)
+              : colors.outlineVariant,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: (service.isActive ? kindAccent : colors.outline)
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    _iconForApplicatifKind(service.kind),
+                    size: 20,
+                    color: service.isActive ? kindAccent : colors.outline,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            service.name,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: service.isActive
+                                  ? colors.onSurface
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                          _ApplicatifBadge(
+                            key: ValueKey(
+                              'domain-applicatif-type-${service.id}',
+                            ),
+                            icon: _iconForApplicatifKind(service.kind),
+                            label: service.kind.label,
+                            foreground: service.isActive
+                                ? kindAccent
+                                : colors.onSurfaceVariant,
+                            background:
+                                (service.isActive
+                                        ? kindAccent
+                                        : colors.outline)
+                                    .withValues(alpha: 0.12),
+                            borderColor:
+                                (service.isActive
+                                        ? kindAccent
+                                        : colors.outline)
+                                    .withValues(alpha: 0.35),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              service.serviceCode,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontFamily: 'monospace',
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          _ApplicatifBadge(
+                            key: ValueKey(
+                              'domain-applicatif-status-${service.id}',
+                            ),
+                            icon: Icons.circle,
+                            iconSize: 7,
+                            label: service.isActive ? 'Actif' : 'Inactif',
+                            foreground: service.isActive
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                            background: service.isActive
+                                ? colors.primaryContainer.withValues(
+                                    alpha: 0.45,
+                                  )
+                                : colors.surfaceContainerHighest,
+                          ),
+                        ],
+                      ),
+                      if (service.description.isNotEmpty)
+                        Text(
+                          service.description,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: service.isActive ? 'Désactiver' : 'Activer',
+                      child: Switch(
+                        key: ValueKey('domain-applicatif-active-${service.id}'),
+                        value: service.isActive,
+                        onChanged: (next) => _toggleApplicatifActive(
+                          catalog,
+                          domain,
+                          service,
+                          next,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: ValueKey('domain-applicatif-edit-${service.id}'),
+                      tooltip: 'Modifier ${service.name}',
+                      iconSize: 18,
+                      onPressed: () => _editApplicatif(
+                        context,
+                        catalog,
+                        domain,
+                        existing: service,
+                      ),
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    IconButton(
+                      key: ValueKey('domain-applicatif-delete-${service.id}'),
+                      tooltip: 'Supprimer ${service.name}',
+                      iconSize: 18,
+                      onPressed: () =>
+                          _deleteApplicatif(context, catalog, domain, service),
+                      icon: const Icon(Icons.delete_outline_rounded),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _ApplicatifBadge(
+                  icon: Icons.category_outlined,
+                  label: 'Famille : ${_familyLabelForKind(service.kind)}',
+                  foreground: colors.onSurfaceVariant,
+                  background: colors.surfaceContainerHighest.withValues(
+                    alpha: 0.65,
+                  ),
+                ),
+                if (!service.kind.isOffTheShelf)
+                  _ApplicatifBadge(
+                    key: ValueKey('domain-applicatif-stack-${service.id}'),
+                    icon: explicitStack != null
+                        ? Icons.layers_rounded
+                        : (domainStack != null
+                              ? Icons.layers_outlined
+                              : Icons.layers_clear_outlined),
+                    label: explicitStack != null
+                        ? 'Stack : ${explicitStack.name}'
+                        : (domainStack != null
+                              ? 'Stack : ${domainStack.name} (domaine)'
+                              : 'Stack : non définie'),
+                    foreground: explicitStack != null
+                        ? colors.onSecondaryContainer
+                        : colors.onSurfaceVariant,
+                    background: explicitStack != null
+                        ? colors.secondaryContainer.withValues(alpha: 0.6)
+                        : colors.surfaceContainerHighest.withValues(
+                            alpha: 0.55,
+                          ),
+                  ),
+                if (service.vendor.isNotEmpty)
+                  _ApplicatifBadge(
+                    key: ValueKey('domain-applicatif-vendor-${service.id}'),
+                    icon: vendorIcon,
+                    label: vendorLabel,
+                    foreground: colors.onSurface,
+                    background: colors.surfaceContainerHighest.withValues(
+                      alpha: 0.75,
+                    ),
+                  ),
+                if (extSuggestedId != null)
+                  Tooltip(
+                    message:
+                        'Importable comme système externe (EXT-*) en Event Storming',
+                    child: Container(
+                      key: ValueKey('domain-applicatif-ext-${service.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: extPalette.background,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: extPalette.border),
+                      ),
+                      child: Text(
+                        extSuggestedId,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.w700,
+                          color: extPalette.foreground,
+                        ),
+                      ),
+                    ),
+                  ),
+                _ApplicatifBadge(
+                  key: ValueKey('domain-applicatif-config-${service.id}'),
+                  icon: Icons.tune_rounded,
+                  label: configSummary,
+                  foreground: boundEntries.isEmpty
+                      ? colors.onSurfaceVariant
+                      : colors.onSurface,
+                  background: colors.surfaceContainerHighest.withValues(
+                    alpha: boundEntries.isEmpty ? 0.45 : 0.75,
+                  ),
+                ),
+                if (uninitSecrets > 0)
+                  _ApplicatifBadge(
+                    icon: Icons.warning_amber_rounded,
+                    label: '$uninitSecrets secret(s) à initialiser',
+                    foreground: colors.error,
+                    background: colors.errorContainer.withValues(alpha: 0.5),
+                    borderColor: colors.error.withValues(alpha: 0.4),
+                  ),
+                if (impactingAdrs.isNotEmpty)
+                  ActionChip(
+                    key: ValueKey('domain-applicatif-adr-badge-${service.id}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    avatar: Icon(
+                      hasBreakingImpact
+                          ? Icons.warning_amber_rounded
+                          : Icons.gavel_rounded,
+                      size: 14,
+                      color: hasBreakingImpact ? colors.error : colors.primary,
+                    ),
+                    backgroundColor: hasBreakingImpact
+                        ? colors.errorContainer.withValues(alpha: 0.45)
+                        : colors.primaryContainer.withValues(alpha: 0.45),
+                    label: Text(
+                      '${impactingAdrs.length} ADR'
+                      '${hasBreakingImpact ? ' · Breaking' : ''}',
+                    ),
+                    labelStyle: theme.textTheme.labelSmall?.copyWith(
+                      color: hasBreakingImpact ? colors.error : colors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    tooltip:
+                        'Voir les décisions ADR impactant ${service.name}',
+                    onPressed: () => _showApplicatifAdrImpactsDialog(
+                      context,
+                      domain,
+                      service,
+                      impactingAdrs,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showApplicatifAdrImpactsDialog(
+    BuildContext context,
+    FunctionalDomain domain,
+    Microservice service,
+    List<ArchitectureDecisionRecord> adrs,
+  ) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final colors = theme.colorScheme;
+      return AlertDialog(
+        key: ValueKey('domain-applicatif-adr-dialog-${service.id}'),
+        title: Row(
+          spacing: 8,
+          children: [
+            Icon(Icons.gavel_rounded, color: colors.primary),
+            Expanded(
+              child: Text(
+                'Impacts ADR sur « ${service.name} » (${service.serviceCode})',
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 600,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: adrs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, index) {
+              final adr = adrs[index];
+              final impact = adr.systemImpacts
+                  .where((i) => i.systemId == service.id)
+                  .firstOrNull;
+              final statusColor = adrStatusColor(adr.status, colors);
+              return Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: impact?.breakingChange == true
+                        ? colors.error.withValues(alpha: 0.7)
+                        : colors.outlineVariant,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${adr.code} · ${adr.title}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Chip(
+                            backgroundColor: statusColor.withValues(
+                              alpha: 0.14,
+                            ),
+                            label: Text(
+                              adr.status.label,
+                              style: TextStyle(
+                                color: statusColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          if (impact != null) ...[
+                            Chip(
+                              label: Text(impact.impactType.label),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            Chip(
+                              label: Text(impact.severity.label),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            if (impact.breakingChange)
+                              Chip(
+                                backgroundColor: colors.errorContainer
+                                    .withValues(alpha: 0.5),
+                                label: Text(
+                                  'Breaking / Indispo',
+                                  style: TextStyle(
+                                    color: colors.error,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                          ],
+                        ],
+                      ),
+                      if (impact != null && impact.summary.isNotEmpty)
+                        Text(impact.summary)
+                      else if (adr.decision.isNotEmpty)
+                        Text(adr.decision),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          if (widget.onOpenAdrWorkspace != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                widget.onOpenAdrWorkspace!(domain.id);
+              },
+              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              label: const Text('Ouvrir dans l’atelier ADR'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
+      );
+    },
+  );
 
   Widget _buildAudit(
     BuildContext context,
@@ -776,6 +1437,202 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               '${event.recordedAt.toLocal()} · ${event.actorUsername} · ${event.details}',
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _buildAdrs(
+    BuildContext context,
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final adrCatalog = widget.controller.adrCatalog;
+    final domainAdrs = adrCatalog.forDomain(domain.id);
+    final workspaceAcceptedAdrs = adrCatalog.workspaceWide
+        .where((r) => r.status.isBinding)
+        .toList();
+
+    Future<void> openAdrDialog({
+      ArchitectureDecisionRecord? existing,
+      ArchitectureDecisionRecord? superseding,
+    }) async {
+      final result = await showAdrEditDialog(
+        context,
+        domainCatalog: catalog,
+        adrCatalog: adrCatalog,
+        existing: existing,
+        initialScope: AdrScope.domain,
+        initialDomainId: domain.id,
+        superseding: superseding,
+      );
+      if (result == null || !mounted) return;
+      try {
+        await widget.controller.upsertAdr(result);
+      } on Object catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(this.context)?.showSnackBar(
+          SnackBar(
+            content: Text(error is FormatException ? error.message : '$error'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+
+    return ListView(
+      key: const ValueKey('domain-adr-list'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Text(
+              'Décisions d’architecture propres à « ${domain.name} » (${domainAdrs.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (widget.onOpenAdrWorkspace != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('domain-open-adr-workspace-btn'),
+                    onPressed: () => widget.onOpenAdrWorkspace!(domain.id),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: const Text('Ouvrir dans l’atelier ADR'),
+                  ),
+                FilledButton.icon(
+                  key: const ValueKey('domain-add-adr-btn'),
+                  onPressed: () => openAdrDialog(),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Nouvel ADR du domaine'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (domainAdrs.isEmpty)
+          const _DomainEmptyCard(
+            message:
+                'Aucun ADR propre à ce domaine. Ajoutez une décision ou ouvrez l’atelier ADR.',
+          )
+        else
+          for (final adr in domainAdrs)
+            Card(
+              key: ValueKey('domain-adr-card-${adr.id}'),
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: colors.outlineVariant),
+              ),
+              child: ListTile(
+                leading: CircleAvatar(
+                  radius: 16,
+                  backgroundColor: adrStatusColor(
+                    adr.status,
+                    colors,
+                  ).withValues(alpha: 0.14),
+                  child: Icon(
+                    Icons.gavel_rounded,
+                    size: 16,
+                    color: adrStatusColor(adr.status, colors),
+                  ),
+                ),
+                title: Text('${adr.code} · ${adr.title}'),
+                subtitle: Text(
+                  '${adr.status.label} · ${adr.category.label}'
+                  '${adr.decision.isEmpty ? '' : '\n${adr.decision}'}',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                isThreeLine: adr.decision.isNotEmpty,
+                trailing: Wrap(
+                  spacing: 2,
+                  children: [
+                    if (adr.status == AdrStatus.proposed)
+                      IconButton(
+                        tooltip: 'Accepter ${adr.code}',
+                        onPressed: () => widget.controller.upsertAdr(
+                          adr.copyWith(
+                            status: AdrStatus.accepted,
+                            decidedAt:
+                                adr.decidedAt ?? DateTime.now().toUtc(),
+                          ),
+                        ),
+                        icon: const Icon(Icons.check_circle_outline),
+                      ),
+                    IconButton(
+                      tooltip: 'Aperçu Markdown',
+                      onPressed: () => showSpecMarkdownViewerDialog(
+                        context,
+                        markdown: AdrMarkdownExporter.formatAdrMarkdown(
+                          adr,
+                          domainCatalog: catalog,
+                          adrCatalog: adrCatalog,
+                        ),
+                        title: '${adr.code} — ${adr.title}',
+                        filenameStem: adr.code.toLowerCase(),
+                      ),
+                      icon: const Icon(Icons.visibility_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Modifier ${adr.code}',
+                      onPressed: () => openAdrDialog(existing: adr),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Supprimer ${adr.code}',
+                      onPressed: () async {
+                        if (!await _confirm(
+                          context,
+                          'Supprimer ${adr.code} — « ${adr.title} » ?',
+                        )) {
+                          return;
+                        }
+                        await widget.controller.deleteAdr(adr.id);
+                      },
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        if (workspaceAcceptedAdrs.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'ADR transverses applicables (Workspace · ${workspaceAcceptedAdrs.length})',
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final adr in workspaceAcceptedAdrs)
+            Card(
+              elevation: 0,
+              color: colors.surfaceContainerLow,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.public_rounded, size: 18),
+                title: Text('${adr.code} · ${adr.title}'),
+                subtitle: Text(
+                  adr.decision.isEmpty ? adr.context : adr.decision,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -915,6 +1772,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     description: description.text.trim(),
                     isActive: active.value,
                     techStackId: selectedStackId.value,
+                    promptsExportDirectory: existing?.promptsExportDirectory,
                     contracts: existing?.contracts,
                     useCaseOrchestration: existing?.useCaseOrchestration,
                   ),
@@ -978,7 +1836,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         .length;
     if (environments + services > 0) {
       _notice(
-        'Suppression impossible : $environments environnement(s) et $services microservice(s) sont encore rattachés.',
+        'Suppression impossible : $environments environnement(s) et $services applicatif(s) sont encore rattachés.',
       );
       return;
     }
@@ -1306,124 +2164,300 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     );
   }
 
-  Future<void> _editMicroservice(
+  Future<void> _toggleApplicatifActive(
+    DomainCatalog catalog,
+    FunctionalDomain domain,
+    Microservice service,
+    bool nextActive,
+  ) async {
+    final updated = service.copyWith(isActive: nextActive);
+    await _saveCatalog(
+      _withAudit(
+        catalog.copyWith(
+          microservices: [
+            for (final item in catalog.microservices)
+              if (item.id == service.id) updated else item,
+          ],
+        ),
+        _audit(
+          domain.id,
+          action: DomainAuditAction.update,
+          details:
+              'Applicatif « ${service.name} » (${service.kind.shortLabel}) ${nextActive ? 'activé' : 'désactivé'}.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editApplicatif(
     BuildContext context,
     DomainCatalog catalog,
     FunctionalDomain domain, {
     Microservice? existing,
+    DomainSystemKind? defaultKind,
   }) async {
     final formKey = GlobalKey<FormState>();
-    final code = TextEditingController(text: existing?.serviceCode ?? '');
     final name = TextEditingController(text: existing?.name ?? '');
+    final code = TextEditingController(text: existing?.serviceCode ?? '');
+    final vendor = TextEditingController(text: existing?.vendor ?? '');
     final description = TextEditingController(
       text: existing?.description ?? '',
     );
-    var selectedKind = existing?.kind ?? DomainSystemKind.microservice;
+    var selectedKind =
+        existing?.kind ?? defaultKind ?? DomainSystemKind.microservice;
+    var isActive = existing?.isActive ?? true;
+    var codeManuallyEdited = existing != null;
+    final availableStacks = catalog.techStacks;
+    final domainStack = catalog.techStackForDomain(domain);
+    String? selectedStackId = existing?.techStackId;
+    if (selectedStackId != null &&
+        !availableStacks.any((s) => s.id == selectedStackId)) {
+      selectedStackId = null;
+    }
+    if (selectedKind.isOffTheShelf) {
+      selectedStackId = null;
+    }
+
     final result = await showDialog<Microservice>(
       context: context,
       builder: (dialogContext) => _DialogDisposalScope(
-        disposables: [code, name, description],
+        disposables: [name, code, vendor, description],
         child: StatefulBuilder(
-          builder: (dialogContext, setLocal) => AlertDialog(
-            title: Text(
-              existing == null
-                  ? 'Nouveau système ou service'
-                  : 'Modifier le système / service',
-            ),
-            content: SizedBox(
-              width: 420,
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<DomainSystemKind>(
-                      initialValue: selectedKind,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Catégorie',
-                      ),
-                      items: [
-                        for (final kind in DomainSystemKind.values)
-                          DropdownMenuItem(
-                            value: kind,
+          builder: (dialogContext, setLocal) {
+            final theme = Theme.of(dialogContext);
+            final colors = theme.colorScheme;
+            return AlertDialog(
+              title: Text(
+                existing == null
+                    ? 'Nouvel applicatif'
+                    : 'Modifier « ${existing.name} »',
+              ),
+              content: SizedBox(
+                width: 480,
+                child: Form(
+                  key: formKey,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        DropdownButtonFormField<DomainSystemKind>(
+                          key: const ValueKey('applicatif-kind-field'),
+                          initialValue: selectedKind,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Type d’applicatif *',
+                          ),
+                          items: [
+                            for (final kind in DomainSystemKind.values)
+                              DropdownMenuItem(
+                                value: kind,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _iconForApplicatifKind(kind),
+                                      size: 17,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        kind.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setLocal(() {
+                              selectedKind = v;
+                              if (selectedKind.isOffTheShelf) {
+                                selectedStackId = null;
+                              }
+                            });
+                          },
+                        ),
+                        if (selectedKind.isOffTheShelf)
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerHighest.withValues(
+                                alpha: 0.55,
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
                             child: Text(
-                              kind.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              selectedKind.isExternal
+                                  ? 'Cette application externe sera proposée comme système externe (EXT-*) dans l’Event Storming.'
+                                  : 'Cet outil open-source pourra être importé comme système externe (EXT-*) dans l’Event Storming.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
                           ),
+                        TextFormField(
+                          key: const ValueKey('applicatif-name-field'),
+                          controller: name,
+                          decoration: InputDecoration(
+                            labelText: 'Nom affiché *',
+                            hintText: switch (selectedKind) {
+                              DomainSystemKind.externalApp => 'Stripe Paiement',
+                              DomainSystemKind.openSourceTool => 'Keycloak IAM',
+                              DomainSystemKind.webFront => 'Portail Client Web',
+                              DomainSystemKind.mobileApp =>
+                                'App Mobile Boutique',
+                              DomainSystemKind.bff => 'BFF Mobile Checkout',
+                              DomainSystemKind.microservice =>
+                                'Service Commandes',
+                              DomainSystemKind.monolith =>
+                                'Cœur ERP Commandes',
+                            },
+                          ),
+                          validator: (value) => (value?.trim().length ?? 0) < 2
+                              ? 'Nom requis (2 caractères minimum).'
+                              : null,
+                          onChanged: (val) {
+                            if (!codeManuallyEdited && val.trim().isNotEmpty) {
+                              code.text = SystemsServicesAiAgent
+                                  .normalizeKebabCode(val);
+                            }
+                          },
+                        ),
+                        TextFormField(
+                          key: const ValueKey('applicatif-code-field'),
+                          controller: code,
+                          decoration: InputDecoration(
+                            labelText: 'Code technique (kebab-case) *',
+                            hintText: selectedKind.isOpenSourceTool
+                                ? 'keycloak-iam'
+                                : 'order-api',
+                          ),
+                          validator: (value) =>
+                              _validateCode(value, 'applicatif'),
+                          onChanged: (_) => codeManuallyEdited = true,
+                        ),
+                        TextFormField(
+                          key: const ValueKey('applicatif-vendor-field'),
+                          controller: vendor,
+                          decoration: InputDecoration(
+                            labelText: selectedKind.isExternal
+                                ? 'Fournisseur / Éditeur tiers'
+                                : (selectedKind.isOpenSourceTool
+                                      ? 'Projet / Communauté / Licence'
+                                      : 'Équipe / Éditeur responsable (optionnel)'),
+                            hintText: selectedKind.isExternal
+                                ? 'Stripe, SendGrid, SAP…'
+                                : (selectedKind.isOpenSourceTool
+                                      ? 'Apache 2.0, MIT…'
+                                      : 'Squad Commandes'),
+                          ),
+                        ),
+                        if (!selectedKind.isOffTheShelf &&
+                            availableStacks.isNotEmpty)
+                          DropdownButtonFormField<String?>(
+                            key: const ValueKey('applicatif-stack-field'),
+                            initialValue: selectedStackId,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Stack technique (optionnel)',
+                            ),
+                            items: [
+                              DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text(
+                                  domainStack != null
+                                      ? 'Hériter du domaine (${domainStack.name})'
+                                      : 'Aucune stack spécifique',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              for (final stack in availableStacks)
+                                DropdownMenuItem<String?>(
+                                  value: stack.id,
+                                  child: Text(
+                                    '${stack.name} (${stack.code})',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) =>
+                                setLocal(() => selectedStackId = v),
+                          ),
+                        TextFormField(
+                          key: const ValueKey('applicatif-description-field'),
+                          controller: description,
+                          decoration: const InputDecoration(
+                            labelText: 'Description / Responsabilité',
+                          ),
+                          maxLines: 3,
+                        ),
+                        SwitchListTile(
+                          key: const ValueKey('applicatif-active-field'),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: const Text('Applicatif actif'),
+                          value: isActive,
+                          onChanged: (v) => setLocal(() => isActive = v),
+                        ),
                       ],
-                      onChanged: (v) {
-                        if (v != null) setLocal(() => selectedKind = v);
-                      },
                     ),
-                    TextFormField(
-                      controller: code,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        hintText: 'order-api',
-                      ),
-                      validator: (value) => _validateCode(value, 'microservice'),
-                    ),
-                    TextFormField(
-                      controller: name,
-                      decoration: const InputDecoration(labelText: 'Nom'),
-                      validator: (value) =>
-                          (value?.trim().length ?? 0) < 2 ? 'Nom requis.' : null,
-                    ),
-                    TextFormField(
-                      controller: description,
-                      decoration: const InputDecoration(labelText: 'Description'),
-                      maxLines: 3,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Annuler'),
-              ),
-              FilledButton(
-                key: const ValueKey('microservice-save-btn'),
-                onPressed: () {
-                  if (!formKey.currentState!.validate()) return;
-                  final duplicate = widget.controller.domainCatalog.microservices
-                      .any(
-                        (item) =>
-                            item.domainId == domain.id &&
-                            item.serviceCode == code.text.trim() &&
-                            item.id != existing?.id,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Annuler'),
+                ),
+                FilledButton(
+                  key: const ValueKey('applicatif-save-btn'),
+                  onPressed: () {
+                    if (!formKey.currentState!.validate()) return;
+                    final duplicate = widget
+                        .controller
+                        .domainCatalog
+                        .microservices
+                        .any(
+                          (item) =>
+                              item.domainId == domain.id &&
+                              item.serviceCode == code.text.trim() &&
+                              item.id != existing?.id,
+                        );
+                    if (duplicate) {
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        const SnackBar(
+                          content: Text('Ce code existe déjà dans ce domaine.'),
+                        ),
                       );
-                  if (duplicate) {
-                    ScaffoldMessenger.of(dialogContext).showSnackBar(
-                      const SnackBar(content: Text('Ce code existe déjà.')),
+                      return;
+                    }
+                    Navigator.pop(
+                      dialogContext,
+                      Microservice(
+                        id: existing?.id ?? 'service_${shortid.generate()}',
+                        domainId: domain.id,
+                        serviceCode: code.text.trim(),
+                        name: name.text.trim(),
+                        kind: selectedKind,
+                        description: description.text.trim(),
+                        isActive: isActive,
+                        techStackId: selectedKind.isOffTheShelf
+                            ? null
+                            : selectedStackId,
+                        vendor: vendor.text.trim(),
+                      ),
                     );
-                    return;
-                  }
-                  Navigator.pop(
-                    dialogContext,
-                    Microservice(
-                      id: existing?.id ?? 'service_${shortid.generate()}',
-                      domainId: domain.id,
-                      serviceCode: code.text.trim(),
-                      name: name.text.trim(),
-                      kind: selectedKind,
-                      description: description.text.trim(),
-                      isActive: existing?.isActive ?? true,
-                      techStackId: selectedKind.isOffTheShelf
-                          ? null
-                          : existing?.techStackId,
-                      vendor: existing?.vendor ?? '',
-                    ),
-                  );
-                },
-                child: const Text('Enregistrer'),
-              ),
-            ],
-          ),
+                  },
+                  child: const Text('Enregistrer'),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1443,13 +2477,15 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         _audit(
           domain.id,
           action: exists ? DomainAuditAction.update : DomainAuditAction.create,
-          details: exists ? 'Microservice modifié.' : 'Microservice créé.',
+          details: exists
+              ? 'Applicatif « ${result.name} » (${result.kind.shortLabel}) modifié.'
+              : 'Applicatif « ${result.name} » (${result.kind.shortLabel}) créé.',
         ),
       ),
     );
   }
 
-  Future<void> _deleteMicroservice(
+  Future<void> _deleteApplicatif(
     BuildContext context,
     DomainCatalog catalog,
     FunctionalDomain domain,
@@ -1460,11 +2496,16 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         .length;
     if (assigned > 0) {
       _notice(
-        'Suppression impossible : $assigned entrée(s) de configuration ciblent ce microservice.',
+        'Suppression impossible : $assigned entrée(s) de configuration ciblent cet applicatif.',
       );
       return;
     }
-    if (!await _confirm(context, 'Supprimer « ${service.name} » ?')) return;
+    if (!await _confirm(
+      context,
+      'Supprimer l’applicatif « ${service.name} » (${service.kind.label}) ?',
+    )) {
+      return;
+    }
     await _saveCatalog(
       _withAudit(
         catalog.copyWith(
@@ -1475,7 +2516,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         _audit(
           domain.id,
           action: DomainAuditAction.delete,
-          details: 'Microservice supprimé.',
+          details:
+              'Applicatif « ${service.name} » (${service.kind.shortLabel}) supprimé.',
         ),
       ),
     );
@@ -1571,8 +2613,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     ),
                     DropdownButtonFormField<String?>(
                       initialValue: serviceId,
+                      isExpanded: true,
                       decoration: const InputDecoration(
-                        labelText: 'Portée (facultatif)',
+                        labelText: 'Portée applicative (facultatif)',
                       ),
                       items: [
                         const DropdownMenuItem<String?>(
@@ -1582,7 +2625,10 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                         for (final service in services)
                           DropdownMenuItem<String?>(
                             value: service.id,
-                            child: Text(service.serviceCode),
+                            child: Text(
+                              '${service.name} (${service.serviceCode})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                       ],
                       onChanged: (next) =>
@@ -2002,6 +3048,52 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       return 'Code de $kind invalide : kebab-case (2 à 64 caractères).';
     }
     return null;
+  }
+}
+
+class _ApplicatifBadge extends StatelessWidget {
+  const _ApplicatifBadge({
+    required this.icon,
+    required this.label,
+    required this.foreground,
+    required this.background,
+    this.borderColor,
+    this.iconSize = 13,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color foreground;
+  final Color background;
+  final Color? borderColor;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(8),
+        border: borderColor != null ? Border.all(color: borderColor!) : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: iconSize, color: foreground),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: foreground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

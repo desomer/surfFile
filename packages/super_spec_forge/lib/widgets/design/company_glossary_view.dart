@@ -14,6 +14,7 @@ import '../../models/spec_stage_chat.dart';
 import '../../services/exporters/company_glossary_codec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_chat_widgets.dart';
 import '../spec_split_handle.dart';
 
 /// Éditeur complet du glossaire terminologique d'entreprise avec assistant IA,
@@ -210,8 +211,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                     ),
                   SpecSplitHandle(
                     key: const ValueKey('company-glossary-split-handle'),
-                    onDoubleTap: () =>
-                        setState(() => _chatPaneFraction = 0.36),
+                    onDoubleTap: () => setState(() => _chatPaneFraction = 0.36),
                     onHorizontalDragDown: (details) {
                       final box =
                           _splitRowKey.currentContext?.findRenderObject()
@@ -397,8 +397,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                 key: const ValueKey('company-glossary-search-input'),
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search_rounded),
-                  hintText:
-                      'Rechercher un terme, définition, synonyme, terme proscrit, référent ou nom technique…',
+                  hintText: 'Rechercher un terme, définition, synonyme, terme proscrit, référent ou nom technique…',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -656,7 +655,9 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   value: includeConventions,
-                  title: const Text('Copier aussi les conventions d’entreprise'),
+                  title: const Text(
+                    'Copier aussi les conventions d’entreprise',
+                  ),
                   onChanged: (v) =>
                       setDialogState(() => includeConventions = v ?? false),
                 ),
@@ -807,19 +808,13 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
     _termCtrl = TextEditingController(text: existing?.term ?? '');
     _domainCtrl = TextEditingController(text: existing?.domain ?? '');
     _ownerCtrl = TextEditingController(text: existing?.owner ?? '');
-    _techCtrl = TextEditingController(
-      text: existing?.technicalNameHint ?? '',
-    );
+    _techCtrl = TextEditingController(text: existing?.technicalNameHint ?? '');
     _defCtrl = TextEditingController(text: existing?.definition ?? '');
-    _synCtrl = TextEditingController(
-      text: existing?.synonyms.join(', ') ?? '',
-    );
+    _synCtrl = TextEditingController(text: existing?.synonyms.join(', ') ?? '');
     _forbiddenCtrl = TextEditingController(
       text: existing?.forbiddenTerms.join(', ') ?? '',
     );
-    _exCtrl = TextEditingController(
-      text: existing?.examples.join('\n') ?? '',
-    );
+    _exCtrl = TextEditingController(text: existing?.examples.join('\n') ?? '');
     _status = existing?.status ?? CompanyGlossaryStatus.approved;
   }
 
@@ -836,11 +831,8 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
     super.dispose();
   }
 
-  List<String> _splitCommaList(String raw) => raw
-      .split(',')
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .toList();
+  List<String> _splitCommaList(String raw) =>
+      raw.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -922,8 +914,7 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
                 key: const ValueKey('company-glossary-field-tech'),
                 controller: _techCtrl,
                 decoration: const InputDecoration(
-                  labelText:
-                      'Indice de nommage technique (ex. DeliveryNote)',
+                  labelText: 'Indice de nommage technique (ex. DeliveryNote)',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -989,20 +980,22 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
                       if (existing.createdAt != null)
                         Text(
                           'Ajouté le ${_formatGlossaryDateTime(existing.createdAt!)}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                         ),
                       if (existing.updatedAt != null)
                         Text(
                           'Modifié le ${_formatGlossaryDateTime(existing.updatedAt!)}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                         ),
                     ],
                   ),
@@ -1501,7 +1494,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
     if (!isCtrlOrMetaV) return KeyEventResult.ignored;
     final hasMedia =
         (widget.hasClipboardMedia ??
-            VibeChatAttachment.hasClipboardImageOrFiles)();
+        VibeChatAttachment.hasClipboardImageOrFiles)();
     if (!hasMedia) return KeyEventResult.ignored;
     unawaited(_attachMediaFromShortcut());
     return KeyEventResult.handled;
@@ -1655,17 +1648,30 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      widget.controller.streamingStatus
+                                      widget
+                                              .controller
+                                              .streamingStatus
                                               .isNotEmpty
                                           ? widget.controller.streamingStatus
                                           : 'Analyse en cours…',
                                       style: theme.textTheme.labelMedium,
                                     ),
                                   ),
-                                  TextButton(
+                                  TextButton.icon(
+                                    key: const ValueKey(
+                                      'company-glossary-chat-stop-streaming',
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: colors.error,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
                                     onPressed:
                                         widget.controller.stopAiGeneration,
-                                    child: const Text('Arrêter'),
+                                    icon: const Icon(
+                                      Icons.stop_circle_outlined,
+                                      size: 16,
+                                    ),
+                                    label: const Text('Arrêter'),
                                   ),
                                 ],
                               ),
@@ -1753,8 +1759,7 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                     maxLines: 4,
                     enabled: !widget.controller.isSending,
                     decoration: const InputDecoration(
-                      hintText:
-                          'Demander à extraire ou vérifier des termes…',
+                      hintText: 'Demander à extraire ou vérifier des termes…',
                       border: OutlineInputBorder(),
                       isDense: true,
                     ),
@@ -1762,11 +1767,20 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                 ),
               ),
               const SizedBox(width: 6),
-              IconButton.filled(
-                key: const ValueKey('company-glossary-chat-send'),
-                onPressed: widget.controller.isSending ? null : () => _send(),
-                icon: const Icon(Icons.send_rounded, size: 18),
-              ),
+              if (widget.controller.isSending)
+                SpecStopAiButton(
+                  buttonKey: const ValueKey('company-glossary-chat-stop'),
+                  indicatorKey: const ValueKey(
+                    'company-glossary-chat-stop-indicator',
+                  ),
+                  onStop: widget.controller.stopAiGeneration,
+                )
+              else
+                IconButton.filled(
+                  key: const ValueKey('company-glossary-chat-send'),
+                  onPressed: () => _send(),
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                ),
             ],
           ),
         ),
@@ -1905,7 +1919,8 @@ class _GlossaryImportExportDialogState
 
   String _defaultExportPath(String format) {
     final sep = Platform.pathSeparator;
-    final base = '${widget.controller.glossaryStore.rootDirectory.path}$sep'
+    final base =
+        '${widget.controller.glossaryStore.rootDirectory.path}$sep'
         'exports';
     return '$base${sep}company_glossary.$format';
   }
@@ -1954,8 +1969,7 @@ class _GlossaryImportExportDialogState
       final text = picked.first.textContent;
       if (text == null || text.trim().isEmpty) {
         setState(() {
-          _importError =
-              'Le fichier sélectionné ne contient pas de texte JSON ou CSV lisible.';
+          _importError = 'Le fichier sélectionné ne contient pas de texte JSON ou CSV lisible.';
         });
         return;
       }
@@ -2033,9 +2047,9 @@ class _GlossaryImportExportDialogState
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.outlineVariant,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .outlineVariant,
                               ),
                             ),
                             child: SingleChildScrollView(
@@ -2091,7 +2105,10 @@ class _GlossaryImportExportDialogState
                                   );
                                 }
                               },
-                              icon: const Icon(Icons.save_alt_rounded, size: 16),
+                              icon: const Icon(
+                                Icons.save_alt_rounded,
+                                size: 16,
+                              ),
                               label: const Text('Enregistrer'),
                             ),
                           ],
@@ -2175,7 +2192,9 @@ class _GlossaryImportExportDialogState
                         Align(
                           alignment: Alignment.centerRight,
                           child: FilledButton.icon(
-                            key: const ValueKey('company-glossary-apply-import'),
+                            key: const ValueKey(
+                              'company-glossary-apply-import',
+                            ),
                             onPressed: _preview == null
                                 ? null
                                 : () async {

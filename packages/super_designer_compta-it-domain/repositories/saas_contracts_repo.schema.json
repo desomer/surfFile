@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contrat SaaS (Repository)",
+  "type": "object",
+  "required": [
+    "items",
+    "selectedItem",
+    "total",
+    "loading",
+    "error"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifiant technique unique du contrat",
+            "examples": [
+              "f1e2d3c4-b5a6-7e8f-9a0b-1c2d3e4f5a6b"
+            ],
+            "x-searchable": false,
+            "x-database-index": true
+          },
+          "externalRef": {
+            "type": "string",
+            "description": "Référence externe du contrat éditeur",
+            "maxLength": 64,
+            "pattern": "^[A-Z0-9-_]+$",
+            "examples": [
+              "MSFT-ENT-2026-99",
+              "JIRA-CLOU-88"
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "contractName": {
+            "type": "string",
+            "description": "Nom ou libellé du contrat SaaS",
+            "minLength": 2,
+            "maxLength": 150,
+            "examples": [
+              "Microsoft 365 Enterprise E5",
+              "Atlassian Cloud Suite"
+            ],
+            "x-searchable": true
+          },
+          "itemCount": {
+            "type": "integer",
+            "description": "Nombre de licences ou postes souscrits",
+            "minimum": 1,
+            "maximum": 50000,
+            "examples": [
+              250,
+              1200
+            ],
+            "x-searchable": false
+          },
+          "totalAmountHt": {
+            "type": "number",
+            "description": "Montant annuel du contrat en EUR HT",
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "examples": [
+              45000.0,
+              120000.0
+            ],
+            "x-searchable": false
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Date de début calendaire du contrat",
+            "examples": [
+              "2026-01-01"
+            ],
+            "x-searchable": true
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Date d'échéance ou de renouvellement tacite",
+            "examples": [
+              "2026-12-31"
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Indique si le contrat SaaS est actuellement actif",
+            "examples": [
+              true
+            ],
+            "x-searchable": true
+          }
+        },
+        "required": [
+          "id",
+          "externalRef",
+          "contractName",
+          "itemCount",
+          "totalAmountHt",
+          "startDate",
+          "dueDate",
+          "isActive"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "selectedItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Identifiant technique unique du contrat",
+          "examples": [
+            "f1e2d3c4-b5a6-7e8f-9a0b-1c2d3e4f5a6b"
+          ],
+          "x-searchable": false,
+          "x-database-index": true
+        },
+        "externalRef": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Référence externe du contrat éditeur",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9-_]+$",
+          "examples": [
+            "MSFT-ENT-2026-99",
+            "JIRA-CLOU-88"
+          ],
+          "x-searchable": true,
+          "x-database-index": true
+        },
+        "contractName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nom ou libellé du contrat SaaS",
+          "minLength": 2,
+          "maxLength": 150,
+          "examples": [
+            "Microsoft 365 Enterprise E5",
+            "Atlassian Cloud Suite"
+          ],
+          "x-searchable": true
+        },
+        "itemCount": {
+          "type": "integer",
+          "description": "Nombre de licences ou postes souscrits",
+          "minimum": 1,
+          "maximum": 50000,
+          "examples": [
+            250,
+            1200
+          ],
+          "x-searchable": false
+        },
+        "totalAmountHt": {
+          "type": "number",
+          "description": "Montant annuel du contrat en EUR HT",
+          "minimum": 0,
+          "multipleOf": 0.01,
+          "examples": [
+            45000.0,
+            120000.0
+          ],
+          "x-searchable": false
+        },
+        "startDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date de début calendaire du contrat",
+          "examples": [
+            "2026-01-01"
+          ],
+          "x-searchable": true
+        },
+        "dueDate": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date",
+          "description": "Date d'échéance ou de renouvellement tacite",
+          "examples": [
+            "2026-12-31"
+          ],
+          "x-searchable": true,
+          "x-database-index": true
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indique si le contrat SaaS est actuellement actif",
+          "examples": [
+            true
+          ],
+          "x-searchable": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "loading": {
+      "type": "boolean",
+      "default": false
+    },
+    "error": {
+      "type": "string",
+      "default": ""
+    },
+    "pageState": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

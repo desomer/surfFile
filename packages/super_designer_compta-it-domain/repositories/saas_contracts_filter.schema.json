@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contrat SaaS (Filtre)",
+  "type": "object",
+  "properties": {
+    "q": {
+      "type": "string",
+      "default": "",
+      "description": "Recherche plein texte"
+    }
+  },
+  "additionalProperties": true
+}

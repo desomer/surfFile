@@ -6,9 +6,11 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/build_design_item.dart';
 import '../../models/build_tech_stack_profile.dart';
@@ -16,6 +18,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/build_hexa_prompt_generator.dart';
+import '../../services/exporters/build_prompts_folder_exporter.dart';
 import '../design/contract_entry_view.dart'
     show ContractPhaseStatusStrip, contractTypeColor;
 import '../design/iteration_snapshot_dialogs.dart' show EvolutionDriftBadge;
@@ -28,7 +31,7 @@ import 'build_tech_stacks_dialog.dart';
 /// - pour chaque **Use Case** ou **Saga** sélectionné : 2 prompts (`UseCase / Saga Impl/TU`),
 /// - en bas de la liste (sans rattachement) : les groupes autonomes **Outbound**, **Inbound**, **Boilerplate**, **Dev Tools**, **Check Integration** et **Playground** (`Impl/TU`).
 class BuildPromptsSelectionView extends StatefulWidget {
-  /// Crée la vue de sélection et copie des prompts IA.
+  /// Crée la vue de sélection et d'export des prompts IA.
   const BuildPromptsSelectionView({
     required this.domain,
     required this.groups,
@@ -39,6 +42,11 @@ class BuildPromptsSelectionView extends StatefulWidget {
     this.onBackToItems,
     this.onStageTap,
     this.onCopiedPrompt,
+    this.exportDirectory,
+    this.onExportDirectoryChanged,
+    this.pickDirectory,
+    this.onExportedPrompts,
+    this.nowProvider,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     this.promptMode = BuildPromptGenerationMode.autoByBaseline,
@@ -74,6 +82,21 @@ class BuildPromptsSelectionView extends StatefulWidget {
 
   /// Callback optionnelle notifiée avec le texte Markdown copié (utile en test).
   final ValueChanged<String>? onCopiedPrompt;
+
+  /// Chemin du dossier d'export persistant associé au domaine (repli sur [FunctionalDomain.promptsExportDirectory]).
+  final String? exportDirectory;
+
+  /// Callback déclenchée pour persister le dossier d'export choisi sur le domaine.
+  final Future<void> Function(String directoryPath)? onExportDirectoryChanged;
+
+  /// Sélecteur de dossier injectable (natif Windows par défaut si `null`).
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Callback optionnelle notifiée avec le résultat d'un export vers dossier.
+  final ValueChanged<BuildPromptsFolderExportResult>? onExportedPrompts;
+
+  /// Fournisseur d'horodatage injectable pour les tests déterministes (`DateTime.now` par défaut).
+  final DateTime Function()? nowProvider;
 
   /// Substitut optionnel de la WebView pour le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -115,6 +138,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
   final Set<String> _expandedPromptIds = <String>{};
   BuildHexaPromptRole? _roleFilter;
   BuildTechStackSection? _sectionFilter;
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -231,6 +255,75 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
           duration: const Duration(seconds: 2),
         ),
       );
+  }
+
+  String? get _effectiveExportDirectory {
+    final explicit = widget.exportDirectory?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final fromDomain = widget.domain.promptsExportDirectory?.trim();
+    if (fromDomain != null && fromDomain.isNotEmpty) return fromDomain;
+    return null;
+  }
+
+  Future<void> _exportSelectedPrompts(
+    BuildContext context,
+    List<BuildHexaPromptSpec> selectedPrompts,
+  ) async {
+    if (selectedPrompts.isEmpty || _exporting) return;
+    final previewTimestamp = (widget.nowProvider ?? DateTime.now)();
+    final chosenPath = await showDialog<String>(
+      context: context,
+      builder: (_) => _ExportPromptsFolderDialog(
+        domain: widget.domain,
+        prompts: selectedPrompts,
+        initialDirectory: _effectiveExportDirectory,
+        previewTimestamp: previewTimestamp,
+        pickDirectory: widget.pickDirectory,
+      ),
+    );
+    final normalizedPath = chosenPath?.trim();
+    if (normalizedPath == null || normalizedPath.isEmpty || !mounted) return;
+
+    setState(() => _exporting = true);
+    try {
+      await widget.onExportDirectoryChanged?.call(normalizedPath);
+      final exportTimestamp = (widget.nowProvider ?? DateTime.now)();
+      final result = await BuildPromptsFolderExporter.exportToDirectory(
+        domain: widget.domain,
+        prompts: selectedPrompts,
+        outputDirectory: Directory(normalizedPath),
+        timestamp: exportTimestamp,
+      );
+      widget.onExportedPrompts?.call(result);
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '${result.exportedFiles.length} prompt(s) exporté(s) dans ${result.outputDirectory.path}',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+    } on Object catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Erreur lors de l’export : ${error is FormatException ? error.message : '$error'}',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _exporting = false);
+      }
+    }
   }
 
   void _previewMarkdown(
@@ -534,27 +627,217 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
             icon: const Icon(Icons.preview_outlined, size: 16),
             label: const Text('Aperçu'),
           ),
-          FilledButton.icon(
-            key: const ValueKey('build-copy-selected-prompts-btn'),
-            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: selectedPrompts.isEmpty
-                ? null
-                : () => unawaited(
-                    _copyMarkdown(
-                      context,
-                      markdown: BuildHexaPromptGenerator.combinePromptsMarkdown(
-                        domain: widget.domain,
-                        prompts: selectedPrompts,
-                      ),
-                      feedbackMessage:
-                          '${selectedPrompts.length} prompt(s) copié(s)',
+          Tooltip(
+            message: _effectiveExportDirectory != null
+                ? 'Dossier du domaine : $_effectiveExportDirectory'
+                : 'Choisir un dossier de destination pour exporter les prompts (.md)',
+            child: FilledButton.icon(
+              key: const ValueKey('build-export-selected-prompts-btn'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: selectedPrompts.isEmpty || _exporting
+                  ? null
+                  : () => unawaited(
+                      _exportSelectedPrompts(context, selectedPrompts),
                     ),
-                  ),
-            icon: const Icon(Icons.copy_all_rounded, size: 17),
-            label: Text('Copier les prompts (${selectedPrompts.length})'),
+              icon: _exporting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.drive_file_move_outlined, size: 17),
+              label: Text('Exporter vers dossier (${selectedPrompts.length})'),
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ExportPromptsFolderDialog extends StatefulWidget {
+  const _ExportPromptsFolderDialog({
+    required this.domain,
+    required this.prompts,
+    required this.previewTimestamp,
+    this.initialDirectory,
+    this.pickDirectory,
+  });
+
+  final FunctionalDomain domain;
+  final List<BuildHexaPromptSpec> prompts;
+  final DateTime previewTimestamp;
+  final String? initialDirectory;
+  final DirectoryPickerCallback? pickDirectory;
+
+  @override
+  State<_ExportPromptsFolderDialog> createState() =>
+      _ExportPromptsFolderDialogState();
+}
+
+class _ExportPromptsFolderDialogState
+    extends State<_ExportPromptsFolderDialog> {
+  late final TextEditingController _pathController;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _pathController = TextEditingController(
+      text: widget.initialDirectory ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _pathController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _browse() async {
+    final picker =
+        widget.pickDirectory ?? ApplicationSelectorDialog.pickDirectoryNative;
+    final current = _pathController.text.trim();
+    final picked = await picker(current.isEmpty ? null : current);
+    if (!mounted || picked == null || picked.trim().isEmpty) return;
+    setState(() {
+      _pathController.text = picked.trim();
+      _error = null;
+    });
+  }
+
+  void _submit() {
+    final value = _pathController.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = 'Veuillez choisir ou saisir un dossier cible.');
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final planned = BuildPromptsFolderExporter.planFileNames(
+      domain: widget.domain,
+      prompts: widget.prompts,
+      timestamp: widget.previewTimestamp,
+    );
+    const maxPreviewItems = 6;
+    final visiblePlanned = planned.take(maxPreviewItems).toList(growable: false);
+    final remainingCount = planned.length - visiblePlanned.length;
+
+    return AlertDialog(
+      key: const ValueKey('build-export-prompts-dialog'),
+      title: Row(
+        children: [
+          Icon(Icons.drive_file_move_outlined, color: colors.primary),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Exporter vers dossier')),
+        ],
+      ),
+      content: SizedBox(
+        width: 580,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Le dossier sélectionné sera mémorisé pour le domaine « ${widget.domain.name} » (${widget.domain.domainCode}).',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('build-export-prompts-dir-field'),
+                    controller: _pathController,
+                    onChanged: (_) {
+                      if (_error != null) setState(() => _error = null);
+                    },
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      labelText: 'Dossier de destination',
+                      hintText: 'Choisissez ou saisissez un chemin de dossier…',
+                      border: const OutlineInputBorder(),
+                      errorText: _error,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('build-export-prompts-browse-btn'),
+                    onPressed: () => unawaited(_browse()),
+                    icon: const Icon(Icons.folder_open_rounded, size: 16),
+                    label: const Text('Parcourir…'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '${planned.length} fichier(s) horodaté(s) à générer (<date>-<heure>-<type>-<nom>.md) :',
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  for (final entry in visiblePlanned)
+                    Text(
+                      entry.fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  if (remainingCount > 0)
+                    Text(
+                      '… et $remainingCount autre(s) fichier(s)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('build-export-prompts-cancel-btn'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('build-export-prompts-confirm-btn'),
+          onPressed: _submit,
+          icon: const Icon(Icons.drive_file_move_outlined, size: 17),
+          label: Text('Exporter (${widget.prompts.length})'),
+        ),
+      ],
     );
   }
 }

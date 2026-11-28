@@ -20,7 +20,10 @@ import 'exporters/event_storming_dsl_codec.dart';
 abstract final class EventStormingOperations {
   /// Génère le prochain identifiant d'événement `EVT-xx` non utilisé dans [doc].
   static String nextEventId(EventStormDocument doc) {
-    final pattern = RegExp(r'^EVT-(\d+)[A-Z]?$', caseSensitive: false);
+    final pattern = RegExp(
+      r'^EVT-(?:[A-Z][A-Z0-9_]*-)*(\d+)[A-Z]?$',
+      caseSensitive: false,
+    );
     var maxIndex = 0;
     for (final evt in doc.allDomainEvents) {
       final match = pattern.firstMatch(evt.id.trim());
@@ -34,7 +37,10 @@ abstract final class EventStormingOperations {
 
   /// Génère le prochain identifiant de hotspot `HS-xx` non utilisé dans [doc].
   static String nextHotspotId(EventStormDocument doc) {
-    final pattern = RegExp(r'^HS-(\d+)$', caseSensitive: false);
+    final pattern = RegExp(
+      r'^HS-(?:[A-Z][A-Z0-9_]*-)*(\d+)$',
+      caseSensitive: false,
+    );
     var maxIndex = 0;
     for (final entry in doc.allHotspots) {
       final match = pattern.firstMatch(entry.hotspot.id.trim());

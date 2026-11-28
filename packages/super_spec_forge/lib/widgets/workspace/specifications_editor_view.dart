@@ -7,6 +7,7 @@ import 'package:shortid/shortid.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
+import 'specifications_use_cases_tab.dart';
 
 /// Vue structurée à onglets pour éditer modules, exigences MoSCoW, cas d'usage et ENF.
 class SpecificationsEditorView extends StatelessWidget {
@@ -67,7 +68,10 @@ class SpecificationsEditorView extends StatelessWidget {
                       _addRequirementDialog(context, project, existing: req),
                 ),
                 _ModulesTab(project: project, controller: controller),
-                _UseCasesTab(project: project, controller: controller),
+                SpecificationsUseCasesTab(
+                  project: project,
+                  controller: controller,
+                ),
                 _NfrTab(project: project, controller: controller),
               ],
             ),
@@ -383,81 +387,6 @@ class _ModulesTab extends StatelessWidget {
                   ),
                 );
               },
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _UseCasesTab extends StatelessWidget {
-  const _UseCasesTab({required this.project, required this.controller});
-
-  final SpecForgeProject project;
-  final SpecForgeController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final cases = project.cahierDesCharges.useCases;
-    if (cases.isEmpty) {
-      return const Center(child: Text('Aucun cas d’usage formalisé.'));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: cases.length,
-      itemBuilder: (context, index) {
-        final uc = cases[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        uc.title,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                      onPressed: () {
-                        final next = cases.where((x) => x.id != uc.id).toList();
-                        controller.updateProject(
-                          project.copyWith(
-                            cahierDesCharges: project.cahierDesCharges.copyWith(
-                              useCases: next,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                if (uc.preconditions.isNotEmpty)
-                  Text('Préconditions : ${uc.preconditions.join(' ; ')}'),
-                if (uc.mainFlow.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  for (final step in uc.mainFlow) Text('• $step'),
-                ],
-                if (uc.postconditions.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('Postconditions : ${uc.postconditions.join(' ; ')}'),
-                ],
-              ],
             ),
           ),
         );

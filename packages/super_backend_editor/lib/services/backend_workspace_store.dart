@@ -180,7 +180,7 @@ class BackendWorkspaceStore {
   /// Dossier racine de l'espace de travail.
   final Directory rootDirectory;
 
-  Future<void> _opQueue = Future<void>.value();
+  Future<void> _opQueue = Zone.root.run(Future<void>.value);
   int _tmpCounter = 0;
 
   /// Fichier `.gitignore` racine protégeant `.local/` et `*.tmp.*`.
@@ -257,13 +257,24 @@ class BackendWorkspaceStore {
   }
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
-    final previous = _opQueue;
-    final completer = Completer<void>();
-    final next = previous.catchError((_) {}).then((_) => action());
-    _opQueue = completer.future;
-    return next.whenComplete(() {
-      if (!completer.isCompleted) completer.complete();
+    final callerZone = Zone.current;
+    final resultCompleter = callerZone.run(Completer<T>.new);
+    Zone.root.run(() {
+      final previous = _opQueue;
+      final completer = Completer<void>();
+      _opQueue = completer.future;
+      previous.catchError((Object _) {}).then((_) => action()).then(
+        (T value) {
+          if (!completer.isCompleted) completer.complete();
+          callerZone.run(() => resultCompleter.complete(value));
+        },
+        onError: (Object error, StackTrace stack) {
+          if (!completer.isCompleted) completer.complete();
+          callerZone.run(() => resultCompleter.completeError(error, stack));
+        },
+      );
     });
+    return resultCompleter.future;
   }
 
   static String _validateDomainCode(String raw) {

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contact (Filtre)",
+  "type": "object",
+  "properties": {
+    "q": {
+      "type": "string",
+      "default": "",
+      "description": "Recherche plein texte"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "",
+        "active",
+        "erased"
+      ],
+      "default": ""
+    }
+  },
+  "additionalProperties": true
+}

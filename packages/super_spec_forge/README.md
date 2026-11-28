@@ -2,7 +2,7 @@
 
 Application Flutter Desktop et bibliothèque Dart de conception de cahier des charges, d'objets métiers et de règles de gestion à partir d'une idée, guidée par un wizard multi-étapes d'agents IA spécialisés.
 
-La barre d’application indique la page visible (`Spec › Projets`), l’étape et le projet dans le wizard (`Lexique métier — Atlas`), ou la sélection dans Design (`Modèles & Contrats › Client`). Le workspace actif reste affiché à droite.
+La barre d’application indique la page visible (`Spec › Nouveau projet`), l’étape et le projet dans le wizard (`Lexique métier — Atlas`), ou la sélection dans Design (`Modèles & Contrats › Client`). Le workspace actif reste affiché à droite.
 
 ## Étapes du wizard IA de spécification métier
 
@@ -50,6 +50,10 @@ Les données sont stockées dans un **dossier Workspace sélectionnable** (par d
 │   └── rules/<slug>.json               # 1 fichier par règle technique
 ├── domains/
 │   └── catalog.json                    # Domaines, environnements, services, configurations & audit
+├── adrs/
+│   ├── catalog.json                    # Métadonnées du registre ADR
+│   ├── chat.json                       # Historique du chat IA Architecte ADR
+│   └── records/<slug>.json             # 1 fichier par ADR (MADR) + _order.json
 └── projects/<project-slug>/
     ├── project.json                    # Métadonnées du projet
     ├── spec/
@@ -79,8 +83,9 @@ Les données sont stockées dans un **dossier Workspace sélectionnable** (par d
 ## Gestion des domaines
 
 L'onglet **Design → Gestion des domaines** permet de gérer les domaines
-fonctionnels, leurs environnements logiques, les microservices, les variables
-de configuration et les secrets. Les codes sont validés en `kebab-case`, les
+fonctionnels, leurs environnements logiques, les applicatifs (microservices,
+fronts Web/Mobile, BFF, monolithes, applications externes et outils open-source),
+les variables de configuration et les secrets. Les codes sont validés en `kebab-case`, les
 clés de configuration en `UPPER_SNAKE_CASE`. Le clonage copie les variables
 en clair et crée les secrets en attente de réinitialisation. L'export `.env`
 omet les valeurs secrètes et les remplace par des placeholders.
@@ -173,6 +178,36 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 événements et scénarios `Given / When / Then`) et **Sagas & Compensations**
 (diagrammes Mermaid, matrice de rollback à 8 colonnes et aperçu Markdown/Mermaid).
 
+## Décisions d’architecture (ADR)
+
+Accessible depuis **Design → Pour l’urbaniste & architecte → Décisions d’architecture (ADR)**
+ainsi que depuis le **4e onglet `ADR`** de **Gestion des domaines**, la rubrique ADR
+permet de formaliser le *« pourquoi »* des choix structurants au format MADR
+(`ADR-0001`, …) :
+- **Portée hybride** : décisions transverses à l’échelle du workspace (`AdrScope.workspace`)
+  ou rattachées à un domaine fonctionnel (`AdrScope.domain`), stockées fichier par fichier
+  dans `<workspace>/adrs/records/` pour des diffs Git propres.
+- **Cycle de vie & remplacement** : statuts `Proposé`, `Accepté`, `Rejeté`, `Déprécié`,
+  `Remplacé`, avec traçabilité bidirectionnelle `supersedesIds` / `supersededById` et clause de
+  révision (`reviewDate` / `reviewTrigger`).
+- **Impacts sur les systèmes & services existants (`AdrSystemImpact`)** : qualification
+  intra- ou inter-domaines (type d’impact, criticité, rupture/indisponibilité, actions requises),
+  tableau MADR dédié et affichage croisé (badge + détail) directement sur les cartes de
+  **Design → Systèmes & Services**.
+- **MADR enrichi & exécutable** : critères de décision (`decisionDrivers`), schéma Mermaid,
+  règles impératives Build (`enforcementRules`), critères de vérification (`verificationCriteria`),
+  plan d’action interactif (`implementationSteps`), impact FinOps (`costImpact`), axes qualité
+  (`qualityImpacts`) et liaisons Design complètes (contrats, Value Objects, Use Cases, Sagas).
+- **Architecte IA ADR** (`AdrArchitectAiAgent`) : chat dédié à gauche pour comparer les
+  options (pour/contre), analyser les impacts sur l’existant, expliciter les compromis et
+  détecter les contradictions avec les ADR déjà acceptés.
+- **Garde-fou actif dans Design & Build** : tout ADR au statut **Accepté** applicable est
+  injecté automatiquement dans les prompts des agents IA **Design** (*Systèmes & Services*,
+  *Modèles & Contrats*, *Couche Domain*, *Cas d’usage & orchestration*) et dans les prompts
+  **Build** générés par `BuildHexaPromptGenerator`.
+- **Export Markdown Git** : génération de `docs/adr/ADR-xxxx-<slug>.md` et `docs/adr/README.md`
+  ainsi qu’aperçu Markdown en direct.
+
 ## Suivi Build par domaine
 
 L'onglet **Build** du `NavigationRail` s'ouvre sur une page d'actions dédiée
@@ -232,8 +267,13 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
 2. **Gouvernance `additive_warn_on_validated` & Impacts croisés (`RG`, `UX`, `QA`)** (`CrossFeatureObjectAnalyzer`) :
    - Les enrichissements additifs (nouveaux attributs optionnels, nouvelles valeurs d'énumération, nouveaux états/transitions) sont libres entre features.
    - Toute divergence cassante vis-à-vis d'une feature **Validée** ou impactant les règles `RG-xxx`, écrans **UX** ou fixtures/tests **QA** d'une feature sœur remonte des badges d'alerte cliquables dans `BusinessObjectsEditorView`, la carte *Objets métiers & Partage inter-features* de `ProjectInitiativesView` et les diagnostics `COH-FEAT-001` / `COH-FEAT-002` de `SpecCoherenceAnalyzer`.
-3. **Contexte IA inter-features** (`SpecPromptBuilder`, `list_sibling_features_business_objects`) :
-   - Lorsqu'un projet comporte plusieurs features, le référentiel des objets métiers des features sœurs est injecté en lecture seule dans les prompts IA et inspectable via l'outil `list_sibling_features_business_objects` afin de réutiliser les identifiants canoniques sans doublons divergents.
+3. **Découverte IA multi-sources (Features sœurs + Domaines Design) & Auto-Baseline** (`SpecPromptBuilder`, `list_sibling_features_business_objects`, `list_design_domain_models`, `SpecPatchApplier`) :
+   - À l'étape **Objets métiers** (dès l'amorce et à chaque tour), l'IA reçoit le catalogue des objets des features sœurs **et** des modèles/composants (`model`, `part`, `component`) ainsi que des `ValueObjectSpec` déjà conçus dans tous les domaines actifs de l'espace **Design** (`buildDesignDomainsObjectsDirective`), inspectables en détail via `list_sibling_features_business_objects` et `list_design_domain_models`.
+   - Lorsqu'un `specPatch` IA réutilise un objet existant depuis une autre feature ou un domaine Design, `SpecPatchApplier` initialise automatiquement sa `FeatureObjectSyncBaseline` et produit dans le Chat IA un résumé détaillé par objet (`réutilisé …`, `Δ +a/~m/-r`, `+ nouveau`, `- supprimé`).
+4. **Indicateurs visuels (`+ / ~ / -`) & Vue Diff 1-clic dans l'étape Objets métiers** (`BusinessObjectDiffAnalyzer`, `BusinessObjectDiffDialog`) :
+   - **En-tête d'objet** : affichage simultané des badges Feature sœur (`Partagé · FEAT-xx · =` ou `Δ +N · ~M`) et Domaine Design (`Design · <Domaine> · =` ou `Δ …`), plus bouton icône 1-clic d'ouverture du diff.
+   - **Arbre (`SuperTreeView`) & Inspecteurs** : pastilles `+` (`+ Nouveau`), `~` (`~ Modifié`) et `~•` (`Sous-champs modifiés`) sur chaque attribut, encart comparatif `Avant → Après` dans `AttributeInspectorPane` et liste des attributs `- Non repris` dans `BusinessObjectInspectorPane`.
+   - **Modale `BusinessObjectDiffDialog`** : comparateur complet attribut par attribut avec bascule multi-sources (`Baseline Sync`, `Feature sœur`, `Domaine Design`), filtre *Différences uniquement* et raccourci direct vers la synchronisation 3-voies.
 
 ## Gestion des évolutions inter-itérations (Spec → Design → Build)
 

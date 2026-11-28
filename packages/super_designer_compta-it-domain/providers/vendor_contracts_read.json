@@ -1,0 +1,17 @@
+{
+  "id": "vendor_contracts_read",
+  "label": "Contrat fournisseur & SaaS (Read)",
+  "type": "http",
+  "target": {
+    "repositoryId": "vendor_contracts_repo",
+    "path": "selectedItem"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/vendor-contracts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

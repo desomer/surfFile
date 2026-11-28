@@ -1,0 +1,686 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Enveloppe budgétaire (Repository)",
+  "type": "object",
+  "required": [
+    "items",
+    "selectedItem",
+    "total",
+    "loading",
+    "error"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifiant unique de l'enveloppe budgétaire",
+            "examples": [
+              "7d2b4b44-9334-4b5f-8c01-7fa3d18c94e0"
+            ],
+            "x-searchable": false,
+            "x-database-index": true
+          },
+          "budgetCampaignId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Identifiant de la campagne budgétaire parente — Référence externe vers Campagne budgétaire",
+            "examples": [
+              "550e8400-e29b-41d4-a716-446655440000"
+            ],
+            "x-searchable": false,
+            "x-database-index": true
+          },
+          "envelopeCode": {
+            "type": "string",
+            "description": "Code métier unique de l'enveloppe",
+            "minLength": 10,
+            "maxLength": 32,
+            "pattern": "^ENV-[0-9]{4}-[A-Z0-9]+-[A-Z]+$",
+            "examples": [
+              "ENV-2026-INFRA-CAPEX",
+              "ENV-2026-APP-OPEX"
+            ],
+            "x-mask": "ENV-####-****-****",
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "departmentCode": {
+            "type": "string",
+            "description": "Code de la direction ou du pôle bénéficiaire",
+            "minLength": 2,
+            "maxLength": 32,
+            "pattern": "^[A-Z0-9_-]+$",
+            "examples": [
+              "INFRA",
+              "DIGITAL",
+              "SECURITY",
+              "DATA"
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "departmentLabel": {
+            "type": "string",
+            "description": "Libellé de la direction bénéficiaire",
+            "minLength": 2,
+            "maxLength": 255,
+            "examples": [
+              "Direction des Infrastructures Cloud & Réseaux"
+            ],
+            "x-searchable": true
+          },
+          "expenseType": {
+            "type": "string",
+            "enum": [
+              "capex",
+              "opex"
+            ],
+            "description": "Typologie comptable de la dépense (Investissement ou Fonctionnement)",
+            "examples": [
+              "capex"
+            ],
+            "x-searchable": true,
+            "x-database-index": true,
+            "x-enumNames": [
+              "CAPEX",
+              "OPEX"
+            ],
+            "x-enumDescriptions": [
+              "Dépenses d'investissement capitalisables (durée d'utilité > 12 mois)",
+              "Dépenses courantes de fonctionnement et abonnements"
+            ]
+          },
+          "allocatedAmountHt": {
+            "type": "number",
+            "description": "Montant prévisionnel alloué en EUR HT",
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "examples": [
+              350000.0
+            ]
+          },
+          "committedAmountHt": {
+            "type": "number",
+            "description": "Cumul des montants engagés et réservés en EUR HT (peut dépasser allocatedAmountHt en cas de dérogation validée)",
+            "multipleOf": 0.01,
+            "examples": [
+              125000.0,
+              355000.0
+            ]
+          },
+          "actualAmountHt": {
+            "type": "number",
+            "description": "Cumul des factures réalisées et réconciliées en EUR HT",
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "examples": [
+              84000.0
+            ]
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Indique si l'enveloppe est ouverte aux engagements",
+            "examples": [
+              true
+            ]
+          },
+          "engagementRequests": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Demandes d'engagement imputées sur cette enveloppe",
+              "required": [
+                "id",
+                "engagementNumber",
+                "title",
+                "budgetEnvelopeId",
+                "vendorName",
+                "totalAmountHt",
+                "hasOverrunDerogation",
+                "hasDelegatedApproval",
+                "status"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Identifiant technique de la demande d'engagement",
+                  "examples": [
+                    "3c8619bc-1358-471f-a2e6-a21239c4a8cf"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "engagementNumber": {
+                  "type": "string",
+                  "description": "Numéro d'engagement séquentiel lisible",
+                  "minLength": 14,
+                  "maxLength": 14,
+                  "pattern": "^ENG-[0-9]{4}-[0-9]{5}$",
+                  "examples": [
+                    "ENG-2026-00124",
+                    "ENG-2026-00452"
+                  ],
+                  "x-mask": "ENG-####-#####",
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Intitulé synthétique de la demande de dépense",
+                  "minLength": 5,
+                  "maxLength": 255,
+                  "examples": [
+                    "Renouvellement des licences Datadog APM 2026"
+                  ],
+                  "x-searchable": true
+                },
+                "budgetEnvelopeId": {
+                  "type": "string",
+                  "description": "Enveloppe budgétaire imputée",
+                  "x-reference": "BudgetEnvelope",
+                  "examples": [
+                    "7d2b4b44-9334-4b5f-8c01-7fa3d18c94e0"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "vendorContractId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Contrat fournisseur cadre ou SaaS associé le cas échéant — Référence externe vers Contrat fournisseur & SaaS",
+                  "examples": [
+                    "945fa67b-b5cb-4a7b-bf50-cd13e75e9f82"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "vendorName": {
+                  "type": "string",
+                  "description": "Raison sociale du fournisseur ou prestataire",
+                  "minLength": 2,
+                  "maxLength": 255,
+                  "examples": [
+                    "Datadog France SAS",
+                    "Capgemini Technology Services"
+                  ],
+                  "x-searchable": true
+                },
+                "vendorQuoteRef": {
+                  "type": "string",
+                  "description": "Référence externe du devis ou de la proposition commerciale",
+                  "minLength": 2,
+                  "maxLength": 64,
+                  "examples": [
+                    "DEV-2026-DD-8841"
+                  ],
+                  "x-searchable": true
+                },
+                "totalAmountHt": {
+                  "type": "number",
+                  "description": "Montant total engagé en EUR HT",
+                  "minimum": 0.01,
+                  "multipleOf": 0.01,
+                  "examples": [
+                    32450.0
+                  ]
+                },
+                "hasOverrunDerogation": {
+                  "type": "boolean",
+                  "description": "Indique si la demande excède le solde disponible et requiert dérogation",
+                  "examples": [
+                    false
+                  ]
+                },
+                "derogationJustification": {
+                  "type": "string",
+                  "description": "Explication circonstanciée de la dérogation budgétaire",
+                  "maxLength": 2000,
+                  "examples": [
+                    "Hausse non prévue de la volumétrie télémétrie suite à l'ouverture du nouveau portail client."
+                  ]
+                },
+                "hasDelegatedApproval": {
+                  "type": "boolean",
+                  "description": "Indique si l'approbation N2 a été effectuée par un suppléant en raison de l'absence du titulaire",
+                  "examples": [
+                    false,
+                    true
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "pending_n1_approval",
+                    "pending_n2_approval",
+                    "approved",
+                    "rejected",
+                    "reconciled"
+                  ],
+                  "description": "État courant dans le cycle d'approbation et de réalisation",
+                  "examples": [
+                    "approved"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "Brouillon",
+                    "En attente approbation N1",
+                    "En attente approbation N2",
+                    "Approuvée",
+                    "Rejetée",
+                    "Rapprochée"
+                  ],
+                  "x-enumDescriptions": [
+                    "Demande en cours de saisie par le demandeur",
+                    "Demande soumise au manager de pôle (Niveau 1)",
+                    "Demande escaladée à la DSI/DAF (>= 25 000 € ou dérogation)",
+                    "Engagement confirmé et bon de commande émis",
+                    "Engagement refusé par l'un des valideurs",
+                    "Totalement rapprochée avec les factures réelles de l'ERP"
+                  ]
+                },
+                "submittedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC de la soumission formelle",
+                  "examples": [
+                    "2026-03-02T10:15:30Z"
+                  ]
+                },
+                "approvedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC de la validation finale",
+                  "examples": [
+                    "2026-03-03T16:45:00Z"
+                  ]
+                }
+              },
+              "x-reference": "EngagementRequest"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "budgetCampaignId",
+          "envelopeCode",
+          "departmentCode",
+          "departmentLabel",
+          "expenseType",
+          "allocatedAmountHt",
+          "committedAmountHt",
+          "actualAmountHt",
+          "isActive"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "selectedItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Identifiant unique de l'enveloppe budgétaire",
+          "examples": [
+            "7d2b4b44-9334-4b5f-8c01-7fa3d18c94e0"
+          ],
+          "x-searchable": false,
+          "x-database-index": true
+        },
+        "budgetCampaignId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "Identifiant de la campagne budgétaire parente — Référence externe vers Campagne budgétaire",
+          "examples": [
+            "550e8400-e29b-41d4-a716-446655440000"
+          ],
+          "x-searchable": false,
+          "x-database-index": true
+        },
+        "envelopeCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Code métier unique de l'enveloppe",
+          "minLength": 10,
+          "maxLength": 32,
+          "pattern": "^ENV-[0-9]{4}-[A-Z0-9]+-[A-Z]+$",
+          "examples": [
+            "ENV-2026-INFRA-CAPEX",
+            "ENV-2026-APP-OPEX"
+          ],
+          "x-mask": "ENV-####-****-****",
+          "x-searchable": true,
+          "x-database-index": true
+        },
+        "departmentCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Code de la direction ou du pôle bénéficiaire",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9_-]+$",
+          "examples": [
+            "INFRA",
+            "DIGITAL",
+            "SECURITY",
+            "DATA"
+          ],
+          "x-searchable": true,
+          "x-database-index": true
+        },
+        "departmentLabel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Libellé de la direction bénéficiaire",
+          "minLength": 2,
+          "maxLength": 255,
+          "examples": [
+            "Direction des Infrastructures Cloud & Réseaux"
+          ],
+          "x-searchable": true
+        },
+        "expenseType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "capex",
+            "opex",
+            null
+          ],
+          "description": "Typologie comptable de la dépense (Investissement ou Fonctionnement)",
+          "examples": [
+            "capex"
+          ],
+          "x-searchable": true,
+          "x-database-index": true,
+          "x-enumNames": [
+            "CAPEX",
+            "OPEX"
+          ],
+          "x-enumDescriptions": [
+            "Dépenses d'investissement capitalisables (durée d'utilité > 12 mois)",
+            "Dépenses courantes de fonctionnement et abonnements"
+          ]
+        },
+        "allocatedAmountHt": {
+          "type": "number",
+          "description": "Montant prévisionnel alloué en EUR HT",
+          "minimum": 0,
+          "multipleOf": 0.01,
+          "examples": [
+            350000.0
+          ]
+        },
+        "committedAmountHt": {
+          "type": "number",
+          "description": "Cumul des montants engagés et réservés en EUR HT (peut dépasser allocatedAmountHt en cas de dérogation validée)",
+          "multipleOf": 0.01,
+          "examples": [
+            125000.0,
+            355000.0
+          ]
+        },
+        "actualAmountHt": {
+          "type": "number",
+          "description": "Cumul des factures réalisées et réconciliées en EUR HT",
+          "minimum": 0,
+          "multipleOf": 0.01,
+          "examples": [
+            84000.0
+          ]
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Indique si l'enveloppe est ouverte aux engagements",
+          "examples": [
+            true
+          ]
+        },
+        "engagementRequests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "Demandes d'engagement imputées sur cette enveloppe",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Identifiant technique de la demande d'engagement",
+                "examples": [
+                  "3c8619bc-1358-471f-a2e6-a21239c4a8cf"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "engagementNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Numéro d'engagement séquentiel lisible",
+                "minLength": 14,
+                "maxLength": 14,
+                "pattern": "^ENG-[0-9]{4}-[0-9]{5}$",
+                "examples": [
+                  "ENG-2026-00124",
+                  "ENG-2026-00452"
+                ],
+                "x-mask": "ENG-####-#####",
+                "x-searchable": true,
+                "x-database-index": true
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Intitulé synthétique de la demande de dépense",
+                "minLength": 5,
+                "maxLength": 255,
+                "examples": [
+                  "Renouvellement des licences Datadog APM 2026"
+                ],
+                "x-searchable": true
+              },
+              "budgetEnvelopeId": {
+                "type": "string",
+                "description": "Enveloppe budgétaire imputée",
+                "x-reference": "BudgetEnvelope",
+                "examples": [
+                  "7d2b4b44-9334-4b5f-8c01-7fa3d18c94e0"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "vendorContractId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Contrat fournisseur cadre ou SaaS associé le cas échéant — Référence externe vers Contrat fournisseur & SaaS",
+                "examples": [
+                  "945fa67b-b5cb-4a7b-bf50-cd13e75e9f82"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "vendorName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Raison sociale du fournisseur ou prestataire",
+                "minLength": 2,
+                "maxLength": 255,
+                "examples": [
+                  "Datadog France SAS",
+                  "Capgemini Technology Services"
+                ],
+                "x-searchable": true
+              },
+              "vendorQuoteRef": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Référence externe du devis ou de la proposition commerciale",
+                "minLength": 2,
+                "maxLength": 64,
+                "examples": [
+                  "DEV-2026-DD-8841"
+                ],
+                "x-searchable": true
+              },
+              "totalAmountHt": {
+                "type": "number",
+                "description": "Montant total engagé en EUR HT",
+                "minimum": 0.01,
+                "multipleOf": 0.01,
+                "examples": [
+                  32450.0
+                ]
+              },
+              "hasOverrunDerogation": {
+                "type": "boolean",
+                "description": "Indique si la demande excède le solde disponible et requiert dérogation",
+                "examples": [
+                  false
+                ]
+              },
+              "derogationJustification": {
+                "type": "string",
+                "description": "Explication circonstanciée de la dérogation budgétaire",
+                "maxLength": 2000,
+                "examples": [
+                  "Hausse non prévue de la volumétrie télémétrie suite à l'ouverture du nouveau portail client."
+                ]
+              },
+              "hasDelegatedApproval": {
+                "type": "boolean",
+                "description": "Indique si l'approbation N2 a été effectuée par un suppléant en raison de l'absence du titulaire",
+                "examples": [
+                  false,
+                  true
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "draft",
+                  "pending_n1_approval",
+                  "pending_n2_approval",
+                  "approved",
+                  "rejected",
+                  "reconciled",
+                  null
+                ],
+                "description": "État courant dans le cycle d'approbation et de réalisation",
+                "examples": [
+                  "approved"
+                ],
+                "x-searchable": true,
+                "x-database-index": true,
+                "x-enumNames": [
+                  "Brouillon",
+                  "En attente approbation N1",
+                  "En attente approbation N2",
+                  "Approuvée",
+                  "Rejetée",
+                  "Rapprochée"
+                ],
+                "x-enumDescriptions": [
+                  "Demande en cours de saisie par le demandeur",
+                  "Demande soumise au manager de pôle (Niveau 1)",
+                  "Demande escaladée à la DSI/DAF (>= 25 000 € ou dérogation)",
+                  "Engagement confirmé et bon de commande émis",
+                  "Engagement refusé par l'un des valideurs",
+                  "Totalement rapprochée avec les factures réelles de l'ERP"
+                ]
+              },
+              "submittedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Horodatage UTC de la soumission formelle",
+                "examples": [
+                  "2026-03-02T10:15:30Z"
+                ]
+              },
+              "approvedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Horodatage UTC de la validation finale",
+                "examples": [
+                  "2026-03-03T16:45:00Z"
+                ]
+              }
+            },
+            "x-reference": "EngagementRequest"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "total": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "loading": {
+      "type": "boolean",
+      "default": false
+    },
+    "error": {
+      "type": "string",
+      "default": ""
+    },
+    "pageState": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

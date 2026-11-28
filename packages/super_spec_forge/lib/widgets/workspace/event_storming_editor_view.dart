@@ -38,11 +38,13 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
 
   final GlobalKey _splitRowKey = GlobalKey();
   final ScrollController _timelineScrollController = ScrollController();
+  final ScrollController _timelineVerticalScrollController = ScrollController();
   double _masterDragOffset = SpecSplitHandle.width / 2;
 
   @override
   void dispose() {
     _timelineScrollController.dispose();
+    _timelineVerticalScrollController.dispose();
     super.dispose();
   }
 
@@ -896,75 +898,92 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     ),
                   ),
                 )
-              : SingleChildScrollView(
-                  child: Scrollbar(
-                    controller: _timelineScrollController,
-                    thumbVisibility: true,
+              : Scrollbar(
+                  key: const ValueKey('spec-es-timeline-h-scrollbar'),
+                  controller: _timelineScrollController,
+                  thumbVisibility: true,
+                  trackVisibility: true,
+                  interactive: true,
+                  scrollbarOrientation: ScrollbarOrientation.top,
+                  notificationPredicate: (notification) =>
+                      notification.metrics.axis == Axis.horizontal,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 16),
                     child: SingleChildScrollView(
-                      controller: _timelineScrollController,
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var i = 0; i < steps.length; i++) ...[
-                            if (i > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 96,
-                                  left: 6,
-                                  right: 6,
-                                ),
-                                child: Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 20,
-                                  color: colors.outline,
-                                ),
-                              ),
-                            EventStormStepColumn(
-                              key: ValueKey(
-                                'spec-es-step-${doc.id}-${steps[i].step}',
-                              ),
-                              document: doc,
-                              step: steps[i],
-                              isFocused: focusedStepNum == steps[i].step,
-                              isDark: isDark,
-                              onTap: () => widget.controller
-                                  .focusEventStormSelection(
-                                    flowId: doc.id,
-                                    nodeId: steps[i].step.toString(),
+                      key: const ValueKey('spec-es-timeline-v-scroll'),
+                      controller: _timelineVerticalScrollController,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(scrollbars: false),
+                        child: SingleChildScrollView(
+                          key: const ValueKey('spec-es-timeline-h-scroll'),
+                          controller: _timelineScrollController,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var i = 0; i < steps.length; i++) ...[
+                                if (i > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 96,
+                                      left: 6,
+                                      right: 6,
+                                    ),
+                                    child: Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 20,
+                                      color: colors.outline,
+                                    ),
                                   ),
-                              onMoveLeft: i == 0
-                                  ? null
-                                  : () => _swapSteps(project, doc, i, i - 1),
-                              onMoveRight: i == steps.length - 1
-                                  ? null
-                                  : () => _swapSteps(project, doc, i, i + 1),
-                              onEdit: () => _addOrEditStep(
-                                context,
-                                project,
-                                doc,
-                                step: steps[i],
-                              ),
-                              onDelete: () =>
-                                  _deleteStep(project, doc, steps[i].step),
-                              onPromotePolicy: steps[i].policy != null
-                                  ? () => _promotePolicy(
-                                      context,
-                                      documentId: doc.id,
-                                      stepNumber: steps[i].step,
-                                    )
-                                  : null,
-                              onToggleHotspotStatus: (hs) =>
-                                  _toggleHotspotStatus(
+                                EventStormStepColumn(
+                                  key: ValueKey(
+                                    'spec-es-step-${doc.id}-${steps[i].step}',
+                                  ),
+                                  document: doc,
+                                  step: steps[i],
+                                  isFocused: focusedStepNum == steps[i].step,
+                                  isDark: isDark,
+                                  onTap: () => widget.controller
+                                      .focusEventStormSelection(
+                                        flowId: doc.id,
+                                        nodeId: steps[i].step.toString(),
+                                      ),
+                                  onMoveLeft: i == 0
+                                      ? null
+                                      : () => _swapSteps(project, doc, i, i - 1),
+                                  onMoveRight: i == steps.length - 1
+                                      ? null
+                                      : () => _swapSteps(project, doc, i, i + 1),
+                                  onEdit: () => _addOrEditStep(
+                                    context,
                                     project,
                                     doc,
-                                    steps[i],
-                                    hs,
+                                    step: steps[i],
                                   ),
-                            ),
-                          ],
-                        ],
+                                  onDelete: () =>
+                                      _deleteStep(project, doc, steps[i].step),
+                                  onPromotePolicy: steps[i].policy != null
+                                      ? () => _promotePolicy(
+                                          context,
+                                          documentId: doc.id,
+                                          stepNumber: steps[i].step,
+                                        )
+                                      : null,
+                                  onToggleHotspotStatus: (hs) =>
+                                      _toggleHotspotStatus(
+                                        project,
+                                        doc,
+                                        steps[i],
+                                        hs,
+                                      ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

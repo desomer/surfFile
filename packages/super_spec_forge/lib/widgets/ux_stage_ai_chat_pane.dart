@@ -8,6 +8,7 @@ import '../models/ux/ux_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard UX.
 const String uxChatKeyPrefix = 'ux-chat';
@@ -211,6 +212,16 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
               ],
             ),
           ),
+        SpecChatQuickActionsBar(
+          barKey: ValueKey('$uxChatKeyPrefix-${stage.name}-quick-actions'),
+          sending: widget.controller.isSending,
+          actions: buildUxStageQuickActions(
+            project: project,
+            stage: stage,
+            onSendPrompt: (prompt) =>
+                widget.controller.sendUxUserMessage(prompt),
+          ),
+        ),
         SpecChatComposer(
           keyPrefix: uxChatKeyPrefix,
           sending: widget.controller.isSending,
@@ -384,7 +395,7 @@ class _EmptyUxStageChatPlaceholder extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -393,6 +404,7 @@ class _EmptyUxStageChatPlaceholder extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'Agent ${stage.agentTitle}',
+              textAlign: TextAlign.center,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),

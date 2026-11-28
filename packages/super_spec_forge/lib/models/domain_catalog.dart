@@ -206,6 +206,7 @@ class FunctionalDomain {
     this.description = '',
     this.isActive = true,
     this.techStackId,
+    this.promptsExportDirectory,
     this.contracts,
     this.useCaseOrchestration,
     this.systemsServicesChat = const <SpecChatMessage>[],
@@ -233,6 +234,10 @@ class FunctionalDomain {
   /// Identifiant optionnel du profil de stack technique ([BuildTechStackProfile.id])
   /// associé à ce domaine pour la génération des prompts Build.
   final String? techStackId;
+
+  /// Chemin optionnel du dossier local persistant utilisé pour exporter les
+  /// prompts agentiques Markdown de ce domaine.
+  final String? promptsExportDirectory;
 
   /// Catalogue de modèles et contrats, absent pour un domaine encore vierge.
   final DomainContracts? contracts;
@@ -317,6 +322,8 @@ class FunctionalDomain {
     bool? isActive,
     String? techStackId,
     bool clearTechStackId = false,
+    String? promptsExportDirectory,
+    bool clearPromptsExportDirectory = false,
     DomainContracts? contracts,
     UseCaseOrchestrationSpec? useCaseOrchestration,
     List<SpecChatMessage>? systemsServicesChat,
@@ -332,6 +339,9 @@ class FunctionalDomain {
     description: description ?? this.description,
     isActive: isActive ?? this.isActive,
     techStackId: clearTechStackId ? null : (techStackId ?? this.techStackId),
+    promptsExportDirectory: clearPromptsExportDirectory
+        ? null
+        : (promptsExportDirectory ?? this.promptsExportDirectory),
     contracts: contracts ?? this.contracts,
     useCaseOrchestration: useCaseOrchestration ?? this.useCaseOrchestration,
     systemsServicesChat: systemsServicesChat == null
@@ -360,6 +370,9 @@ class FunctionalDomain {
     'isActive': isActive,
     if (techStackId != null && techStackId!.trim().isNotEmpty)
       'techStackId': techStackId,
+    if (promptsExportDirectory != null &&
+        promptsExportDirectory!.trim().isNotEmpty)
+      'promptsExportDirectory': promptsExportDirectory,
     if (contracts != null) 'contracts': contracts!.toJson(),
     if (useCaseOrchestration != null && !useCaseOrchestration!.isEmpty)
       'useCaseOrchestration': useCaseOrchestration!.toJson(),
@@ -386,6 +399,7 @@ class FunctionalDomain {
   factory FunctionalDomain.fromJson(Object? raw) {
     if (raw is! Map) throw const FormatException('Domaine invalide.');
     final rawStackId = (raw['techStackId'] as String?)?.trim();
+    final rawExportDir = (raw['promptsExportDirectory'] as String?)?.trim();
     final rawChat = raw['systemsServicesChat'];
     final rawVos = raw['valueObjects'];
     final rawVoChat = raw['valueObjectsChat'];
@@ -405,6 +419,9 @@ class FunctionalDomain {
       techStackId: (rawStackId == null || rawStackId.isEmpty)
           ? null
           : rawStackId,
+      promptsExportDirectory: (rawExportDir == null || rawExportDir.isEmpty)
+          ? null
+          : rawExportDir,
       contracts: raw.containsKey('contracts') ? DomainContracts.fromJson(raw['contracts']) : null,
       useCaseOrchestration: raw['useCaseOrchestration'] != null
           ? UseCaseOrchestrationSpec.fromJson(raw['useCaseOrchestration'])

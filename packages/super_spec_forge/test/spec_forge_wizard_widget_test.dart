@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -200,8 +201,7 @@ class _FakeSpecAiService implements SpecAiService {
           'questions': [
             {
               'id': 'q_terme_devis',
-              'title':
-                  'Quel terme canonique retenir pour les propositions chiffrées ?',
+              'title': 'Quel terme canonique retenir pour les propositions chiffrées ?',
               'type': 'single',
               'options': ['Devis', 'Chiffrage'],
               'default': 'Devis',
@@ -1156,7 +1156,7 @@ Facture:
       expect(find.text('Design'), findsOneWidget);
       expect(find.text('Build'), findsOneWidget);
 
-      // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise » et « Projets & Spécification ».
+      // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise », « Projets » et « Spécification ».
       expect(
         find.byKey(const ValueKey('spec-forge-spec-menu-view')),
         findsOneWidget,
@@ -1164,6 +1164,50 @@ Facture:
       expect(find.byKey(const ValueKey('spec-quote-banner')), findsOneWidget);
       expect(find.text(SpecLinksView.quoteText), findsOneWidget);
       expect(find.text('— Alberto Brandolini'), findsOneWidget);
+      final specIllustrationFinder = find.byKey(
+        const ValueKey('spec-quote-illustration'),
+      );
+      expect(specIllustrationFinder, findsOneWidget);
+      final specIllustrationSvg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: specIllustrationFinder,
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      expect(
+        specIllustrationSvg.bytesLoader,
+        isA<SvgStringLoader>(),
+      );
+      expect(
+        find.descendant(
+          of: specIllustrationFinder,
+          matching: find.byIcon(Icons.auto_awesome_outlined),
+        ),
+        findsNothing,
+      );
+      expect(
+        SpecLinksView.quoteIllustrationSvg,
+        isNot(equals(DesignLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        SpecLinksView.quoteIllustrationSvg,
+        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        DesignLinksView.quoteIllustrationSvg,
+        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        specIllustrationSvg.colorFilter,
+        ColorFilter.mode(
+          Theme.of(tester.element(specIllustrationFinder)).colorScheme.primary,
+          BlendMode.srcIn,
+        ),
+      );
+      expect(
+        tester.getTopLeft(specIllustrationFinder).dx,
+        greaterThan(tester.getTopLeft(find.text(SpecLinksView.quoteText)).dx),
+      );
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('spec-quote-banner'))).dy,
         lessThan(
@@ -1175,7 +1219,15 @@ Facture:
         ),
       );
       expect(find.text('Entreprise'), findsOneWidget);
-      expect(find.text('Projets & Spécification'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-section-header-spec_workspace')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-section-header-spec_specification')),
+        findsOneWidget,
+      );
+      expect(find.text('Spécification'), findsOneWidget);
       expect(
         tester
             .getTopLeft(
@@ -1192,7 +1244,27 @@ Facture:
               .dy,
         ),
       );
-      expect(find.text('Projets'), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('spec-section-header-spec_workspace')),
+            )
+            .dy,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(
+                  const ValueKey('spec-section-header-spec_specification'),
+                ),
+              )
+              .dy,
+        ),
+      );
+      expect(find.byKey(const ValueKey('spec-link-projects')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-link-project_search')),
+        findsOneWidget,
+      );
       expect(find.text('Wizard de spécification'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsOneWidget);
       expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
@@ -1230,7 +1302,7 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(find.text('Glossaire d’entreprise'), findsNothing);
-      expect(find.text('Projets'), findsOneWidget);
+      expect(find.byKey(const ValueKey('spec-link-projects')), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('spec-section-header-enterprise')),
@@ -1303,7 +1375,7 @@ Facture:
       // Clic sur Projets -> ouvre IdeaLauncherView, puis retour au menu Spec via l'AppBar.
       await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
       await tester.pumpAndSettle();
-      expect(_appBarText('Spec › Projets'), findsOneWidget);
+      expect(_appBarText('Spec › Nouveau projet'), findsOneWidget);
       expect(find.text('Nouvelle forge à partir d’une idée'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
@@ -1395,13 +1467,49 @@ Facture:
       expect(find.byKey(const ValueKey('design-quote-banner')), findsOneWidget);
       expect(find.text(DesignLinksView.quoteText), findsOneWidget);
       expect(find.text('— John Gall'), findsOneWidget);
+      final designIllustrationFinder = find.byKey(
+        const ValueKey('design-quote-illustration'),
+      );
+      expect(designIllustrationFinder, findsOneWidget);
+      final designIllustrationSvg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: designIllustrationFinder,
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      expect(
+        designIllustrationSvg.bytesLoader,
+        isA<SvgStringLoader>(),
+      );
+      expect(
+        find.descendant(
+          of: designIllustrationFinder,
+          matching: find.byIcon(Icons.auto_awesome_outlined),
+        ),
+        findsNothing,
+      );
+      expect(
+        designIllustrationSvg.colorFilter,
+        ColorFilter.mode(
+          Theme.of(
+            tester.element(designIllustrationFinder),
+          ).colorScheme.primary,
+          BlendMode.srcIn,
+        ),
+      );
+      expect(
+        tester.getTopLeft(designIllustrationFinder).dx,
+        greaterThan(tester.getTopLeft(find.text(DesignLinksView.quoteText)).dx),
+      );
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('design-quote-banner'))).dy,
         lessThan(
           tester
               .getTopLeft(
                 find.byKey(
-                  const ValueKey('design-section-header-urban_planner_architect'),
+                  const ValueKey(
+                    'design-section-header-urban_planner_architect',
+                  ),
                 ),
               )
               .dy,
@@ -1536,6 +1644,41 @@ Facture:
         find.byKey(const ValueKey('spec-forge-build-menu-view')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('build-quote-banner')), findsOneWidget);
+      expect(find.text(BuildLinksView.quoteText), findsOneWidget);
+      expect(find.text('— Kent Beck'), findsOneWidget);
+      final buildIllustrationFinder = find.byKey(
+        const ValueKey('build-quote-illustration'),
+      );
+      expect(buildIllustrationFinder, findsOneWidget);
+      final buildIllustrationSvg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: buildIllustrationFinder,
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      expect(
+        buildIllustrationSvg.bytesLoader,
+        isA<SvgStringLoader>(),
+      );
+      expect(
+        find.descendant(
+          of: buildIllustrationFinder,
+          matching: find.byIcon(Icons.auto_awesome_outlined),
+        ),
+        findsNothing,
+      );
+      expect(
+        buildIllustrationSvg.colorFilter,
+        ColorFilter.mode(
+          Theme.of(tester.element(buildIllustrationFinder)).colorScheme.primary,
+          BlendMode.srcIn,
+        ),
+      );
+      expect(
+        tester.getTopLeft(buildIllustrationFinder).dx,
+        greaterThan(tester.getTopLeft(find.text(BuildLinksView.quoteText)).dx),
+      );
       expect(
         find.byKey(const ValueKey('build-link-tech_stacks')),
         findsOneWidget,
@@ -1549,7 +1692,9 @@ Facture:
         findsNothing,
       );
 
-      await tester.tap(find.byKey(const ValueKey('build-link-agentic_prompts')));
+      await tester.tap(
+        find.byKey(const ValueKey('build-link-agentic_prompts')),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-build-view')),
@@ -1628,14 +1773,33 @@ Facture:
     await tester.pump();
 
     expect(controller.isSending, isTrue);
-    expect(find.byKey(const ValueKey('spec-chat-stop')), findsOneWidget);
+    final stopButtonFinder = find.byKey(const ValueKey('spec-chat-stop'));
+    expect(stopButtonFinder, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('spec-chat-stop-indicator')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: stopButtonFinder,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: stopButtonFinder,
+        matching: find.byIcon(Icons.stop_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('spec-chat-stop-streaming')),
       findsOneWidget,
     );
     expect(find.text('Analyse partielle'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('spec-chat-stop')));
+    await tester.tap(stopButtonFinder);
     await tester.pumpAndSettle();
 
     expect(canceled, isTrue);
@@ -1648,6 +1812,277 @@ Facture:
     );
     expect(find.byKey(const ValueKey('spec-chat-send')), findsOneWidget);
   });
+
+  testWidgets(
+    'Bouton Arrêter avec indicateur d’attente IA dans le chat global et le glossaire d’entreprise',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      // 1. Chat global (GlobalQuestionChatPane)
+      final globalStreamCtrl = StreamController<GeminiStreamEvent>();
+      addTearDown(() async {
+        if (!globalStreamCtrl.isClosed) await globalStreamCtrl.close();
+      });
+      final globalController = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        aiService: _ControllableStreamAiService(globalStreamCtrl.stream),
+      );
+      addTearDown(globalController.dispose);
+      await globalController.createProjectFromIdea(
+        idea: 'Suivi qualité industriel',
+        autoKickoff: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: globalController,
+              builder: (context, _) =>
+                  GlobalQuestionChatPane(controller: globalController),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      unawaited(globalController.sendGlobalQuestion('Quels risques clés ?'));
+      await tester.pump();
+
+      final globalStopBtn = find.byKey(const ValueKey('spec-global-chat-stop'));
+      expect(globalStopBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-global-chat-stop-indicator')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: globalStopBtn,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(globalStopBtn);
+      await tester.pumpAndSettle();
+      expect(globalController.isSending, isFalse);
+      expect(
+        find.byKey(const ValueKey('spec-global-chat-send')),
+        findsOneWidget,
+      );
+
+      // 2. Chat du glossaire d'entreprise (CompanyGlossaryView)
+      final glossaryStreamCtrl = StreamController<GeminiStreamEvent>();
+      addTearDown(() async {
+        if (!glossaryStreamCtrl.isClosed) await glossaryStreamCtrl.close();
+      });
+      final glossaryController = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        aiService: _ControllableStreamAiService(glossaryStreamCtrl.stream),
+      );
+      addTearDown(glossaryController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: glossaryController,
+              builder: (context, _) =>
+                  CompanyGlossaryView(controller: glossaryController),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('company-glossary-chat-input')),
+        'Extrais les termes clés',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('company-glossary-chat-send')),
+      );
+      await tester.pump();
+
+      final glossaryStopBtn = find.byKey(
+        const ValueKey('company-glossary-chat-stop'),
+      );
+      expect(glossaryStopBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('company-glossary-chat-stop-indicator')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: glossaryStopBtn,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(glossaryStopBtn);
+      await tester.pumpAndSettle();
+      expect(glossaryController.isSending, isFalse);
+      expect(
+        find.byKey(const ValueKey('company-glossary-chat-send')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Steppers des 4 wizards (Spec, UX, QA, Coûts) : Badge numérique en haut à droite des étapes',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final project =
+          SpecForgeProject.fromIdea(
+            id: 'proj_badges',
+            name: 'Projet Badges',
+            idea: 'Tester les badges des steppers',
+          ).copyWith(
+            vision: SpecVision(
+              personas: [
+                SpecPersona(id: 'p1', name: 'Gestionnaire'),
+                SpecPersona(id: 'p2', name: 'Client'),
+              ],
+              objectives: ['Réduire les délais'],
+            ),
+            cahierDesCharges: SpecCahierDesCharges(
+              functionalRequirements: [
+                FunctionalRequirement(
+                  id: 'fr1',
+                  code: 'EXF-001',
+                  title: 'Créer une commande',
+                ),
+                FunctionalRequirement(
+                  id: 'fr2',
+                  code: 'EXF-002',
+                  title: 'Valider une commande',
+                ),
+              ],
+              useCases: [UseCaseSpec(id: 'uc1', title: 'Passer commande')],
+            ),
+            businessObjects: [
+              BusinessObjectSpec(id: 'obj1', name: 'Commande'),
+              BusinessObjectSpec(id: 'obj2', name: 'Client'),
+              BusinessObjectSpec(id: 'obj3', name: 'Facture'),
+              BusinessObjectSpec(id: 'obj4', name: 'Produit'),
+            ],
+            businessRules: [
+              BusinessRuleSpec(
+                id: 'rg1',
+                code: 'RG-001',
+                title: 'Montant positif',
+              ),
+            ],
+            uxSpec: UxForgeSpec(
+              journeys: [
+                UxJourneySpec(id: 'j1', name: 'Parcours commande'),
+                UxJourneySpec(id: 'j2', name: 'Parcours facture'),
+              ],
+              navigation: UxNavigationSpec(
+                routes: [
+                  UxRouteNode(id: 'r1', title: 'Accueil', path: '/'),
+                  UxRouteNode(id: 'r2', title: 'Commandes', path: '/commandes'),
+                  UxRouteNode(id: 'r3', title: 'Clients', path: '/clients'),
+                ],
+              ),
+              screens: [UxScreenSpec(id: 's1', name: 'Liste commandes')],
+            ),
+            qaSpec: QaForgeSpec(
+              fixtures: [
+                QaFixtureSpec(id: 'f1', name: 'Commande nominale'),
+                QaFixtureSpec(id: 'f2', name: 'Commande invalide'),
+              ],
+              features: [
+                GherkinFeatureSpec(id: 'gf1', title: 'Gestion des commandes'),
+              ],
+              tddSuites: [
+                TddTestSuiteSpec(id: 'ts1', name: 'CommandeTest'),
+                TddTestSuiteSpec(id: 'ts2', name: 'ClientTest'),
+                TddTestSuiteSpec(id: 'ts3', name: 'FactureTest'),
+              ],
+            ),
+            costSpec: CostForgeSpec(
+              wbsItems: [
+                CostWbsItemSpec(id: 'w1', title: 'Backend Commandes'),
+                CostWbsItemSpec(id: 'w2', title: 'Front Commandes'),
+              ],
+              runItems: [
+                CostRunItemSpec(id: 'run1', name: 'Hébergement Cloud'),
+              ],
+              riskItems: [
+                CostRiskItemSpec(id: 'rsk1', title: 'Retard API partenaire'),
+              ],
+            ),
+          );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                SpecWizardStepper(project: project, onSelectStage: (_) {}),
+                UxWizardStepper(project: project, onSelectStage: (_) {}),
+                QaWizardStepper(project: project, onSelectStage: (_) {}),
+                CostWizardStepper(project: project, onSelectStage: (_) {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      void expectBadge(String key, int expectedCount, {bool visible = true}) {
+        final badgeFinder = find.byKey(ValueKey(key));
+        expect(badgeFinder, findsOneWidget);
+        final badge = tester.widget<Badge>(badgeFinder);
+        expect(badge.isLabelVisible, visible);
+        expect(badge.alignment, AlignmentDirectional.topEnd);
+        expect((badge.label as Text).data, '$expectedCount');
+        if (visible) {
+          final labelFinder = find.byWidget(badge.label!);
+          expect(labelFinder, findsOneWidget);
+          final tileRect = tester.getRect(badgeFinder);
+          final labelCenter = tester.getCenter(labelFinder);
+          expect(labelCenter.dx, greaterThan(tileRect.center.dx));
+          expect(labelCenter.dy, lessThan(tileRect.center.dy));
+        }
+      }
+
+      // SpecWizardStepper
+      expectBadge('spec-step-badge-vision', 3);
+      expectBadge('spec-step-badge-specifications', 3);
+      expectBadge('spec-step-badge-businessObjects', 4);
+      expectBadge('spec-step-badge-businessRules', 1);
+      expectBadge('spec-step-badge-reviewExport', 0, visible: false);
+
+      // UxWizardStepper
+      expectBadge('ux-step-badge-userJourneys', 2);
+      expectBadge('ux-step-badge-iaNavigation', 3);
+      expectBadge('ux-step-badge-screenBlueprints', 1);
+      expectBadge('ux-step-badge-uxReviewExport', 0, visible: false);
+
+      // QaWizardStepper
+      expectBadge('qa-step-badge-testFixtures', 2);
+      expectBadge('qa-step-badge-gherkinFeatures', 1);
+      expectBadge('qa-step-badge-tddSuites', 3);
+      expectBadge('qa-step-badge-qaReviewExport', 0, visible: false);
+
+      // CostWizardStepper
+      expectBadge(
+        'cost-step-badge-rateCardAssumptions',
+        project.costSpec.profiles.length,
+      );
+      expectBadge('cost-step-badge-buildWbs', 2);
+      expectBadge('cost-step-badge-runOpex', 1);
+      expectBadge('cost-step-badge-tcoReviewExport', 1);
+    },
+  );
 
   testWidgets(
     'Appels d’outils IA multi-tours (functionCall -> functionResponse) et affichage des traces',
@@ -4301,8 +4736,12 @@ Facture:
       );
       await tester.pumpAndSettle();
 
-      final backFinder = find.byKey(const ValueKey('spec-forge-appbar-back-btn'));
-      final menuFinder = find.byKey(const ValueKey('spec-forge-appbar-menu-btn'));
+      final backFinder = find.byKey(
+        const ValueKey('spec-forge-appbar-back-btn'),
+      );
+      final menuFinder = find.byKey(
+        const ValueKey('spec-forge-appbar-menu-btn'),
+      );
       expect(backFinder, findsOneWidget);
       expect(menuFinder, findsOneWidget);
       expect(

@@ -1,0 +1,28 @@
+{
+  "id": null,
+  "engagementNumber": null,
+  "title": null,
+  "budgetEnvelopeId": {
+    "id": null,
+    "budgetCampaignId": null,
+    "envelopeCode": null,
+    "departmentCode": null,
+    "departmentLabel": null,
+    "expenseType": "capex",
+    "allocatedAmountHt": 0,
+    "committedAmountHt": 0,
+    "actualAmountHt": 0,
+    "isActive": false,
+    "engagementRequests": []
+  },
+  "vendorContractId": null,
+  "vendorName": null,
+  "vendorQuoteRef": null,
+  "totalAmountHt": 0.01,
+  "hasOverrunDerogation": false,
+  "derogationJustification": "",
+  "hasDelegatedApproval": false,
+  "status": "draft",
+  "submittedAt": null,
+  "approvedAt": null
+}

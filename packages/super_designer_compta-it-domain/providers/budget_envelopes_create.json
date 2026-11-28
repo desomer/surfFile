@@ -1,0 +1,14 @@
+{
+  "id": "budget_envelopes_create",
+  "label": "Enveloppe budgétaire (Create)",
+  "type": "http",
+  "filter": "budget_envelopes_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/budget-envelopes",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

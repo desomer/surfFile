@@ -4,6 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../design_links_view.dart';
+import '../quote_illustrations.dart';
 
 /// Vue principale de l'onglet Build présentant des cartes-liens vers
 /// la gestion des stacks techniques et la génération des prompts agentiques.
@@ -26,6 +27,9 @@ class BuildLinksView extends StatelessWidget {
 
   /// Auteur de la citation affichée en tête de la page Build.
   static const quoteAuthor = 'Kent Beck';
+
+  /// Illustration SVG monochrome affichée à côté de la citation Build.
+  static const quoteIllustrationSvg = QuoteIllustrations.build;
 
   /// Nombre de profils de stacks techniques configurés dans le catalogue.
   final int techStacksCount;
@@ -50,8 +54,7 @@ class BuildLinksView extends StatelessWidget {
             subtitle: techStacksCount > 0
                 ? '$techStacksCount profil(s) · Arborescences & règles'
                 : 'Stacks, dossiers & règles Markdown',
-            tooltip:
-                'Configurer les profils de stacks techniques, les arborescences cibles, les règles Markdown et la Documentation IA',
+            tooltip: 'Configurer les profils de stacks techniques, les arborescences cibles, les règles Markdown et la Documentation IA',
           ),
           DesignLinkItem(
             id: 'agentic_prompts',
@@ -60,8 +63,7 @@ class BuildLinksView extends StatelessWidget {
             subtitle: domainsCount > 0
                 ? '$domainsCount domaine(s) · Architecture Hexagonale'
                 : 'Suivi & prompts hexagonaux',
-            tooltip:
-                'Suivre l’avancement des items de design et générer les prompts IA en Architecture Hexagonale',
+            tooltip: 'Suivre l’avancement des items de design et générer les prompts IA en Architecture Hexagonale',
           ),
         ],
       ),
@@ -74,6 +76,9 @@ class BuildLinksView extends StatelessWidget {
         key: ValueKey('build-quote-banner'),
         quoteText: BuildLinksView.quoteText,
         quoteAuthor: BuildLinksView.quoteAuthor,
+        illustrationSvg: BuildLinksView.quoteIllustrationSvg,
+        illustrationKey: ValueKey('build-quote-illustration'),
+        illustrationSemanticLabel: 'Illustration de l’étape Build',
       ),
       onLinkTap: onLinkTap,
     );

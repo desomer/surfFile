@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/architecture_decision_record.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
@@ -216,6 +217,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
     CompanyGlossary? companyGlossary,
+    AdrCatalog? adrCatalog,
     int maxHistoryEntries = 10,
   }) {
     final orchestration =
@@ -250,6 +252,16 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
       buf
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+
+    final adrBlock = adrCatalog?.formatPromptConstraintsSection(
+      domainId: domain.id,
+      catalog: catalog,
+    );
+    if (adrBlock != null && adrBlock.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(adrBlock);
     }
 
     buf

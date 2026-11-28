@@ -12,6 +12,7 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../../ai/systems_services_ai.dart';
+import '../../models/architecture_decision_record.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/event_storming_operations.dart';
@@ -19,6 +20,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
 import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
+import 'adr_management_view.dart' show adrStatusColor;
 import 'design_domain_breadcrumb.dart';
 import 'systems_services_chat_pane.dart';
 
@@ -47,6 +49,7 @@ class SystemsServicesView extends StatefulWidget {
     this.initialDomainId,
     this.onDomainChanged,
     this.onOpenEventStorming,
+    this.onOpenAdr,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -71,6 +74,9 @@ class SystemsServicesView extends StatefulWidget {
 
   /// Callback optionnelle ouvrant directement l'étape Event Storming du projet Spec actif.
   final VoidCallback? onOpenEventStorming;
+
+  /// Callback optionnelle ouvrant l'atelier ADR ciblé sur [domainId] et [adrId].
+  final void Function(String domainId, String? adrId)? onOpenAdr;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -922,6 +928,19 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     final envConfigCount = catalog.configurationEntries
         .where((c) => c.microserviceId == service.id)
         .length;
+    final impactingAdrs = widget.controller.adrCatalog
+        .forSystem(service.id)
+        .where(
+          (adr) =>
+              adr.status == AdrStatus.accepted ||
+              adr.status == AdrStatus.proposed,
+        )
+        .toList();
+    final hasBreakingImpact = impactingAdrs.any(
+      (adr) => adr.systemImpacts.any(
+        (imp) => imp.systemId == service.id && imp.breakingChange,
+      ),
+    );
     final extPalette = EventStormPostItColors.externalSystem(isDark);
     final extSuggestedId = service.kind.isOffTheShelf
         ? EventStormingOperations.nextCatalogId(
@@ -1040,6 +1059,45 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                           label: Text('$envConfigCount var.'),
                           labelStyle: theme.textTheme.labelSmall,
                         ),
+                      if (impactingAdrs.isNotEmpty)
+                        ActionChip(
+                          key: ValueKey(
+                            'systems-services-adr-badge-${service.id}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          avatar: Icon(
+                            hasBreakingImpact
+                                ? Icons.warning_amber_rounded
+                                : Icons.gavel_rounded,
+                            size: 14,
+                            color: hasBreakingImpact
+                                ? colors.error
+                                : colors.primary,
+                          ),
+                          backgroundColor: hasBreakingImpact
+                              ? colors.errorContainer.withValues(alpha: 0.45)
+                              : colors.primaryContainer.withValues(alpha: 0.45),
+                          label: Text(
+                            '${impactingAdrs.length} ADR'
+                            '${hasBreakingImpact ? ' · Breaking' : ''}',
+                          ),
+                          labelStyle: theme.textTheme.labelSmall?.copyWith(
+                            color: hasBreakingImpact
+                                ? colors.error
+                                : colors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          tooltip:
+                              'Voir les impacts ADR envisagés sur ${service.name}',
+                          onPressed: () => _showServiceAdrImpactsDialog(
+                            context,
+                            domain,
+                            service,
+                            impactingAdrs,
+                          ),
+                        ),
                       if (!service.isActive)
                         Chip(
                           visualDensity: VisualDensity.compact,
@@ -1104,6 +1162,158 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       ),
     );
   }
+
+  Future<void> _showServiceAdrImpactsDialog(
+    BuildContext context,
+    FunctionalDomain domain,
+    Microservice service,
+    List<ArchitectureDecisionRecord> adrs,
+  ) => showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final colors = theme.colorScheme;
+      return AlertDialog(
+        key: ValueKey('systems-services-adr-dialog-${service.id}'),
+        title: Row(
+          spacing: 8,
+          children: [
+            Icon(Icons.gavel_rounded, color: colors.primary),
+            Expanded(
+              child: Text(
+                'Impacts ADR sur « ${service.name} » (${service.serviceCode})',
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 640,
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: adrs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (_, index) {
+              final adr = adrs[index];
+              final impact = adr.systemImpacts
+                  .where((i) => i.systemId == service.id)
+                  .firstOrNull;
+              final statusColor = adrStatusColor(adr.status, colors);
+              return Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(
+                    color: impact?.breakingChange == true
+                        ? colors.error.withValues(alpha: 0.7)
+                        : colors.outlineVariant,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${adr.code} · ${adr.title}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Chip(
+                            backgroundColor: statusColor.withValues(
+                              alpha: 0.14,
+                            ),
+                            label: Text(
+                              adr.status.label,
+                              style: TextStyle(
+                                color: statusColor,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          if (impact != null) ...[
+                            Chip(
+                              label: Text(impact.impactType.label),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            Chip(
+                              label: Text(impact.severity.label),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            if (impact.breakingChange)
+                              Chip(
+                                backgroundColor: colors.errorContainer
+                                    .withValues(alpha: 0.5),
+                                label: Text(
+                                  'Breaking / Indispo',
+                                  style: TextStyle(
+                                    color: colors.error,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                          ],
+                        ],
+                      ),
+                      if (impact != null && impact.summary.isNotEmpty)
+                        Text(impact.summary)
+                      else if (adr.decision.isNotEmpty)
+                        Text(adr.decision),
+                      if (impact != null && impact.requiredActions.isNotEmpty)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 2,
+                          children: [
+                            const Text(
+                              'Actions requises :',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            for (final action in impact.requiredActions)
+                              Text('• $action'),
+                          ],
+                        ),
+                      if (widget.onOpenAdr != null)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: ValueKey(
+                              'systems-services-open-adr-${adr.id}',
+                            ),
+                            onPressed: () {
+                              Navigator.of(dialogContext).pop();
+                              widget.onOpenAdr!(domain.id, adr.id);
+                            },
+                            icon: const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Ouvrir dans l’atelier ADR'),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Fermer'),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 class _SystemServiceEditDialog extends StatefulWidget {

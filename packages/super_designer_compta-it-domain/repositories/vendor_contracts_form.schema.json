@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Contrat fournisseur & SaaS (Formulaire)",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "null"
+    },
+    "vendorId": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "null"
+        },
+        "vendorNumber": {
+          "type": "null"
+        },
+        "legalName": {
+          "type": "null"
+        },
+        "siretNumber": {
+          "type": "null"
+        },
+        "vatNumber": {
+          "type": "null"
+        },
+        "websiteUrl": {
+          "type": "null"
+        },
+        "primaryContact": {
+          "type": "object",
+          "properties": {
+            "fullName": {
+              "type": "null"
+            },
+            "email": {
+              "type": "null"
+            },
+            "phoneNumber": {
+              "type": "null"
+            },
+            "roleLabel": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "contracts": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "contractNumber": {
+      "type": "null"
+    },
+    "vendorRef": {
+      "type": "string"
+    },
+    "name": {
+      "type": "null"
+    },
+    "billingFrequency": {
+      "type": "string"
+    },
+    "annualAmountHt": {
+      "type": "integer"
+    },
+    "startDate": {
+      "type": "null"
+    },
+    "endDate": {
+      "type": "null"
+    },
+    "noticePeriodDaysCount": {
+      "type": "integer"
+    },
+    "noticeDeadlineDate": {
+      "type": "null"
+    },
+    "hasAutoRenewal": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string"
+    },
+    "licenseTiers": {
+      "type": "array"
+    },
+    "contractAttachments": {
+      "type": "array"
+    },
+    "vendor": {
+      "type": "array"
+    },
+    "renewalAlerts": {
+      "type": "array"
+    },
+    "arbitrations": {
+      "type": "array"
+    }
+  },
+  "additionalProperties": true
+}

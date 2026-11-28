@@ -176,6 +176,7 @@ export 'widgets/appearance/appearance_settings.dart';
 export 'widgets/appearance/appearance_style_section.dart';
 export 'widgets/appearance/appearance_toolbar.dart';
 export 'widgets/appearance/application_selector_dialog.dart';
+export 'widgets/appearance/theme_settings_dialog.dart';
 export 'widgets/surfaces/scroll_edge_fade.dart';
 export 'widgets/editing/styles/container_style_editor.dart';
 export 'widgets/editing/styles/editor_color_tile.dart';

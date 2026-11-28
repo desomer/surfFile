@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import 'spec_wizard_stepper.dart';
 
 /// Affiche la progression dans les 4 étapes FinOps & Chiffrage et permet de naviguer entre elles.
 class CostWizardStepper extends StatelessWidget {
@@ -37,6 +38,17 @@ class CostWizardStepper extends StatelessWidget {
 
   /// Désactive le changement d'étape pendant une génération IA si souhaité.
   final bool disabled;
+
+  /// Retourne le nombre d'éléments produits pour l'étape FinOps [stage] de [project].
+  static int itemCountForStage(SpecForgeProject project, CostForgeStage stage) {
+    final cost = project.costSpec;
+    return switch (stage) {
+      CostForgeStage.rateCardAssumptions => cost.profiles.length,
+      CostForgeStage.buildWbs => cost.wbsItems.length,
+      CostForgeStage.runOpex => cost.runItems.length,
+      CostForgeStage.tcoReviewExport => cost.riskItems.length,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +138,10 @@ class CostWizardStepper extends StatelessWidget {
                 Expanded(
                   child: _CostStageStepTile(
                     stage: CostForgeStage.values[i],
+                    itemCount: itemCountForStage(
+                      project,
+                      CostForgeStage.values[i],
+                    ),
                     status: project.costSpec
                         .stageStateFor(CostForgeStage.values[i])
                         .status,
@@ -172,12 +188,14 @@ class CostWizardStepper extends StatelessWidget {
 class _CostStageStepTile extends StatelessWidget {
   const _CostStageStepTile({
     required this.stage,
+    required this.itemCount,
     required this.status,
     required this.isActive,
     required this.onTap,
   });
 
   final CostForgeStage stage;
+  final int itemCount;
   final SpecStageStatus status;
   final bool isActive;
   final VoidCallback? onTap;
@@ -211,78 +229,83 @@ class _CostStageStepTile extends StatelessWidget {
         final avatarRadius = isTight ? 10.0 : 13.0;
         final gap = isTight ? 4.0 : 8.0;
 
-        return InkWell(
-          key: ValueKey('cost-step-${stage.name}'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            key: ValueKey('cost-step-tile-${stage.name}'),
-            padding: EdgeInsets.symmetric(
-              horizontal: horizontalPad,
-              vertical: 8,
-            ),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: borderColor,
-                width: isActive ? 1.5 : 1,
+        return WizardStepBadge(
+          badgeKey: ValueKey('cost-step-badge-${stage.name}'),
+          count: itemCount,
+          isActive: isActive,
+          child: InkWell(
+            key: ValueKey('cost-step-${stage.name}'),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              key: ValueKey('cost-step-tile-${stage.name}'),
+              padding: EdgeInsets.symmetric(
+                horizontal: horizontalPad,
+                vertical: 8,
               ),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: avatarRadius,
-                  backgroundColor: isActive
-                      ? colors.primary
-                      : (status == SpecStageStatus.validated
-                            ? colors.secondary
-                            : colors.surfaceContainerHighest),
-                  child: status == SpecStageStatus.validated && !isActive
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: isTight ? 12 : 15,
-                          color: colors.onSecondary,
-                        )
-                      : Text(
-                          '${stage.stepNumber}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: isActive
-                                ? colors.onPrimary
-                                : colors.onSurfaceVariant,
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: borderColor,
+                  width: isActive ? 1.5 : 1,
+                ),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: avatarRadius,
+                    backgroundColor: isActive
+                        ? colors.primary
+                        : (status == SpecStageStatus.validated
+                              ? colors.secondary
+                              : colors.surfaceContainerHighest),
+                    child: status == SpecStageStatus.validated && !isActive
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: isTight ? 12 : 15,
+                            color: colors.onSecondary,
+                          )
+                        : Text(
+                            '${stage.stepNumber}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isActive
+                                  ? colors.onPrimary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
+                  SizedBox(width: gap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          stage.shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: isActive
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: fgColor,
                           ),
                         ),
-                ),
-                SizedBox(width: gap),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        stage.shortLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: isActive
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: fgColor,
+                        Text(
+                          stage.agentTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: fgColor.withValues(alpha: 0.8),
+                          ),
                         ),
-                      ),
-                      Text(
-                        stage.agentTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: fgColor.withValues(alpha: 0.8),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );

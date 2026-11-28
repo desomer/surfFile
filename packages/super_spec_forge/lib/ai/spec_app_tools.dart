@@ -16,6 +16,7 @@ import '../models/cost/cost_coherence_issue.dart';
 import '../models/cost/cost_forge_spec.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/cost/cost_run_item_spec.dart';
+import '../models/domain_catalog.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
@@ -23,6 +24,8 @@ import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
+import '../models/spec_origin_baseline.dart';
+import '../models/value_object_spec.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
@@ -35,6 +38,7 @@ import '../services/cost_auto_seeder.dart';
 import '../services/cost_calculator.dart';
 import '../services/cost_coherence_analyzer.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
+import '../services/feature_object_sync_engine.dart';
 import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_schema_dsl_bridge.dart';
 
@@ -47,6 +51,7 @@ abstract final class SpecForgeToolRegistry {
     'get_event_storming',
     'inspect_business_object',
     'list_sibling_features_business_objects',
+    'list_design_domain_models',
     'get_example_mapping',
     'get_business_rules',
     'get_debug_entries',
@@ -75,6 +80,7 @@ abstract final class SpecForgeToolRegistry {
     'get_requirements_summary',
     'inspect_business_object',
     'list_sibling_features_business_objects',
+    'list_design_domain_models',
     'get_business_rules',
     'run_coherence_audit',
     'get_debug_entries',
@@ -101,6 +107,7 @@ abstract final class SpecForgeToolRegistry {
     'get_requirements_summary',
     'inspect_business_object',
     'list_sibling_features_business_objects',
+    'list_design_domain_models',
     'get_example_mapping',
     'get_business_rules',
     'run_coherence_audit',
@@ -132,6 +139,7 @@ abstract final class SpecForgeToolRegistry {
     'get_event_storming',
     'inspect_business_object',
     'list_sibling_features_business_objects',
+    'list_design_domain_models',
     'get_example_mapping',
     'get_business_rules',
     'get_ux_overview',
@@ -163,6 +171,10 @@ abstract final class SpecForgeToolRegistry {
     (
       'list_sibling_features_business_objects',
       'liste et inspecte en lecture seule les objets métiers définis dans les autres features non archivées du projet (attributs complets, cycle de vie et dépendances RG/UX/QA des features validées).',
+    ),
+    (
+      'list_design_domain_models',
+      'liste et inspecte en lecture seule les modèles et objets métiers déjà conçus dans les domaines fonctionnels actifs de l\'espace Design (attributs projetés au format Spec, Value Objects référencés, cycle de vie et origine Spec).',
     ),
     (
       'get_example_mapping',
@@ -359,6 +371,31 @@ abstract final class SpecForgeToolRegistry {
           'includeFullAttributes': <String, Object?>{
             'type': 'boolean',
             'description': 'Inclut la définition complète des attributs, le cycle de vie et la liste usedByValidatedFeatureArtifacts (true par défaut lorsque query est non vide, false sinon).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_design_domain_models',
+      description: 'Liste et inspecte en lecture seule les modèles et contrats déjà conçus dans les domaines fonctionnels actifs de l’espace Design du workspace, projetés au format Spec (avec résolution des Value Objects scalaires et composites) pour permettre leur réutilisation canonique.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, technicalName, nom métier ou nom d’attribut.',
+          },
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel vers un domaine Design actif par son id, domainCode ou nom.',
+          },
+          'includeDtosAndMessages': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut également les DTO et messages d’événements en plus des model, part et component (false par défaut).',
+          },
+          'includeFullAttributes': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les attributs complets projetés au format Spec, le cycle de vie, le type/version Design, le résumé specOrigin et les ValueObjectSpec référencés (true par défaut lorsque query est non vide, false sinon).',
           },
         },
       },
@@ -903,6 +940,7 @@ abstract final class SpecForgeToolRegistry {
     void Function(String? storyId)? onFocusExampleStory,
     void Function(String query)? onFilterBusinessObjects,
     CompanyGlossary Function()? readCompanyGlossary,
+    DomainCatalog Function()? readDomainCatalog,
     BusinessObjectModelPreferences Function()? readModelPreferences,
     EnterpriseRateCard? Function()? readEnterpriseRateCard,
     List<UxCoherenceIssue> Function(SpecForgeProject project)?
@@ -950,6 +988,7 @@ abstract final class SpecForgeToolRegistry {
     onFocusExampleStory: onFocusExampleStory,
     onFilterBusinessObjects: onFilterBusinessObjects,
     readCompanyGlossary: readCompanyGlossary,
+    readDomainCatalog: readDomainCatalog,
     readModelPreferences: readModelPreferences,
     readEnterpriseRateCard: readEnterpriseRateCard,
     onRunUxCoherenceAudit: onRunUxCoherenceAudit,
@@ -982,6 +1021,7 @@ abstract final class SpecForgeToolRegistry {
     void Function(String? storyId)? onFocusExampleStory,
     void Function(String query)? onFilterBusinessObjects,
     CompanyGlossary Function()? readCompanyGlossary,
+    DomainCatalog Function()? readDomainCatalog,
     BusinessObjectModelPreferences Function()? readModelPreferences,
     EnterpriseRateCard? Function()? readEnterpriseRateCard,
     List<UxCoherenceIssue> Function(SpecForgeProject project)?
@@ -1252,6 +1292,20 @@ abstract final class SpecForgeToolRegistry {
           );
         }
         return _executeListSiblingFeaturesBusinessObjects(project, call);
+      },
+      'list_design_domain_models': (call) async {
+        final project = readProject();
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        final modelPrefs =
+            readModelPreferences?.call() ??
+            project?.businessObjectModelPreferences ??
+            BusinessObjectModelPreferences.defaults;
+        return _executeListDesignDomainModels(
+          project: project,
+          catalog: catalog,
+          modelPreferences: modelPrefs,
+          call: call,
+        );
       },
       'get_example_mapping': (call) async {
         final project = readProject();
@@ -3489,6 +3543,14 @@ abstract final class SpecForgeToolRegistry {
         return '${data['objectCount'] ?? 0} objet(s) métier(s)';
       case 'list_sibling_features_business_objects':
         return '${data['objectCount'] ?? 0} objet(s) métier trouvé(s) dans les features sœurs';
+      case 'list_design_domain_models':
+        final modelCount = data['modelCount'] ?? 0;
+        final domainCount =
+            data['matchedDomainCount'] ?? data['activeDomainCount'] ?? 0;
+        final domainSuffix = domainCount is num && domainCount > 1
+            ? 'domaines'
+            : 'domaine';
+        return '$modelCount modèle(s) Design trouvé(s) dans $domainCount $domainSuffix';
       case 'get_example_mapping':
         return '${data['storyCount'] ?? 0} story(ies), ${data['exampleCount'] ?? 0} exemple(s), ${data['openQuestionCount'] ?? 0} question(s) ouverte(s)';
       case 'get_business_rules':
@@ -3923,6 +3985,332 @@ abstract final class SpecForgeToolRegistry {
         'objects': serializedObjects,
       },
     );
+  }
+
+  static VibeToolResult _executeListDesignDomainModels({
+    required SpecForgeProject? project,
+    required DomainCatalog catalog,
+    required BusinessObjectModelPreferences modelPreferences,
+    required VibeToolCall call,
+  }) {
+    final query = (call.arguments['query'] as String?)?.trim() ?? '';
+    final domainFilter =
+        (call.arguments['domainCodeOrId'] as String?)?.trim() ?? '';
+    final includeDtosAndMessages =
+        call.arguments['includeDtosAndMessages'] == true;
+    final rawIncludeFull = call.arguments['includeFullAttributes'];
+    final includeFullAttributes = rawIncludeFull is bool
+        ? rawIncludeFull
+        : query.isNotEmpty;
+
+    final activeDomains = <FunctionalDomain>[
+      for (final d in catalog.domains)
+        if (d.isActive) d,
+    ];
+
+    final domainFilterLower = domainFilter.toLowerCase();
+    final domainFilterFolded = _foldLatinAccentsLower(domainFilter);
+    final scopedDomains = domainFilterLower.isEmpty
+        ? activeDomains
+        : activeDomains.where((d) {
+            if (d.id.toLowerCase() == domainFilterLower ||
+                d.domainCode.toLowerCase() == domainFilterLower ||
+                d.name.trim().toLowerCase() == domainFilterLower) {
+              return true;
+            }
+            if (domainFilterFolded.isNotEmpty &&
+                _foldLatinAccentsLower(d.name) == domainFilterFolded) {
+              return true;
+            }
+            return false;
+          }).toList();
+
+    final queryLower = query.toLowerCase();
+    final queryFolded = _foldLatinAccentsLower(query);
+    final activeObjects =
+        project?.activeFeature.businessObjects ?? const <BusinessObjectSpec>[];
+
+    final matchedDomainIds = <String>{};
+    final serializedModels = <Map<String, Object?>>[];
+
+    for (final domain in scopedDomains) {
+      final candidates = FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
+        domain: domain,
+        catalog: catalog,
+        modelPreferences: modelPreferences,
+        includeDtosAndMessages: includeDtosAndMessages,
+      );
+      final contracts = domain.contracts;
+
+      for (final candidate in candidates) {
+        final projectedObj = candidate.rawObject;
+        final entry = contracts?.entryById(candidate.sourceEntryId);
+        final details = contracts?.details[candidate.sourceEntryId];
+        final designObj = entry != null ? contracts?.objectFor(entry) : null;
+
+        if (queryLower.isNotEmpty &&
+            !_designCandidateMatchesQuery(
+              candidate: candidate,
+              projectedObj: projectedObj,
+              designObj: designObj,
+              queryLower: queryLower,
+              queryFolded: queryFolded,
+            )) {
+          continue;
+        }
+
+        matchedDomainIds.add(domain.id);
+        final objIdLower = projectedObj.id.trim().toLowerCase();
+        final objTechLower = projectedObj.technicalName.trim().toLowerCase();
+        final presentInActive = activeObjects.any(
+          (o) =>
+              o.id.trim().toLowerCase() == objIdLower ||
+              o.technicalName.trim().toLowerCase() == objTechLower,
+        );
+
+        serializedModels.add(<String, Object?>{
+          'id': projectedObj.id,
+          'designEntryId': candidate.sourceEntryId,
+          'technicalName': projectedObj.technicalName,
+          'name': projectedObj.name,
+          if (projectedObj.description.isNotEmpty)
+            'description': projectedObj.description,
+          'contractType': candidate.contractType,
+          'version': details?.version ?? '0.0.1',
+          'aggregateRoot': projectedObj.aggregateRoot,
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'presentInActiveFeature': presentInActive,
+          'totalAttributeCount': projectedObj.totalAttributeCount,
+          'relationCount': projectedObj.relations.length,
+          if (details?.specOrigin != null)
+            'specOrigin': _summarizeDesignSpecOrigin(details!.specOrigin!),
+          if (!includeFullAttributes) ...<String, Object?>{
+            'attributeSummary': <String>[
+              for (final a in projectedObj.attributes)
+                '${a.name}: ${a.type.dslKeyword}${a.isArray ? '[]' : ''}${a.required ? '!' : ''}',
+            ],
+            if (projectedObj.lifecycleStates.isNotEmpty)
+              'lifecycleStateNames': <String>[
+                for (final s in projectedObj.lifecycleStates) s.name,
+              ],
+          } else ...<String, Object?>{
+            'attributes': <Map<String, Object?>>[
+              for (final a in projectedObj.attributes)
+                _serializeDesignProjectedAttribute(a),
+            ],
+            if (projectedObj.relations.isNotEmpty)
+              'relations': <Map<String, Object?>>[
+                for (final r in projectedObj.relations) r.toJson(),
+              ],
+            'lifecycleStates': <Map<String, Object?>>[
+              for (final s in projectedObj.lifecycleStates) s.toJson(),
+            ],
+            if (projectedObj.lifecycleTransitions.isNotEmpty)
+              'lifecycleTransitions': <Map<String, Object?>>[
+                for (final t in projectedObj.lifecycleTransitions) t.toJson(),
+              ],
+            'referencedValueObjects': _collectReferencedValueObjectsJson(
+              designAttributes: designObj?.attributes ?? const [],
+              domain: domain,
+              catalog: catalog,
+            ),
+          },
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        if (project != null) ...<String, Object?>{
+          'activeFeatureId': project.activeFeatureId,
+          'activeFeatureLabel': project.activeFeature.displayLabel,
+        },
+        'activeDomainCount': scopedDomains.length,
+        'matchedDomainCount': matchedDomainIds.length,
+        'includeDtosAndMessages': includeDtosAndMessages,
+        'includeFullAttributes': includeFullAttributes,
+        if (query.isNotEmpty) 'query': query,
+        if (domainFilter.isNotEmpty) 'domainCodeOrId': domainFilter,
+        'modelCount': serializedModels.length,
+        'models': serializedModels,
+      },
+    );
+  }
+
+  static bool _designCandidateMatchesQuery({
+    required FeatureObjectSyncCandidate candidate,
+    required BusinessObjectSpec projectedObj,
+    required BusinessObjectSpec? designObj,
+    required String queryLower,
+    required String queryFolded,
+  }) {
+    bool tokenMatches(String raw) {
+      if (raw.isEmpty) return false;
+      final lower = raw.toLowerCase();
+      if (lower.contains(queryLower)) return true;
+      if (queryFolded.isNotEmpty &&
+          _foldLatinAccentsLower(raw).contains(queryFolded)) {
+        return true;
+      }
+      return false;
+    }
+
+    if (tokenMatches(projectedObj.id) ||
+        tokenMatches(candidate.sourceEntryId) ||
+        tokenMatches(projectedObj.technicalName) ||
+        tokenMatches(projectedObj.name)) {
+      return true;
+    }
+
+    bool attrsMatch(List<BusinessAttribute> attrs) {
+      for (final attr in attrs) {
+        if (tokenMatches(attr.name) ||
+            tokenMatches(attr.id) ||
+            tokenMatches(attr.valueObjectId)) {
+          return true;
+        }
+        if (attr.children.isNotEmpty && attrsMatch(attr.children)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (attrsMatch(projectedObj.attributes)) return true;
+    if (designObj != null && attrsMatch(designObj.attributes)) return true;
+    return false;
+  }
+
+  static Map<String, Object?> _summarizeDesignSpecOrigin(
+    SpecOriginBaseline origin,
+  ) => <String, Object?>{
+    'projectId': origin.projectId,
+    if (origin.projectName.isNotEmpty) 'projectName': origin.projectName,
+    'specObjectId': origin.specObjectId,
+    'promotedAt': origin.promotedAt.toUtc().toIso8601String(),
+    if (origin.featuresSummaryLabel.isNotEmpty)
+      'featuresSummaryLabel': origin.featuresSummaryLabel,
+    if (origin.contributingFeatures.isNotEmpty)
+      'contributingFeatures': <Map<String, Object?>>[
+        for (final c in origin.contributingFeatures) c.toJson(),
+      ],
+  };
+
+  static Map<String, Object?> _serializeDesignProjectedAttribute(
+    BusinessAttribute a,
+  ) => <String, Object?>{
+    'id': a.id,
+    'name': a.name,
+    'type': a.type.name,
+    'required': a.required,
+    if (a.nullable) 'nullable': a.nullable,
+    if (a.unique) 'unique': a.unique,
+    'isArray': a.isArray,
+    if (a.estimatedMaxRows != null) 'estimatedMaxRows': a.estimatedMaxRows,
+    if (a.defaultValue != null) 'defaultValue': a.defaultValue,
+    'enumValues': a.enumValues,
+    if (a.referenceObjectId.isNotEmpty)
+      'referenceObjectId': a.referenceObjectId,
+    'description': a.description,
+    if (a.constraints.isNotEmpty) 'constraints': a.constraints,
+    'schemaConstraints': a.schemaConstraints.toJson(),
+    'children': <Map<String, Object?>>[
+      for (final c in a.children) _serializeDesignProjectedAttribute(c),
+    ],
+  };
+
+  static List<Map<String, Object?>> _collectReferencedValueObjectsJson({
+    required List<BusinessAttribute> designAttributes,
+    required FunctionalDomain domain,
+    required DomainCatalog catalog,
+  }) {
+    if (designAttributes.isEmpty) return const <Map<String, Object?>>[];
+    final resolvedByVoId = <String, ResolvedValueObject>{};
+    final usedPathsByVoId = <String, List<String>>{};
+    final visitedVoIds = <String>{};
+
+    ResolvedValueObject? lookupVo(String rawVoId) {
+      final needle = rawVoId.trim();
+      if (needle.isEmpty) return null;
+      final found = catalog.findValueObject(needle, domainId: domain.id);
+      if (found != null) return found;
+      final lower = needle.toLowerCase();
+      for (final vo in domain.valueObjects) {
+        if (vo.id.toLowerCase() == lower ||
+            vo.technicalName.toLowerCase() == lower) {
+          return ResolvedValueObject(
+            spec: vo,
+            scope: ValueObjectScope.domain,
+            domainId: domain.id,
+          );
+        }
+      }
+      return null;
+    }
+
+    void inspectAttributes(List<BusinessAttribute> attrs, String prefix) {
+      for (final attr in attrs) {
+        final attrPath = prefix.isEmpty ? attr.name : '$prefix.${attr.name}';
+        if (attr.type == BusinessAttributeType.valueObject ||
+            attr.valueObjectId.trim().isNotEmpty) {
+          final resolved = lookupVo(attr.valueObjectId);
+          if (resolved != null) {
+            final voId = resolved.spec.id;
+            resolvedByVoId[voId] = resolved;
+            final paths = usedPathsByVoId.putIfAbsent(voId, () => <String>[]);
+            if (!paths.contains(attrPath)) {
+              paths.add(attrPath);
+            }
+            if (visitedVoIds.add(voId) &&
+                resolved.spec.kind == ValueObjectKind.composite &&
+                resolved.spec.fields.isNotEmpty) {
+              inspectAttributes(resolved.spec.fields, attrPath);
+            }
+          }
+        }
+        if (attr.children.isNotEmpty) {
+          inspectAttributes(attr.children, attrPath);
+        }
+      }
+    }
+
+    inspectAttributes(designAttributes, '');
+
+    return <Map<String, Object?>>[
+      for (final entry in resolvedByVoId.entries)
+        () {
+          final vo = entry.value.spec;
+          return <String, Object?>{
+            'id': vo.id,
+            'technicalName': vo.technicalName,
+            'name': vo.name,
+            if (vo.description.isNotEmpty) 'description': vo.description,
+            'scope': entry.value.scope.name,
+            'kind': vo.kind.name,
+            'version': vo.version,
+            if (vo.kind == ValueObjectKind.scalar) ...<String, Object?>{
+              'primitiveType': vo.primitiveType.name,
+              if (vo.enumValues.isNotEmpty) 'enumValues': vo.enumValues,
+              if (vo.schemaConstraints.isNotEmpty)
+                'schemaConstraints': vo.schemaConstraints.toJson(),
+              if (vo.normalizationRules.isNotEmpty)
+                'normalizationRules': vo.normalizationRules,
+            } else ...<String, Object?>{
+              'fields': <Map<String, Object?>>[
+                for (final f in vo.fields) f.toJson(),
+              ],
+              if (vo.crossFieldRules.isNotEmpty)
+                'crossFieldRules': vo.crossFieldRules,
+            },
+            'usedByAttributes':
+                usedPathsByVoId[entry.key] ?? const <String>[],
+          };
+        }(),
+    ];
   }
 
   static String _foldLatinAccentsLower(String input) {

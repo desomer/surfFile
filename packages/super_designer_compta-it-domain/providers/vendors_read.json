@@ -1,0 +1,17 @@
+{
+  "id": "vendors_read",
+  "label": "Fournisseur / Éditeur SaaS (Read)",
+  "type": "http",
+  "target": {
+    "repositoryId": "vendors_repo",
+    "path": "selectedItem"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/vendors/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

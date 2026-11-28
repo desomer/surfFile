@@ -1,0 +1,27 @@
+{
+  "id": "engagement_requests_search",
+  "label": "Demande d'engagement (Search)",
+  "type": "http",
+  "filter": "engagement_requests_filter",
+  "target": {
+    "repositoryId": "engagement_requests_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "engagement_requests_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "engagement_requests_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/engagement-requests",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

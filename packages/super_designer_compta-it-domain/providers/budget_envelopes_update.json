@@ -1,0 +1,14 @@
+{
+  "id": "budget_envelopes_update",
+  "label": "Enveloppe budgétaire (Update)",
+  "type": "http",
+  "filter": "budget_envelopes_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/budget-envelopes/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

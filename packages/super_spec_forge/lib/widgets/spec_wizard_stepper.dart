@@ -33,6 +33,30 @@ class SpecWizardStepper extends StatelessWidget {
   /// Désactive le changement d'étape pendant une génération IA si souhaité.
   final bool disabled;
 
+  /// Retourne le nombre d'éléments produits pour l'étape [stage] de [project].
+  static int itemCountForStage(SpecForgeProject project, SpecForgeStage stage) {
+    return switch (stage) {
+      SpecForgeStage.vision =>
+        project.vision.personas.length +
+            project.vision.objectives.length +
+            project.vision.constraints.length +
+            project.vision.outOfScope.length,
+      SpecForgeStage.lexicon => project.lexicon.terms.length,
+      SpecForgeStage.specifications =>
+        project.cahierDesCharges.functionalRequirements.length +
+            project.cahierDesCharges.useCases.length +
+            project.cahierDesCharges.nonFunctionalRequirements.length,
+      SpecForgeStage.eventStorming =>
+        project.eventStorming.totalStepCount > 0
+            ? project.eventStorming.totalStepCount
+            : project.eventStorming.documents.length,
+      SpecForgeStage.businessObjects => project.businessObjects.length,
+      SpecForgeStage.exampleMapping => project.exampleMappings.length,
+      SpecForgeStage.businessRules => project.businessRules.length,
+      SpecForgeStage.reviewExport => project.coherenceIssues.length,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -61,6 +85,8 @@ class SpecWizardStepper extends StatelessWidget {
               child: _StageStepTile(
                 stage: stages[i],
                 stepNumber: i + 1,
+                itemCount: itemCountForStage(project, stages[i]),
+                isAlertCount: stages[i] == SpecForgeStage.reviewExport,
                 status: project.stageStateFor(stages[i]).status,
                 isActive: project.currentStage == stages[i],
                 onTap: disabled ? null : () => onSelectStage(stages[i]),
@@ -91,10 +117,69 @@ class SpecWizardStepper extends StatelessWidget {
   }
 }
 
+/// Enveloppe une tuile d'étape de wizard avec un [Badge] Material 3 affiché en
+/// haut à droite indiquant le nombre d'éléments ([count]) lorsqu'il est non nul.
+class WizardStepBadge extends StatelessWidget {
+  /// Crée le badge numérique d'étape autour de [child].
+  const WizardStepBadge({
+    required this.count,
+    required this.isActive,
+    required this.child,
+    this.isAlert = false,
+    this.badgeKey,
+    super.key,
+  });
+
+  /// Nombre d'éléments de l'étape (le badge est masqué lorsque `count <= 0`).
+  final int count;
+
+  /// Indique si l'étape correspondante est active.
+  final bool isActive;
+
+  /// Met en évidence le badge en couleur d'alerte (ex. diagnostics de cohérence).
+  final bool isAlert;
+
+  /// Clé optionnelle appliquée au [Badge].
+  final Key? badgeKey;
+
+  /// Tuile d'étape enveloppée par le badge.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final Color backgroundColor;
+    final Color textColor;
+    if (isAlert) {
+      backgroundColor = colors.error;
+      textColor = colors.onError;
+    } else if (isActive) {
+      backgroundColor = colors.primary;
+      textColor = colors.onPrimary;
+    } else {
+      backgroundColor = colors.secondary;
+      textColor = colors.onSecondary;
+    }
+
+    return Badge(
+      key: badgeKey,
+      isLabelVisible: count > 0,
+      label: Text('$count'),
+      alignment: AlignmentDirectional.topEnd,
+      offset: const Offset(-4, -6),
+      backgroundColor: backgroundColor,
+      textColor: textColor,
+      child: child,
+    );
+  }
+}
+
 class _StageStepTile extends StatelessWidget {
   const _StageStepTile({
     required this.stage,
     required this.stepNumber,
+    required this.itemCount,
+    required this.isAlertCount,
     required this.status,
     required this.isActive,
     required this.onTap,
@@ -102,6 +187,8 @@ class _StageStepTile extends StatelessWidget {
 
   final SpecForgeStage stage;
   final int stepNumber;
+  final int itemCount;
+  final bool isAlertCount;
   final SpecStageStatus status;
   final bool isActive;
   final VoidCallback? onTap;
@@ -128,64 +215,76 @@ class _StageStepTile extends StatelessWidget {
       fgColor = colors.onSurfaceVariant;
     }
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: borderColor, width: isActive ? 1.5 : 1),
-        ),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 12,
-              backgroundColor: isActive
-                  ? colors.primary
-                  : (status == SpecStageStatus.validated
-                        ? colors.secondary
-                        : colors.surfaceContainerHighest),
-              child: status == SpecStageStatus.validated && !isActive
-                  ? Icon(Icons.check_rounded, size: 14, color: colors.onSecondary)
-                  : Text(
-                      '$stepNumber',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: isActive
-                            ? colors.onPrimary
-                            : colors.onSurfaceVariant,
+    return WizardStepBadge(
+      badgeKey: ValueKey('spec-step-badge-${stage.name}'),
+      count: itemCount,
+      isActive: isActive,
+      isAlert: isAlertCount,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor, width: isActive ? 1.5 : 1),
+          ),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 12,
+                backgroundColor: isActive
+                    ? colors.primary
+                    : (status == SpecStageStatus.validated
+                          ? colors.secondary
+                          : colors.surfaceContainerHighest),
+                child: status == SpecStageStatus.validated && !isActive
+                    ? Icon(
+                        Icons.check_rounded,
+                        size: 14,
+                        color: colors.onSecondary,
+                      )
+                    : Text(
+                        '$stepNumber',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: isActive
+                              ? colors.onPrimary
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      stage.shortLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: isActive
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: fgColor,
                       ),
                     ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    stage.shortLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                      color: fgColor,
+                    Text(
+                      stage.agentTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: fgColor.withValues(alpha: 0.8),
+                      ),
                     ),
-                  ),
-                  Text(
-                    stage.agentTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: fgColor.withValues(alpha: 0.8),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

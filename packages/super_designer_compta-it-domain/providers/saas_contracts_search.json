@@ -1,0 +1,27 @@
+{
+  "id": "saas_contracts_search",
+  "label": "Contrat SaaS (Search)",
+  "type": "http",
+  "filter": "saas_contracts_filter",
+  "target": {
+    "repositoryId": "saas_contracts_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "saas_contracts_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "saas_contracts_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/saas-contracts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

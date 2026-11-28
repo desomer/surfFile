@@ -745,15 +745,10 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
               ),
               const SizedBox(width: 8),
               if (widget.sending)
-                FilledButton.icon(
-                  key: ValueKey('$prefix-stop'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colors.error,
-                    foregroundColor: colors.onError,
-                  ),
-                  onPressed: widget.onStop,
-                  icon: const Icon(Icons.stop_rounded, size: 18),
-                  label: const Text('Arrêter'),
+                SpecStopAiButton(
+                  buttonKey: ValueKey('$prefix-stop'),
+                  indicatorKey: ValueKey('$prefix-stop-indicator'),
+                  onStop: widget.onStop,
                 )
               else
                 FilledButton.icon(
@@ -766,6 +761,88 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Icône d'arrêt entourée d'un anneau animé indiquant que l'IA est en cours
+/// de réflexion ou de génération.
+class SpecAiStopIndicator extends StatelessWidget {
+  /// Crée l'indicateur circulaire d'attente de l'IA autour de l'icône d'arrêt.
+  const SpecAiStopIndicator({
+    required this.color,
+    this.size = 20,
+    super.key,
+  });
+
+  /// Couleur appliquée à l'anneau animé et à l'icône d'arrêt.
+  final Color color;
+
+  /// Diamètre extérieur de l'indicateur en pixels logiques.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          CircularProgressIndicator(
+            strokeWidth: 2,
+            color: color,
+            backgroundColor: color.withValues(alpha: 0.28),
+          ),
+          Icon(Icons.stop_rounded, size: size * 0.6, color: color),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bouton « Arrêter » commun aux barres de saisie de chat IA, intégrant un
+/// indicateur circulaire animé d'attente de l'IA ([SpecAiStopIndicator]).
+class SpecStopAiButton extends StatelessWidget {
+  /// Crée le bouton « Arrêter » avec son indicateur d'attente de l'IA.
+  const SpecStopAiButton({
+    required this.onStop,
+    this.buttonKey,
+    this.indicatorKey,
+    this.tooltip = 'L’IA réfléchit… Cliquer pour arrêter la génération',
+    super.key,
+  });
+
+  /// Callback exécuté lors du clic sur « Arrêter ».
+  final VoidCallback onStop;
+
+  /// Clé optionnelle appliquée au bouton.
+  final Key? buttonKey;
+
+  /// Clé optionnelle appliquée à l'indicateur d'attente.
+  final Key? indicatorKey;
+
+  /// Info-bulle affichée au survol.
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: FilledButton.icon(
+        key: buttonKey,
+        style: FilledButton.styleFrom(
+          backgroundColor: colors.error,
+          foregroundColor: colors.onError,
+        ),
+        onPressed: onStop,
+        icon: SpecAiStopIndicator(
+          key: indicatorKey,
+          color: colors.onError,
+        ),
+        label: const Text('Arrêter'),
+      ),
     );
   }
 }

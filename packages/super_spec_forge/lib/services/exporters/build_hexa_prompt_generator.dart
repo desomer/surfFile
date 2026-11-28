@@ -3,6 +3,7 @@
 /// dédié sous `prompt_generator/`.
 library;
 
+import '../../models/architecture_decision_record.dart';
 import '../../models/build_design_item.dart';
 import '../../models/build_tech_stack_profile.dart';
 import '../../models/business_object_model_preferences.dart';
@@ -27,6 +28,7 @@ import 'prompt_generator/model_prompt_context.dart';
 import 'prompt_generator/model_unit_test_prompt_builder.dart';
 import 'prompt_generator/prompt_evolution_sections.dart';
 import 'prompt_generator/prompt_generator_models.dart';
+import 'prompt_generator/prompt_markdown_sections.dart';
 import 'prompt_generator/prompt_yaml_header_builder.dart';
 import 'prompt_generator/saga_implementation_prompt_builder.dart';
 import 'prompt_generator/saga_unit_test_prompt_builder.dart';
@@ -69,6 +71,7 @@ abstract final class BuildHexaPromptGenerator {
     required FunctionalDomain domain,
     required List<BuildDesignItem> selectedItems,
     DomainCatalog? catalog,
+    AdrCatalog? adrCatalog,
     BuildTechStackProfile? techStack,
     CompanyGlossary? glossary,
     BusinessObjectModelPreferences? modelPreferences,
@@ -294,7 +297,47 @@ abstract final class BuildHexaPromptGenerator {
         ),
       );
     }
-    return groups;
+    if (adrCatalog == null ||
+        adrCatalog.acceptedForDomain(domain.id).isEmpty) {
+      return groups;
+    }
+    return <BuildItemPromptGroup>[
+      for (final group in groups)
+        () {
+          final injected = <BuildHexaPromptSpec>[
+            for (final prompt in group.prompts)
+              BuildHexaPromptSpec(
+                id: prompt.id,
+                item: prompt.item,
+                section: prompt.section,
+                role: prompt.role,
+                title: prompt.title,
+                summary: prompt.summary,
+                promptMarkdown: SpecStorageIo.normalizeLf(
+                  PromptMarkdownSections.injectAcceptedAdrsIntoPrompt(
+                    prompt.promptMarkdown,
+                    domain: domain,
+                    adrCatalog: adrCatalog,
+                    catalog: effectiveCatalog,
+                  ),
+                ),
+                isEvolutionDelta: prompt.isEvolutionDelta,
+                baselineLabel: prompt.baselineLabel,
+                baselineVersion: prompt.baselineVersion,
+                changeBump: prompt.changeBump,
+              ),
+          ];
+          return group.item != null
+              ? BuildItemPromptGroup(item: group.item!, prompts: injected)
+              : BuildItemPromptGroup.standalone(
+                  section: group.standaloneSection!,
+                  subtitle: group.groupSubtitle,
+                  domainCode: group.primaryBadge,
+                  kindLabel: group.kindLabel,
+                  prompts: injected,
+                );
+        }(),
+    ];
   }
 
   /// Concatène une sélection de [prompts] en un document Markdown unique prêt

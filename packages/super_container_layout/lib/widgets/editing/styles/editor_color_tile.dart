@@ -19,6 +19,9 @@ class EditorColorTile extends StatefulWidget {
     this.dense = false,
     this.onClear,
     this.emptySubtitle = 'Non renseignée (auto)',
+    this.allowThemeRoles = true,
+    this.enableOpacity = true,
+    this.initiallyExpanded = false,
     super.key,
   });
 
@@ -44,14 +47,28 @@ class EditorColorTile extends StatefulWidget {
   /// Texte affiché en sous-titre lorsque [color] vaut `null`.
   final String emptySubtitle;
 
+  /// Autorise la sélection d'un rôle sémantique Material 3 (`ThemeColor`).
+  ///
+  /// Désactiver ce mode (ex. pour éditer une couleur seed de thème) masque
+  /// l'onglet « Thème » et affiche directement le sélecteur de couleur.
+  final bool allowThemeRoles;
+
+  /// Autorise le réglage du canal alpha dans le sélecteur personnalisé.
+  final bool enableOpacity;
+
+  /// Ouvre le panneau dès son montage lorsqu'il vaut `true`.
+  final bool initiallyExpanded;
+
   @override
   State<EditorColorTile> createState() => _EditorColorTileState();
 }
 
 class _EditorColorTileState extends State<EditorColorTile> {
-  late bool _themeMode = widget.color == null || widget.color is ThemeColor;
+  late bool _themeMode =
+      widget.allowThemeRoles &&
+      (widget.color == null || widget.color is ThemeColor);
   final _search = TextEditingController();
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   @override
   void dispose() {
@@ -62,7 +79,9 @@ class _EditorColorTileState extends State<EditorColorTile> {
   @override
   void didUpdateWidget(EditorColorTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.color != oldWidget.color && widget.color != null) {
+    if (!widget.allowThemeRoles) {
+      _themeMode = false;
+    } else if (widget.color != oldWidget.color && widget.color != null) {
       _themeMode = widget.color is ThemeColor;
     }
   }
@@ -89,6 +108,7 @@ class _EditorColorTileState extends State<EditorColorTile> {
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
           key: widget.tileKey,
+          initiallyExpanded: widget.initiallyExpanded,
           onExpansionChanged: (expanded) =>
               setState(() => _expanded = expanded),
           shape: const Border(),
@@ -143,43 +163,47 @@ class _EditorColorTileState extends State<EditorColorTile> {
           children: [
             const Divider(height: 1),
             const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.palette_outlined, size: 18),
-                    label: Text('Thème'),
-                  ),
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.colorize, size: 18),
-                    label: Text('Personnalisée'),
-                  ),
-                ],
-                selected: {_themeMode},
-                onSelectionChanged: (selection) {
-                  final themeMode = selection.single;
-                  setState(() => _themeMode = themeMode);
-                  if (!themeMode && role != null && resolved != null) {
-                    widget.onChanged(resolved);
-                  }
-                },
+            if (widget.allowThemeRoles) ...[
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.palette_outlined, size: 18),
+                      label: Text('Thème'),
+                    ),
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.colorize, size: 18),
+                      label: Text('Personnalisée'),
+                    ),
+                  ],
+                  selected: {_themeMode},
+                  onSelectionChanged: (selection) {
+                    final themeMode = selection.single;
+                    setState(() => _themeMode = themeMode);
+                    if (!themeMode && role != null && resolved != null) {
+                      widget.onChanged(resolved);
+                    }
+                  },
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            if (_themeMode)
+              const SizedBox(height: 12),
+            ],
+            if (widget.allowThemeRoles && _themeMode)
               _buildThemeRoles(context, role)
             else
               ColorPicker(
                 color: resolved ?? scheme.primary,
                 onColorChanged: widget.onChanged,
-                enableOpacity: true,
+                enableOpacity: widget.enableOpacity,
                 showColorCode: true,
                 showEditIconButton: true,
-                opacitySubheading: const Text('Opacité'),
+                opacitySubheading: widget.enableOpacity
+                    ? const Text('Opacité')
+                    : null,
                 padding: EdgeInsets.zero,
                 width: 28,
                 height: 28,

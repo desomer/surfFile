@@ -5,13 +5,17 @@ import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
+import '../models/domain_catalog.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
+import '../models/feature_object_sync_baseline.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
 import '../models/spec_vision.dart';
+import '../services/feature_object_sync_engine.dart';
 
 /// Entrée individuelle d'un patch IA rejetée lors d'une validation partielle.
 @immutable
@@ -76,11 +80,16 @@ class SpecPartialPatchResult {
 
 /// Fusionne incrémentalement un objet `specPatch` dans un [SpecForgeProject].
 abstract final class SpecPatchApplier {
+  /// Plafond d'objets métiers détaillés individuellement dans le résumé du patch.
+  static const int maxDetailedSummaryObjects = 6;
+
   /// Applique [patch] sur [project] sans muter les instances existantes.
   static SpecPatchResult apply(
     SpecForgeProject project,
-    Map<String, Object?> patch,
-  ) {
+    Map<String, Object?> patch, {
+    DomainCatalog? domainCatalog,
+    DateTime? now,
+  }) {
     var next = project;
     final summaries = <String>[];
 
@@ -163,6 +172,10 @@ abstract final class SpecPatchApplier {
 
     if (patch['businessObjects'] is List ||
         patch['removeBusinessObjectIds'] is List) {
+      final previousObjects = next.businessObjects;
+      final previousById = <String, BusinessObjectSpec>{
+        for (final o in previousObjects) o.id: o,
+      };
       final removeIds = _stringSet(patch['removeBusinessObjectIds']);
       final incoming = patch['businessObjects'] is List
           ? [
@@ -171,13 +184,84 @@ abstract final class SpecPatchApplier {
             ]
           : const <BusinessObjectSpec>[];
       final merged = _mergeById<BusinessObjectSpec>(
-        existing: next.businessObjects,
+        existing: previousObjects,
         incoming: incoming,
         removeIds: removeIds,
         idOf: (o) => o.id,
       );
-      next = next.copyWith(businessObjects: merged);
-      summaries.add('${merged.length} objet(s) métier(s)');
+
+      final timestamp = (now ?? DateTime.now()).toUtc();
+      final nextBaselines = Map<String, FeatureObjectSyncBaseline>.from(
+        next.activeFeature.objectSyncBaselines,
+      );
+      for (final removedId in removeIds) {
+        nextBaselines.remove(removedId);
+      }
+
+      final orderedSiblings = <SpecFeatureSpec>[
+        for (final f in next.allFeatures)
+          if (f.id != next.activeFeatureId &&
+              f.effectiveStatus == SpecPortfolioStatus.validated)
+            f,
+        for (final f in next.allFeatures)
+          if (f.id != next.activeFeatureId &&
+              f.effectiveStatus != SpecPortfolioStatus.archived &&
+              f.effectiveStatus != SpecPortfolioStatus.validated)
+            f,
+      ];
+
+      List<(FunctionalDomain, FeatureObjectSyncCandidate)>? designPool;
+      List<(FunctionalDomain, FeatureObjectSyncCandidate)> getDesignPool() {
+        return designPool ??= <(FunctionalDomain, FeatureObjectSyncCandidate)>[
+          if (domainCatalog != null)
+            for (final d in domainCatalog.domains)
+              if (d.isActive)
+                for (final c
+                    in FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
+                      domain: d,
+                      catalog: domainCatalog,
+                      modelPreferences: next.businessObjectModelPreferences,
+                    ))
+                  (d, c),
+        ];
+      }
+
+      final matchedUpstreamByObjId =
+          <
+            String,
+            ({FeatureObjectSyncBaseline baseline, String sourceLabel})
+          >{};
+
+      for (final obj in merged) {
+        if (previousById.containsKey(obj.id)) continue;
+        final matched = _matchUpstreamSource(
+          object: obj,
+          orderedSiblings: orderedSiblings,
+          getDesignPool: getDesignPool,
+          timestamp: timestamp,
+        );
+        if (matched != null) {
+          matchedUpstreamByObjId[obj.id] = matched;
+          if (!nextBaselines.containsKey(obj.id)) {
+            nextBaselines[obj.id] = matched.baseline;
+          }
+        }
+      }
+
+      final summaryText = _buildBusinessObjectsPatchSummary(
+        previousObjects: previousObjects,
+        previousById: previousById,
+        incoming: incoming,
+        merged: merged,
+        removeIds: removeIds,
+        matchedUpstreamByObjId: matchedUpstreamByObjId,
+      );
+
+      next = next.copyWith(
+        businessObjects: merged,
+        objectSyncBaselines: nextBaselines,
+      );
+      summaries.add(summaryText);
     }
 
     if (patch['exampleMappings'] is List ||
@@ -243,8 +327,10 @@ abstract final class SpecPatchApplier {
   /// de conserver un checkpoint sain en cas d'erreur ponctuelle.
   static SpecPartialPatchResult applyPartial(
     SpecForgeProject project,
-    Map<String, Object?> patch,
-  ) {
+    Map<String, Object?> patch, {
+    DomainCatalog? domainCatalog,
+    DateTime? now,
+  }) {
     var current = project;
     final appliedSummaries = <String>[];
     final rejected = <SpecPatchRejectedEntry>[];
@@ -504,9 +590,12 @@ abstract final class SpecPatchApplier {
       for (var i = 0; i < list.length; i++) {
         final item = list[i];
         try {
-          final res = apply(current, {
-            'businessObjects': [item],
-          });
+          final res = apply(
+            current,
+            {'businessObjects': [item]},
+            domainCatalog: domainCatalog,
+            now: now,
+          );
           current = res.project;
           count++;
         } catch (e) {
@@ -520,6 +609,26 @@ abstract final class SpecPatchApplier {
         }
       }
       if (count > 0) appliedSummaries.add('$count objet(s) métier(s)');
+    }
+
+    if (patch['removeBusinessObjectIds'] is List) {
+      try {
+        final res = apply(
+          current,
+          {'removeBusinessObjectIds': patch['removeBusinessObjectIds']},
+          domainCatalog: domainCatalog,
+          now: now,
+        );
+        current = res.project;
+      } catch (e) {
+        rejected.add(
+          SpecPatchRejectedEntry(
+            section: 'removeBusinessObjectIds',
+            key: 'remove',
+            reason: _reasonOf(e),
+          ),
+        );
+      }
     }
 
     if (patch['exampleMappings'] is List) {
@@ -848,5 +957,237 @@ abstract final class SpecPatchApplier {
     if (raw is! String) return null;
     final trimmed = raw.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static ({FeatureObjectSyncBaseline baseline, String sourceLabel})?
+  _matchUpstreamSource({
+    required BusinessObjectSpec object,
+    required List<SpecFeatureSpec> orderedSiblings,
+    required List<(FunctionalDomain, FeatureObjectSyncCandidate)> Function()
+    getDesignPool,
+    required DateTime timestamp,
+  }) {
+    final objIdLower = object.id.trim().toLowerCase();
+    final objTechLower = object.technicalName.trim().toLowerCase();
+
+    for (final siblingFeat in orderedSiblings) {
+      for (final siblingObj in siblingFeat.businessObjects) {
+        if (siblingObj.id.trim().toLowerCase() == objIdLower ||
+            siblingObj.technicalName.trim().toLowerCase() == objTechLower) {
+          final baseObj = siblingObj.copyWith(
+            id: object.id,
+            technicalName: object.technicalName,
+          );
+          final sourceLabel = siblingFeat.code.trim().isNotEmpty
+              ? siblingFeat.code.trim()
+              : (siblingFeat.name.trim().isNotEmpty
+                    ? siblingFeat.name.trim()
+                    : 'Feature');
+          return (
+            baseline: FeatureObjectSyncBaseline(
+              objectId: object.id,
+              sourceKind: ObjectSyncSourceKind.feature,
+              sourceFeatureId: siblingFeat.id,
+              sourceFeatureCode: siblingFeat.code,
+              sourceFeatureName: siblingFeat.name,
+              sourceEntryId: siblingObj.id,
+              syncedAt: timestamp,
+              baseObject: baseObj,
+            ),
+            sourceLabel: sourceLabel,
+          );
+        }
+      }
+    }
+
+    for (final (domain, candidate) in getDesignPool()) {
+      final raw = candidate.rawObject;
+      if (raw.id.trim().toLowerCase() == objIdLower ||
+          raw.technicalName.trim().toLowerCase() == objTechLower ||
+          (candidate.sourceEntryId.trim().isNotEmpty &&
+              candidate.sourceEntryId.trim().toLowerCase() == objIdLower)) {
+        final baseObj = raw.copyWith(
+          id: object.id,
+          technicalName: object.technicalName,
+        );
+        final sourceLabel = domain.name.trim().isNotEmpty
+            ? 'Design · ${domain.name.trim()}'
+            : 'Domaine Design';
+        return (
+          baseline: FeatureObjectSyncBaseline(
+            objectId: object.id,
+            sourceKind: ObjectSyncSourceKind.designDomain,
+            sourceDomainId: domain.id,
+            sourceDomainName: domain.name,
+            sourceEntryId: candidate.sourceEntryId,
+            syncedAt: timestamp,
+            baseObject: baseObj,
+          ),
+          sourceLabel: sourceLabel,
+        );
+      }
+    }
+
+    return null;
+  }
+
+  static String _buildBusinessObjectsPatchSummary({
+    required List<BusinessObjectSpec> previousObjects,
+    required Map<String, BusinessObjectSpec> previousById,
+    required List<BusinessObjectSpec> incoming,
+    required List<BusinessObjectSpec> merged,
+    required Set<String> removeIds,
+    required Map<
+      String,
+      ({FeatureObjectSyncBaseline baseline, String sourceLabel})
+    >
+    matchedUpstreamByObjId,
+  }) {
+    final changedDetails = <String>[];
+    final unchangedDetails = <String>[];
+    final mergedIds = <String>{for (final o in merged) o.id};
+
+    for (final obj in incoming) {
+      if (removeIds.contains(obj.id)) continue;
+      final prevObj = previousById[obj.id];
+      if (prevObj != null) {
+        if (obj == prevObj) {
+          unchangedDetails.add('${obj.technicalName} (= inchangé)');
+        } else {
+          final delta = _computeRecursiveAttributeDelta(
+            prevObj.attributes,
+            obj.attributes,
+            compareDescriptions: true,
+          );
+          changedDetails.add(
+            '${obj.technicalName} (Δ +${delta.added}/~${delta.modified}/-${delta.removed} attr.)',
+          );
+        }
+        continue;
+      }
+
+      final matched = matchedUpstreamByObjId[obj.id];
+      if (matched != null) {
+        final delta = _computeRecursiveAttributeDelta(
+          matched.baseline.baseObject.attributes,
+          obj.attributes,
+          compareDescriptions: false,
+        );
+        if (delta.added == 0 && delta.modified == 0 && delta.removed == 0) {
+          changedDetails.add(
+            '${obj.technicalName} (réutilisé ${matched.sourceLabel} · = identique)',
+          );
+        } else {
+          changedDetails.add(
+            '${obj.technicalName} (réutilisé ${matched.sourceLabel} · Δ +${delta.added}/~${delta.modified}/-${delta.removed})',
+          );
+        }
+      } else {
+        changedDetails.add(
+          '${obj.technicalName} (+ nouveau · ${obj.totalAttributeCount} attr.)',
+        );
+      }
+    }
+
+    for (final prevObj in previousObjects) {
+      if (removeIds.contains(prevObj.id) && !mergedIds.contains(prevObj.id)) {
+        changedDetails.add('${prevObj.technicalName} (- supprimé)');
+      }
+    }
+
+    final effectiveDetails = changedDetails.isNotEmpty
+        ? changedDetails
+        : unchangedDetails;
+    if (effectiveDetails.isEmpty) {
+      return '${merged.length} objet(s) métier(s)';
+    }
+
+    final shown = effectiveDetails.length <= maxDetailedSummaryObjects
+        ? effectiveDetails
+        : effectiveDetails.sublist(0, maxDetailedSummaryObjects);
+    final extraCount = effectiveDetails.length - shown.length;
+    final detailsText = extraCount > 0
+        ? '${shown.join(', ')}, +$extraCount autre(s)'
+        : shown.join(', ');
+    return '${merged.length} objet(s) métier(s) : $detailsText';
+  }
+
+  static ({int added, int modified, int removed})
+  _computeRecursiveAttributeDelta(
+    List<BusinessAttribute> beforeAttrs,
+    List<BusinessAttribute> afterAttrs, {
+    required bool compareDescriptions,
+  }) {
+    var added = 0;
+    var modified = 0;
+    var removed = 0;
+
+    final beforeByName = <String, BusinessAttribute>{
+      for (final a in beforeAttrs) a.name.trim().toLowerCase(): a,
+    };
+    final afterByName = <String, BusinessAttribute>{
+      for (final a in afterAttrs) a.name.trim().toLowerCase(): a,
+    };
+
+    for (final afterAttr in afterAttrs) {
+      final key = afterAttr.name.trim().toLowerCase();
+      final beforeAttr = beforeByName[key];
+      if (beforeAttr == null) {
+        added += afterAttr.totalAttributeCount;
+      } else {
+        if (_isShallowAttributeModified(
+          beforeAttr,
+          afterAttr,
+          compareDescriptions: compareDescriptions,
+        )) {
+          modified++;
+        }
+        if (beforeAttr.children.isNotEmpty || afterAttr.children.isNotEmpty) {
+          final childDelta = _computeRecursiveAttributeDelta(
+            beforeAttr.children,
+            afterAttr.children,
+            compareDescriptions: compareDescriptions,
+          );
+          added += childDelta.added;
+          modified += childDelta.modified;
+          removed += childDelta.removed;
+        }
+      }
+    }
+
+    for (final beforeAttr in beforeAttrs) {
+      final key = beforeAttr.name.trim().toLowerCase();
+      if (!afterByName.containsKey(key)) {
+        removed += beforeAttr.totalAttributeCount;
+      }
+    }
+
+    return (added: added, modified: modified, removed: removed);
+  }
+
+  static bool _isShallowAttributeModified(
+    BusinessAttribute before,
+    BusinessAttribute after, {
+    required bool compareDescriptions,
+  }) {
+    if (before.type != after.type ||
+        before.required != after.required ||
+        before.nullable != after.nullable ||
+        before.unique != after.unique ||
+        before.isArray != after.isArray ||
+        before.estimatedMaxRows != after.estimatedMaxRows ||
+        (before.defaultValue ?? '') != (after.defaultValue ?? '') ||
+        !listEquals(before.enumValues, after.enumValues) ||
+        before.referenceObjectId.trim() != after.referenceObjectId.trim() ||
+        before.valueObjectId.trim() != after.valueObjectId.trim() ||
+        before.constraints.trim() != after.constraints.trim() ||
+        before.schemaConstraints != after.schemaConstraints) {
+      return true;
+    }
+    if (compareDescriptions &&
+        before.description.trim() != after.description.trim()) {
+      return true;
+    }
+    return false;
   }
 }

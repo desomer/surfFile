@@ -1,0 +1,25 @@
+{
+  "id": null,
+  "legalName": null,
+  "tradeName": "",
+  "hierarchyLevel": "group",
+  "depthLevelCount": 1,
+  "parentAccountId": null,
+  "legalIdentifier": {
+    "identifierType": "siren",
+    "identifierNumber": null,
+    "countryCode": null
+  },
+  "status": "prospect",
+  "headquartersAddress": {
+    "streetLine": null,
+    "postalCode": null,
+    "cityName": null,
+    "countryCode": null
+  },
+  "createdAt": null,
+  "parentAccount": [],
+  "childAccounts": [],
+  "affiliations": [],
+  "notes": []
+}

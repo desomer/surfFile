@@ -1,0 +1,13 @@
+{
+  "id": "context_notes_delete",
+  "label": "Note de contexte (Delete)",
+  "type": "http",
+  "request": {
+    "method": "DELETE",
+    "url": "http://127.0.0.1:8080/api/context-notes/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

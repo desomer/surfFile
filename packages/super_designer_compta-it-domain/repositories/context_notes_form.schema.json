@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Note de contexte (Formulaire)",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "null"
+    },
+    "accountId": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "null"
+        },
+        "legalName": {
+          "type": "null"
+        },
+        "tradeName": {
+          "type": "string"
+        },
+        "hierarchyLevel": {
+          "type": "string"
+        },
+        "depthLevelCount": {
+          "type": "integer"
+        },
+        "parentAccountId": {
+          "type": "null"
+        },
+        "legalIdentifier": {
+          "type": "object",
+          "properties": {
+            "identifierType": {
+              "type": "string"
+            },
+            "identifierNumber": {
+              "type": "null"
+            },
+            "countryCode": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": true
+        },
+        "status": {
+          "type": "string"
+        },
+        "headquartersAddress": {
+          "type": "object",
+          "properties": {
+            "streetLine": {
+              "type": "null"
+            },
+            "postalCode": {
+              "type": "null"
+            },
+            "cityName": {
+              "type": "null"
+            },
+            "countryCode": {
+              "type": "null"
+            }
+          },
+          "additionalProperties": true
+        },
+        "createdAt": {
+          "type": "null"
+        },
+        "parentAccount": {
+          "type": "array"
+        },
+        "childAccounts": {
+          "type": "array"
+        },
+        "affiliations": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "contactId": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "null"
+        },
+        "firstName": {
+          "type": "null"
+        },
+        "lastName": {
+          "type": "null"
+        },
+        "primaryEmail": {
+          "type": "null"
+        },
+        "mobilePhoneNumber": {
+          "type": "null"
+        },
+        "primaryAccountId": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "null"
+            },
+            "legalName": {
+              "type": "null"
+            },
+            "tradeName": {
+              "type": "string"
+            },
+            "hierarchyLevel": {
+              "type": "string"
+            },
+            "depthLevelCount": {
+              "type": "integer"
+            },
+            "parentAccountId": {
+              "type": "null"
+            },
+            "legalIdentifier": {
+              "type": "object",
+              "properties": {
+                "identifierType": {
+                  "type": "string"
+                },
+                "identifierNumber": {
+                  "type": "null"
+                },
+                "countryCode": {
+                  "type": "null"
+                }
+              },
+              "additionalProperties": true
+            },
+            "status": {
+              "type": "string"
+            },
+            "headquartersAddress": {
+              "type": "object",
+              "properties": {
+                "streetLine": {
+                  "type": "null"
+                },
+                "postalCode": {
+                  "type": "null"
+                },
+                "cityName": {
+                  "type": "null"
+                },
+                "countryCode": {
+                  "type": "null"
+                }
+              },
+              "additionalProperties": true
+            },
+            "createdAt": {
+              "type": "null"
+            },
+            "parentAccount": {
+              "type": "array"
+            },
+            "childAccounts": {
+              "type": "array"
+            },
+            "affiliations": {
+              "type": "array"
+            },
+            "notes": {
+              "type": "array"
+            }
+          },
+          "additionalProperties": true
+        },
+        "affiliations": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "null"
+        },
+        "primaryAccount": {
+          "type": "array"
+        },
+        "detailedAffiliations": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "authorUserId": {
+      "type": "null"
+    },
+    "markdownContent": {
+      "type": "null"
+    },
+    "status": {
+      "type": "string"
+    },
+    "createdAt": {
+      "type": "null"
+    },
+    "lockAt": {
+      "type": "null"
+    },
+    "account": {
+      "type": "array"
+    },
+    "contact": {
+      "type": "array"
+    }
+  },
+  "additionalProperties": true
+}

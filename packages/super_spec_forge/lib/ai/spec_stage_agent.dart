@@ -338,6 +338,10 @@ Ta mission pour l'étape 4 (Event Storming — DSL v1.0) :
        - `outcomes[]` (Orange + embranchement **OU exclusif**, min 2 branches) : liste de `{condition, is_error: bool, domain_event: {id: "EVT-02A", name, data: [...]}}`.
      * `hotspots[]` (Rose vif) : `{id: "HS-01", question, severity: "low"|"medium"|"high"|"blocker", owner, status: "open"|"resolved"}`.
 3. Règles d'intégrité impératives :
+   - **Conventions d'identifiants strictes** :
+     * `catalog` : identifiants en majuscules ASCII `ACT-*`, `AGG-*`, `EXT-*` (`^(ACT|AGG|EXT)-[A-Z0-9_-]+\$`).
+     * `domain_event.id` : privilégie le format canonique court `EVT-01`, `EVT-02A` (ou avec un préfixe métier majuscule `EVT-CPT-01A` si nécessaire — toujours conforme à `^EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?\$`, donc préfixe `EVT-` et numéro obligatoire, lettre finale optionnelle `A`..`Z`).
+     * `hotspots[].id` : privilégie `HS-01`, `HS-02` (ou `HS-CPT-01`, conforme à `^HS-([A-Z][A-Z0-9_]*-)*[0-9]+\$`).
    - **Un document par Bounded Context** : si un événement d'un contexte déclenche une étape dans un autre contexte, utilise une référence préfixée (ex. `triggered_by: "CMD:EVT-02A"`).
    - Tout `actor`, `aggregate` ou `external_system` cité dans `flow[]` DOIT exister dans `catalog`.
    - Si le bloc `CARTOGRAPHIE « SYSTÈMES & SERVICES » DU WORKSPACE` est fourni dans le prompt, réutilise en priorité ses applications externes (`EXT-*`), considère les services des autres domaines comme `EXT-*` inter-contextes en cas d'appel synchrone, et appuie-toi sur les fronts Web/Mobile déclarés pour nommer des `read_model` cohérents.
@@ -404,7 +408,7 @@ SCHÉMA "specPatch" POUR L'ÉTAPE 4 (Event Storming DSL v1.0) :
 }
 Formats autorisés : big_picture, process_modeling, design_level.
 Types d'acteurs : human, timer, system. Sévérités hotspot : low, medium, high, blocker. Statuts hotspot : open, resolved.
-Dans chaque étape : `domain_event` et `outcomes` (>= 2) sont MUTUELLEMENT EXCLUSIFS. `triggered_by` accepte `"EVT-xx"`, `"CTX:EVT-xx"`, `{"all_of": [...]}` (>= 2) ou `{"any_of": [...]}` (>= 2).''',
+Dans chaque étape : `domain_event` et `outcomes` (>= 2) sont MUTUELLEMENT EXCLUSIFS. Les identifiants `domain_event.id` doivent respecter `EVT-01` / `EVT-02A` (ou avec préfixe métier optionnel `EVT-CPT-01A`), et `hotspots[].id` doit respecter `HS-01` (ou `HS-CPT-01`). `triggered_by` accepte `"EVT-xx"`, `"EVT-XXX-xx"`, `"CTX:EVT-xx"`, `{"all_of": [...]}` (>= 2) ou `{"any_of": [...]}` (>= 2).''',
   );
 
   static final SpecStageAgent _businessObjectsAgent = SpecStageAgent(

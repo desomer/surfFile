@@ -1,0 +1,14 @@
+{
+  "id": "context_notes_create",
+  "label": "Note de contexte (Create)",
+  "type": "http",
+  "filter": "context_notes_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/context-notes",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

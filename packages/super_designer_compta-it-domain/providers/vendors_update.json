@@ -1,0 +1,14 @@
+{
+  "id": "vendors_update",
+  "label": "Fournisseur / Éditeur SaaS (Update)",
+  "type": "http",
+  "filter": "vendors_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/vendors/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

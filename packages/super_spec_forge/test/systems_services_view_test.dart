@@ -10,23 +10,62 @@ class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_sys_store'));
 
   SpecForgeProject? activeProject;
+  final Map<String, SpecForgeProject> projects = <String, SpecForgeProject>{};
 
   @override
   Future<void> saveProject(SpecForgeProject project) async {
     activeProject = project;
+    projects[project.id] = project;
   }
 
   @override
   Future<SpecForgeProject?> loadProject(String projectId) async =>
-      activeProject?.id == projectId ? activeProject : null;
+      projects[projectId] ??
+      (activeProject?.id == projectId ? activeProject : null);
 
   @override
   Future<void> deleteProject(String projectId) async {
+    projects.remove(projectId);
     if (activeProject?.id == projectId) activeProject = null;
   }
 
   @override
-  Future<List<SpecProjectSummary>> listProjects() async => const [];
+  Future<List<SpecProjectSummary>> listProjects() async {
+    final all = <String, SpecForgeProject>{...projects};
+    final active = activeProject;
+    if (active != null) {
+      all[active.id] = active;
+    }
+    return [
+      for (final p in all.values)
+        SpecProjectSummary(
+          id: p.id,
+          name: p.name,
+          initialIdea: p.initialIdea,
+          currentStage: p.currentStage,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+          objectCount: p.businessObjects.length,
+          ruleCount: p.businessRules.length,
+          journeyCount: p.uxSpec.journeys.length,
+          screenCount: p.uxSpec.screens.length,
+          featureCount: p.qaSpec.features.length,
+          tddCaseCount: p.qaSpec.totalTddCaseCount,
+          wbsItemCount: p.costSpec.wbsItems.length,
+          runItemCount: p.costSpec.runItems.length,
+          initiativeCount: p.initiatives.length,
+          specFeatureCount: p.totalFeatureCount,
+          activeFeatureName: p.activeFeature.name,
+          impactedDomainIds: [
+            for (final f in p.allFeatures)
+              for (final b in f.objectSyncBaselines.values)
+                if (b.sourceKind == ObjectSyncSourceKind.designDomain &&
+                    b.sourceDomainId.isNotEmpty)
+                  b.sourceDomainId,
+          ],
+        ),
+    ];
+  }
 
   @override
   Future<String?> getLastActiveProjectId() async => activeProject?.id;
@@ -87,6 +126,31 @@ class _MemoryEnterpriseRateCardStore extends EnterpriseRateCardStore {
 
   @override
   Future<void> save(EnterpriseRateCard card) async {}
+}
+
+class _MemoryAdrCatalogStore extends AdrCatalogStore {
+  _MemoryAdrCatalogStore([AdrCatalog? initial])
+    : _catalog = initial ?? AdrCatalog.empty,
+      super(Directory('memory_sys_store'));
+
+  AdrCatalog _catalog;
+  List<SpecChatMessage> _chat = const [];
+
+  @override
+  Future<AdrCatalog> loadCatalog() async => _catalog;
+
+  @override
+  Future<void> saveCatalog(AdrCatalog catalog) async {
+    _catalog = catalog;
+  }
+
+  @override
+  Future<List<SpecChatMessage>> loadChatMessages() async => _chat;
+
+  @override
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) async {
+    _chat = List<SpecChatMessage>.unmodifiable(messages);
+  }
 }
 
 class _FakeSystemsServicesAiService implements SpecAiService {
@@ -386,6 +450,567 @@ void main() {
           'Service Transporteurs',
         },
       );
+    },
+  );
+
+  testWidgets(
+    'Design › Gestion des domaines : onglet Applicatifs, cartes détaillées, filtre par type et création complète',
+    (tester) async {
+      tester.view.physicalSize = const Size(1560, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final defaultStack = BuildTechStackProfile.defaults.first;
+      final secondStack = BuildTechStackProfile.defaults.length > 1
+          ? BuildTechStackProfile.defaults[1]
+          : defaultStack;
+
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_billing',
+              domainCode: 'billing',
+              name: 'Facturation',
+              techStackId: defaultStack.id,
+            ),
+          ],
+          environments: const [
+            LogicalEnvironment(
+              id: 'env_prod',
+              domainId: 'dom_billing',
+              environmentCode: 'prod',
+              name: 'Production',
+            ),
+          ],
+          microservices: [
+            Microservice(
+              id: 'svc_invoice',
+              domainId: 'dom_billing',
+              serviceCode: 'invoice-api',
+              name: 'API Factures',
+              kind: DomainSystemKind.microservice,
+              techStackId: secondStack.id,
+              vendor: 'Squad Facturation',
+              description: 'Émission et archivage des factures clients',
+            ),
+            const Microservice(
+              id: 'svc_portal',
+              domainId: 'dom_billing',
+              serviceCode: 'billing-portal',
+              name: 'Portail Facturation',
+              kind: DomainSystemKind.webFront,
+              description: 'Espace client factures et paiements',
+            ),
+            const Microservice(
+              id: 'svc_stripe',
+              domainId: 'dom_billing',
+              serviceCode: 'stripe-psp',
+              name: 'Stripe Paiement',
+              kind: DomainSystemKind.externalApp,
+              vendor: 'Stripe',
+              description: 'Passerelle d’encaissement carte',
+            ),
+          ],
+          configurationEntries: const [
+            ConfigurationEntry(
+              id: 'cfg_1',
+              domainId: 'dom_billing',
+              environmentId: 'env_prod',
+              microserviceId: 'svc_invoice',
+              configKey: 'INVOICE_BUCKET',
+              entryType: ConfigurationEntryType.plainVariable,
+              plainValue: 's3://invoices-prod',
+            ),
+            ConfigurationEntry(
+              id: 'cfg_2',
+              domainId: 'dom_billing',
+              environmentId: 'env_prod',
+              microserviceId: 'svc_invoice',
+              configKey: 'SIGNING_KEY',
+              entryType: ConfigurationEntryType.secret,
+              isInitialized: false,
+            ),
+          ],
+        ),
+      );
+
+      final adrStore = _MemoryAdrCatalogStore(
+        AdrCatalog(
+          records: [
+            ArchitectureDecisionRecord(
+              id: 'adr_1',
+              number: 1,
+              title: 'Migration vers facturation électronique Factur-X',
+              scope: AdrScope.domain,
+              domainId: 'dom_billing',
+              status: AdrStatus.accepted,
+              category: AdrCategory.integration,
+              decision: 'Générer les PDF/A-3 embarquant le XML Factur-X.',
+              systemImpacts: [
+                AdrSystemImpact(
+                  systemId: 'svc_invoice',
+                  impactType: AdrSystemImpactType.modification,
+                  severity: AdrImpactSeverity.high,
+                  summary: 'Nouveau contrat v2 obligatoire pour les factures.',
+                  breakingChange: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: domainStore,
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: adrStore,
+        aiService: _FakeSystemsServicesAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(home: SpecForgeShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Ouvre Design et vérifie la 2e ligne d'info sur les boutons de lien
+      await tester.tap(find.text('Design'));
+      await tester.pumpAndSettle();
+
+      // Tous les liens par défaut exposent bien une 2e ligne d'info
+      for (final section in DesignLinksView.defaultSections) {
+        for (final item in section.items) {
+          expect(item.subtitle, isNotNull);
+          expect(item.subtitle!.trim(), isNotEmpty);
+        }
+      }
+      // Compteurs dynamiques et libellés par défaut affichés sur l'accueil Design
+      expect(find.text('1 domaine(s) · 1 env. · 3 app.'), findsOneWidget);
+      expect(find.text('3 applicatif(s) · 1 ext./OSS'), findsOneWidget);
+      expect(find.text('1 ADR · 1 accepté(s)'), findsOneWidget);
+      expect(find.text('Modèles métier, DTO, messages & DSL'), findsOneWidget);
+      expect(find.text('Shared Kernel & Value Objects métier'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('design-link-domain_management')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('domain-item-dom_billing')));
+      await tester.pumpAndSettle();
+
+      // 2. Vérifie que l'onglet est renommé en « Applicatifs » (et plus « Microservices »)
+      expect(find.text('Applicatifs'), findsOneWidget);
+      expect(find.text('Microservices'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('domain-tab-services')));
+      await tester.pumpAndSettle();
+
+      // 3. Vérifie le contenu détaillé des cartes Applicatif
+      expect(
+        find.byKey(const ValueKey('domain-applicatif-svc_invoice')),
+        findsOneWidget,
+      );
+      expect(find.text('(Micro)Service'), findsOneWidget);
+      expect(find.text('invoice-api'), findsOneWidget);
+      expect(find.text('Famille : Backend'), findsOneWidget);
+      expect(find.text('Stack : ${secondStack.name}'), findsOneWidget);
+      expect(find.text('Équipe / Éditeur : Squad Facturation'), findsOneWidget);
+      expect(find.text('1 var. · 1 secret(s) (1 env.)'), findsOneWidget);
+      expect(find.text('1 secret(s) à initialiser'), findsOneWidget);
+      expect(find.text('1 ADR · Breaking'), findsOneWidget);
+
+      // Stack héritée du domaine pour le front Web sans stack explicite
+      expect(
+        find.text('Stack : ${defaultStack.name} (domaine)'),
+        findsOneWidget,
+      );
+      expect(find.text('Famille : Frontend'), findsOneWidget);
+
+      // Application externe : fournisseur + badge EXT-* Event Storming
+      expect(find.text('Fournisseur : Stripe'), findsOneWidget);
+      expect(find.text('EXT-STRIPE_PAIEMENT'), findsOneWidget);
+
+      // 4. Vérifie le dialogue d'impacts ADR depuis la carte
+      await tester.tap(
+        find.byKey(const ValueKey('domain-applicatif-adr-badge-svc_invoice')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('domain-applicatif-adr-dialog-svc_invoice')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('ADR-0001 · Migration vers facturation électronique Factur-X'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
+
+      // 5. Désactive rapidement un applicatif via le switch sur la carte
+      await tester.tap(
+        find.byKey(const ValueKey('domain-applicatif-active-svc_portal')),
+      );
+      await tester.pumpAndSettle();
+      final toggled = controller.domainCatalog.microservices.firstWhere(
+        (m) => m.id == 'svc_portal',
+      );
+      expect(toggled.isActive, isFalse);
+      expect(find.text('Inactif'), findsOneWidget);
+
+      // 6. Filtre par type (Application externe) puis revient à Tous
+      await tester.tap(
+        find.byKey(const ValueKey('domain-applicatifs-filter-externalApp')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stripe Paiement'), findsOneWidget);
+      expect(find.text('API Factures'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('domain-applicatifs-filter-all')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('API Factures'), findsOneWidget);
+
+      // 7. Ajoute un nouvel applicatif (BFF) avec fournisseur et description
+      await tester.tap(
+        find.byKey(const ValueKey('domain-add-applicatif-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('applicatif-kind-field')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('BFF (Backend For Frontend)').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('applicatif-name-field')),
+        'BFF Portail Client',
+      );
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('applicatif-vendor-field')),
+        'Squad Expérience',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('applicatif-description-field')),
+        'Agrégation API dédiée au portail client',
+      );
+      await tester.tap(find.byKey(const ValueKey('applicatif-save-btn')));
+      await tester.pumpAndSettle();
+
+      final created = controller.domainCatalog.microservices.firstWhere(
+        (m) => m.serviceCode == 'bff-portail-client',
+      );
+      expect(created.kind, DomainSystemKind.bff);
+      expect(created.vendor, 'Squad Expérience');
+      expect(find.text('BFF Portail Client'), findsOneWidget);
+      expect(find.text('BFF (Backend For Frontend)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Pages d’accueil Spec/Design/Build : bouton Nouveau projet, hauteur uniforme et page Recherche de projet (date, domaine impacté, étape, livrables)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1560, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final now = DateTime.now().toUtc();
+      final atlasProject = SpecForgeProject.fromIdea(
+        id: 'proj_atlas',
+        name: 'Atlas Facturation',
+        idea: 'Gestion des factures et relances',
+      ).copyWith(
+        createdAt: now.subtract(const Duration(days: 2)),
+        currentStage: SpecForgeStage.businessObjects,
+        updatedAt: now.subtract(const Duration(days: 1)),
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_inv',
+            name: 'Facture',
+            technicalName: 'Invoice',
+          ),
+        ],
+      );
+      final crmProject = SpecForgeProject.fromIdea(
+        id: 'proj_crm',
+        name: 'Orion CRM',
+        idea: 'Pipeline commercial B2B',
+      ).copyWith(
+        createdAt: now.subtract(const Duration(days: 60)),
+        currentStage: SpecForgeStage.vision,
+        updatedAt: now.subtract(const Duration(days: 45)),
+        objectSyncBaselines: {
+          'obj_lead': FeatureObjectSyncBaseline(
+            objectId: 'obj_lead',
+            sourceKind: ObjectSyncSourceKind.designDomain,
+            sourceDomainId: 'dom_sales',
+            sourceDomainName: 'Ventes',
+            syncedAt: now.subtract(const Duration(days: 45)),
+            baseObject: BusinessObjectSpec(
+              id: 'obj_lead',
+              name: 'Lead',
+              technicalName: 'Lead',
+            ),
+          ),
+        },
+      );
+      final orphanProject = SpecForgeProject.fromIdea(
+        id: 'proj_hr',
+        name: 'Sirius RH',
+        idea: 'Gestion des congés',
+      ).copyWith(
+        createdAt: now.subtract(const Duration(days: 5)),
+        currentStage: SpecForgeStage.specifications,
+        updatedAt: now.subtract(const Duration(days: 3)),
+      );
+
+      // 1. SpecLinksView : bouton renommé « Nouveau projet », « Recherche de projet » à côté, « Spécification » en dessous
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SpecLinksView())),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nouveau projet'), findsOneWidget);
+      expect(find.text('Recherche de projet'), findsOneWidget);
+      expect(find.text('Spécification'), findsOneWidget);
+
+      final projectsPos = tester.getTopLeft(
+        find.byKey(const ValueKey('spec-link-projects')),
+      );
+      final searchPos = tester.getTopLeft(
+        find.byKey(const ValueKey('spec-link-project_search')),
+      );
+      expect(searchPos.dy, projectsPos.dy);
+      expect(searchPos.dx, greaterThan(projectsPos.dx));
+
+      final specHeaderDy = tester
+          .getTopLeft(
+            find.byKey(const ValueKey('spec-section-header-spec_specification')),
+          )
+          .dy;
+      final initiativesDy = tester
+          .getTopLeft(find.byKey(const ValueKey('spec-link-initiatives')))
+          .dy;
+      expect(specHeaderDy, greaterThan(projectsPos.dy));
+      expect(initiativesDy, greaterThan(specHeaderDy));
+
+      final specCardHeights = <double>[
+        tester
+            .getSize(find.byKey(const ValueKey('spec-link-company_glossary')))
+            .height,
+        tester
+            .getSize(
+              find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+            )
+            .height,
+        tester
+            .getSize(find.byKey(const ValueKey('spec-link-projects')))
+            .height,
+        tester
+            .getSize(find.byKey(const ValueKey('spec-link-project_search')))
+            .height,
+        tester
+            .getSize(find.byKey(const ValueKey('spec-link-qa_wizard')))
+            .height,
+      ];
+      expect(specCardHeights.toSet(), hasLength(1));
+
+      // 2. DesignLinksView & BuildLinksView : même hauteur uniforme
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: DesignLinksView())),
+      );
+      await tester.pumpAndSettle();
+      final designHeights = <double>[
+        for (final section in DesignLinksView.defaultSections)
+          for (final item in section.items)
+            tester
+                .getSize(find.byKey(ValueKey('design-link-${item.id}')))
+                .height,
+      ];
+      expect(designHeights.toSet(), {specCardHeights.first});
+
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: BuildLinksView())),
+      );
+      await tester.pumpAndSettle();
+      final buildHeights = <double>[
+        tester
+            .getSize(find.byKey(const ValueKey('build-link-tech_stacks')))
+            .height,
+        tester
+            .getSize(find.byKey(const ValueKey('build-link-agentic_prompts')))
+            .height,
+      ];
+      expect(buildHeights.toSet(), {specCardHeights.first});
+
+      // 3. Page complète « Recherche de projet » dans SpecForgeShell
+      final billingContracts = DomainContracts.parse(
+        'models:\n  Facture: model\n',
+      );
+      final factureNode = billingContracts.groups.first.children.single;
+      final promotedContracts = billingContracts.edit(
+        factureNode,
+        'model',
+        ContractDetails(
+          title: 'Facture',
+          specOrigin: SpecOriginBaseline(
+            projectId: atlasProject.id,
+            projectName: atlasProject.name,
+            specObjectId: 'obj_inv',
+            promotedAt: now,
+            baseSpecObject: BusinessObjectSpec(
+              id: 'obj_inv',
+              name: 'Facture',
+              technicalName: 'Invoice',
+            ),
+          ),
+        ),
+      );
+
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_billing',
+              domainCode: 'billing',
+              name: 'Facturation',
+              contracts: promotedContracts,
+            ),
+            const FunctionalDomain(
+              id: 'dom_sales',
+              domainCode: 'sales',
+              name: 'Ventes',
+            ),
+          ],
+        ),
+      );
+
+      final projectStore = _MemorySpecProjectStore()
+        ..projects[atlasProject.id] = atlasProject
+        ..projects[crmProject.id] = crmProject
+        ..projects[orphanProject.id] = orphanProject
+        ..activeProject = atlasProject;
+      final controller = SpecForgeController(
+        store: projectStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: domainStore,
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        aiService: _FakeSystemsServicesAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(home: SpecForgeShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Spécification — Atlas Facturation'), findsOneWidget);
+
+      // Ouvre la vraie page Recherche de projet
+      await tester.tap(find.byKey(const ValueKey('spec-link-project_search')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('project-search-view')), findsOneWidget);
+      expect(find.text('Spec › Recherche de projet'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_atlas')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_hr')),
+        findsOneWidget,
+      );
+
+      // Filtre par date (7 derniers jours) : exclut Orion CRM (modifié il y a 45 jours)
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-date-last7Days')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_atlas')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_hr')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+        findsNothing,
+      );
+
+      // Réinitialise les filtres
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-reset-filters-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+        findsOneWidget,
+      );
+
+      // Filtre par domaine impacté « Facturation » (détecté via specOrigin.projectId)
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-domain-dom_billing')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_atlas')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_hr')),
+        findsNothing,
+      );
+
+      // Bascule vers domaine impacté « Ventes » (détecté via objectSyncBaselines)
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-domain-dom_billing')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-domain-dom_sales')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('project-search-card-proj_atlas')),
+        findsNothing,
+      );
+
+      // Clique sur la carte Orion CRM -> l'active et revient à l'accueil Spec mis à jour
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-card-proj_crm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.project?.id, 'proj_crm');
+      expect(find.text('Spécification — Orion CRM'), findsOneWidget);
     },
   );
 }

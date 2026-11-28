@@ -1,7 +1,12 @@
 /// Page de liens de l'onglet Design du `NavigationRail` ([DesignLinksView]).
 library;
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../models/architecture_decision_record.dart';
+import '../models/domain_catalog.dart';
+import 'quote_illustrations.dart';
 
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
 @immutable
@@ -70,6 +75,9 @@ class DesignLinksView extends StatefulWidget {
   /// Auteur de la citation affichée par défaut en tête de la page Design.
   static const quoteAuthor = 'John Gall';
 
+  /// Illustration SVG monochrome affichée à côté de la citation Design.
+  static const quoteIllustrationSvg = QuoteIllustrations.design;
+
   /// Sections par défaut (urbaniste & architecte, puis concepteur backend).
   static const List<DesignLinkSection> defaultSections = <DesignLinkSection>[
     DesignLinkSection(
@@ -80,16 +88,27 @@ class DesignLinksView extends StatefulWidget {
           id: 'domain_management',
           label: 'Gestion des domaines',
           icon: Icons.domain_rounded,
+          subtitle: 'Domaines, env., applicatifs & secrets',
         ),
         DesignLinkItem(
           id: 'systems_services',
           label: 'Systèmes & Services',
           icon: Icons.apps_rounded,
+          subtitle: 'Fronts, BFF, services & apps externes',
+        ),
+        DesignLinkItem(
+          id: 'architecture_decisions',
+          label: 'Décisions d’architecture (ADR)',
+          icon: Icons.gavel_rounded,
+          subtitle: 'Registre MADR · Transverse & domaines',
+          tooltip:
+              'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
         ),
         DesignLinkItem(
           id: 'system_flow_maps',
           label: 'Cartes des flux système',
           icon: Icons.account_tree_outlined,
+          subtitle: 'Flux inter-systèmes & dépendances',
         ),
       ],
     ),
@@ -101,11 +120,13 @@ class DesignLinksView extends StatefulWidget {
           id: 'models_contracts',
           label: 'Modèles & Contrats',
           icon: Icons.data_object_rounded,
+          subtitle: 'Modèles métier, DTO, messages & DSL',
         ),
         DesignLinkItem(
           id: 'value_objects',
           label: 'Catalogue des Value Objects',
           icon: Icons.diamond_outlined,
+          subtitle: 'Shared Kernel & Value Objects métier',
           tooltip:
               'Définir les Value Objects immuables (Shared Kernel & par domaine) de l’Architecture Hexagonale',
         ),
@@ -113,25 +134,196 @@ class DesignLinksView extends StatefulWidget {
           id: 'outbound_mapping',
           label: 'Mapping sortant',
           icon: Icons.map_outlined,
+          subtitle: 'Traduction vers les ports sortants',
         ),
         DesignLinkItem(
           id: 'usecase_orchestration',
           label: 'Cas d’usage & orchestration',
           icon: Icons.check_circle_outline_rounded,
+          subtitle: 'Use cases, commandes, queries & sagas',
         ),
         DesignLinkItem(
           id: 'inbound_entry_points',
           label: 'Points d’entrée entrants',
           icon: Icons.hub_outlined,
+          subtitle: 'API REST, événements & contrôleurs',
         ),
         DesignLinkItem(
           id: 'infra_adapters',
           label: 'Adaptateurs d’infrastructure',
           icon: Icons.speaker_notes_outlined,
+          subtitle: 'Persistance, messaging & connecteurs',
         ),
       ],
     ),
   ];
+
+  /// Construit les sections Design enrichies avec les compteurs courants du
+  /// workspace ([domainCatalog] et [adrCatalog]).
+  static List<DesignLinkSection> buildDefaultSections({
+    DomainCatalog? domainCatalog,
+    AdrCatalog? adrCatalog,
+  }) {
+    final catalog = domainCatalog;
+    final domainsCount = catalog?.domains.length ?? 0;
+    final envsCount = catalog?.environments.length ?? 0;
+    final appsCount = catalog?.microservices.length ?? 0;
+    final extAppsCount =
+        catalog?.microservices.where((s) => s.kind.isOffTheShelf).length ?? 0;
+
+    final totalAdrs = adrCatalog?.records.length ?? 0;
+    final acceptedAdrs =
+        adrCatalog?.records
+            .where((r) => r.status == AdrStatus.accepted)
+            .length ??
+        0;
+    final proposedAdrs =
+        adrCatalog?.records
+            .where((r) => r.status == AdrStatus.proposed)
+            .length ??
+        0;
+
+    var contractsCount = 0;
+    var domainsWithContracts = 0;
+    var domainVosCount = 0;
+    var useCasesCount = 0;
+    var sagasCount = 0;
+    if (catalog != null) {
+      for (final domain in catalog.domains) {
+        final count =
+            domain.contracts?.groups.fold<int>(
+              0,
+              (sum, group) => sum + group.children.length,
+            ) ??
+            0;
+        if (count > 0) {
+          contractsCount += count;
+          domainsWithContracts++;
+        }
+        domainVosCount += domain.valueObjects.length;
+        useCasesCount += domain.useCaseOrchestration?.useCases.length ?? 0;
+        sagasCount += domain.useCaseOrchestration?.sagas.length ?? 0;
+      }
+    }
+    final sharedVosCount = catalog?.sharedValueObjects.length ?? 0;
+
+    final domainSubtitle = domainsCount > 0
+        ? '$domainsCount domaine(s) · $envsCount env. · $appsCount app.'
+        : 'Domaines, env., applicatifs & secrets';
+
+    final systemsSubtitle = appsCount > 0
+        ? (extAppsCount > 0
+              ? '$appsCount applicatif(s) · $extAppsCount ext./OSS'
+              : '$appsCount applicatif(s) recensé(s)')
+        : 'Fronts, BFF, services & apps externes';
+
+    final adrSubtitle = totalAdrs > 0
+        ? (acceptedAdrs > 0
+              ? '$totalAdrs ADR · $acceptedAdrs accepté(s)'
+              : (proposedAdrs > 0
+                    ? '$totalAdrs ADR · $proposedAdrs proposé(s)'
+                    : '$totalAdrs ADR enregistré(s)'))
+        : 'Registre MADR · Transverse & domaines';
+
+    final contractsSubtitle = contractsCount > 0
+        ? (domainsWithContracts > 1
+              ? '$contractsCount contrat(s) · $domainsWithContracts domaines'
+              : '$contractsCount modèle(s) & contrat(s)')
+        : 'Modèles métier, DTO, messages & DSL';
+
+    final voSubtitle = (domainVosCount + sharedVosCount) > 0
+        ? (domainVosCount > 0 && sharedVosCount > 0
+              ? '$domainVosCount domaine · $sharedVosCount partagé(s)'
+              : (sharedVosCount > 0
+                    ? '$sharedVosCount partagé(s) (Shared Kernel)'
+                    : '$domainVosCount Value Object(s)'))
+        : 'Shared Kernel & Value Objects métier';
+
+    final useCasesSubtitle = (useCasesCount + sagasCount) > 0
+        ? (sagasCount > 0
+              ? '$useCasesCount cas d’usage · $sagasCount saga(s)'
+              : '$useCasesCount cas d’usage défini(s)')
+        : 'Use cases, commandes, queries & sagas';
+
+    return <DesignLinkSection>[
+      DesignLinkSection(
+        id: 'urban_planner_architect',
+        title: 'Pour l’urbaniste & architecte',
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'domain_management',
+            label: 'Gestion des domaines',
+            icon: Icons.domain_rounded,
+            subtitle: domainSubtitle,
+          ),
+          DesignLinkItem(
+            id: 'systems_services',
+            label: 'Systèmes & Services',
+            icon: Icons.apps_rounded,
+            subtitle: systemsSubtitle,
+          ),
+          DesignLinkItem(
+            id: 'architecture_decisions',
+            label: 'Décisions d’architecture (ADR)',
+            icon: Icons.gavel_rounded,
+            subtitle: adrSubtitle,
+            tooltip:
+                'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
+          ),
+          const DesignLinkItem(
+            id: 'system_flow_maps',
+            label: 'Cartes des flux système',
+            icon: Icons.account_tree_outlined,
+            subtitle: 'Flux inter-systèmes & dépendances',
+          ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'backend_designer',
+        title: 'Pour le concepteur backend',
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'models_contracts',
+            label: 'Modèles & Contrats',
+            icon: Icons.data_object_rounded,
+            subtitle: contractsSubtitle,
+          ),
+          DesignLinkItem(
+            id: 'value_objects',
+            label: 'Catalogue des Value Objects',
+            icon: Icons.diamond_outlined,
+            subtitle: voSubtitle,
+            tooltip:
+                'Définir les Value Objects immuables (Shared Kernel & par domaine) de l’Architecture Hexagonale',
+          ),
+          const DesignLinkItem(
+            id: 'outbound_mapping',
+            label: 'Mapping sortant',
+            icon: Icons.map_outlined,
+            subtitle: 'Traduction vers les ports sortants',
+          ),
+          DesignLinkItem(
+            id: 'usecase_orchestration',
+            label: 'Cas d’usage & orchestration',
+            icon: Icons.check_circle_outline_rounded,
+            subtitle: useCasesSubtitle,
+          ),
+          const DesignLinkItem(
+            id: 'inbound_entry_points',
+            label: 'Points d’entrée entrants',
+            icon: Icons.hub_outlined,
+            subtitle: 'API REST, événements & contrôleurs',
+          ),
+          const DesignLinkItem(
+            id: 'infra_adapters',
+            label: 'Adaptateurs d’infrastructure',
+            icon: Icons.speaker_notes_outlined,
+            subtitle: 'Persistance, messaging & connecteurs',
+          ),
+        ],
+      ),
+    ];
+  }
 
   /// Sections à afficher sur la page.
   final List<DesignLinkSection> sections;
@@ -197,6 +389,11 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                 key: ValueKey('${widget.keyPrefix}-quote-banner'),
                 quoteText: DesignLinksView.quoteText,
                 quoteAuthor: DesignLinksView.quoteAuthor,
+                illustrationSvg: DesignLinksView.quoteIllustrationSvg,
+                illustrationKey: ValueKey(
+                  '${widget.keyPrefix}-quote-illustration',
+                ),
+                illustrationSemanticLabel: 'Illustration de l’étape Design',
               )
             : null);
 
@@ -241,12 +438,16 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  section.title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 18,
-                    color: colors.onSurface,
+                Flexible(
+                  child: Text(
+                    section.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      fontSize: 18,
+                      color: colors.onSurface,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -349,10 +550,9 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        constraints: const BoxConstraints(
-          minWidth: 252,
-          maxWidth: 252,
-          minHeight: 64,
+        constraints: const BoxConstraints.tightFor(
+          width: 276,
+          height: 82,
         ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
@@ -377,7 +577,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
             borderRadius: BorderRadius.circular(18),
             onTap: widget.onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
                   Icon(widget.item.icon, size: 24, color: colors.onSurface),
@@ -401,7 +601,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                             children: [
                               Text(
                                 widget.item.label,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
@@ -410,13 +610,14 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                                   color: colors.onSurface,
                                 ),
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(height: 3),
                               Text(
                                 widget.item.subtitle!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontSize: 11.5,
+                                  height: 1.25,
                                   color: colors.onSurfaceVariant,
                                 ),
                               ),
@@ -445,12 +646,19 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
   }
 }
 
-/// Bannière de citation affichée en tête des pages [DesignLinksView] et [SpecLinksView].
+/// Bannière de citation affichée en tête des pages [DesignLinksView],
+/// [SpecLinksView] et [BuildLinksView].
 class DesignQuoteBanner extends StatelessWidget {
-  /// Crée une bannière de citation avec son [quoteText] et son [quoteAuthor].
+  /// Crée une bannière de citation avec son [quoteText], son [quoteAuthor]
+  /// et une illustration optionnelle ([illustrationSvg] ou
+  /// [illustrationAssetPath]).
   const DesignQuoteBanner({
     required this.quoteText,
     required this.quoteAuthor,
+    this.illustrationSvg,
+    this.illustrationAssetPath,
+    this.illustrationKey,
+    this.illustrationSemanticLabel,
     super.key,
   });
 
@@ -460,13 +668,74 @@ class DesignQuoteBanner extends StatelessWidget {
   /// Auteur de la citation (préfixé automatiquement par `— `).
   final String quoteAuthor;
 
+  /// Code SVG inline optionnel de l'illustration monochrome (recolorée avec
+  /// `colorScheme.primary`). Privilégié sur [illustrationAssetPath].
+  final String? illustrationSvg;
+
+  /// Chemin d'asset optionnel de l'illustration affichée à côté de la citation.
+  final String? illustrationAssetPath;
+
+  /// Clé optionnelle appliquée au cadre de l'illustration.
+  final Key? illustrationKey;
+
+  /// Libellé sémantique optionnel décrivant l'illustration.
+  final String? illustrationSemanticLabel;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final inlineSvg = illustrationSvg;
+    final assetPath = illustrationAssetPath;
+    final hasInlineSvg = inlineSvg != null && inlineSvg.trim().isNotEmpty;
+    final hasAsset = assetPath != null && assetPath.isNotEmpty;
+    final hasIllustration = hasInlineSvg || hasAsset;
+
+    Widget buildIllustration() {
+      final tint = ColorFilter.mode(colors.primary, BlendMode.srcIn);
+      if (hasInlineSvg) {
+        return SvgPicture.string(
+          inlineSvg,
+          fit: BoxFit.contain,
+          semanticsLabel: illustrationSemanticLabel,
+          colorFilter: tint,
+        );
+      }
+      if (assetPath!.toLowerCase().endsWith('.svg')) {
+        return SvgPicture.asset(
+          assetPath,
+          fit: BoxFit.contain,
+          semanticsLabel: illustrationSemanticLabel,
+          colorFilter: tint,
+          errorBuilder: (context, error, stackTrace) => Center(
+            child: Icon(
+              Icons.auto_awesome_outlined,
+              size: 28,
+              color: colors.primary,
+            ),
+          ),
+        );
+      }
+      return Image.asset(
+        assetPath,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: illustrationSemanticLabel,
+        errorBuilder: (context, error, stackTrace) => ColoredBox(
+          color: colors.primaryContainer.withValues(alpha: 0.45),
+          child: Center(
+            child: Icon(
+              Icons.auto_awesome_outlined,
+              size: 28,
+              color: colors.primary,
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
-      constraints: const BoxConstraints(maxWidth: 780),
+      constraints: BoxConstraints(maxWidth: hasIllustration ? 880 : 780),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
@@ -486,43 +755,75 @@ class DesignQuoteBanner extends StatelessWidget {
                   horizontal: 16,
                   vertical: 14,
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 12,
-                  children: [
-                    Icon(
-                      Icons.format_quote_rounded,
-                      size: 24,
-                      color: colors.primary,
-                    ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 4,
-                        children: [
-                          Text(
-                            quoteText,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontStyle: FontStyle.italic,
-                              fontWeight: FontWeight.w500,
-                              height: 1.4,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                          Text(
-                            '— $quoteAuthor',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                child: Center(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 12,
+                    children: [
+                      Icon(
+                        Icons.format_quote_rounded,
+                        size: 24,
+                        color: colors.primary,
                       ),
-                    ),
-                  ],
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              quoteText,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontStyle: FontStyle.italic,
+                                fontWeight: FontWeight.w500,
+                                height: 1.4,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            Text(
+                              '— $quoteAuthor',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
+            if (hasIllustration)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 10, 12, 10),
+                child: Center(
+                  child: Container(
+                    key: illustrationKey,
+                    width: 96,
+                    height: 96,
+                    padding: const EdgeInsets.all(4),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: colors.primary.withValues(
+                        alpha: theme.brightness == Brightness.dark
+                            ? 0.10
+                            : 0.05,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: colors.primary.withValues(
+                          alpha: theme.brightness == Brightness.dark
+                              ? 0.22
+                              : 0.14,
+                        ),
+                      ),
+                    ),
+                    child: buildIllustration(),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

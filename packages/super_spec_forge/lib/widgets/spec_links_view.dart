@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_calculator.dart';
 import 'design_links_view.dart';
+import 'quote_illustrations.dart';
 
 /// Vue principale de l'onglet Spec présentant des cartes-liens vers
 /// l'écran Projets ([IdeaLauncherView]), les Wizards de spécification et
@@ -25,7 +26,8 @@ class SpecLinksView extends StatelessWidget {
   final SpecForgeProject? activeProject;
 
   /// Libellés partagés par les cartes et le titre de la page ouverte.
-  static const projectsLabel = 'Projets';
+  static const projectsLabel = 'Nouveau projet';
+  static const projectSearchLabel = 'Recherche de projet';
   static const initiativesLabel = 'Initiatives & Features';
   static const projectLexiconLabel = 'Lexique du projet';
   static const glossaryLabel = 'Glossaire d’entreprise';
@@ -41,6 +43,9 @@ class SpecLinksView extends StatelessWidget {
 
   /// Auteur de la citation affichée en tête de la page Spec.
   static const quoteAuthor = 'Alberto Brandolini';
+
+  /// Illustration SVG monochrome affichée à côté de la citation Spec.
+  static const quoteIllustrationSvg = QuoteIllustrations.spec;
 
   /// Nombre de projets récents enregistrés.
   final int recentProjectsCount;
@@ -118,17 +123,34 @@ class SpecLinksView extends StatelessWidget {
       ),
       DesignLinkSection(
         id: 'spec_workspace',
-        title: 'Projets & Spécification',
+        title: 'Projets',
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'projects',
             label: projectsLabel,
-            icon: Icons.folder_open_rounded,
+            icon: Icons.create_new_folder_outlined,
             subtitle: recentProjectsCount > 0
-                ? '$recentProjectsCount projet(s) récent(s)'
-                : 'Nouvelle idée ou ouverture',
+                ? 'Créer ou reprendre ($recentProjectsCount récent(s))'
+                : 'Démarrer depuis une idée',
             tooltip: 'Démarrer une nouvelle forge depuis une idée ou reprendre un projet récent',
           ),
+          DesignLinkItem(
+            id: 'project_search',
+            label: projectSearchLabel,
+            icon: Icons.search_rounded,
+            subtitle: recentProjectsCount > 0
+                ? '$recentProjectsCount projet(s) · Filtres & domaines'
+                : 'Filtrer par date, domaine, étape',
+            tooltip: 'Rechercher un projet par date, domaine impacté, étape ou livrables',
+          ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'spec_specification',
+        title: project == null
+            ? 'Spécification'
+            : 'Spécification — ${project.name}',
+        items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'initiatives',
             label: initiativesLabel,
@@ -206,6 +228,9 @@ class SpecLinksView extends StatelessWidget {
         key: ValueKey('spec-quote-banner'),
         quoteText: SpecLinksView.quoteText,
         quoteAuthor: SpecLinksView.quoteAuthor,
+        illustrationSvg: SpecLinksView.quoteIllustrationSvg,
+        illustrationKey: ValueKey('spec-quote-illustration'),
+        illustrationSemanticLabel: 'Illustration de l’étape Spec',
       ),
       onLinkTap: onLinkTap,
     );

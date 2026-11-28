@@ -1,0 +1,14 @@
+{
+  "id": "vendors_create",
+  "label": "Fournisseur / Éditeur SaaS (Create)",
+  "type": "http",
+  "filter": "vendors_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/vendors",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

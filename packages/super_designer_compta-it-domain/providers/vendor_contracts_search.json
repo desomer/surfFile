@@ -1,0 +1,27 @@
+{
+  "id": "vendor_contracts_search",
+  "label": "Contrat fournisseur & SaaS (Search)",
+  "type": "http",
+  "filter": "vendor_contracts_filter",
+  "target": {
+    "repositoryId": "vendor_contracts_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "vendor_contracts_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "vendor_contracts_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/vendor-contracts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

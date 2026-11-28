@@ -1,0 +1,14 @@
+{
+  "id": "contacts_update",
+  "label": "Contact (Update)",
+  "type": "http",
+  "filter": "contacts_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/contacts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

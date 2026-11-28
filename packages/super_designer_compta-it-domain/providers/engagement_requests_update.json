@@ -1,0 +1,14 @@
+{
+  "id": "engagement_requests_update",
+  "label": "Demande d'engagement (Update)",
+  "type": "http",
+  "filter": "engagement_requests_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/engagement-requests/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

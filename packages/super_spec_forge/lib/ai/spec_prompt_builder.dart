@@ -14,7 +14,9 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
+import '../models/value_object_spec.dart';
 import '../services/event_storming_operations.dart';
+import '../services/feature_object_sync_engine.dart';
 import 'spec_stage_agent.dart';
 
 /// Assemble les prompts contextuels et consignes de questionnement pour chaque étape.
@@ -76,6 +78,15 @@ abstract final class SpecPromptBuilder {
 
   /// Plafond d'attributs résumés par objet métier dans le catalogue inter-features du prompt.
   static const int maxSiblingCatalogAttributesPerObject = 20;
+
+  /// Plafond de modèles Design injectés dans le catalogue compact du prompt.
+  static const int maxDesignCatalogObjects = 30;
+
+  /// Plafond d'attributs résumés par modèle Design dans le catalogue compact du prompt.
+  static const int maxDesignCatalogAttributesPerObject = 15;
+
+  /// Plafond de Value Objects résumés dans le catalogue compact Design du prompt.
+  static const int maxDesignCatalogValueObjects = 20;
 
   /// Étapes du wizard Spec dans lesquelles le catalogue d'objets des features sœurs est injecté à chaque tour.
   static const Set<SpecForgeStage> _siblingObjectsTurnStages = <SpecForgeStage>{
@@ -192,11 +203,150 @@ abstract final class SpecPromptBuilder {
     return '${attr.name}: ${attr.type.dslKeyword}$arraySuffix$requiredSuffix';
   }
 
+  /// Construit le catalogue compact en lecture seule des modèles et Value Objects
+  /// déjà conçus dans les domaines fonctionnels actifs de l'espace Design du workspace
+  /// (chaîne vide si [domainCatalog] est nul ou sans contenu Design actif).
+  static String buildDesignDomainsObjectsDirective(
+    SpecForgeProject project,
+    DomainCatalog? domainCatalog,
+  ) {
+    if (domainCatalog == null) return '';
+    final activeDomains = <FunctionalDomain>[
+      for (final d in domainCatalog.domains)
+        if (d.isActive) d,
+    ];
+    if (activeDomains.isEmpty) return '';
+
+    final allCandidates = <(FunctionalDomain, FeatureObjectSyncCandidate)>[];
+    for (final domain in activeDomains) {
+      final candidates = FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
+        domain: domain,
+        catalog: domainCatalog,
+        modelPreferences: project.businessObjectModelPreferences,
+      );
+      for (final candidate in candidates) {
+        allCandidates.add((domain, candidate));
+      }
+    }
+
+    final voEntries = <String>[];
+    final seenVoKeys = <String>{};
+    for (final vo in domainCatalog.sharedValueObjects) {
+      if (seenVoKeys.add('shared:${vo.technicalName.toLowerCase()}')) {
+        voEntries.add(_formatCompactValueObject(vo, 'Shared Kernel'));
+      }
+    }
+    for (final domain in activeDomains) {
+      for (final vo in domain.valueObjects) {
+        final key = '${domain.id}:${vo.technicalName.toLowerCase()}';
+        if (seenVoKeys.add(key)) {
+          voEntries.add(
+            _formatCompactValueObject(vo, 'domaine ${domain.domainCode}'),
+          );
+        }
+      }
+    }
+
+    if (allCandidates.isEmpty && voEntries.isEmpty) {
+      return '';
+    }
+
+    final activeObjects = project.activeFeature.businessObjects;
+    final displayedCandidates = allCandidates.length <= maxDesignCatalogObjects
+        ? allCandidates
+        : allCandidates.sublist(0, maxDesignCatalogObjects);
+
+    final buf = StringBuffer()
+      ..writeln(
+        'MODÈLES & OBJETS MÉTIERS DÉJÀ CONÇUS DANS L’ESPACE DESIGN DU WORKSPACE :',
+      );
+
+    for (final (domain, candidate) in displayedCandidates) {
+      final obj = candidate.rawObject;
+      final objIdLower = obj.id.trim().toLowerCase();
+      final objTechLower = obj.technicalName.trim().toLowerCase();
+      final isPresentInActive = activeObjects.any(
+        (o) =>
+            o.id.trim().toLowerCase() == objIdLower ||
+            o.technicalName.trim().toLowerCase() == objTechLower,
+      );
+      final presenceLabel = isPresentInActive
+          ? 'déjà présent dans la feature active'
+          : 'disponible dans Design';
+      final attrs = obj.attributes;
+      final shownAttrs = attrs.length <= maxDesignCatalogAttributesPerObject
+          ? attrs
+          : attrs.sublist(0, maxDesignCatalogAttributesPerObject);
+      final attrTokens = <String>[
+        for (final a in shownAttrs) _formatCompactSiblingAttribute(a),
+      ];
+      final extraAttrCount = attrs.length - shownAttrs.length;
+      final attrSummary = attrTokens.isEmpty
+          ? 'aucun attribut'
+          : (extraAttrCount > 0
+                ? '${attrTokens.join(', ')}, … (+$extraAttrCount autre(s))'
+                : attrTokens.join(', '));
+
+      buf.writeln(
+        '- `${obj.technicalName}` (id Spec recommandé: `${obj.id}`, nom: « ${obj.name} », type Design: `${candidate.contractType}`) '
+        '— domaine : **${domain.name}** (`${domain.domainCode}`) '
+        '— statut local : $presenceLabel '
+        '— attributs : [$attrSummary]',
+      );
+    }
+
+    final omittedCount = allCandidates.length - displayedCandidates.length;
+    if (omittedCount > 0) {
+      buf.writeln(
+        '- … (+$omittedCount autre(s) modèle(s) Design disponible(s) via l’outil `list_design_domain_models`).',
+      );
+    }
+
+    if (voEntries.isNotEmpty) {
+      final shownVos = voEntries.length <= maxDesignCatalogValueObjects
+          ? voEntries
+          : voEntries.sublist(0, maxDesignCatalogValueObjects);
+      final extraVos = voEntries.length - shownVos.length;
+      final voSummary = extraVos > 0
+          ? '${shownVos.join(' ; ')} ; … (+$extraVos autre(s))'
+          : shownVos.join(' ; ');
+      buf.writeln(
+        '- Value Objects disponibles (conventions de champs) : $voSummary',
+      );
+    }
+
+    buf
+      ..writeln()
+      ..writeln(
+        '1. **Recherche & Réutilisation depuis Design** : avant de créer un nouvel objet métier dans ${project.activeFeature.displayLabel}, vérifie s\'il existe déjà dans une autre feature (`list_sibling_features_business_objects`) OU dans un domaine Design actif du workspace (`list_design_domain_models`). S\'il existe déjà, réutilise **exactement son `id` et son `technicalName`** (et conserve les noms/types d\'attributs existants compatibles) en utilisant la projection Spec standard (les Value Objects scalaires deviennent leur type primitif contraint et les Value Objects composites deviennent des sous-objets `object` typés).',
+      )
+      ..write(
+        '2. **Modification maîtrisée** : tu peux reprendre un objet existant tel quel (sans le modifier) s\'il couvre déjà le besoin, ou l\'étendre de manière additive pour la feature courante en mentionnant clairement dans `"message"` quels objets existants (Features ou Design) ont été réutilisés et quels attributs ont été ajoutés ou adaptés.',
+      );
+
+    return buf.toString();
+  }
+
+  static String _formatCompactValueObject(
+    ValueObjectSpec vo,
+    String scopeLabel,
+  ) {
+    if (vo.kind == ValueObjectKind.composite) {
+      final fieldSummary = vo.fields
+          .take(8)
+          .map(_formatCompactSiblingAttribute)
+          .join(', ');
+      return '`${vo.technicalName}` (composite → `object` {$fieldSummary}, $scopeLabel)';
+    }
+    return '`${vo.technicalName}` (scalaire → `${vo.primitiveType.dslKeyword}`, $scopeLabel)';
+  }
+
   /// Construit le prompt automatique d'amorce lorsqu'on entre dans une étape sans historique.
   static String buildStageKickoffPrompt(
     SpecForgeProject project,
     SpecForgeStage stage, {
     BusinessObjectModelPreferences? modelPreferencesOverride,
+    DomainCatalog? domainCatalog,
   }) {
     final step = project.stepNumberFor(stage);
     final hasEventStorming = project.isStageEnabled(
@@ -205,14 +355,19 @@ abstract final class SpecPromptBuilder {
     final hasExampleMapping = project.isStageEnabled(
       SpecForgeStage.exampleMapping,
     );
-    final siblingDirective =
-        (stage == SpecForgeStage.eventStorming ||
-            stage == SpecForgeStage.businessObjects)
+    final includeCatalogs =
+        stage == SpecForgeStage.eventStorming ||
+        stage == SpecForgeStage.businessObjects;
+    final siblingDirective = includeCatalogs
         ? buildSiblingFeaturesObjectsDirective(project)
         : '';
-    final siblingSuffix = siblingDirective.isEmpty
-        ? ''
-        : '\n\n$siblingDirective';
+    final designDirective = includeCatalogs
+        ? buildDesignDomainsObjectsDirective(project, domainCatalog)
+        : '';
+    final catalogSuffix = [
+      if (siblingDirective.isNotEmpty) siblingDirective,
+      if (designDirective.isNotEmpty) designDirective,
+    ].map((block) => '\n\n$block').join();
     return switch (stage) {
       SpecForgeStage.vision =>
         project.hasSingleDefaultFeature
@@ -240,11 +395,11 @@ abstract final class SpecPromptBuilder {
       SpecForgeStage.eventStorming =>
         'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier des charges (modules, exigences et cas d’usage), '
             'modélise un document par Bounded Context (`dsl_version: "1.0"`, `meta`, `catalog` avec `ACT-*`/`AGG-*`/`EXT-*`, `flow[]` chronologique) : '
-            'commandes à l’infinitif (bleu), événements au passé composé (orange) ou `outcomes` exclusifs, politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$siblingSuffix',
+            'commandes à l’infinitif (bleu), événements au passé composé (orange) ou `outcomes` exclusifs, politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$catalogSuffix',
       SpecForgeStage.businessObjects =>
         'Nous passons à l’étape $step (Objets métiers). En t’appuyant sur le lexique, le cadrage, le cahier des charges${hasEventStorming ? ' et les agrégats/événements de l’Event Storming' : ''}, '
             'pose les questions nécessaires pour modéliser les entités métiers, leurs sous-objets, leurs attributs typés, leurs relations et leurs cycles de vie.\n\n'
-            '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$siblingSuffix',
+            '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix',
       SpecForgeStage.exampleMapping =>
         'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les cas d’usage du cahier des charges, '
             'explore avec l’utilisateur les règles (cartes bleues), exemples concrets et cas aux limites (cartes vertes) et zones d’ombre (cartes rouges) '
@@ -389,6 +544,15 @@ abstract final class SpecPromptBuilder {
         buffer
           ..writeln()
           ..writeln(siblingObjectsBlock);
+      }
+      final designObjectsBlock = buildDesignDomainsObjectsDirective(
+        project,
+        domainCatalog,
+      );
+      if (designObjectsBlock.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(designObjectsBlock);
       }
     }
 

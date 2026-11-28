@@ -1,0 +1,14 @@
+{
+  "id": "saas_contracts_create",
+  "label": "Contrat SaaS (Create)",
+  "type": "http",
+  "filter": "saas_contracts_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/saas-contracts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

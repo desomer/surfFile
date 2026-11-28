@@ -45,6 +45,7 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
+import '../models/feature_object_sync_baseline.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_fixture_spec.dart';
@@ -78,6 +79,7 @@ class SpecProjectSummary {
     required this.name,
     required this.initialIdea,
     required this.currentStage,
+    this.createdAt,
     required this.updatedAt,
     required this.objectCount,
     required this.ruleCount,
@@ -94,6 +96,7 @@ class SpecProjectSummary {
     this.initiativeCount = 1,
     this.specFeatureCount = 1,
     this.activeFeatureName = SpecFeatureSpec.defaultFeatureName,
+    this.impactedDomainIds = const <String>[],
     this.folderName,
   });
 
@@ -108,6 +111,9 @@ class SpecProjectSummary {
 
   /// Étape active lors de la dernière sauvegarde.
   final SpecForgeStage currentStage;
+
+  /// Date de création du projet (optionnelle pour les anciens résumés).
+  final DateTime? createdAt;
 
   /// Date de dernière modification.
   final DateTime updatedAt;
@@ -156,6 +162,9 @@ class SpecProjectSummary {
 
   /// Nom de la feature active du projet.
   final String activeFeatureName;
+
+  /// Identifiants des domaines fonctionnels impactés ou synchronisés par ce projet.
+  final List<String> impactedDomainIds;
 
   /// Nom du dossier slug sous `projects/`, si disponible sur disque.
   final String? folderName;
@@ -2643,10 +2652,14 @@ class SpecProjectStore {
         _projectDirsById[id] = entity;
         seenIds.add(id);
 
+        final createdAt = _parseDateTime(decoded['createdAt']);
         final updatedAt =
             _parseDateTime(decoded['updatedAt']) ??
-            _parseDateTime(decoded['createdAt']) ??
+            createdAt ??
             DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final impactedDomainIds = _parseStringList(
+          decoded['impactedDomainIds'],
+        );
         final rawUxSpec = decoded['uxSpec'] is Map
             ? decoded['uxSpec'] as Map
             : null;
@@ -2717,6 +2730,7 @@ class SpecProjectStore {
             name: name,
             initialIdea: initialIdea,
             currentStage: SpecForgeStage.fromJson(decoded['currentStage']),
+            createdAt: createdAt,
             updatedAt: updatedAt,
             objectCount: resolvedMeta[0] as int,
             ruleCount: resolvedMeta[1] as int,
@@ -2742,6 +2756,7 @@ class SpecProjectStore {
                     true
                 ? (decoded['activeFeatureName'] as String).trim()
                 : SpecFeatureSpec.defaultFeatureName,
+            impactedDomainIds: impactedDomainIds,
             folderName: SpecStorageIo.fileNameOf(entity.path),
           ),
         );
@@ -2763,10 +2778,14 @@ class SpecProjectStore {
             !seenIds.add(id)) {
           continue;
         }
+        final createdAt = _parseDateTime(decoded['createdAt']);
         final updatedAt =
             _parseDateTime(decoded['updatedAt']) ??
-            _parseDateTime(decoded['createdAt']) ??
+            createdAt ??
             DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+        final impactedDomainIds = _parseStringList(
+          decoded['impactedDomainIds'],
+        );
         final rawUxSpec = decoded['uxSpec'] is Map
             ? decoded['uxSpec'] as Map
             : null;
@@ -2782,7 +2801,9 @@ class SpecProjectStore {
             name: name,
             initialIdea: initialIdea,
             currentStage: SpecForgeStage.fromJson(decoded['currentStage']),
+            createdAt: createdAt,
             updatedAt: updatedAt,
+            impactedDomainIds: impactedDomainIds,
             objectCount: _parseManifestCount(
               decoded['objectCount'],
               fallbackList: decoded['businessObjects'],
@@ -2831,6 +2852,15 @@ class SpecProjectStore {
 
     summaries.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return List<SpecProjectSummary>.unmodifiable(summaries);
+  }
+
+  static List<String> _parseStringList(Object? raw) {
+    if (raw is! List) return const <String>[];
+    final values = <String>{
+      for (final item in raw)
+        if (item is String && item.trim().isNotEmpty) item.trim(),
+    }.toList()..sort();
+    return List<String>.unmodifiable(values);
   }
 
   Future<int> _resolveSummaryCount(
@@ -3056,6 +3086,13 @@ class SpecProjectStore {
       0,
       (sum, f) => sum + f.businessRules.length,
     );
+    final impactedDomains = <String>{
+      for (final f in allFeats)
+        for (final baseline in f.objectSyncBaselines.values)
+          if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
+              baseline.sourceDomainId.trim().isNotEmpty)
+            baseline.sourceDomainId.trim(),
+    }.toList()..sort();
     return <String, Object?>{
       'format': manifestFormat,
       'version': storageVersion,
@@ -3065,6 +3102,7 @@ class SpecProjectStore {
       'createdAt': project.createdAt.toUtc().toIso8601String(),
       'updatedAt': project.updatedAt.toUtc().toIso8601String(),
       'currentStage': project.currentStage.name,
+      if (impactedDomains.isNotEmpty) 'impactedDomainIds': impactedDomains,
       if (project.hasSingleDefaultFeature &&
           project.activeFeature.disabledSpecStages.isNotEmpty)
         'disabledSpecStages': [

@@ -1,0 +1,1817 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Compte (Formulaire)",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Identifiant technique universel du compte",
+      "examples": [
+        "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+      ],
+      "x-searchable": false,
+      "x-database-index": true
+    },
+    "legalName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Raison sociale officielle de l'entreprise ou dénomination du site",
+      "minLength": 2,
+      "maxLength": 255,
+      "examples": [
+        "Acme France SAS",
+        "Acme Holdings Europe"
+      ],
+      "x-searchable": true,
+      "x-database-index": true
+    },
+    "tradeName": {
+      "type": "string",
+      "description": "Nom commercial usuel ou enseigne",
+      "maxLength": 255,
+      "examples": [
+        "Acme Solutions"
+      ],
+      "x-searchable": true
+    },
+    "hierarchyLevel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "group",
+        "subsidiary",
+        "site",
+        null
+      ],
+      "description": "Échelon organisationnel du compte dans l'arborescence",
+      "examples": [
+        "subsidiary"
+      ],
+      "x-searchable": true,
+      "x-database-index": true,
+      "x-enumNames": [
+        "Groupe",
+        "Filiale",
+        "Établissement / Site"
+      ],
+      "x-enumDescriptions": [
+        "Holding de tête ou entité faîtière racine",
+        "Société fille dotée d'une personnalité morale juridique",
+        "Établissement secondaire, agence locale ou site logistique"
+      ]
+    },
+    "depthLevelCount": {
+      "type": "integer",
+      "description": "Niveau de profondeur dans l'arborescence hiérarchique (1 pour la racine, jusqu'à 10 max)",
+      "minimum": 1,
+      "maximum": 10,
+      "examples": [
+        1,
+        2
+      ],
+      "x-searchable": false,
+      "x-database-index": true
+    },
+    "parentAccountId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Référence vers le compte parent immédiat (obligatoire sauf pour le niveau group)",
+      "x-reference": "Account",
+      "format": "uuid",
+      "examples": [
+        "e3d985a1-79b8-4c8d-8069-b570e30976ef"
+      ],
+      "x-searchable": false,
+      "x-database-index": true
+    },
+    "legalIdentifier": {
+      "type": "object",
+      "description": "Identifiant officiel d'immatriculation d'entreprise assurant l'unicité légale",
+      "properties": {
+        "identifierType": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "siren",
+            "siret",
+            "eu_vat",
+            "other",
+            null
+          ],
+          "description": "Nomenclature du format d'immatriculation légale",
+          "examples": [
+            "siren"
+          ],
+          "x-searchable": true,
+          "x-database-index": true,
+          "x-enumNames": [
+            "SIREN (9 chiffres)",
+            "SIRET (14 chiffres)",
+            "TVA Intracommunautaire",
+            "Autre immatriculation fiscale"
+          ],
+          "x-enumDescriptions": [
+            "Identifiant légal français d'entreprise",
+            "Identifiant d'établissement français",
+            "Numéro de TVA de l'Union Européenne",
+            "Numéro fiscal hors Union Européenne"
+          ]
+        },
+        "identifierNumber": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Valeur normalisée du numéro d'immatriculation légale",
+          "minLength": 4,
+          "maxLength": 40,
+          "examples": [
+            "552032534",
+            "55203253400032",
+            "FR12552032534"
+          ],
+          "x-mask": "##############",
+          "x-searchable": true,
+          "x-database-index": true
+        },
+        "countryCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Code pays ISO 3166-1 alpha-2 de délivrance de l'immatriculation",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$",
+          "examples": [
+            "FR",
+            "BE",
+            "DE"
+          ],
+          "x-searchable": true
+        }
+      },
+      "minProperties": 3,
+      "additionalProperties": true
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "prospect",
+        "active_client",
+        "former_client",
+        "partner",
+        null
+      ],
+      "description": "Stade de la relation commerciale avec le compte",
+      "examples": [
+        "prospect"
+      ],
+      "x-searchable": true,
+      "x-database-index": true,
+      "x-enumNames": [
+        "Prospect",
+        "Client actif",
+        "Ancien client",
+        "Partenaire"
+      ],
+      "x-enumDescriptions": [
+        "Compte en phase de prospection commerciale",
+        "Compte ayant un contrat ou des commandes actives",
+        "Compte inactif sans opportunité ou contrat en cours",
+        "Partenaire commercial ou prescripteur"
+      ]
+    },
+    "headquartersAddress": {
+      "type": "object",
+      "description": "Adresse postale du siège ou du site",
+      "properties": {
+        "streetLine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Numéro et voie",
+          "minLength": 2,
+          "maxLength": 255,
+          "examples": [
+            "14 boulevard Haussmann"
+          ],
+          "x-searchable": true
+        },
+        "postalCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Code postal",
+          "minLength": 3,
+          "maxLength": 10,
+          "examples": [
+            "75009"
+          ],
+          "x-mask": "#####",
+          "x-searchable": true
+        },
+        "cityName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nom de la commune",
+          "minLength": 1,
+          "maxLength": 100,
+          "examples": [
+            "Paris"
+          ],
+          "x-searchable": true
+        },
+        "countryCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Code pays ISO 3166-1 alpha-2",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$",
+          "examples": [
+            "FR"
+          ],
+          "x-searchable": true
+        }
+      },
+      "minProperties": 3,
+      "additionalProperties": true
+    },
+    "createdAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Horodatage UTC de création de la fiche compte",
+      "examples": [
+        "2026-03-31T10:00:00Z"
+      ],
+      "x-searchable": false,
+      "x-database-index": true
+    },
+    "parentAccount": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Compte parent direct dans l'arborescence (max 10 niveaux)",
+        "x-reference": "Account"
+      }
+    },
+    "childAccounts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "description": "Filiales et établissements rattachés directement",
+        "x-reference": "Account"
+      }
+    },
+    "affiliations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Rattachements des contacts affectés à ce compte",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Identifiant technique du rattachement",
+            "examples": [
+              "7d2b27bc-73fe-425b-8012-1f3a21394ff0"
+            ],
+            "x-database-index": true
+          },
+          "contactId": {
+            "type": "object",
+            "description": "Identifiant du contact associé",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Identifiant technique unique du contact",
+                "examples": [
+                  "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "firstName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Prénom du contact",
+                "minLength": 1,
+                "maxLength": 100,
+                "examples": [
+                  "Claire",
+                  "Jean"
+                ],
+                "x-searchable": true
+              },
+              "lastName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Nom de famille du contact",
+                "minLength": 1,
+                "maxLength": 100,
+                "examples": [
+                  "Martin",
+                  "Dupont"
+                ],
+                "x-searchable": true,
+                "x-database-index": true
+              },
+              "primaryEmail": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "email",
+                "description": "Adresse email de correspondance principale",
+                "maxLength": 255,
+                "examples": [
+                  "claire.martin@acme.com"
+                ],
+                "x-searchable": true,
+                "x-database-index": true
+              },
+              "mobilePhoneNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Numéro de téléphone mobile professionnel",
+                "minLength": 8,
+                "maxLength": 20,
+                "pattern": "^\\+[1-9]\\d{6,14}$",
+                "examples": [
+                  "+33612345678"
+                ],
+                "x-mask": "+33 # ## ## ## ##",
+                "x-searchable": true
+              },
+              "primaryAccountId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Référence vers le compte principal de rattachement",
+                "x-reference": "Account",
+                "format": "uuid",
+                "examples": [
+                  "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "affiliations": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "description": "Tableau résumé des rattachements actifs aux comptes (borné <= 50)",
+                  "properties": {
+                    "accountId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Compte concerné par ce rattachement",
+                      "x-reference": "Account",
+                      "format": "uuid",
+                      "examples": [
+                        "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                      ],
+                      "x-database-index": true
+                    },
+                    "jobTitle": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Fonction exercée pour ce compte",
+                      "minLength": 2,
+                      "maxLength": 150,
+                      "examples": [
+                        "Directrice RH",
+                        "Directeur des Achats"
+                      ],
+                      "x-searchable": true
+                    },
+                    "isPrimaryAffiliation": {
+                      "type": "boolean",
+                      "description": "Indicateur de rattachement principal pour ce contact",
+                      "examples": [
+                        true,
+                        false
+                      ]
+                    }
+                  }
+                }
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "active",
+                  "erased",
+                  null
+                ],
+                "description": "Statut de conformité RGPD du contact",
+                "examples": [
+                  "active"
+                ],
+                "x-searchable": true,
+                "x-database-index": true,
+                "x-enumNames": [
+                  "Actif",
+                  "Effacé (RGPD)"
+                ],
+                "x-enumDescriptions": [
+                  "Contact opérationnel répertorié dans le référentiel",
+                  "Contact anonymisé définitivement suite à droit à l'effacement"
+                ]
+              },
+              "createdAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Horodatage UTC de création du contact",
+                "examples": [
+                  "2026-03-31T10:15:00Z"
+                ],
+                "x-database-index": true
+              },
+              "primaryAccount": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Compte de rattachement principal",
+                  "x-reference": "Account"
+                }
+              },
+              "detailedAffiliations": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Ensemble détaillé des rattachements et rôles multi-filiales",
+                  "x-reference": "ContactAffiliation"
+                }
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Notes de contexte associées à ce contact",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "Identifiant technique de la note",
+                      "examples": [
+                        "4a9b5f21-8255-4081-9b09-ea8d73b22cf9"
+                      ],
+                      "x-database-index": true
+                    },
+                    "accountId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Compte auquel est attachée la note",
+                      "x-reference": "Account",
+                      "format": "uuid",
+                      "examples": [
+                        "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                      ],
+                      "x-database-index": true
+                    },
+                    "contactId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Contact spécifique concerné par la note (optionnel)",
+                      "x-reference": "Contact",
+                      "format": "uuid",
+                      "examples": [
+                        "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                      ],
+                      "x-database-index": true
+                    },
+                    "authorUserId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "Identifiant de l'utilisateur commercial ayant rédigé la note",
+                      "examples": [
+                        "9d8f3310-48e0-47b6-9477-fc2a41d01f22"
+                      ],
+                      "x-database-index": true
+                    },
+                    "markdownContent": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Texte de la note au format Markdown",
+                      "minLength": 3,
+                      "maxLength": 2000,
+                      "examples": [
+                        "Entretien avec la DRH lors du salon : accord de principe pour cadrage Q3."
+                      ],
+                      "x-searchable": true
+                    },
+                    "status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "draft",
+                        "locked",
+                        "pseudonymized",
+                        null
+                      ],
+                      "description": "État du cycle de vie de la note (délai de grâce, verrouillage ou pseudonymisation RGPD)",
+                      "examples": [
+                        "locked"
+                      ],
+                      "x-searchable": true,
+                      "x-database-index": true,
+                      "x-enumNames": [
+                        "Brouillon modifiable (15 min)",
+                        "Verrouillée (Immuable)",
+                        "Pseudonymisée (RGPD)"
+                      ],
+                      "x-enumDescriptions": [
+                        "Note ouverte aux modifications pendant les 15 minutes suivant sa création",
+                        "Note définitivement scellée pour auditabilité",
+                        "Note dont les références au contact ont été remplacées suite à effacement RGPD"
+                      ]
+                    },
+                    "createdAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Date et heure de création UTC",
+                      "examples": [
+                        "2026-03-31T14:30:00Z"
+                      ],
+                      "x-database-index": true
+                    },
+                    "lockAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "description": "Date et heure UTC de verrouillage automatique (createdAt + 15 minutes)",
+                      "examples": [
+                        "2026-03-31T14:45:00Z"
+                      ]
+                    },
+                    "account": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Compte rattaché",
+                        "x-reference": "Account"
+                      }
+                    },
+                    "contact": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Contact ciblé par la note",
+                        "x-reference": "Contact"
+                      }
+                    }
+                  },
+                  "x-reference": "ContextNote"
+                }
+              }
+            },
+            "x-reference": "Contact",
+            "format": "uuid",
+            "examples": [
+              "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+            ],
+            "x-database-index": true
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Identifiant du compte sur lequel s'applique ce rattachement",
+            "x-reference": "Account",
+            "format": "uuid",
+            "examples": [
+              "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+            ],
+            "x-database-index": true
+          },
+          "jobTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Intitulé de poste ou fonction exercée",
+            "minLength": 2,
+            "maxLength": 150,
+            "examples": [
+              "Directrice des Ressources Humaines",
+              "Chef de Projet Déploiement"
+            ],
+            "x-searchable": true
+          },
+          "directEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "description": "Email professionnel direct spécifique à cette filiale",
+            "maxLength": 255,
+            "examples": [
+              "c.martin@filiale-nord.acme.fr"
+            ],
+            "x-searchable": true
+          },
+          "directPhoneNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Ligne directe fixe ou poste interne",
+            "minLength": 4,
+            "maxLength": 20,
+            "examples": [
+              "+33142685501"
+            ],
+            "x-mask": "+33 # ## ## ## ##",
+            "x-searchable": true
+          },
+          "isPrimaryAffiliation": {
+            "type": "boolean",
+            "description": "Indique si ce lien constitue le rattachement prioritaire du contact",
+            "examples": [
+              true,
+              false
+            ]
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Indique si ce rattachement est actif ou révoqué",
+            "examples": [
+              true,
+              false
+            ],
+            "x-database-index": true
+          },
+          "contact": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Contact rattaché",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Identifiant technique unique du contact",
+                  "examples": [
+                    "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "firstName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Prénom du contact",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "examples": [
+                    "Claire",
+                    "Jean"
+                  ],
+                  "x-searchable": true
+                },
+                "lastName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Nom de famille du contact",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "examples": [
+                    "Martin",
+                    "Dupont"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "primaryEmail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "email",
+                  "description": "Adresse email de correspondance principale",
+                  "maxLength": 255,
+                  "examples": [
+                    "claire.martin@acme.com"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "mobilePhoneNumber": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Numéro de téléphone mobile professionnel",
+                  "minLength": 8,
+                  "maxLength": 20,
+                  "pattern": "^\\+[1-9]\\d{6,14}$",
+                  "examples": [
+                    "+33612345678"
+                  ],
+                  "x-mask": "+33 # ## ## ## ##",
+                  "x-searchable": true
+                },
+                "primaryAccountId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Référence vers le compte principal de rattachement",
+                  "x-reference": "Account",
+                  "format": "uuid",
+                  "examples": [
+                    "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "affiliations": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "description": "Tableau résumé des rattachements actifs aux comptes (borné <= 50)",
+                    "properties": {
+                      "accountId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Compte concerné par ce rattachement",
+                        "x-reference": "Account",
+                        "format": "uuid",
+                        "examples": [
+                          "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                        ],
+                        "x-database-index": true
+                      },
+                      "jobTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Fonction exercée pour ce compte",
+                        "minLength": 2,
+                        "maxLength": 150,
+                        "examples": [
+                          "Directrice RH",
+                          "Directeur des Achats"
+                        ],
+                        "x-searchable": true
+                      },
+                      "isPrimaryAffiliation": {
+                        "type": "boolean",
+                        "description": "Indicateur de rattachement principal pour ce contact",
+                        "examples": [
+                          true,
+                          false
+                        ]
+                      }
+                    }
+                  }
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "active",
+                    "erased",
+                    null
+                  ],
+                  "description": "Statut de conformité RGPD du contact",
+                  "examples": [
+                    "active"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "Actif",
+                    "Effacé (RGPD)"
+                  ],
+                  "x-enumDescriptions": [
+                    "Contact opérationnel répertorié dans le référentiel",
+                    "Contact anonymisé définitivement suite à droit à l'effacement"
+                  ]
+                },
+                "createdAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC de création du contact",
+                  "examples": [
+                    "2026-03-31T10:15:00Z"
+                  ],
+                  "x-database-index": true
+                },
+                "primaryAccount": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Compte de rattachement principal",
+                    "x-reference": "Account"
+                  }
+                },
+                "detailedAffiliations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Ensemble détaillé des rattachements et rôles multi-filiales",
+                    "x-reference": "ContactAffiliation"
+                  }
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Notes de contexte associées à ce contact",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid",
+                        "description": "Identifiant technique de la note",
+                        "examples": [
+                          "4a9b5f21-8255-4081-9b09-ea8d73b22cf9"
+                        ],
+                        "x-database-index": true
+                      },
+                      "accountId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Compte auquel est attachée la note",
+                        "x-reference": "Account",
+                        "format": "uuid",
+                        "examples": [
+                          "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                        ],
+                        "x-database-index": true
+                      },
+                      "contactId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Contact spécifique concerné par la note (optionnel)",
+                        "x-reference": "Contact",
+                        "format": "uuid",
+                        "examples": [
+                          "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                        ],
+                        "x-database-index": true
+                      },
+                      "authorUserId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid",
+                        "description": "Identifiant de l'utilisateur commercial ayant rédigé la note",
+                        "examples": [
+                          "9d8f3310-48e0-47b6-9477-fc2a41d01f22"
+                        ],
+                        "x-database-index": true
+                      },
+                      "markdownContent": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Texte de la note au format Markdown",
+                        "minLength": 3,
+                        "maxLength": 2000,
+                        "examples": [
+                          "Entretien avec la DRH lors du salon : accord de principe pour cadrage Q3."
+                        ],
+                        "x-searchable": true
+                      },
+                      "status": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "draft",
+                          "locked",
+                          "pseudonymized",
+                          null
+                        ],
+                        "description": "État du cycle de vie de la note (délai de grâce, verrouillage ou pseudonymisation RGPD)",
+                        "examples": [
+                          "locked"
+                        ],
+                        "x-searchable": true,
+                        "x-database-index": true,
+                        "x-enumNames": [
+                          "Brouillon modifiable (15 min)",
+                          "Verrouillée (Immuable)",
+                          "Pseudonymisée (RGPD)"
+                        ],
+                        "x-enumDescriptions": [
+                          "Note ouverte aux modifications pendant les 15 minutes suivant sa création",
+                          "Note définitivement scellée pour auditabilité",
+                          "Note dont les références au contact ont été remplacées suite à effacement RGPD"
+                        ]
+                      },
+                      "createdAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "description": "Date et heure de création UTC",
+                        "examples": [
+                          "2026-03-31T14:30:00Z"
+                        ],
+                        "x-database-index": true
+                      },
+                      "lockAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "description": "Date et heure UTC de verrouillage automatique (createdAt + 15 minutes)",
+                        "examples": [
+                          "2026-03-31T14:45:00Z"
+                        ]
+                      },
+                      "account": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "Compte rattaché",
+                          "x-reference": "Account"
+                        }
+                      },
+                      "contact": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "Contact ciblé par la note",
+                          "x-reference": "Contact"
+                        }
+                      }
+                    },
+                    "x-reference": "ContextNote"
+                  }
+                }
+              },
+              "x-reference": "Contact"
+            }
+          },
+          "account": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Compte de rattachement",
+              "x-reference": "Account"
+            }
+          }
+        },
+        "x-reference": "ContactAffiliation"
+      }
+    },
+    "notes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Journal de notes consignées au niveau de ce compte",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Identifiant technique de la note",
+            "examples": [
+              "4a9b5f21-8255-4081-9b09-ea8d73b22cf9"
+            ],
+            "x-database-index": true
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Compte auquel est attachée la note",
+            "x-reference": "Account",
+            "format": "uuid",
+            "examples": [
+              "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+            ],
+            "x-database-index": true
+          },
+          "contactId": {
+            "type": "object",
+            "description": "Contact spécifique concerné par la note (optionnel)",
+            "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Identifiant technique unique du contact",
+                "examples": [
+                  "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "firstName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Prénom du contact",
+                "minLength": 1,
+                "maxLength": 100,
+                "examples": [
+                  "Claire",
+                  "Jean"
+                ],
+                "x-searchable": true
+              },
+              "lastName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Nom de famille du contact",
+                "minLength": 1,
+                "maxLength": 100,
+                "examples": [
+                  "Martin",
+                  "Dupont"
+                ],
+                "x-searchable": true,
+                "x-database-index": true
+              },
+              "primaryEmail": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "email",
+                "description": "Adresse email de correspondance principale",
+                "maxLength": 255,
+                "examples": [
+                  "claire.martin@acme.com"
+                ],
+                "x-searchable": true,
+                "x-database-index": true
+              },
+              "mobilePhoneNumber": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Numéro de téléphone mobile professionnel",
+                "minLength": 8,
+                "maxLength": 20,
+                "pattern": "^\\+[1-9]\\d{6,14}$",
+                "examples": [
+                  "+33612345678"
+                ],
+                "x-mask": "+33 # ## ## ## ##",
+                "x-searchable": true
+              },
+              "primaryAccountId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Référence vers le compte principal de rattachement",
+                "x-reference": "Account",
+                "format": "uuid",
+                "examples": [
+                  "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                ],
+                "x-searchable": false,
+                "x-database-index": true
+              },
+              "affiliations": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "description": "Tableau résumé des rattachements actifs aux comptes (borné <= 50)",
+                  "properties": {
+                    "accountId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Compte concerné par ce rattachement",
+                      "x-reference": "Account",
+                      "format": "uuid",
+                      "examples": [
+                        "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                      ],
+                      "x-database-index": true
+                    },
+                    "jobTitle": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Fonction exercée pour ce compte",
+                      "minLength": 2,
+                      "maxLength": 150,
+                      "examples": [
+                        "Directrice RH",
+                        "Directeur des Achats"
+                      ],
+                      "x-searchable": true
+                    },
+                    "isPrimaryAffiliation": {
+                      "type": "boolean",
+                      "description": "Indicateur de rattachement principal pour ce contact",
+                      "examples": [
+                        true,
+                        false
+                      ]
+                    }
+                  }
+                }
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "active",
+                  "erased",
+                  null
+                ],
+                "description": "Statut de conformité RGPD du contact",
+                "examples": [
+                  "active"
+                ],
+                "x-searchable": true,
+                "x-database-index": true,
+                "x-enumNames": [
+                  "Actif",
+                  "Effacé (RGPD)"
+                ],
+                "x-enumDescriptions": [
+                  "Contact opérationnel répertorié dans le référentiel",
+                  "Contact anonymisé définitivement suite à droit à l'effacement"
+                ]
+              },
+              "createdAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "description": "Horodatage UTC de création du contact",
+                "examples": [
+                  "2026-03-31T10:15:00Z"
+                ],
+                "x-database-index": true
+              },
+              "primaryAccount": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Compte de rattachement principal",
+                  "x-reference": "Account"
+                }
+              },
+              "detailedAffiliations": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Ensemble détaillé des rattachements et rôles multi-filiales",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid",
+                      "description": "Identifiant technique du rattachement",
+                      "examples": [
+                        "7d2b27bc-73fe-425b-8012-1f3a21394ff0"
+                      ],
+                      "x-database-index": true
+                    },
+                    "contactId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Identifiant du contact associé",
+                      "x-reference": "Contact",
+                      "format": "uuid",
+                      "examples": [
+                        "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                      ],
+                      "x-database-index": true
+                    },
+                    "accountId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Identifiant du compte sur lequel s'applique ce rattachement",
+                      "x-reference": "Account",
+                      "format": "uuid",
+                      "examples": [
+                        "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                      ],
+                      "x-database-index": true
+                    },
+                    "jobTitle": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Intitulé de poste ou fonction exercée",
+                      "minLength": 2,
+                      "maxLength": 150,
+                      "examples": [
+                        "Directrice des Ressources Humaines",
+                        "Chef de Projet Déploiement"
+                      ],
+                      "x-searchable": true
+                    },
+                    "directEmail": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "email",
+                      "description": "Email professionnel direct spécifique à cette filiale",
+                      "maxLength": 255,
+                      "examples": [
+                        "c.martin@filiale-nord.acme.fr"
+                      ],
+                      "x-searchable": true
+                    },
+                    "directPhoneNumber": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Ligne directe fixe ou poste interne",
+                      "minLength": 4,
+                      "maxLength": 20,
+                      "examples": [
+                        "+33142685501"
+                      ],
+                      "x-mask": "+33 # ## ## ## ##",
+                      "x-searchable": true
+                    },
+                    "isPrimaryAffiliation": {
+                      "type": "boolean",
+                      "description": "Indique si ce lien constitue le rattachement prioritaire du contact",
+                      "examples": [
+                        true,
+                        false
+                      ]
+                    },
+                    "isActive": {
+                      "type": "boolean",
+                      "description": "Indique si ce rattachement est actif ou révoqué",
+                      "examples": [
+                        true,
+                        false
+                      ],
+                      "x-database-index": true
+                    },
+                    "contact": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Contact rattaché",
+                        "x-reference": "Contact"
+                      }
+                    },
+                    "account": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Compte de rattachement",
+                        "x-reference": "Account"
+                      }
+                    }
+                  },
+                  "x-reference": "ContactAffiliation"
+                }
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "Notes de contexte associées à ce contact",
+                  "x-reference": "ContextNote"
+                }
+              }
+            },
+            "x-reference": "Contact",
+            "format": "uuid",
+            "examples": [
+              "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+            ],
+            "x-database-index": true
+          },
+          "authorUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Identifiant de l'utilisateur commercial ayant rédigé la note",
+            "examples": [
+              "9d8f3310-48e0-47b6-9477-fc2a41d01f22"
+            ],
+            "x-database-index": true
+          },
+          "markdownContent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Texte de la note au format Markdown",
+            "minLength": 3,
+            "maxLength": 2000,
+            "examples": [
+              "Entretien avec la DRH lors du salon : accord de principe pour cadrage Q3."
+            ],
+            "x-searchable": true
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "draft",
+              "locked",
+              "pseudonymized",
+              null
+            ],
+            "description": "État du cycle de vie de la note (délai de grâce, verrouillage ou pseudonymisation RGPD)",
+            "examples": [
+              "locked"
+            ],
+            "x-searchable": true,
+            "x-database-index": true,
+            "x-enumNames": [
+              "Brouillon modifiable (15 min)",
+              "Verrouillée (Immuable)",
+              "Pseudonymisée (RGPD)"
+            ],
+            "x-enumDescriptions": [
+              "Note ouverte aux modifications pendant les 15 minutes suivant sa création",
+              "Note définitivement scellée pour auditabilité",
+              "Note dont les références au contact ont été remplacées suite à effacement RGPD"
+            ]
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Date et heure de création UTC",
+            "examples": [
+              "2026-03-31T14:30:00Z"
+            ],
+            "x-database-index": true
+          },
+          "lockAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Date et heure UTC de verrouillage automatique (createdAt + 15 minutes)",
+            "examples": [
+              "2026-03-31T14:45:00Z"
+            ]
+          },
+          "account": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Compte rattaché",
+              "x-reference": "Account"
+            }
+          },
+          "contact": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Contact ciblé par la note",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Identifiant technique unique du contact",
+                  "examples": [
+                    "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "firstName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Prénom du contact",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "examples": [
+                    "Claire",
+                    "Jean"
+                  ],
+                  "x-searchable": true
+                },
+                "lastName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Nom de famille du contact",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "examples": [
+                    "Martin",
+                    "Dupont"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "primaryEmail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "email",
+                  "description": "Adresse email de correspondance principale",
+                  "maxLength": 255,
+                  "examples": [
+                    "claire.martin@acme.com"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "mobilePhoneNumber": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Numéro de téléphone mobile professionnel",
+                  "minLength": 8,
+                  "maxLength": 20,
+                  "pattern": "^\\+[1-9]\\d{6,14}$",
+                  "examples": [
+                    "+33612345678"
+                  ],
+                  "x-mask": "+33 # ## ## ## ##",
+                  "x-searchable": true
+                },
+                "primaryAccountId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Référence vers le compte principal de rattachement",
+                  "x-reference": "Account",
+                  "format": "uuid",
+                  "examples": [
+                    "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "affiliations": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "description": "Tableau résumé des rattachements actifs aux comptes (borné <= 50)",
+                    "properties": {
+                      "accountId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Compte concerné par ce rattachement",
+                        "x-reference": "Account",
+                        "format": "uuid",
+                        "examples": [
+                          "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                        ],
+                        "x-database-index": true
+                      },
+                      "jobTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Fonction exercée pour ce compte",
+                        "minLength": 2,
+                        "maxLength": 150,
+                        "examples": [
+                          "Directrice RH",
+                          "Directeur des Achats"
+                        ],
+                        "x-searchable": true
+                      },
+                      "isPrimaryAffiliation": {
+                        "type": "boolean",
+                        "description": "Indicateur de rattachement principal pour ce contact",
+                        "examples": [
+                          true,
+                          false
+                        ]
+                      }
+                    }
+                  }
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "active",
+                    "erased",
+                    null
+                  ],
+                  "description": "Statut de conformité RGPD du contact",
+                  "examples": [
+                    "active"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "Actif",
+                    "Effacé (RGPD)"
+                  ],
+                  "x-enumDescriptions": [
+                    "Contact opérationnel répertorié dans le référentiel",
+                    "Contact anonymisé définitivement suite à droit à l'effacement"
+                  ]
+                },
+                "createdAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC de création du contact",
+                  "examples": [
+                    "2026-03-31T10:15:00Z"
+                  ],
+                  "x-database-index": true
+                },
+                "primaryAccount": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Compte de rattachement principal",
+                    "x-reference": "Account"
+                  }
+                },
+                "detailedAffiliations": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "description": "Ensemble détaillé des rattachements et rôles multi-filiales",
+                    "properties": {
+                      "id": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid",
+                        "description": "Identifiant technique du rattachement",
+                        "examples": [
+                          "7d2b27bc-73fe-425b-8012-1f3a21394ff0"
+                        ],
+                        "x-database-index": true
+                      },
+                      "contactId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Identifiant du contact associé",
+                        "x-reference": "Contact",
+                        "format": "uuid",
+                        "examples": [
+                          "1c01b229-3739-4be6-a4c3-1c3f9149405d"
+                        ],
+                        "x-database-index": true
+                      },
+                      "accountId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Identifiant du compte sur lequel s'applique ce rattachement",
+                        "x-reference": "Account",
+                        "format": "uuid",
+                        "examples": [
+                          "c81a2f64-d3a5-4eb8-bb41-86a076a5eb40"
+                        ],
+                        "x-database-index": true
+                      },
+                      "jobTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Intitulé de poste ou fonction exercée",
+                        "minLength": 2,
+                        "maxLength": 150,
+                        "examples": [
+                          "Directrice des Ressources Humaines",
+                          "Chef de Projet Déploiement"
+                        ],
+                        "x-searchable": true
+                      },
+                      "directEmail": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "email",
+                        "description": "Email professionnel direct spécifique à cette filiale",
+                        "maxLength": 255,
+                        "examples": [
+                          "c.martin@filiale-nord.acme.fr"
+                        ],
+                        "x-searchable": true
+                      },
+                      "directPhoneNumber": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "description": "Ligne directe fixe ou poste interne",
+                        "minLength": 4,
+                        "maxLength": 20,
+                        "examples": [
+                          "+33142685501"
+                        ],
+                        "x-mask": "+33 # ## ## ## ##",
+                        "x-searchable": true
+                      },
+                      "isPrimaryAffiliation": {
+                        "type": "boolean",
+                        "description": "Indique si ce lien constitue le rattachement prioritaire du contact",
+                        "examples": [
+                          true,
+                          false
+                        ]
+                      },
+                      "isActive": {
+                        "type": "boolean",
+                        "description": "Indique si ce rattachement est actif ou révoqué",
+                        "examples": [
+                          true,
+                          false
+                        ],
+                        "x-database-index": true
+                      },
+                      "contact": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "Contact rattaché",
+                          "x-reference": "Contact"
+                        }
+                      },
+                      "account": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "description": "Compte de rattachement",
+                          "x-reference": "Account"
+                        }
+                      }
+                    },
+                    "x-reference": "ContactAffiliation"
+                  }
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Notes de contexte associées à ce contact",
+                    "x-reference": "ContextNote"
+                  }
+                }
+              },
+              "x-reference": "Contact"
+            }
+          }
+        },
+        "x-reference": "ContextNote"
+      }
+    }
+  },
+  "additionalProperties": true
+}

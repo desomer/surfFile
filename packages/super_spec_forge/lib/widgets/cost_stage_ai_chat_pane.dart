@@ -8,6 +8,7 @@ import '../models/cost/cost_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard FinOps & Chiffrage.
 const String costChatKeyPrefix = 'cost-chat';
@@ -226,6 +227,18 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                   ],
                 ),
               ),
+            SpecChatQuickActionsBar(
+              barKey: ValueKey(
+                '$costChatKeyPrefix-${stage.name}-quick-actions',
+              ),
+              sending: widget.controller.isSending,
+              actions: buildCostStageQuickActions(
+                project: project,
+                stage: stage,
+                onSendPrompt: (prompt) =>
+                    widget.controller.sendCostUserMessage(prompt),
+              ),
+            ),
             SpecChatComposer(
               keyPrefix: costChatKeyPrefix,
               sending: widget.controller.isSending,

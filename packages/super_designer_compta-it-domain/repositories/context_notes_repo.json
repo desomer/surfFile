@@ -1,0 +1,20 @@
+{
+  "items": [],
+  "selectedItem": {},
+  "total": 0,
+  "loading": false,
+  "error": "",
+  "pageState": {
+    "page": 1,
+    "pageSize": null,
+    "offset": 0,
+    "total": null,
+    "pageCount": null,
+    "hasNext": false,
+    "hasPrevious": false,
+    "cursor": null,
+    "nextCursor": null,
+    "sort": null,
+    "needsRefresh": false
+  }
+}

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -616,6 +617,165 @@ void main() {
           allDocuments: [cmdDoc, factDoc],
         );
         expect(diags, isEmpty);
+      },
+    );
+
+    test(
+      'Supporte les identifiants avec préfixe métier optionnel (EVT-CPT-01A, EVT-CTC-01, HS-CPT-01) et rejette les formats invalides',
+      () {
+        final refClientDoc = EventStormDocument(
+          id: 'referentiel-client',
+          meta: const EventStormMeta(
+            domain: 'CRM',
+            boundedContext: 'Référentiel Client & Relations',
+            date: '2026-11-28',
+          ),
+          catalog: EventStormCatalog(
+            aggregates: const [
+              EventStormCatalogItem(id: 'AGG-COMPTE', name: 'Compte'),
+              EventStormCatalogItem(id: 'AGG-CONTACT', name: 'Contact'),
+            ],
+          ),
+          flow: [
+            EventStormStep(
+              step: 1,
+              command: EventStormCommand(name: 'Créer le compte client'),
+              aggregate: 'AGG-COMPTE',
+              outcomes: [
+                EventStormOutcome(
+                  condition: 'SIRET valide',
+                  domainEvent: EventStormDomainEvent(
+                    id: 'EVT-CPT-01A',
+                    name: 'Compte créé',
+                  ),
+                ),
+                EventStormOutcome(
+                  condition: 'SIRET déjà existant',
+                  isError: true,
+                  domainEvent: EventStormDomainEvent(
+                    id: 'EVT-CPT-01B',
+                    name: 'Création compte refusée',
+                  ),
+                ),
+              ],
+              hotspots: const [
+                EventStormHotspot(
+                  id: 'HS-CPT-01',
+                  question: 'Faut-il dédoublonner sur le SIREN ?',
+                ),
+              ],
+            ),
+            EventStormStep(
+              step: 2,
+              triggeredBy: EventStormTrigger.single('EVT-CPT-01A'),
+              policy: const EventStormPolicy(
+                name: 'Créer le contact principal',
+                rule: 'Quand Compte créé, alors Rattacher le contact',
+              ),
+              command: EventStormCommand(name: 'Rattacher le contact'),
+              aggregate: 'AGG-CONTACT',
+              domainEvent: EventStormDomainEvent(
+                id: 'EVT-CTC-02',
+                name: 'Contact rattaché',
+              ),
+            ),
+          ],
+        );
+
+        final downstreamDoc = EventStormDocument(
+          id: 'facturation-crm',
+          meta: const EventStormMeta(
+            domain: 'CRM',
+            boundedContext: 'Facturation',
+            date: '2026-11-28',
+          ),
+          catalog: EventStormCatalog(
+            aggregates: const [
+              EventStormCatalogItem(id: 'AGG-FACTURE', name: 'Facture'),
+            ],
+          ),
+          flow: [
+            EventStormStep(
+              step: 1,
+              triggeredBy: EventStormTrigger.single('REF:EVT-CPT-01A'),
+              policy: const EventStormPolicy(
+                name: 'Ouvrir compte facturation',
+                rule: 'Quand Compte créé, alors Initialiser le compte facturation',
+              ),
+              command: EventStormCommand(
+                name: 'Initialiser le compte facturation',
+              ),
+              aggregate: 'AGG-FACTURE',
+              domainEvent: EventStormDomainEvent(
+                id: 'EVT-FAC-01',
+                name: 'Compte facturation initialisé',
+              ),
+            ),
+          ],
+        );
+
+        expect(
+          EventStormingDslCodec.validateDocument(
+            refClientDoc,
+            allDocuments: [refClientDoc, downstreamDoc],
+          ),
+          isEmpty,
+        );
+        expect(
+          EventStormingDslCodec.validateDocument(
+            downstreamDoc,
+            allDocuments: [refClientDoc, downstreamDoc],
+          ),
+          isEmpty,
+        );
+
+        // nextEventId / nextHotspotId prennent bien en compte les numéros préfixés
+        expect(EventStormingOperations.nextEventId(refClientDoc), 'EVT-03');
+        expect(EventStormingOperations.nextHotspotId(refClientDoc), 'HS-02');
+
+        // Les identifiants réellement invalides restent rejetés
+        final invalidDoc = EventStormDocument(
+          id: 'invalid-ids',
+          meta: const EventStormMeta(
+            domain: 'CRM',
+            boundedContext: 'Test invalides',
+            date: '2026-11-28',
+          ),
+          flow: [
+            EventStormStep(
+              step: 1,
+              command: EventStormCommand(name: 'Créer le compte'),
+              domainEvent: EventStormDomainEvent(
+                id: 'EVT-CPT',
+                name: 'Compte créé',
+              ),
+              hotspots: const [
+                EventStormHotspot(
+                  id: 'HS-CPT',
+                  question: 'Question sans numéro ?',
+                ),
+              ],
+            ),
+            EventStormStep(
+              step: 2,
+              command: EventStormCommand(name: 'Valider le compte'),
+              domainEvent: EventStormDomainEvent(
+                id: 'EVT--01',
+                name: 'Compte validé',
+              ),
+            ),
+          ],
+        );
+
+        final invalidDiags = EventStormingDslCodec.validateDocument(invalidDoc);
+        expect(
+          invalidDiags.where((d) => d.code == 'DSL-ES-EVT-ID').length,
+          2,
+        );
+        expect(
+          invalidDiags.where((d) => d.code == 'DSL-ES-HS-ID').length,
+          1,
+        );
       },
     );
 
@@ -1258,6 +1418,104 @@ void main() {
           ),
           isNull,
         );
+      },
+    );
+
+    testWidgets(
+      'EventStormingEditorView : ascenseur horizontal toujours présent en haut, fixe au défilement vertical et interactif',
+      (tester) async {
+        // Surface suffisamment étroite et basse pour provoquer un débordement
+        // à la fois horizontal (6 étapes) et vertical.
+        await tester.binding.setSurfaceSize(const Size(1024, 640));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final refDoc = EventStormingDslCodec.fromYaml(
+          _referenceGestionCommandesYaml,
+          idHint: 'gestion-commandes',
+        );
+        final store = _MemProjectStore()
+          ..seed(
+            _buildSampleProject(
+              eventStorming: EventStormingSpec(documents: [refDoc]),
+            ),
+          );
+        final controller = SpecForgeController(
+          store: store,
+          glossaryStore: _MemGlossaryStore(),
+          modelDictionaryStore: _MemDictStore(),
+          domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
+          aiService: _FakeEventStormingAi(),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.windows),
+            home: Scaffold(
+              body: EventStormingEditorView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final hScrollbarFinder = find.byKey(
+          const ValueKey('spec-es-timeline-h-scrollbar'),
+        );
+        final vScrollFinder = find.byKey(
+          const ValueKey('spec-es-timeline-v-scroll'),
+        );
+        final hScrollFinder = find.byKey(
+          const ValueKey('spec-es-timeline-h-scroll'),
+        );
+
+        expect(hScrollbarFinder, findsOneWidget);
+        expect(vScrollFinder, findsOneWidget);
+        expect(hScrollFinder, findsOneWidget);
+
+        final scrollbar = tester.widget<Scrollbar>(hScrollbarFinder);
+        expect(scrollbar.scrollbarOrientation, ScrollbarOrientation.top);
+        expect(scrollbar.thumbVisibility, isTrue);
+        expect(scrollbar.trackVisibility, isTrue);
+        expect(scrollbar.interactive, isTrue);
+
+        // L'ascenseur horizontal enveloppe le scroll vertical pour rester fixe en haut.
+        expect(
+          find.descendant(of: hScrollbarFinder, matching: vScrollFinder),
+          findsOneWidget,
+        );
+
+        final vScroll = tester.widget<SingleChildScrollView>(vScrollFinder);
+        final hScroll = tester.widget<SingleChildScrollView>(hScrollFinder);
+        expect(vScroll.controller!.position.maxScrollExtent, greaterThan(0));
+        expect(hScroll.controller!.position.maxScrollExtent, greaterThan(0));
+
+        final scrollbarRectBefore = tester.getRect(hScrollbarFinder);
+        final vScrollRect = tester.getRect(vScrollFinder);
+        // La bande de 16px en haut empêche les cartes de chevaucher l'ascenseur.
+        expect(vScrollRect.top, greaterThanOrEqualTo(scrollbarRectBefore.top + 14));
+
+        // Défilement vertical : l'ascenseur horizontal reste fixe en haut.
+        vScroll.controller!.jumpTo(vScroll.controller!.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(hScrollbarFinder).top, scrollbarRectBefore.top);
+
+        // Glissement interactif à la souris sur le pouce de l'ascenseur horizontal en haut.
+        final thumbStart = Offset(
+          scrollbarRectBefore.left + 32,
+          scrollbarRectBefore.top + 6,
+        );
+        final gesture = await tester.startGesture(
+          thumbStart,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump();
+        await gesture.moveBy(const Offset(160, 0));
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(hScroll.controller!.offset, greaterThan(0));
       },
     );
   });

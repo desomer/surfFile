@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Note de contexte (Filtre)",
+  "type": "object",
+  "properties": {
+    "q": {
+      "type": "string",
+      "default": "",
+      "description": "Recherche plein texte"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "",
+        "draft",
+        "locked",
+        "pseudonymized"
+      ],
+      "default": ""
+    }
+  },
+  "additionalProperties": true
+}

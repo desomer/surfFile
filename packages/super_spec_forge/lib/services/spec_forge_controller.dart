@@ -10,6 +10,7 @@ import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 
+import '../ai/adr_architect_ai.dart';
 import '../ai/company_glossary_ai.dart';
 import '../ai/cost_patch_applier.dart';
 import '../ai/cost_prompt_builder.dart';
@@ -33,6 +34,7 @@ import '../ai/ux_patch_applier.dart';
 import '../ai/ux_prompt_builder.dart';
 import '../ai/ux_stage_agent.dart';
 import '../ai/value_objects_ai.dart';
+import '../models/architecture_decision_record.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
@@ -62,6 +64,7 @@ import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/value_object_spec.dart';
+import 'adr_catalog_store.dart';
 import 'business_object_operations.dart';
 import 'company_glossary_store.dart';
 import 'cost_auto_seeder.dart';
@@ -71,6 +74,7 @@ import 'domain_catalog_store.dart';
 import 'enterprise_rate_card_store.dart';
 import 'event_storming_operations.dart';
 import 'example_mapping_operations.dart';
+import 'exporters/adr_markdown_exporter.dart';
 import 'exporters/qa_tdd_prompt_exporter.dart';
 import 'feature_object_sync_engine.dart';
 import 'model_dictionary_store.dart';
@@ -94,6 +98,10 @@ class SpecForgeController extends ChangeNotifier {
   static const String eventStormingMasterPanelKey =
       'event_storming.master_width';
 
+  /// Clé de persistance de la largeur du panneau central des Cas d'usage.
+  static const String useCasesMasterPanelKey =
+      'specifications.use_cases_master_width';
+
   /// Clé de persistance de la largeur du panneau gauche d'Example Mapping.
   static const String exampleMappingMasterPanelKey =
       'example_mapping.master_width';
@@ -108,6 +116,7 @@ class SpecForgeController extends ChangeNotifier {
     ModelDictionaryStore? modelDictionaryStore,
     DomainCatalogStore? domainCatalogStore,
     EnterpriseRateCardStore? enterpriseRateCardStore,
+    AdrCatalogStore? adrCatalogStore,
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
@@ -119,7 +128,8 @@ class SpecForgeController extends ChangeNotifier {
            glossaryStore != null ||
            modelDictionaryStore != null ||
            domainCatalogStore != null ||
-           enterpriseRateCardStore != null,
+           enterpriseRateCardStore != null ||
+           adrCatalogStore != null,
        _workspaceStore =
            workspaceStore ??
            SpecWorkspaceStore(
@@ -128,7 +138,8 @@ class SpecForgeController extends ChangeNotifier {
                  glossaryStore == null &&
                  modelDictionaryStore == null &&
                  domainCatalogStore == null &&
-                 enterpriseRateCardStore == null,
+                 enterpriseRateCardStore == null &&
+                 adrCatalogStore == null,
            ),
        _store = store ?? SpecProjectStore(),
        _glossaryStore =
@@ -145,6 +156,9 @@ class SpecForgeController extends ChangeNotifier {
            EnterpriseRateCardStore(
              (store ?? SpecProjectStore()).rootDirectory,
            ),
+       _adrStore =
+           adrCatalogStore ??
+           AdrCatalogStore((store ?? SpecProjectStore()).rootDirectory),
        _aiService = aiService ?? const GeminiSpecAiService(),
        _customToolRegistry = toolRegistry,
        _speedMode = initialSpeedMode,
@@ -157,6 +171,7 @@ class SpecForgeController extends ChangeNotifier {
   ModelDictionaryStore _modelDictionaryStore;
   DomainCatalogStore _domainCatalogStore;
   EnterpriseRateCardStore _enterpriseRateCardStore;
+  AdrCatalogStore _adrStore;
   final SpecAiService _aiService;
   final VibeAppToolRegistry? _customToolRegistry;
 
@@ -177,6 +192,8 @@ class SpecForgeController extends ChangeNotifier {
       BusinessObjectModelPreferences.defaults;
   EnterpriseRateCard _enterpriseRateCard = EnterpriseRateCard.defaults;
   DomainCatalog _domainCatalog = DomainCatalog.empty;
+  AdrCatalog _adrCatalog = AdrCatalog.empty;
+  List<SpecChatMessage> _adrChatMessages = const <SpecChatMessage>[];
   String? _activeDesignDomainId;
   final List<BusinessObjectModelPreferences> _modelPrefsUndoStack =
       <BusinessObjectModelPreferences>[];
@@ -192,6 +209,7 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingGlobalQuestion = false;
   bool _sendingGlossary = false;
   bool _sendingPortfolio = false;
+  bool _sendingAdr = false;
 
   /// `domaine/entrée` du modèle dont le tour IA est en cours.
   String? _sendingDomainModelKey;
@@ -299,6 +317,18 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Vrai lorsqu'un tour IA du glossaire d'entreprise est en cours.
   bool get isSendingGlossary => _isSending && _sendingGlossary;
+
+  /// Magasin disque des Architecture Decision Records (ADR).
+  AdrCatalogStore get adrStore => _adrStore;
+
+  /// Catalogue des Architecture Decision Records du workspace.
+  AdrCatalog get adrCatalog => _adrCatalog;
+
+  /// Historique des échanges IA Architecte ADR.
+  List<SpecChatMessage> get adrChatMessages => _adrChatMessages;
+
+  /// Vrai lorsqu'un tour IA Architecte ADR est en cours.
+  bool get isSendingAdr => _isSending && _sendingAdr;
 
   /// Historique du chat IA du modèle [entryId] du domaine [domainId].
   List<SpecChatMessage> domainModelChat(String domainId, String entryId) =>
@@ -836,6 +866,7 @@ class SpecForgeController extends ChangeNotifier {
     _modelDictionaryStore = ModelDictionaryStore(directory);
     _domainCatalogStore = DomainCatalogStore(directory);
     _enterpriseRateCardStore = EnterpriseRateCardStore(directory);
+    _adrStore = AdrCatalogStore(directory);
   }
 
   void _clearProjectFocusState() {
@@ -880,6 +911,8 @@ class SpecForgeController extends ChangeNotifier {
     _modelPreferences = BusinessObjectModelPreferences.defaults;
     _enterpriseRateCard = EnterpriseRateCard.defaults;
     _domainCatalog = DomainCatalog.empty;
+    _adrCatalog = AdrCatalog.empty;
+    _adrChatMessages = const <SpecChatMessage>[];
     _activeDesignDomainId = null;
     _modelPrefsUndoStack.clear();
     _modelPrefsRedoStack.clear();
@@ -895,6 +928,7 @@ class SpecForgeController extends ChangeNotifier {
     _systemsServicesActiveFilter.clear();
     _sendingSystemsServicesDomainId = null;
     _sendingPortfolio = false;
+    _sendingAdr = false;
     _lastError = null;
   }
 
@@ -936,6 +970,16 @@ class SpecForgeController extends ChangeNotifier {
       }
     }
     notifyListeners();
+    try {
+      _adrCatalog = await _adrStore.loadCatalog();
+      _adrChatMessages = await _adrStore.loadChatMessages();
+      if (!_adrCatalog.isEmpty || _adrChatMessages.isNotEmpty) {
+        notifyListeners();
+      }
+    } catch (_) {
+      _adrCatalog = AdrCatalog.empty;
+      _adrChatMessages = const <SpecChatMessage>[];
+    }
   }
 
   /// Valide, persiste et publie le catalogue [updated].
@@ -2010,6 +2054,7 @@ class SpecForgeController extends ChangeNotifier {
       current,
       stage,
       modelPreferencesOverride: _modelPreferences,
+      domainCatalog: _domainCatalog,
     );
     await _runAgentTurn(
       stage: stage,
@@ -4345,6 +4390,7 @@ class SpecForgeController extends ChangeNotifier {
             final applied = SpecPatchApplier.apply(
               workingProject,
               response.specPatch!,
+              domainCatalog: _domainCatalog,
             );
             updatedProject = applied.project;
             patchSummary = [
@@ -4408,6 +4454,7 @@ class SpecForgeController extends ChangeNotifier {
               workingProject: workingProject,
               rawResponse: parser.rawText,
               decodedPatch: parsedResponse?.specPatch,
+              domainCatalog: _domainCatalog,
             );
             if (salvage.hasCheckpoint) {
               workingProject = salvage.checkpointProject;
@@ -4513,6 +4560,7 @@ class SpecForgeController extends ChangeNotifier {
     return SpecForgeToolRegistry.build(
       readProject: readWorkingProject,
       readCompanyGlossary: () => _companyGlossary,
+      readDomainCatalog: () => _domainCatalog,
       readModelPreferences: () => _modelPreferences,
       readEnterpriseRateCard: () => _enterpriseRateCard,
       onUpdateProject: (updated) async {
@@ -5844,6 +5892,8 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: afterReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+      domainCatalog: _domainCatalog,
       valueObjects: _domainCatalog.resolvedValueObjectsForDomain(domainId),
       focusedAttributePath: domainModelAttributePath(domainId, entryId),
       filter: domainModelFilter(domainId, entryId),
@@ -6233,7 +6283,10 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       afterAskUserReply: afterReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
+      domainId: domainId,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+      domainCatalog: _domainCatalog,
     );
 
     var currentPrompt = buildPrompt(
@@ -6613,6 +6666,7 @@ class SpecForgeController extends ChangeNotifier {
           forceFollowUpQuestions: forceFollowUpQuestions,
           activeProject: _project,
           companyGlossary: _companyGlossary,
+          adrCatalog: _adrCatalog,
         );
 
     var currentPrompt = buildPrompt(
@@ -6986,6 +7040,7 @@ class SpecForgeController extends ChangeNotifier {
           forceFollowUpQuestions: forceFollowUpQuestions,
           activeProject: _project,
           companyGlossary: _companyGlossary,
+          adrCatalog: _adrCatalog,
         );
 
     var currentPrompt = buildPrompt(
@@ -8700,6 +8755,7 @@ class SpecForgeController extends ChangeNotifier {
   static const String _globalContextKey = 'global';
   static const String _portfolioContextKey = 'portfolio';
   static const String _glossaryContextKey = 'glossary';
+  static const String _adrContextKey = 'adr';
 
   static String _specStageContextKey(SpecForgeStage stage) =>
       'spec:${stage.name}';
@@ -8766,6 +8822,7 @@ class SpecForgeController extends ChangeNotifier {
         SpecForgeToolRegistry.build(
           readProject: () => _project,
           readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readEnterpriseRateCard: () => _enterpriseRateCard,
           onUpdateProject: (_) async {},
@@ -9038,6 +9095,8 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: false,
       forceFollowUpQuestions: false,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+      domainCatalog: _domainCatalog,
       valueObjects: _domainCatalog.resolvedValueObjectsForDomain(domainId),
       focusedAttributePath: domainModelAttributePath(domainId, entryId),
       filter: domainModelFilter(domainId, entryId),
@@ -9080,7 +9139,10 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       afterAskUserReply: false,
       forceFollowUpQuestions: false,
+      domainId: domainId,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+      domainCatalog: _domainCatalog,
     );
     final tools = _previewToolDeclarations(
       toolNames: DomainLayerAiAgent.toolNames,
@@ -9117,6 +9179,7 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: false,
       activeProject: _project,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
     );
     final tools = _previewToolDeclarations(
       toolNames: UseCaseOrchestrationAiAgent.toolNames,
@@ -9152,6 +9215,7 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: false,
       activeProject: _project,
       companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
     );
     final tools = _previewToolDeclarations(
       toolNames: SystemsServicesAiAgent.toolNames,
@@ -9206,6 +9270,481 @@ class SpecForgeController extends ChangeNotifier {
           : 'Architecte Value Objects · ${domain!.name}',
       systemInstruction: ValueObjectsAiAgent.systemInstruction,
       staticGuide: ValueObjectsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gouvernance des Architecture Decision Records (ADR)
+  // ---------------------------------------------------------------------------
+
+  /// Valide, persiste et publie le catalogue ADR [updated].
+  Future<void> updateAdrCatalog(AdrCatalog updated) async {
+    updated.validate();
+    if (_adrCatalog == updated) return;
+    await _adrStore.saveCatalog(updated);
+    _adrCatalog = updated;
+    notifyListeners();
+  }
+
+  /// Crée ou met à jour [record] dans le catalogue ADR (en gérant le remplacement
+  /// éventuel d'ADR antérieurs via `supersedesIds`).
+  Future<ArchitectureDecisionRecord> upsertAdr(
+    ArchitectureDecisionRecord record,
+  ) async {
+    final now = DateTime.now().toUtc();
+    final existingIdx = _adrCatalog.records.indexWhere(
+      (r) => r.id == record.id,
+    );
+    final effectiveNumber = existingIdx >= 0
+        ? _adrCatalog.records[existingIdx].number
+        : (record.number >= 1 &&
+                  !_adrCatalog.records.any((r) => r.number == record.number)
+              ? record.number
+              : _adrCatalog.nextNumber);
+    final normalized = record.copyWith(
+      number: effectiveNumber,
+      decidedAt: record.status == AdrStatus.accepted
+          ? (record.decidedAt ?? now)
+          : record.decidedAt,
+      createdAt: existingIdx >= 0
+          ? (_adrCatalog.records[existingIdx].createdAt ?? record.createdAt ?? now)
+          : (record.createdAt ?? now),
+      updatedAt: now,
+    );
+    normalized.validate();
+
+    final working = List<ArchitectureDecisionRecord>.from(_adrCatalog.records);
+    if (existingIdx >= 0) {
+      working[existingIdx] = normalized;
+    } else {
+      working.add(normalized);
+    }
+
+    for (final targetId in normalized.supersedesIds) {
+      if (targetId == normalized.id) continue;
+      final idx = working.indexWhere((r) => r.id == targetId);
+      if (idx >= 0 &&
+          (working[idx].status != AdrStatus.superseded ||
+              working[idx].supersededById != normalized.id)) {
+        working[idx] = working[idx].copyWith(
+          status: AdrStatus.superseded,
+          supersededById: normalized.id,
+          updatedAt: now,
+        );
+      }
+    }
+
+    await updateAdrCatalog(
+      AdrCatalog(records: working, updatedAt: now),
+    );
+    return normalized;
+  }
+
+  /// Supprime l'ADR [adrId] et nettoie les liens `supersededById`/`supersedesIds` orphelins.
+  Future<void> deleteAdr(String adrId) async {
+    final now = DateTime.now().toUtc();
+    final nextRecords = <ArchitectureDecisionRecord>[
+      for (final r in _adrCatalog.records)
+        if (r.id != adrId)
+          r.copyWith(
+            clearSupersededById: r.supersededById == adrId,
+            supersedesIds: [
+              for (final s in r.supersedesIds)
+                if (s != adrId) s,
+            ],
+          ),
+    ];
+    await updateAdrCatalog(AdrCatalog(records: nextRecords, updatedAt: now));
+  }
+
+  /// Marque [oldAdrId] comme remplacé par un nouvel ADR créé à partir de [replacement].
+  Future<ArchitectureDecisionRecord> supersedeAdr(
+    String oldAdrId,
+    ArchitectureDecisionRecord replacement,
+  ) async {
+    final nextSupersedes = <String>{...replacement.supersedesIds, oldAdrId}
+        .toList();
+    return upsertAdr(replacement.copyWith(supersedesIds: nextSupersedes));
+  }
+
+  /// Exporte le registre ADR en Markdown MADR dans `<workspace>/docs/adr` (ou [outputDirectory]).
+  Future<AdrMarkdownExportResult> exportAdrsMarkdown({
+    Directory? outputDirectory,
+  }) {
+    final sep = Platform.pathSeparator;
+    final targetDir =
+        outputDirectory ??
+        Directory('${workspaceDirectory.path}${sep}docs${sep}adr');
+    return AdrMarkdownExporter.exportToDirectory(
+      targetDir,
+      _adrCatalog,
+      domainCatalog: _domainCatalog,
+    );
+  }
+
+  Future<void> _setAdrChatMessages(List<SpecChatMessage> next) async {
+    _adrChatMessages = List<SpecChatMessage>.unmodifiable(next);
+    await _adrStore.saveChatMessages(_adrChatMessages);
+    notifyListeners();
+  }
+
+  /// Envoie un message à l'Architecte IA ADR.
+  Future<void> sendAdrMessage(
+    String text, {
+    String? focusedDomainId,
+    String? focusedAdrId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions d’arbitrage architectural complémentaires.'
+              : 'Analyse les pièces jointes et propose ou mets à jour les ADR pertinents.');
+    await _runAdrTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      focusedDomainId: focusedDomainId,
+      focusedAdrId: focusedAdrId,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat ADR.
+  Future<void> submitAdrAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    String? focusedDomainId,
+    String? focusedAdrId,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = _adrChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runAdrTurn(
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: summary,
+      focusedDomainId: focusedDomainId,
+      focusedAdrId: focusedAdrId,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat ADR avec les valeurs par défaut.
+  Future<void> skipAdrAskUser(
+    String messageId, {
+    String? focusedDomainId,
+    String? focusedAdrId,
+  }) async {
+    if (_isSending) return;
+    final target = _adrChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runAdrTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      focusedDomainId: focusedDomainId,
+      focusedAdrId: focusedAdrId,
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat ADR.
+  Future<void> retryLastAdrTurn({
+    String? focusedDomainId,
+    String? focusedAdrId,
+  }) async {
+    if (_isSending) return;
+    final lastUser = _adrChatMessages.lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et mets à jour les ADR.',
+      ),
+    );
+    await _runAdrTurn(
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      focusedDomainId: focusedDomainId,
+      focusedAdrId: focusedAdrId,
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA Architecte ADR.
+  Future<void> clearAdrChat() async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_adrContextKey);
+    await _setAdrChatMessages(const <SpecChatMessage>[]);
+  }
+
+  Future<void> _runAdrTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    String? focusedDomainId,
+    String? focusedAdrId,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    String buildPrompt({required bool afterReply}) =>
+        AdrArchitectAiAgent.buildTurnPrompt(
+          adrCatalog: _adrCatalog,
+          domainCatalog: _domainCatalog,
+          history: _adrChatMessages,
+          userInput: promptInput,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          focusedDomainId: focusedDomainId,
+          focusedAdrId: focusedAdrId,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+        );
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'adrmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<void> append(SpecChatMessage message) =>
+        _setAdrChatMessages([..._adrChatMessages, message]);
+
+    final activeProject = _project;
+    final registry =
+        _customToolRegistry ??
+        (activeProject != null
+            ? SpecForgeToolRegistry.build(
+                readProject: () => _project,
+                readCompanyGlossary: () => _companyGlossary,
+                readModelPreferences: () => _modelPreferences,
+                onUpdateProject: (_) async {},
+                onNavigateStage: (_) async {},
+                toolNames: AdrArchitectAiAgent.toolNames,
+              )
+            : VibeAppToolRegistry(const []));
+
+    _isSending = true;
+    _sendingAdr = true;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Arbitrage & rédaction ADR…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _setAdrChatMessages([
+        for (final message in _adrChatMessages)
+          if (message.id == answered?.id) answered! else message,
+        userMessage,
+      ]);
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour du registre ADR…',
+            systemInstructionOverride: AdrArchitectAiAgent.systemInstruction,
+            staticGuideOverride: AdrArchitectAiAgent.staticGuide,
+            allowedToolNames: activeProject != null
+                ? AdrArchitectAiAgent.toolNames
+                : const <String>{},
+            contextScopeKey: _adrContextKey,
+            contextTitle: 'Architecte ADR',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'adrmsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = AdrArchitectAiAgent.applyPatch(
+              _adrCatalog,
+              domainCatalog: _domainCatalog,
+              patch: patch,
+            );
+            await updateAdrCatalog(applied.catalog);
+            patchSummary = applied.summary;
+          }
+          await append(
+            SpecChatMessage(
+              id: 'adrmsg_${shortid.generate()}',
+              isUser: false,
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+              appliedPatchSummary: patchSummary,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge ADR IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: 'ADR Architecture',
+                  name: 'ADR',
+                  id: 'adr_retry',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'adrmsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’Architecte ADR '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingAdr = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat « Architecte ADR ».
+  SpecAiContextInspection inspectAdrAiContext({
+    String? focusedDomainId,
+    String? focusedAdrId,
+  }) {
+    final prompt = AdrArchitectAiAgent.buildTurnPrompt(
+      adrCatalog: _adrCatalog,
+      domainCatalog: _domainCatalog,
+      history: _adrChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      focusedDomainId: focusedDomainId,
+      focusedAdrId: focusedAdrId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: AdrArchitectAiAgent.toolNames,
+      allowedToolNames: _project != null
+          ? AdrArchitectAiAgent.toolNames
+          : const <String>{},
+      requireActiveProject: true,
+    );
+    return _buildInspection(
+      scopeKey: _adrContextKey,
+      title: 'Architecte ADR',
+      systemInstruction: AdrArchitectAiAgent.systemInstruction,
+      staticGuide: AdrArchitectAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

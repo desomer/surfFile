@@ -1,0 +1,17 @@
+{
+  "id": "accounts_read",
+  "label": "Compte (Read)",
+  "type": "http",
+  "target": {
+    "repositoryId": "accounts_repo",
+    "path": "selectedItem"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/accounts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": false,
+    "timeoutMs": 30000
+  }
+}

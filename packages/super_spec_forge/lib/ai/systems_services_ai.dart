@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/architecture_decision_record.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
@@ -157,6 +158,7 @@ Valeurs exactes autorisées pour `kind` :
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
     CompanyGlossary? companyGlossary,
+    AdrCatalog? adrCatalog,
     int maxHistoryEntries = 10,
   }) {
     final domainSystems = catalog.microservices
@@ -187,6 +189,16 @@ Valeurs exactes autorisées pour `kind` :
       buf
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+
+    final adrBlock = adrCatalog?.formatPromptConstraintsSection(
+      domainId: domain.id,
+      catalog: catalog,
+    );
+    if (adrBlock != null && adrBlock.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(adrBlock);
     }
 
     final domainDefaultStack = catalog.techStackForDomain(domain);

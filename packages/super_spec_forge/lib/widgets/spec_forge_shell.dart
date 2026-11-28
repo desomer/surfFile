@@ -1,6 +1,7 @@
 /// Shell Desktop principal de `super_spec_forge` ([SpecForgeShell]).
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
@@ -16,6 +17,7 @@ import 'build/build_links_view.dart';
 import 'build/build_tech_stacks_dialog.dart';
 import 'cost_stage_ai_chat_pane.dart';
 import 'cost_wizard_stepper.dart';
+import 'design/adr_management_view.dart';
 import 'design/company_glossary_view.dart';
 import 'design/domain_management_view.dart';
 import 'design/enterprise_rate_card_view.dart';
@@ -28,6 +30,7 @@ import 'design_links_view.dart';
 import 'global_question_chat_pane.dart';
 import 'idea_launcher_view.dart';
 import 'portfolio/project_initiatives_view.dart';
+import 'project_search_view.dart';
 import 'qa_stage_ai_chat_pane.dart';
 import 'qa_wizard_stepper.dart';
 import 'qa_workspace/qa_fixtures_editor_view.dart';
@@ -69,6 +72,9 @@ class SpecForgeShell extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.pickDirectory,
+    this.themeSettings,
+    this.defaultSeedColor = const Color(0xFF3F51B5),
+    this.onThemeSettingsChanged,
     super.key,
   });
 
@@ -89,6 +95,15 @@ class SpecForgeShell extends StatefulWidget {
 
   /// Sélecteur de dossier personnalisable pour le choix du workspace Git.
   final DirectoryPickerCallback? pickDirectory;
+
+  /// Paramètres de thème réactifs (mode clair/sombre/système et couleur seed).
+  final ValueListenable<AppThemeSettings>? themeSettings;
+
+  /// Couleur seed par défaut utilisée pour la réinitialisation.
+  final Color defaultSeedColor;
+
+  /// Callback appelé lors de la modification des paramètres de thème.
+  final ValueChanged<AppThemeSettings>? onThemeSettingsChanged;
 
   @override
   State<SpecForgeShell> createState() => _SpecForgeShellState();
@@ -113,6 +128,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _activeDesignLinkId;
   String? _activeBuildLinkId;
   String? _initialModelsDomainId;
+  String? _initialAdrId;
   ({SpecProjectStore workspace, String domainId, String? entryId})?
   _designDetail;
 
@@ -153,9 +169,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     });
   }
 
-  void _selectDesignPage(String? id, {String? initialDomainId}) => setState(() {
+  void _selectDesignPage(
+    String? id, {
+    String? initialDomainId,
+    String? initialAdrId,
+  }) => setState(() {
     _activeDesignLinkId = id;
     _initialModelsDomainId = initialDomainId;
+    _initialAdrId = initialAdrId;
     _designDetail = null;
     _modelsNavController.reset();
   });
@@ -301,6 +322,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'enterprise_rates' =>
             'Spec › ${SpecLinksView.enterpriseRatesLabel}',
           'projects' => 'Spec › ${SpecLinksView.projectsLabel}',
+          'project_search' => 'Spec › ${SpecLinksView.projectSearchLabel}',
           'initiatives' when project != null =>
             'Spec › ${project.name} › ${SpecLinksView.initiativesLabel}',
           'initiatives' => 'Spec › ${SpecLinksView.initiativesLabel}',
@@ -550,7 +572,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       : null,
                 ),
               ],
-              const SizedBox(width: 12),
+              if (widget.themeSettings != null &&
+                  widget.onThemeSettingsChanged != null) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  key: const ValueKey('spec-forge-settings-btn'),
+                  tooltip: 'Paramètres',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 20,
+                  icon: const Icon(Icons.settings_outlined),
+                  onPressed: () => ThemeSettingsDialog.show(
+                    context,
+                    settingsListenable: widget.themeSettings!,
+                    defaultSeedColor: widget.defaultSeedColor,
+                    onChanged: widget.onThemeSettingsChanged!,
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
             ],
           ),
           body: Row(
@@ -658,6 +697,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           key: ObjectKey(widget.controller.store),
           controller: widget.controller,
           navigationController: _buildNavController,
+          pickDirectory: widget.pickDirectory,
           onManageDomains: () {
             setState(() {
               _selectedRailIndex = 1;
@@ -753,6 +793,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 });
                 widget.controller.goToStage(SpecForgeStage.eventStorming);
               },
+        onOpenAdr: (domainId, adrId) => _selectDesignPage(
+          'architecture_decisions',
+          initialDomainId: adrId != null ? null : domainId,
+          initialAdrId: adrId,
+        ),
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
+    if (_activeDesignLinkId == 'architecture_decisions') {
+      return AdrManagementView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
+        initialSelectedAdrId: _initialAdrId,
+        onBack: () => _selectDesignPage(null),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -764,13 +822,22 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         onDomainSelected: (id) => _selectDesignDetail(id, null),
+        onOpenAdrWorkspace: (domainId) =>
+            _selectDesignPage('architecture_decisions', initialDomainId: domainId),
+        onOpenSystemsServices: (domainId) =>
+            _selectDesignPage('systems_services', initialDomainId: domainId),
       );
     }
     return DesignLinksView(
       key: const ValueKey('spec-forge-design-view'),
+      sections: DesignLinksView.buildDefaultSections(
+        domainCatalog: widget.controller.domainCatalog,
+        adrCatalog: widget.controller.adrCatalog,
+      ),
       onLinkTap: (item) {
         if (item.id == 'domain_management' ||
             item.id == 'systems_services' ||
+            item.id == 'architecture_decisions' ||
             item.id == 'models_contracts' ||
             item.id == 'value_objects' ||
             item.id == 'usecase_orchestration') {
@@ -830,6 +897,31 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         onSelectWorkspace: () => _openWorkspaceSelector(context),
       );
     }
+    if (_activeSpecLinkId == 'project_search') {
+      return ProjectSearchView(
+        controller: widget.controller,
+        onProjectSelected: () => setState(() {
+          _activeSpecLinkId = null;
+          _wizardOpenedFromInitiatives = false;
+          _lexiconReturnSpecLinkId = null;
+        }),
+        onOpenWizard: () => setState(() {
+          _activeSpecLinkId = 'wizard';
+          _wizardOpenedFromInitiatives = false;
+          _lexiconReturnSpecLinkId = null;
+        }),
+        onOpenInitiatives: () => setState(() {
+          _activeSpecLinkId = 'initiatives';
+          _wizardOpenedFromInitiatives = false;
+          _lexiconReturnSpecLinkId = null;
+        }),
+        onCreateNewProject: () => setState(() {
+          _activeSpecLinkId = 'projects';
+          _wizardOpenedFromInitiatives = false;
+          _lexiconReturnSpecLinkId = null;
+        }),
+      );
+    }
     if (_activeSpecLinkId == 'initiatives' && project != null) {
       return ProjectInitiativesView(
         controller: widget.controller,
@@ -877,6 +969,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           widget.controller.enterpriseRateCard.profiles.length,
       onLinkTap: (item) {
         if (item.id == 'projects' ||
+            item.id == 'project_search' ||
             item.id == 'company_glossary' ||
             item.id == 'modeling_dictionary' ||
             item.id == 'enterprise_rates') {
@@ -2123,4 +2216,5 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
     );
   }
 }
+
 

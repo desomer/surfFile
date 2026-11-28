@@ -2,6 +2,7 @@
 /// (contexte du domaine et couche Domain).
 library;
 
+import '../../../models/architecture_decision_record.dart';
 import '../../../models/build_tech_stack_profile.dart';
 import '../../../models/business_object_model_preferences.dart';
 import '../../../models/business_object_spec.dart';
@@ -366,5 +367,55 @@ abstract final class PromptMarkdownSections {
         ..writeln('## Documentation IA')
         ..writeln(aiDocText);
     }
+  }
+
+  /// Formate la section Markdown des ADR [AdrStatus.accepted] applicables
+  /// au domaine [domain] (transverses + propres au domaine), ou `''` si aucun.
+  static String formatAcceptedAdrsMarkdown({
+    required FunctionalDomain domain,
+    AdrCatalog? adrCatalog,
+    DomainCatalog? catalog,
+  }) {
+    if (adrCatalog == null) return '';
+    final content = adrCatalog.formatPromptConstraintsSection(
+      domainId: domain.id,
+      catalog: catalog,
+      heading: '## Décisions d’Architecture Applicables (ADR Acceptés)',
+    );
+    if (content.isEmpty) return '';
+    return content.replaceFirst(
+      '## Décisions d’Architecture Applicables (ADR Acceptés) :',
+      '## Décisions d’Architecture Applicables (ADR Acceptés)',
+    );
+  }
+
+  /// Injecte la section des ADR acceptés avant l'extension stack / documentation IA
+  /// d'un prompt généré, sans modifier l'en-tête YAML ni la fin `## Documentation IA`.
+  static String injectAcceptedAdrsIntoPrompt(
+    String promptMarkdown, {
+    required FunctionalDomain domain,
+    AdrCatalog? adrCatalog,
+    DomainCatalog? catalog,
+  }) {
+    final section = formatAcceptedAdrsMarkdown(
+      domain: domain,
+      adrCatalog: adrCatalog,
+      catalog: catalog,
+    );
+    if (section.isEmpty) return promptMarkdown;
+
+    const extMarker = '\n## Extension Stack Technique & Structure des Dossiers (';
+    const docMarker = '\n## Documentation IA\n';
+    final extIdx = promptMarkdown.indexOf(extMarker);
+    final docIdx = promptMarkdown.indexOf(docMarker);
+    final insertAt = extIdx >= 0 ? extIdx : docIdx;
+
+    if (insertAt < 0) {
+      final trimmed = promptMarkdown.trimRight();
+      return '$trimmed\n\n$section\n';
+    }
+    final before = promptMarkdown.substring(0, insertAt).trimRight();
+    final after = promptMarkdown.substring(insertAt);
+    return '$before\n\n$section\n$after';
   }
 }

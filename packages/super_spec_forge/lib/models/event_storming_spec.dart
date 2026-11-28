@@ -1962,7 +1962,9 @@ EventStormDocument _migrateLegacyBoardToDocument(
     } else if (kind == 'domainevent' || kind == 'domain_event') {
       evtCounter++;
       final code = _str(n['code']);
-      final validEvtId = RegExp(r'^EVT-[0-9]+[A-Z]?$').hasMatch(code)
+      final validEvtId = RegExp(
+        r'^EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?$',
+      ).hasMatch(code)
           ? code
           : 'EVT-${evtCounter.toString().padLeft(2, '0')}';
       flushStep(
@@ -1975,7 +1977,7 @@ EventStormDocument _migrateLegacyBoardToDocument(
     } else if (kind == 'hotspot') {
       hsCounter++;
       final code = _str(n['code']);
-      final validHsId = RegExp(r'^HS-[0-9]+$').hasMatch(code)
+      final validHsId = RegExp(r'^HS-([A-Z][A-Z0-9_]*-)*[0-9]+$').hasMatch(code)
           ? code
           : 'HS-${hsCounter.toString().padLeft(2, '0')}';
       final hs = EventStormHotspot(

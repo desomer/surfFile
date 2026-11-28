@@ -1,0 +1,27 @@
+{
+  "id": "vendors_search",
+  "label": "Fournisseur / Éditeur SaaS (Search)",
+  "type": "http",
+  "filter": "vendors_filter",
+  "target": {
+    "repositoryId": "vendors_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "vendors_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "vendors_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/vendors",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

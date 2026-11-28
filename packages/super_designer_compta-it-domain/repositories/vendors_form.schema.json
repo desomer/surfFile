@@ -1,0 +1,861 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fournisseur / Éditeur SaaS (Formulaire)",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid",
+      "description": "Identifiant technique unique du fournisseur",
+      "examples": [
+        "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+      ],
+      "readOnly": true,
+      "x-searchable": false,
+      "x-database-index": true
+    },
+    "vendorNumber": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Numéro d'enregistrement unique du fournisseur",
+      "minLength": 9,
+      "maxLength": 9,
+      "pattern": "^VND-[0-9]{5}$",
+      "examples": [
+        "VND-00142",
+        "VND-00205"
+      ],
+      "x-mask": "VND-#####",
+      "x-searchable": true,
+      "x-database-index": true
+    },
+    "legalName": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Raison sociale légale de l'éditeur ou fournisseur",
+      "minLength": 2,
+      "maxLength": 255,
+      "examples": [
+        "Microsoft France SAS",
+        "Datadog SAS"
+      ],
+      "x-searchable": true,
+      "x-database-index": true
+    },
+    "siretNumber": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Numéro SIRET français (14 chiffres) ou identifiant légal d'entreprise",
+      "minLength": 14,
+      "maxLength": 14,
+      "pattern": "^[0-9]{14}$",
+      "examples": [
+        "32773318400516",
+        "81069357400012"
+      ],
+      "x-mask": "##############",
+      "x-searchable": true,
+      "x-database-index": true
+    },
+    "vatNumber": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Numéro de TVA intracommunautaire normalisé",
+      "minLength": 8,
+      "maxLength": 20,
+      "pattern": "^[A-Z]{2}[0-9A-Z]+$",
+      "examples": [
+        "FR35327733184",
+        "FR89810693574"
+      ],
+      "x-searchable": true
+    },
+    "websiteUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "description": "Adresse du site officiel de l'éditeur",
+      "maxLength": 255,
+      "examples": [
+        "https://www.microsoft.com/fr-fr",
+        "https://www.datadoghq.com"
+      ],
+      "x-searchable": false
+    },
+    "primaryContact": {
+      "type": "object",
+      "description": "Coordonnées du contact principal de compte / Account Executive",
+      "properties": {
+        "fullName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Nom et prénom de l'interlocuteur",
+          "minLength": 2,
+          "maxLength": 150,
+          "examples": [
+            "Marc Dubois",
+            "Sophie Martin"
+          ],
+          "x-searchable": true
+        },
+        "email": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "email",
+          "description": "Adresse email professionnelle de contact",
+          "maxLength": 150,
+          "examples": [
+            "marc.dubois@microsoft.com",
+            "smartin@datadoghq.com"
+          ],
+          "x-searchable": true
+        },
+        "phoneNumber": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Numéro de téléphone direct ou standard",
+          "minLength": 10,
+          "maxLength": 20,
+          "examples": [
+            "+33 1 57 75 10 00",
+            "+33 6 12 34 56 78"
+          ],
+          "x-mask": "## ## ## ## ##",
+          "x-searchable": false
+        },
+        "roleLabel": {
+          "type": "string",
+          "description": "Rôle commercial ou technique (ex. Account Executive)",
+          "maxLength": 100,
+          "examples": [
+            "Account Executive Enterprise",
+            "Customer Success Manager"
+          ],
+          "x-searchable": false
+        }
+      },
+      "minProperties": 2,
+      "additionalProperties": true
+    },
+    "isActive": {
+      "type": "boolean",
+      "description": "Indique si le fournisseur est actif et éligible à de nouveaux contrats",
+      "examples": [
+        true
+      ],
+      "x-searchable": true,
+      "x-database-index": true
+    },
+    "contracts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "Contrats et abonnements rattachés à ce fournisseur",
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Identifiant technique du contrat",
+            "examples": [
+              "945fa67b-b5cb-4a7b-bf50-cd13e75e9f82"
+            ],
+            "readOnly": true,
+            "x-searchable": false,
+            "x-database-index": true
+          },
+          "vendorId": {
+            "type": "string",
+            "description": "Référence interne du fournisseur titulaire",
+            "x-reference": "Vendor",
+            "examples": [
+              "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+            ],
+            "x-searchable": false,
+            "x-database-index": true
+          },
+          "contractNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Numéro interne d'enregistrement de contrat",
+            "minLength": 13,
+            "maxLength": 13,
+            "pattern": "^CTR-[0-9]{4}-[0-9]{4}$",
+            "examples": [
+              "CTR-2026-0042",
+              "CTR-2026-0105"
+            ],
+            "x-mask": "CTR-####-####",
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "vendorRef": {
+            "type": "string",
+            "description": "Référence attribuée par l'éditeur ou fournisseur",
+            "maxLength": 64,
+            "examples": [
+              "MSFT-EA-2026-998",
+              "DD-ENT-2026-11"
+            ],
+            "x-searchable": true
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Intitulé commercial du contrat ou abonnement",
+            "minLength": 3,
+            "maxLength": 255,
+            "examples": [
+              "Abonnement Microsoft 365 E5 Enterprise",
+              "Plateforme Datadog APM & Logs"
+            ],
+            "x-searchable": true
+          },
+          "billingFrequency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "monthly",
+              "quarterly",
+              "annual",
+              "one_off",
+              null
+            ],
+            "description": "Périodicité de facturation contractuelle",
+            "examples": [
+              "annual"
+            ],
+            "x-searchable": true,
+            "x-database-index": true,
+            "x-enumNames": [
+              "Mensuelle",
+              "Trimestrielle",
+              "Annuelle",
+              "Ponctuelle"
+            ],
+            "x-enumDescriptions": [
+              "Facturation chaque mois",
+              "Facturation par trimestre échu",
+              "Facturation annuelle récurrente",
+              "Facturation ponctuelle à la commande"
+            ]
+          },
+          "annualAmountHt": {
+            "type": "number",
+            "description": "Projection du coût annuel récurrent en EUR HT",
+            "minimum": 0,
+            "multipleOf": 0.01,
+            "examples": [
+              215000.0,
+              48000.5
+            ]
+          },
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date de début de validité contractuelle",
+            "examples": [
+              "2026-01-01"
+            ],
+            "x-searchable": true
+          },
+          "endDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date d'échéance ou terme contractuel",
+            "examples": [
+              "2026-12-31"
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "noticePeriodDaysCount": {
+            "type": "integer",
+            "description": "Délai de préavis de résiliation en nombre de jours",
+            "minimum": 0,
+            "maximum": 365,
+            "examples": [
+              90,
+              60
+            ]
+          },
+          "noticeDeadlineDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date limite de résiliation/dénonciation (endDate - noticePeriodDaysCount)",
+            "examples": [
+              "2026-10-02"
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "hasAutoRenewal": {
+            "type": "boolean",
+            "description": "Indique si le contrat fait l'objet d'une tacite reconduction",
+            "examples": [
+              true
+            ],
+            "x-searchable": true,
+            "x-database-index": true
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "draft",
+              "active",
+              "renegotiating",
+              "terminating",
+              "renewed",
+              "terminated",
+              null
+            ],
+            "description": "Statut courant dans le cycle de vie contractuel",
+            "examples": [
+              "active"
+            ],
+            "x-searchable": true,
+            "x-database-index": true,
+            "x-enumNames": [
+              "Brouillon",
+              "Actif",
+              "En renégociation",
+              "En cours de résiliation",
+              "Reconduit",
+              "Résilié"
+            ],
+            "x-enumDescriptions": [
+              "Contrat en cours de saisie ou de cadrage",
+              "Contrat signé et en cours d'exécution",
+              "Contrat soumis à renégociation suite à arbitrage",
+              "Préavis de résiliation notifié à l'éditeur",
+              "Contrat renouvelé pour une nouvelle période",
+              "Contrat clôturé et arrivé à échéance définitive"
+            ]
+          },
+          "licenseTiers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": false,
+            "items": {
+              "type": "object",
+              "description": "Tableau borné des types et paliers de licences souscrites (max 50)",
+              "properties": {
+                "tierCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Code abrégé ou référence SKU de la licence",
+                  "minLength": 2,
+                  "maxLength": 64,
+                  "pattern": "^[A-Z0-9_-]+$",
+                  "examples": [
+                    "LIC-M365-E5",
+                    "DATADOG-HOST-PRO"
+                  ],
+                  "x-searchable": true
+                },
+                "tierName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Intitulé fonctionnel de la licence souscrite",
+                  "minLength": 2,
+                  "maxLength": 150,
+                  "examples": [
+                    "Microsoft 365 E5 Utilisateur Nominatif",
+                    "Agent Datadog Infrastructure Pro"
+                  ],
+                  "x-searchable": true
+                },
+                "unitPriceAmountHt": {
+                  "type": "number",
+                  "description": "Prix unitaire négocié par période en EUR HT",
+                  "minimum": 0,
+                  "multipleOf": 0.01,
+                  "examples": [
+                    35.5,
+                    15.0
+                  ]
+                },
+                "quantityCount": {
+                  "type": "integer",
+                  "description": "Volume de licences ou unités souscrites",
+                  "minimum": 1,
+                  "maximum": 1000000,
+                  "examples": [
+                    250,
+                    1000
+                  ]
+                },
+                "unitMeasureLabel": {
+                  "type": "string",
+                  "description": "Unité de facturation (ex. Utilisateur, Hôte, Go)",
+                  "maxLength": 50,
+                  "examples": [
+                    "utilisateur",
+                    "hôte supervisé"
+                  ]
+                },
+                "totalAnnualAmountHt": {
+                  "type": "number",
+                  "description": "Montant annuel total pour cette ligne de palier en EUR HT",
+                  "minimum": 0,
+                  "multipleOf": 0.01,
+                  "examples": [
+                    106500.0,
+                    18000.0
+                  ]
+                }
+              }
+            }
+          },
+          "contractAttachments": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 30,
+            "uniqueItems": false,
+            "items": {
+              "type": "object",
+              "description": "Pièces jointes contractuelles PDF et conditions générales (max 30)",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Identifiant technique de la pièce jointe",
+                  "examples": [
+                    "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+                  ]
+                },
+                "title": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Titre du document (ex. Contrat Cadre Signé, Avenant Tarifaire)",
+                  "minLength": 3,
+                  "maxLength": 150,
+                  "examples": [
+                    "Contrat Cadre Signé 2026.pdf",
+                    "Avenant N°1 Tarifs Licences.pdf"
+                  ],
+                  "x-searchable": true
+                },
+                "documentType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "main_contract",
+                    "amendment",
+                    "technical_annex",
+                    "sla_terms",
+                    "order_form",
+                    null
+                  ],
+                  "description": "Typologie du document contractuel",
+                  "examples": [
+                    "main_contract"
+                  ],
+                  "x-enumNames": [
+                    "Contrat principal",
+                    "Avenant",
+                    "Annexe technique",
+                    "Conditions de service (SLA)",
+                    "Bon de commande"
+                  ],
+                  "x-enumDescriptions": [
+                    "Document contractuel maître signé",
+                    "Avenant modifiant les clauses ou tarifs",
+                    "Spécifications ou prérequis techniques",
+                    "Engagements de niveau de service",
+                    "Bon de commande initial signé"
+                  ]
+                },
+                "storageS3Key": {
+                  "type": "string",
+                  "description": "Clé d'accès chiffrée sur le stockage sécurisé UE",
+                  "maxLength": 255,
+                  "examples": [
+                    "contracts/2026/CTR-2026-0042/main_signed.pdf"
+                  ]
+                },
+                "fileSizeBytesCount": {
+                  "type": "integer",
+                  "description": "Taille du fichier en octets (limité à 25 Mo = 26 214 400 octets)",
+                  "minimum": 1,
+                  "maximum": 26214400,
+                  "examples": [
+                    2450000
+                  ]
+                },
+                "sha256Checksum": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Empreinte SHA-256 de contrôle d'intégrité",
+                  "minLength": 64,
+                  "maxLength": 64,
+                  "pattern": "^[a-f0-9]{64}$",
+                  "examples": [
+                    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                  ]
+                },
+                "uploadedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC du versement",
+                  "examples": [
+                    "2026-01-15T09:30:00Z"
+                  ]
+                }
+              }
+            }
+          },
+          "vendor": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "Fournisseur éditeur titulaire de l'abonnement",
+              "x-reference": "Vendor"
+            }
+          },
+          "renewalAlerts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Alertes d'échéance et de préavis générées pour ce contrat",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Identifiant technique de l'alerte d'échéance",
+                  "examples": [
+                    "3c846bf2-1bf7-42f2-8921-998f4989eef3"
+                  ],
+                  "readOnly": true,
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "vendorContractId": {
+                  "type": "string",
+                  "description": "Contrat SaaS surveillé par cette alerte",
+                  "x-reference": "VendorContract",
+                  "examples": [
+                    "945fa67b-b5cb-4a7b-bf50-cd13e75e9f82"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "noticeDeadlineDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "description": "Date limite contractuelle de dénonciation",
+                  "examples": [
+                    "2026-10-02"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true
+                },
+                "targetMilestoneDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date",
+                  "description": "Date d'échéance du jalon surveillé (ex. date exacte de J-90, J-60 ou J-30)",
+                  "examples": [
+                    "2026-07-04"
+                  ],
+                  "x-searchable": true
+                },
+                "severityLevel": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "preventive_j90",
+                    "reminder_j60",
+                    "critical_j30",
+                    "expired_j0",
+                    null
+                  ],
+                  "description": "Niveau d'urgence et palier de décompte",
+                  "examples": [
+                    "critical_j30"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "J-90 Préventif",
+                    "J-60 Rappel",
+                    "J-30 Critique",
+                    "J-0 Échéance atteinte"
+                  ],
+                  "x-enumDescriptions": [
+                    "Notification initiale envoyée au Responsable Achats / SAM",
+                    "Rappel intermédiaire avec copie au Contrôleur de Gestion IT",
+                    "Alerte critique et bandeau d'urgence avant reconduction automatique",
+                    "Date limite de préavis atteinte sans arbitrage"
+                  ]
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "scheduled",
+                    "triggered_j90",
+                    "triggered_j60",
+                    "triggered_j30",
+                    "arbitrated",
+                    "auto_renewed_overdue",
+                    null
+                  ],
+                  "description": "Statut de traitement opérationnel de l'alerte",
+                  "examples": [
+                    "triggered_j30"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "Planifiée",
+                    "Déclenchée J-90",
+                    "Déclenchée J-60",
+                    "Déclenchée J-30",
+                    "Arbitrée",
+                    "Reconduite tacitement"
+                  ],
+                  "x-enumDescriptions": [
+                    "Jalons programmés dans l'attente du batch matinal",
+                    "Notification J-90 transmise au SAM",
+                    "Notification J-60 transmise au SAM et à la Finance",
+                    "Bandeau critique J-30 affiché dans l'application",
+                    "Alerte soldée suite à la saisie d'un arbitrage formel",
+                    "Date dépassée sans dénonciation : reconduction tacite actée"
+                  ]
+                },
+                "lastNotifiedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Dernier horodatage d'envoi d'email ou de notification",
+                  "examples": [
+                    "2026-09-02T06:05:00Z"
+                  ]
+                },
+                "isAcknowledged": {
+                  "type": "boolean",
+                  "description": "Indique si l'alerte a été consultée et prise en compte par le gestionnaire",
+                  "examples": [
+                    true
+                  ],
+                  "x-searchable": true
+                },
+                "vendorContract": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Contrat associé à l'alerte",
+                    "x-reference": "VendorContract"
+                  }
+                }
+              },
+              "x-reference": "RenewalAlert"
+            }
+          },
+          "arbitrations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Historique des arbitrages de renouvellement",
+              "properties": {
+                "id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Identifiant technique de l'arbitrage",
+                  "examples": [
+                    "5a9e32a6-20d8-4f51-b1e8-782a98f121e9"
+                  ],
+                  "readOnly": true,
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "vendorContractId": {
+                  "type": "string",
+                  "description": "Contrat SaaS objet de la décision d'arbitrage",
+                  "x-reference": "VendorContract",
+                  "examples": [
+                    "945fa67b-b5cb-4a7b-bf50-cd13e75e9f82"
+                  ],
+                  "x-searchable": false,
+                  "x-database-index": true
+                },
+                "decisionType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "renew_as_is",
+                    "renegotiate_terms",
+                    "terminate_at_end",
+                    null
+                  ],
+                  "description": "Décision formelle arrêtée pour l'échéance",
+                  "examples": [
+                    "renegotiate_terms"
+                  ],
+                  "x-searchable": true,
+                  "x-database-index": true,
+                  "x-enumNames": [
+                    "Reconduire à l'identique",
+                    "Renégocier volumes/tarifs",
+                    "Résilier au terme"
+                  ],
+                  "x-enumDescriptions": [
+                    "Poursuite du contrat selon les conditions et volumes actuels",
+                    "Ouverture de discussions avec l'éditeur pour ajuster licences et coûts",
+                    "Dénonciation formelle et cessation du contrat à son terme"
+                  ]
+                },
+                "decisionReasonCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Code nomenclature du motif de décision",
+                  "minLength": 3,
+                  "maxLength": 64,
+                  "pattern": "^[A-Z0-9_-]+$",
+                  "examples": [
+                    "BUDGET_OPTIMIZATION",
+                    "TOOL_MIGRATION",
+                    "USAGE_INCREASE"
+                  ],
+                  "x-searchable": true
+                },
+                "budgetJustification": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Explication et justification de l'impact sur le Budget Prévisionnel",
+                  "minLength": 10,
+                  "maxLength": 2000,
+                  "examples": [
+                    "Optimisation ciblée de 15% sur les licences inactives identifiées avec le Lead Tech."
+                  ],
+                  "x-searchable": false
+                },
+                "targetSavingPercentage": {
+                  "type": "number",
+                  "description": "Objectif de réduction ou d'économie financière négociée (en %)",
+                  "minimum": 0,
+                  "maximum": 100,
+                  "multipleOf": 0.1,
+                  "examples": [
+                    15.0
+                  ]
+                },
+                "hasFinanceVisa": {
+                  "type": "boolean",
+                  "description": "Visa formel émis par le Contrôleur de Gestion IT",
+                  "examples": [
+                    true
+                  ],
+                  "x-searchable": true
+                },
+                "arbitratedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Horodatage UTC exact de validation de l'arbitrage",
+                  "examples": [
+                    "2026-09-10T14:22:00Z"
+                  ],
+                  "readOnly": true
+                },
+                "vendorContract": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "description": "Contrat SaaS lié à cet arbitrage",
+                    "x-reference": "VendorContract"
+                  }
+                }
+              },
+              "x-reference": "ContractArbitrage"
+            }
+          }
+        },
+        "x-reference": "VendorContract"
+      }
+    }
+  },
+  "additionalProperties": true
+}

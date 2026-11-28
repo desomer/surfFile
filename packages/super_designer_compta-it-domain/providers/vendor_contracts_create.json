@@ -1,0 +1,14 @@
+{
+  "id": "vendor_contracts_create",
+  "label": "Contrat fournisseur & SaaS (Create)",
+  "type": "http",
+  "filter": "vendor_contracts_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/vendor-contracts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "accounts_update",
+  "label": "Compte (Update)",
+  "type": "http",
+  "filter": "accounts_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/accounts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

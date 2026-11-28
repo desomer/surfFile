@@ -66,16 +66,22 @@ abstract final class EventStormingDslCodec {
     r'^(ACT|AGG|EXT)-[A-Z0-9_-]+$',
   );
 
-  /// Expression régulière d'un identifiant d'événement domaine local (`EVT-01`, `EVT-02A`).
-  static final RegExp domainEventIdPattern = RegExp(r'^EVT-[0-9]+[A-Z]?$');
-
-  /// Expression régulière d'une référence `triggered_by` (locale `EVT-01` ou inter-contexte `CMD:EVT-02A`).
-  static final RegExp triggerEventRefPattern = RegExp(
-    r'^([A-Z0-9_-]+:)?EVT-[0-9]+[A-Z]?$',
+  /// Expression régulière d'un identifiant d'événement domaine local
+  /// (`EVT-01`, `EVT-02A`, ou avec préfixe métier optionnel `EVT-CPT-01A`).
+  static final RegExp domainEventIdPattern = RegExp(
+    r'^EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?$',
   );
 
-  /// Expression régulière d'un identifiant de hotspot (`HS-01`, `HS-12`).
-  static final RegExp hotspotIdPattern = RegExp(r'^HS-[0-9]+$');
+  /// Expression régulière d'une référence `triggered_by` (locale `EVT-01` /
+  /// `EVT-CPT-01A` ou inter-contexte `CMD:EVT-02A` / `REF:EVT-CPT-01A`).
+  static final RegExp triggerEventRefPattern = RegExp(
+    r'^([A-Z0-9_-]+:)?EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?$',
+  );
+
+  /// Expression régulière d'un identifiant de hotspot (`HS-01`, `HS-12` ou `HS-CPT-01`).
+  static final RegExp hotspotIdPattern = RegExp(
+    r'^HS-([A-Z][A-Z0-9_]*-)*[0-9]+$',
+  );
 
   /// Expression régulière d'une date ISO (`YYYY-MM-DD`).
   static final RegExp isoDatePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -160,7 +166,7 @@ abstract final class EventStormingDslCodec {
         'properties': <String, Object?>{
           'id': <String, Object?>{
             'type': 'string',
-            'pattern': r'^EVT-[0-9]+[A-Z]?$',
+            'pattern': r'^EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?$',
           },
           'name': <String, Object?>{'type': 'string'},
           'data': <String, Object?>{
@@ -171,7 +177,7 @@ abstract final class EventStormingDslCodec {
       },
       'eventRef': <String, Object?>{
         'type': 'string',
-        'pattern': r'^([A-Z0-9_-]+:)?EVT-[0-9]+[A-Z]?$',
+        'pattern': r'^([A-Z0-9_-]+:)?EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?$',
       },
       'step': <String, Object?>{
         'type': 'object',
@@ -275,7 +281,7 @@ abstract final class EventStormingDslCodec {
               'properties': <String, Object?>{
                 'id': <String, Object?>{
                   'type': 'string',
-                  'pattern': r'^HS-[0-9]+$',
+                  'pattern': r'^HS-([A-Z][A-Z0-9_]*-)*[0-9]+$',
                 },
                 'question': <String, Object?>{'type': 'string'},
                 'severity': <String, Object?>{
@@ -640,8 +646,9 @@ abstract final class EventStormingDslCodec {
               code: 'DSL-ES-EVT-ID',
               stepNumber: step.step,
               message:
-                  'Étape ${step.step} : identifiant d’événement "${evt.id}" non conforme (^EVT-[0-9]+[A-Z]?\$).',
-              suggestion: 'Utilisez un identifiant du type EVT-01 ou EVT-02A.',
+                  'Étape ${step.step} : identifiant d’événement "${evt.id}" non conforme (^EVT-([A-Z][A-Z0-9_]*-)*[0-9]+[A-Z]?\$).',
+              suggestion:
+                  'Utilisez un identifiant du type EVT-01, EVT-02A ou EVT-CPT-01A.',
             ),
           );
         }
@@ -666,8 +673,8 @@ abstract final class EventStormingDslCodec {
               code: 'DSL-ES-HS-ID',
               stepNumber: step.step,
               message:
-                  'Étape ${step.step} : identifiant hotspot "${hs.id}" non conforme (^HS-[0-9]+\$).',
-              suggestion: 'Utilisez un identifiant du type HS-01.',
+                  'Étape ${step.step} : identifiant hotspot "${hs.id}" non conforme (^HS-([A-Z][A-Z0-9_]*-)*[0-9]+\$).',
+              suggestion: 'Utilisez un identifiant du type HS-01 ou HS-CPT-01.',
             ),
           );
         }
@@ -754,9 +761,9 @@ abstract final class EventStormingDslCodec {
                 code: 'DSL-ES-TRIGGER-FORMAT',
                 stepNumber: step.step,
                 message:
-                    'Étape ${step.step} : `triggered_by` "$ref" non conforme (attendu EVT-xx ou CTX:EVT-xx).',
+                    'Étape ${step.step} : `triggered_by` "$ref" non conforme (attendu EVT-xx, EVT-PREFIXE-xx ou CTX:EVT-xx).',
                 suggestion:
-                    'Utilisez un identifiant EVT-01 local ou PREFIXE:EVT-02A pour un autre Bounded Context.',
+                    'Utilisez un identifiant local (EVT-01, EVT-CPT-01A) ou PREFIXE:EVT-02A pour un autre Bounded Context.',
               ),
             );
           } else if (ref.contains(':')) {

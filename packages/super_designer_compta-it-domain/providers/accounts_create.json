@@ -1,0 +1,14 @@
+{
+  "id": "accounts_create",
+  "label": "Compte (Create)",
+  "type": "http",
+  "filter": "accounts_form",
+  "request": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8080/api/accounts",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}

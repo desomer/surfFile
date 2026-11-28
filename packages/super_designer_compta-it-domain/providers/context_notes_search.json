@@ -1,0 +1,27 @@
+{
+  "id": "context_notes_search",
+  "label": "Note de contexte (Search)",
+  "type": "http",
+  "filter": "context_notes_filter",
+  "target": {
+    "repositoryId": "context_notes_repo",
+    "path": "items"
+  },
+  "loading": {
+    "repositoryId": "context_notes_repo",
+    "path": "loading"
+  },
+  "error": {
+    "repositoryId": "context_notes_repo",
+    "path": "error"
+  },
+  "request": {
+    "method": "GET",
+    "url": "http://127.0.0.1:8080/api/context-notes",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  },
+  "responsePath": "items"
+}

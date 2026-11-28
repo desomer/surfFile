@@ -1,0 +1,14 @@
+{
+  "id": "vendor_contracts_update",
+  "label": "Contrat fournisseur & SaaS (Update)",
+  "type": "http",
+  "filter": "vendor_contracts_form",
+  "request": {
+    "method": "PATCH",
+    "url": "http://127.0.0.1:8080/api/vendor-contracts/{{ds.key}}",
+    "headers": {},
+    "query": {},
+    "autoParams": true,
+    "timeoutMs": 30000
+  }
+}
