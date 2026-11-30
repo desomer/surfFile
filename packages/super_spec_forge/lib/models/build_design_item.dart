@@ -10,26 +10,68 @@ import '../services/design_evolution_analyzer.dart';
 import 'domain_catalog.dart';
 import 'domain_contracts.dart';
 import 'domain_iteration_snapshot.dart';
+import 'frontend_design_spec.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
 
 /// Catégorie d'élément de conception suivi dans l'espace Build.
 enum BuildDesignItemKind {
   /// Value Object atomique ou composite ([ValueObjectSpec], Domaine ou Shared Kernel).
-  valueObject(sectionTitle: 'Value Objects', shortLabel: 'Value Object'),
+  valueObject(
+    sectionTitle: 'Value Objects',
+    shortLabel: 'Value Object',
+    pluralLabel: 'Value Objects',
+  ),
 
   /// Entrée issue du catalogue `Modèles & Contrats` ([DomainContracts]).
-  model(sectionTitle: 'Modèles & Contrats', shortLabel: 'Modèle'),
+  model(
+    sectionTitle: 'Modèles & Contrats',
+    shortLabel: 'Modèle',
+    pluralLabel: 'Modèles',
+  ),
 
   /// Cas d'usage applicatif CQRS ([ApplicationUseCaseSpec]).
-  useCase(sectionTitle: 'Cas d’usage', shortLabel: 'Use Case'),
+  useCase(
+    sectionTitle: 'Cas d’usage',
+    shortLabel: 'Use Case',
+    pluralLabel: 'Use Cases',
+  ),
 
   /// Saga orchestrée ou chorégraphiée ([OrchestrationSagaSpec]).
-  saga(sectionTitle: 'Sagas', shortLabel: 'Saga');
+  saga(sectionTitle: 'Sagas', shortLabel: 'Saga', pluralLabel: 'Sagas'),
+
+  /// Composant UI réutilisable du Design System Frontend ([FrontendUiComponentSpec]).
+  uiComponent(
+    sectionTitle: 'Composants UI',
+    shortLabel: 'Composant UI',
+    pluralLabel: 'Composants UI',
+  ),
+
+  /// Écran ou vue Frontend ([FrontendScreenDesignSpec]).
+  frontScreen(
+    sectionTitle: 'Écrans & Vues',
+    shortLabel: 'Écran Front',
+    pluralLabel: 'Écrans Front',
+  ),
+
+  /// Route typée Frontend ([FrontendRouteSpec]).
+  frontRoute(
+    sectionTitle: 'Routes Front',
+    shortLabel: 'Route Front',
+    pluralLabel: 'Routes Front',
+  ),
+
+  /// Guard de navigation Frontend ([FrontendRouteGuardSpec]).
+  frontGuard(
+    sectionTitle: 'Guards Navigation',
+    shortLabel: 'Guard',
+    pluralLabel: 'Guards',
+  );
 
   const BuildDesignItemKind({
     required this.sectionTitle,
     required this.shortLabel,
+    required this.pluralLabel,
   });
 
   /// Titre de la section repliable dans la vue Build.
@@ -37,6 +79,9 @@ enum BuildDesignItemKind {
 
   /// Libellé court utilisé dans les filtres et infobulles.
   final String shortLabel;
+
+  /// Libellé pluriel court utilisé dans les puces de filtre rapide.
+  final String pluralLabel;
 }
 
 /// Élément de conception d'un domaine muni des 4 indicateurs d'avancement
@@ -266,6 +311,10 @@ class BuildDomainDesignItems {
     List<BuildDesignItem> models = const <BuildDesignItem>[],
     List<BuildDesignItem> useCases = const <BuildDesignItem>[],
     List<BuildDesignItem> sagas = const <BuildDesignItem>[],
+    List<BuildDesignItem> uiComponents = const <BuildDesignItem>[],
+    List<BuildDesignItem> frontScreens = const <BuildDesignItem>[],
+    List<BuildDesignItem> frontRoutes = const <BuildDesignItem>[],
+    List<BuildDesignItem> frontGuards = const <BuildDesignItem>[],
     this.baselineSnapshot,
     List<ArtifactEvolutionReport> removedArtifacts =
         const <ArtifactEvolutionReport>[],
@@ -273,18 +322,24 @@ class BuildDomainDesignItems {
        models = List<BuildDesignItem>.unmodifiable(models),
        useCases = List<BuildDesignItem>.unmodifiable(useCases),
        sagas = List<BuildDesignItem>.unmodifiable(sagas),
+       uiComponents = List<BuildDesignItem>.unmodifiable(uiComponents),
+       frontScreens = List<BuildDesignItem>.unmodifiable(frontScreens),
+       frontRoutes = List<BuildDesignItem>.unmodifiable(frontRoutes),
+       frontGuards = List<BuildDesignItem>.unmodifiable(frontGuards),
        removedArtifacts = List<ArtifactEvolutionReport>.unmodifiable(
          removedArtifacts,
        );
 
   /// Extrait tous les Value Objects (Domaine + Shared Kernel non masqués),
-  /// modèles/contrats, cas d'usage et sagas de [domain], en y attachant les
-  /// rapports d'évolution sans jamais altérer les états d'avancement (`badge_only`).
+  /// modèles/contrats, cas d'usage, sagas, composants UI et écrans Frontend de
+  /// [domain], en y attachant les rapports d'évolution sans jamais altérer les
+  /// états d'avancement (`badge_only`).
   factory BuildDomainDesignItems.fromDomain(
     FunctionalDomain domain, {
     DomainCatalog? catalog,
     DomainIterationSnapshot? baselineOverride,
     DomainEvolutionReport? evolutionReport,
+    String? targetApplicationId,
   }) {
     final effectiveEvolution =
         evolutionReport ??
@@ -401,6 +456,87 @@ class BuildDomainDesignItems {
           ),
     ];
 
+    final frontendDesign = domain.frontendDesign;
+    final uiComponents = <BuildDesignItem>[
+      if (frontendDesign != null)
+        for (final comp in frontendDesign.componentsForApplication(
+          targetApplicationId,
+        ))
+          BuildDesignItem(
+            domainId: domain.id,
+            id: comp.id,
+            kind: BuildDesignItemKind.uiComponent,
+            name: comp.technicalName,
+            subtitle: comp.name,
+            version: comp.version,
+            primaryBadge: comp.atomicLevel.label,
+            secondaryBadge: comp.figmaRef?.isNotEmpty == true
+                ? 'Figma · ${comp.figmaRef!.status.label}'
+                : 'v${comp.version}',
+            groupName: 'Design System',
+            states: comp.states,
+          ),
+    ];
+
+    final frontScreens = <BuildDesignItem>[
+      if (frontendDesign != null)
+        for (final scr in frontendDesign.screensForApplication(
+          targetApplicationId,
+        ))
+          BuildDesignItem(
+            domainId: domain.id,
+            id: scr.id,
+            kind: BuildDesignItemKind.frontScreen,
+            name: scr.technicalName,
+            subtitle: scr.name,
+            version: scr.version,
+            primaryBadge: scr.code.isNotEmpty ? scr.code : scr.pattern.label,
+            secondaryBadge: scr.routePath,
+            groupName: scr.pattern.label,
+            states: scr.states,
+          ),
+    ];
+
+    final frontRoutes = <BuildDesignItem>[
+      if (frontendDesign != null)
+        for (final route in frontendDesign.navigation.routesForApplication(
+          targetApplicationId,
+        ))
+          BuildDesignItem(
+            domainId: domain.id,
+            id: route.id,
+            kind: BuildDesignItemKind.frontRoute,
+            name: route.technicalName,
+            subtitle: route.name,
+            version: route.version,
+            primaryBadge: route.isPublic ? 'Publique' : route.presentation.label,
+            secondaryBadge: route.path,
+            groupName:
+                frontendDesign.navigation.shellById(route.shellId)?.name ??
+                'Navigation',
+            states: route.states,
+          ),
+    ];
+
+    final frontGuards = <BuildDesignItem>[
+      if (frontendDesign != null)
+        for (final guard in frontendDesign.navigation.guardsForApplication(
+          targetApplicationId,
+        ))
+          BuildDesignItem(
+            domainId: domain.id,
+            id: guard.id,
+            kind: BuildDesignItemKind.frontGuard,
+            name: guard.technicalName,
+            subtitle: guard.name,
+            version: guard.version,
+            primaryBadge: guard.kind.label,
+            secondaryBadge: 'P${guard.priority} · ${guard.failureAction.label}',
+            groupName: 'Navigation · Guards',
+            states: guard.states,
+          ),
+    ];
+
     return BuildDomainDesignItems(
       domainId: domain.id,
       domainName: domain.name,
@@ -409,6 +545,10 @@ class BuildDomainDesignItems {
       models: models,
       useCases: useCases,
       sagas: sagas,
+      uiComponents: uiComponents,
+      frontScreens: frontScreens,
+      frontRoutes: frontRoutes,
+      frontGuards: frontGuards,
       baselineSnapshot: effectiveEvolution.baseline,
       removedArtifacts: effectiveEvolution.removedArtifacts,
     );
@@ -463,6 +603,18 @@ class BuildDomainDesignItems {
   /// Entrées issues des Sagas d'orchestration / chorégraphie.
   final List<BuildDesignItem> sagas;
 
+  /// Composants UI réutilisables issus du Design System Frontend du domaine.
+  final List<BuildDesignItem> uiComponents;
+
+  /// Écrans, vues et formulaires issus de la conception Frontend du domaine.
+  final List<BuildDesignItem> frontScreens;
+
+  /// Routes typées issues de la conception Navigation Frontend du domaine.
+  final List<BuildDesignItem> frontRoutes;
+
+  /// Guards de navigation issus de la conception Navigation Frontend du domaine.
+  final List<BuildDesignItem> frontGuards;
+
   /// Jalon d'itération actif servant de baseline de comparaison (`null` si aucun).
   final DomainIterationSnapshot? baselineSnapshot;
 
@@ -477,7 +629,14 @@ class BuildDomainDesignItems {
 
   /// Nombre total d'éléments de conception dans ce domaine.
   int get totalCount =>
-      valueObjects.length + models.length + useCases.length + sagas.length;
+      valueObjects.length +
+      models.length +
+      useCases.length +
+      sagas.length +
+      uiComponents.length +
+      frontScreens.length +
+      frontRoutes.length +
+      frontGuards.length;
 
   /// Indique si le domaine ne contient encore aucun élément de conception.
   bool get isEmpty => totalCount == 0;
@@ -488,6 +647,10 @@ class BuildDomainDesignItems {
     yield* models;
     yield* useCases;
     yield* sagas;
+    yield* uiComponents;
+    yield* frontScreens;
+    yield* frontRoutes;
+    yield* frontGuards;
   }
 
   /// Items de la catégorie [kind] sans filtrage.
@@ -496,6 +659,10 @@ class BuildDomainDesignItems {
     BuildDesignItemKind.model => models,
     BuildDesignItemKind.useCase => useCases,
     BuildDesignItemKind.saga => sagas,
+    BuildDesignItemKind.uiComponent => uiComponents,
+    BuildDesignItemKind.frontScreen => frontScreens,
+    BuildDesignItemKind.frontRoute => frontRoutes,
+    BuildDesignItemKind.frontGuard => frontGuards,
   };
 
   /// Retourne les items de [kind] filtrés par recherche, catégorie, avancement et évolution.
@@ -563,6 +730,10 @@ class BuildDomainDesignItems {
           listEquals(other.models, models) &&
           listEquals(other.useCases, useCases) &&
           listEquals(other.sagas, sagas) &&
+          listEquals(other.uiComponents, uiComponents) &&
+          listEquals(other.frontScreens, frontScreens) &&
+          listEquals(other.frontRoutes, frontRoutes) &&
+          listEquals(other.frontGuards, frontGuards) &&
           listEquals(other.removedArtifacts, removedArtifacts);
 
   @override
@@ -575,6 +746,10 @@ class BuildDomainDesignItems {
     Object.hashAll(models),
     Object.hashAll(useCases),
     Object.hashAll(sagas),
+    Object.hashAll(uiComponents),
+    Object.hashAll(frontScreens),
+    Object.hashAll(frontRoutes),
+    Object.hashAll(frontGuards),
     Object.hashAll(removedArtifacts),
   );
 }

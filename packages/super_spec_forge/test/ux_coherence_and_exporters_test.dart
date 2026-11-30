@@ -1123,6 +1123,81 @@ void main() {
       expect(emptyUxAppearance.pageCatalog.pages, isEmpty);
     });
 
+    test('buildInitialAppearance alloue sans boucle infinie ni chevauchement des routes statiques et dynamiques partageant le même préfixe', () {
+      final base = buildCoherentUxProject();
+      final projectWithCollidingRoutes = base.copyWith(
+        uxSpec: base.uxSpec.copyWith(
+          screens: const <UxScreenSpec>[],
+          navigation: base.uxSpec.navigation.copyWith(
+            homeRouteId: 'route_commandes_static',
+            routes: [
+              UxRouteNode(
+                id: 'route_commande_detail',
+                path: '/commandes/:id',
+                title: 'Détail commande',
+                pageType: EditorPageType.standard,
+                showInPrimaryNav: false,
+              ),
+              UxRouteNode(
+                id: 'route_commandes_static',
+                path: '/commandes',
+                title: 'Commandes B2B',
+                pageType: EditorPageType.standard,
+                showInPrimaryNav: true,
+              ),
+              UxRouteNode(
+                id: 'route_commandes_new',
+                path: '/commandes/nouvelle',
+                title: 'Nouvelle commande',
+                pageType: EditorPageType.dialog,
+                showInPrimaryNav: false,
+              ),
+              UxRouteNode(
+                id: 'route_commande_edit',
+                path: '/commandes/:id/edit',
+                title: 'Modifier commande',
+                pageType: EditorPageType.standard,
+                showInPrimaryNav: false,
+              ),
+              UxRouteNode(
+                id: 'route_factures_static',
+                path: '/factures',
+                title: 'Factures',
+                pageType: EditorPageType.standard,
+                showInPrimaryNav: true,
+              ),
+              UxRouteNode(
+                id: 'route_facture_detail',
+                path: '/factures/:factureId',
+                title: 'Détail facture',
+                pageType: EditorPageType.standard,
+                showInPrimaryNav: false,
+              ),
+            ],
+          ),
+        ),
+      );
+
+      final appearance = SpecSuperDesignerExporter.buildInitialAppearance(
+        projectWithCollidingRoutes,
+      );
+      final pages = appearance.pageCatalog.pages;
+      expect(pages, hasLength(6));
+      final paths = [for (final p in pages) p.path];
+      expect(paths.toSet(), hasLength(6));
+      expect(
+        paths,
+        containsAll(<String>[
+          '/commandes/:id',
+          '/commandes-2',
+          '/commandes-2/nouvelle',
+          '/commandes-3/:id/edit',
+          '/factures',
+          '/factures-2/:factureId',
+        ]),
+      );
+    });
+
     test('exportToSandboxedApplication crée tous les artefacts UX/SuperDesigner et se recharge proprement via SandboxedApplicationStore.appearanceStoreFor', () async {
       final project = buildCoherentUxProject();
       final expectedAppearance =

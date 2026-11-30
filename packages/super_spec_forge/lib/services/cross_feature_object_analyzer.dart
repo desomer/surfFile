@@ -550,6 +550,47 @@ abstract final class CrossFeatureObjectAnalyzer {
     );
   }
 
+  /// Évalue directement les divergences cassantes résiduelles entre [targetObj]
+  /// (dans [targetFeature]) et [sourceObj] (dans [sourceFeature]).
+  static List<String> breakingDivergenceSummaries({
+    required SpecFeatureSpec sourceFeature,
+    required BusinessObjectSpec sourceObj,
+    required SpecFeatureSpec targetFeature,
+    required BusinessObjectSpec targetObj,
+    BusinessObjectSpec? syncBaselineObject,
+  }) {
+    final isSourceValidated =
+        sourceFeature.effectiveStatus == SpecPortfolioStatus.validated;
+    final isTargetValidated =
+        targetFeature.effectiveStatus == SpecPortfolioStatus.validated;
+    final acc = _ComparisonAccumulator(
+      activeFeature: targetFeature,
+      activeObj: targetObj,
+      siblingFeature: sourceFeature,
+      siblingObj: sourceObj,
+      isSiblingValidated: isSourceValidated,
+      treatUnimportedSiblingExtensionsAsBreaking:
+          isSourceValidated && !isTargetValidated,
+      syncBaselineObject: syncBaselineObject,
+    );
+    acc.compareObjects();
+    final downstreamImpacts = _collectDownstreamImpacts(
+      targetFeature: sourceFeature,
+      targetObj: sourceObj,
+      impactCandidates: acc.impactCandidates,
+    );
+    final result = <String>[...acc.breakingSummaries];
+    if (!acc.hasBreaking &&
+        isSourceValidated &&
+        !isTargetValidated &&
+        downstreamImpacts.isNotEmpty) {
+      for (final impact in downstreamImpacts) {
+        result.add(impact.summary);
+      }
+    }
+    return List<String>.unmodifiable(result);
+  }
+
   /// Construit la synthèse portefeuille complète sur `project.allFeatures` en
   /// ignorant les features archivées pour le décompte canonique et les alertes.
   static PortfolioCrossObjectSummary analyzePortfolio(
@@ -1619,6 +1660,28 @@ class _ComparisonAccumulator {
       );
     }
 
+    final convertedSibRelActAttrIndices = <int>{};
+    final convertedActRelSibAttrIndices = <int>{};
+    final convertedSibRelIndices = <int>{};
+    final convertedActRelIndices = <int>{};
+
+    _detectConvertedExternalRelations(
+      relSideFeature: siblingFeature,
+      relSideRelations: siblingObj.relations,
+      attrSideFeature: activeFeature,
+      attrSideAttrs: activeObj.attributes,
+      matchedRelIndices: convertedSibRelIndices,
+      matchedAttrIndices: convertedSibRelActAttrIndices,
+    );
+    _detectConvertedExternalRelations(
+      relSideFeature: activeFeature,
+      relSideRelations: activeObj.relations,
+      attrSideFeature: siblingFeature,
+      attrSideAttrs: siblingObj.attributes,
+      matchedRelIndices: convertedActRelIndices,
+      matchedAttrIndices: convertedActRelSibAttrIndices,
+    );
+
     _compareAttributeLists(
       sibAttrs: siblingObj.attributes,
       actAttrs: activeObj.attributes,
@@ -1627,9 +1690,192 @@ class _ComparisonAccumulator {
           siblingSyncedFromActiveObject?.attributes ??
           const <BusinessAttribute>[],
       prefix: '',
+      preMatchedSibIndices: convertedActRelSibAttrIndices,
+      preMatchedActIndices: convertedSibRelActAttrIndices,
     );
-    _compareRelations();
+    _compareRelations(
+      preMatchedSibRelIndices: convertedSibRelIndices,
+      preMatchedActRelIndices: convertedActRelIndices,
+    );
     _compareLifecycle();
+  }
+
+  static const Set<BusinessAttributeType> _scalarIdTypes =
+      <BusinessAttributeType>{
+        BusinessAttributeType.uuid,
+        BusinessAttributeType.integer,
+        BusinessAttributeType.string,
+        BusinessAttributeType.number,
+      };
+
+  static BusinessObjectSpec? _resolveObjectInFeature(
+    SpecFeatureSpec feature,
+    String rawRef,
+  ) {
+    final needle = rawRef.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    for (final obj in feature.businessObjects) {
+      if (obj.id.trim().toLowerCase() == needle ||
+          obj.technicalName.trim().toLowerCase() == needle ||
+          obj.name.trim().toLowerCase() == needle) {
+        return obj;
+      }
+    }
+    return null;
+  }
+
+  static bool _featureHasCanonicalObject(
+    SpecFeatureSpec ownerFeature,
+    BusinessObjectSpec targetObj,
+    SpecFeatureSpec peerFeature,
+  ) =>
+      CrossFeatureObjectAnalyzer._findMatchingSiblingObject(
+        activeFeature: ownerFeature,
+        activeObj: targetObj,
+        siblingFeature: peerFeature,
+      ) !=
+      null;
+
+  static bool _hasExternalRefMarker(BusinessAttribute attr) =>
+      attr.description.toLowerCase().contains('référence externe vers');
+
+  void _detectConvertedExternalRelations({
+    required SpecFeatureSpec relSideFeature,
+    required List<BusinessRelation> relSideRelations,
+    required SpecFeatureSpec attrSideFeature,
+    required List<BusinessAttribute> attrSideAttrs,
+    required Set<int> matchedRelIndices,
+    required Set<int> matchedAttrIndices,
+  }) {
+    for (var ri = 0; ri < relSideRelations.length; ri++) {
+      final rel = relSideRelations[ri];
+      final targetObj = _resolveObjectInFeature(
+        relSideFeature,
+        rel.targetObjectId,
+      );
+      if (targetObj == null ||
+          _featureHasCanonicalObject(
+            relSideFeature,
+            targetObj,
+            attrSideFeature,
+          )) {
+        continue;
+      }
+      final expectedArray =
+          rel.cardinality == BusinessRelationCardinality.oneToMany ||
+          rel.cardinality == BusinessRelationCardinality.manyToMany;
+      final expectedId = 'attr_${rel.id}';
+      final relNameLower = rel.name.trim().toLowerCase();
+
+      int? matchedAi;
+      for (var ai = 0; ai < attrSideAttrs.length; ai++) {
+        if (matchedAttrIndices.contains(ai)) continue;
+        final attr = attrSideAttrs[ai];
+        if (!_scalarIdTypes.contains(attr.type)) continue;
+        if (attr.id == expectedId) {
+          matchedAi = ai;
+          break;
+        }
+      }
+      if (matchedAi == null) {
+        for (var ai = 0; ai < attrSideAttrs.length; ai++) {
+          if (matchedAttrIndices.contains(ai)) continue;
+          final attr = attrSideAttrs[ai];
+          if (!_scalarIdTypes.contains(attr.type)) continue;
+          final attrLower = attr.name.trim().toLowerCase();
+          if (attrLower == relNameLower ||
+              (_hasExternalRefMarker(attr) &&
+                  attrLower.startsWith(relNameLower))) {
+            matchedAi = ai;
+            break;
+          }
+        }
+      }
+      if (matchedAi == null) continue;
+
+      final attr = attrSideAttrs[matchedAi];
+      if (attr.isArray != expectedArray) {
+        hasBreaking = true;
+        breakingSummaries.add(
+          "~ cardinalité de '${rel.name}' : ${expectedArray ? 'tableau' : 'scalaire'} vs ${attr.isArray ? 'tableau' : 'scalaire'}",
+        );
+      }
+      if (relSideFeature.id == siblingFeature.id) {
+        if (!rel.required && attr.required) {
+          hasBreaking = true;
+          breakingSummaries.add(
+            "~ obligation durcie sur '${rel.name}' : optionnel → obligatoire",
+          );
+        } else if (rel.required && !attr.required) {
+          hasAdditive = true;
+          additiveDetailSummaries.add(
+            "~ obligation assouplie sur '${rel.name}' (devenu optionnel)",
+          );
+        }
+      } else {
+        if (!attr.required && rel.required) {
+          hasBreaking = true;
+          breakingSummaries.add(
+            "~ obligation durcie sur '${rel.name}' : optionnel → obligatoire",
+          );
+        } else if (attr.required && !rel.required) {
+          hasAdditive = true;
+          additiveDetailSummaries.add(
+            "~ obligation assouplie sur '${rel.name}' (devenu optionnel)",
+          );
+        }
+      }
+
+      matchedRelIndices.add(ri);
+      matchedAttrIndices.add(matchedAi);
+    }
+  }
+
+  bool _isEquivalentExternalReferenceScalar({
+    required BusinessAttribute sibAttr,
+    required BusinessAttribute actAttr,
+  }) {
+    bool matchesDirection({
+      required SpecFeatureSpec refFeature,
+      required BusinessAttribute refAttr,
+      required SpecFeatureSpec scalarFeature,
+      required BusinessAttribute scalarAttr,
+    }) {
+      if (refAttr.type != BusinessAttributeType.reference ||
+          !_scalarIdTypes.contains(scalarAttr.type)) {
+        return false;
+      }
+      final targetObj = _resolveObjectInFeature(
+        refFeature,
+        refAttr.referenceObjectId,
+      );
+      if (targetObj == null ||
+          _featureHasCanonicalObject(refFeature, targetObj, scalarFeature)) {
+        return false;
+      }
+      if (_hasExternalRefMarker(scalarAttr)) return true;
+      final pkAttr = targetObj.attributes
+          .where((a) => a.name.toLowerCase() == 'id')
+          .firstOrNull;
+      if (pkAttr != null && _scalarIdTypes.contains(pkAttr.type)) {
+        return scalarAttr.type == pkAttr.type;
+      }
+      return scalarAttr.type == BusinessAttributeType.uuid ||
+          scalarAttr.type == BusinessAttributeType.string;
+    }
+
+    return matchesDirection(
+          refFeature: siblingFeature,
+          refAttr: sibAttr,
+          scalarFeature: activeFeature,
+          scalarAttr: actAttr,
+        ) ||
+        matchesDirection(
+          refFeature: activeFeature,
+          refAttr: actAttr,
+          scalarFeature: siblingFeature,
+          scalarAttr: sibAttr,
+        );
   }
 
   void _compareAttributeLists({
@@ -1638,12 +1884,15 @@ class _ComparisonAccumulator {
     required List<BusinessAttribute> baseAttrs,
     required List<BusinessAttribute> sibFromActAttrs,
     required String prefix,
+    Set<int> preMatchedSibIndices = const <int>{},
+    Set<int> preMatchedActIndices = const <int>{},
   }) {
-    final matchedSibIndices = <int>{};
+    final matchedSibIndices = <int>{...preMatchedSibIndices};
     final actToSib = <int, int>{};
 
     // 1. Appariement par identifiant exact.
     for (var ai = 0; ai < actAttrs.length; ai++) {
+      if (preMatchedActIndices.contains(ai)) continue;
       for (var si = 0; si < sibAttrs.length; si++) {
         if (matchedSibIndices.contains(si)) continue;
         if (sibAttrs[si].id == actAttrs[ai].id) {
@@ -1656,7 +1905,9 @@ class _ComparisonAccumulator {
 
     // 2. Appariement par nom (insensible à la casse).
     for (var ai = 0; ai < actAttrs.length; ai++) {
-      if (actToSib.containsKey(ai)) continue;
+      if (preMatchedActIndices.contains(ai) || actToSib.containsKey(ai)) {
+        continue;
+      }
       final lower = actAttrs[ai].name.toLowerCase();
       for (var si = 0; si < sibAttrs.length; si++) {
         if (matchedSibIndices.contains(si)) continue;
@@ -1670,6 +1921,7 @@ class _ComparisonAccumulator {
 
     // 3. Attributs présents dans activeObj (ajoutés ou partagés).
     for (var ai = 0; ai < actAttrs.length; ai++) {
+      if (preMatchedActIndices.contains(ai)) continue;
       final actAttr = actAttrs[ai];
       final path = prefix.isEmpty ? actAttr.name : '$prefix.${actAttr.name}';
       final si = actToSib[ai];
@@ -1789,7 +2041,11 @@ class _ComparisonAccumulator {
       );
     }
 
-    if (sibAttr.type != actAttr.type) {
+    if (sibAttr.type != actAttr.type &&
+        !_isEquivalentExternalReferenceScalar(
+          sibAttr: sibAttr,
+          actAttr: actAttr,
+        )) {
       attrBroken = true;
       breakingSummaries.add(
         "~ type de '$sibPath' : ${sibAttr.type.name} vs ${actAttr.type.name}",
@@ -2062,12 +2318,17 @@ class _ComparisonAccumulator {
     return (breakingReasons: breaking, additiveReasons: additive);
   }
 
-  void _compareRelations() {
-    final matchedSibIdx = <int>{};
+  void _compareRelations({
+    Set<int> preMatchedSibRelIndices = const <int>{},
+    Set<int> preMatchedActRelIndices = const <int>{},
+  }) {
+    final matchedSibIdx = <int>{...preMatchedSibRelIndices};
     final addedOptRels = <String>[];
     final baseRels = syncBaselineObject?.relations ?? const <BusinessRelation>[];
 
-    for (final actRel in activeObj.relations) {
+    for (var ai = 0; ai < activeObj.relations.length; ai++) {
+      if (preMatchedActRelIndices.contains(ai)) continue;
+      final actRel = activeObj.relations[ai];
       var si = -1;
       for (var i = 0; i < siblingObj.relations.length; i++) {
         if (matchedSibIdx.contains(i)) continue;

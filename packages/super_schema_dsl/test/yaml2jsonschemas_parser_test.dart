@@ -651,4 +651,134 @@ GET /users/{id}:
     );
     expect(model.nodes.first.id, user.id);
   });
+
+  test('supports grouped endpoints and numeric HTTP status response keys', () {
+    final roots = parser.parse('''
+prices:
+  GET /root/price:
+  POST /root/price:
+    body:
+      amount: decimal!
+''');
+    expect(roots.single.name, 'prices');
+    expect(roots.single.type, 'object');
+    expect(roots.single.children, hasLength(2));
+    final getPrice = at(roots, 'prices.GET /root/price');
+    expect(getPrice.type, 'endpoint');
+    expect(getPrice.properties, {'method': 'GET', 'path': '/root/price'});
+
+    final postPrice = at(roots, 'prices.POST /root/price');
+    expect(postPrice.type, 'endpoint');
+    expect(
+      at(roots, 'prices.POST /root/price.body.amount').properties,
+      {'required': true},
+    );
+
+    final responses = parser.parse('''
+200:
+  price: decimal!
+404:
+  message: string!
+''');
+    expect(responses.map((n) => n.name), ['200', '404']);
+    expect(at(responses, '200.price').type, 'decimal');
+    expect(at(responses, '404.message').properties, {'required': true});
+  });
+
+  test('parseEndpointUrl extracts typed OpenAPI path params, Postman params and query params', () {
+    final openApi = Yaml2JsonSchemasParser.parseEndpointUrl(
+      '/users/{userId:uuid}/prices/{sku}?currency:string!&limit:int=20&includeTax=false&tags[]:string',
+    );
+    expect(openApi.openApiPath, '/users/{userId}/prices/{sku}');
+    expect(openApi.pathParams, [
+      const ParsedUrlParam(
+        name: 'userId',
+        typeExpression: 'uuid!',
+        hasExplicitType: true,
+      ),
+      const ParsedUrlParam(
+        name: 'sku',
+        typeExpression: 'string!',
+        hasExplicitType: false,
+      ),
+    ]);
+    expect(openApi.queryParams, [
+      const ParsedUrlParam(
+        name: 'currency',
+        typeExpression: 'string!',
+        hasExplicitType: true,
+      ),
+      const ParsedUrlParam(
+        name: 'limit',
+        typeExpression: 'int = 20',
+        hasExplicitType: true,
+      ),
+      const ParsedUrlParam(
+        name: 'includeTax',
+        typeExpression: 'bool = false',
+        hasExplicitType: true,
+      ),
+      const ParsedUrlParam(
+        name: 'tags',
+        typeExpression: 'string[]',
+        hasExplicitType: true,
+      ),
+    ]);
+
+    final postman = Yaml2JsonSchemasParser.parseEndpointUrl(
+      '/orders/:orderId(uuid)/items/:itemId?page=1&sort',
+    );
+    expect(postman.openApiPath, '/orders/{orderId}/items/{itemId}');
+    expect(postman.pathParams.map((p) => p.toString()), [
+      'orderId: uuid!',
+      'itemId: string!',
+    ]);
+    expect(postman.queryParams.map((p) => p.toString()), [
+      'page: int = 1',
+      'sort: string',
+    ]);
+
+    // Vérifie aussi que le parser YAML accepte directement cette clé d'endpoint sans guillemets
+    final nodes = parser.parse('''
+pricing:
+  GET /users/{userId:uuid}/prices/{sku}?currency:string!&limit:int=20:
+''');
+    final ep = at(
+      nodes,
+      'pricing.GET /users/{userId:uuid}/prices/{sku}?currency:string!&limit:int=20',
+    );
+    expect(ep.type, 'endpoint');
+    expect(ep.properties['method'], 'GET');
+    expect(
+      ep.properties['path'],
+      '/users/{userId:uuid}/prices/{sku}?currency:string!&limit:int=20',
+    );
+
+    // Vérifie la prise en charge des canaux AsyncAPI (SUBSCRIBE, PUBLISH, RECEIVE, SEND)
+    final asyncNodes = parser.parse('''
+events:
+  SUBSCRIBE orders.{orderId:uuid}.created:
+  PUBLISH pricing/price/{sku:string}/updated:
+RECEIVE payments.authorized:
+SEND invoices.issued:
+''');
+    final sub = at(asyncNodes, 'events.SUBSCRIBE orders.{orderId:uuid}.created');
+    expect(sub.type, 'endpoint');
+    expect(sub.properties, {
+      'method': 'SUBSCRIBE',
+      'path': 'orders.{orderId:uuid}.created',
+      'protocol': 'asyncapi',
+    });
+    final parsedChannel = Yaml2JsonSchemasParser.parseEndpointUrl(
+      sub.properties['path']! as String,
+    );
+    expect(parsedChannel.openApiPath, 'orders.{orderId}.created');
+    expect(parsedChannel.pathParams.map((p) => p.toString()), [
+      'orderId: uuid!',
+    ]);
+    expect(
+      at(asyncNodes, 'RECEIVE payments.authorized').properties['protocol'],
+      'asyncapi',
+    );
+  });
 }

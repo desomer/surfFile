@@ -1,10 +1,11 @@
 /// Modèles immuables des Architecture Decision Records ([AdrCatalog],
 /// [ArchitectureDecisionRecord], [AdrOptionConsidered], [AdrStatus],
-/// [AdrScope], [AdrCategory]).
+/// [AdrScope], [AdrKind], [AdrCategory], [AdrSortOrder]).
 library;
 
 import 'package:flutter/foundation.dart';
 
+import 'build_tech_stack_profile.dart';
 import 'domain_catalog.dart';
 
 List<String> _dedupeStrings(Iterable<String> items) {
@@ -26,6 +27,72 @@ List<String> _readStringList(Object? raw) {
     for (final item in raw)
       if (item is String) item,
   ]);
+}
+
+BuildTechStackSection? _parseBuildTechStackSection(Object? raw) {
+  if (raw is BuildTechStackSection) return raw;
+  if (raw is! String) return null;
+  final norm = raw.trim().toLowerCase();
+  if (norm.isEmpty) return null;
+  for (final section in BuildTechStackSection.values) {
+    if (section.name.toLowerCase() == norm ||
+        section.slug.toLowerCase() == norm ||
+        section.label.toLowerCase() == norm) {
+      return section;
+    }
+  }
+  return switch (norm) {
+    'domaine' => BuildTechStackSection.domain,
+    'usecase' ||
+    'usecases' ||
+    'use_case' ||
+    'usecase_saga' ||
+    'use-case' ||
+    'saga' ||
+    'application' => BuildTechStackSection.useCaseSaga,
+    'persistance' || 'database' || 'repository' => BuildTechStackSection.persistence,
+    'bff_contracts' || 'contracts' || 'viewmodels' => BuildTechStackSection.bffContracts,
+    'bff_orchestration' || 'agregation' || 'agrégation' || 'orchestration' =>
+      BuildTechStackSection.bffOrchestration,
+    'bff_downstream' || 'downstream' => BuildTechStackSection.bffDownstream,
+    'bff_auth_session' || 'auth' || 'session' || 'cache' =>
+      BuildTechStackSection.bffAuthSession,
+    'front_data' || 'data' => BuildTechStackSection.frontData,
+    'front_state' || 'state' || 'providers' || 'riverpod' || 'store' =>
+      BuildTechStackSection.frontState,
+    'front_presentation' || 'presentation' || 'ui' || 'screens' || 'widgets' =>
+      BuildTechStackSection.frontPresentation,
+    'front_navigation' || 'navigation' || 'routing' || 'router' =>
+      BuildTechStackSection.frontNavigation,
+    'front_platform' || 'platform' || 'native' || 'offline' =>
+      BuildTechStackSection.frontPlatform,
+    'devtools' || 'dev_tools' => BuildTechStackSection.devTools,
+    'checkintegration' ||
+    'check_integration' ||
+    'integration' => BuildTechStackSection.checkIntegration,
+    _ => null,
+  };
+}
+
+List<BuildTechStackSection> _normalizeBuildLayers(
+  Iterable<BuildTechStackSection> layers,
+) {
+  final selected = layers.toSet();
+  if (selected.isEmpty) return const <BuildTechStackSection>[];
+  return List<BuildTechStackSection>.unmodifiable([
+    for (final section in BuildTechStackSection.values)
+      if (selected.contains(section)) section,
+  ]);
+}
+
+List<BuildTechStackSection> _readBuildLayers(Object? raw) {
+  if (raw is! List) return const <BuildTechStackSection>[];
+  final parsed = <BuildTechStackSection>[];
+  for (final item in raw) {
+    final section = _parseBuildTechStackSection(item);
+    if (section != null) parsed.add(section);
+  }
+  return _normalizeBuildLayers(parsed);
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {
@@ -129,6 +196,50 @@ enum AdrScope {
   }
 }
 
+/// Nature d'application d'un ADR (fonctionnel/design ou technique Build).
+enum AdrKind {
+  /// Décision fonctionnelle / métier / système injectée dans les agents IA Design
+  /// et dans les couches métier Build (`Domain`, `UseCase / Saga`).
+  functional('Fonctionnel'),
+
+  /// Décision technique Build filtrée par stack technique et couches hexagonales.
+  build('Build');
+
+  /// Construit une nature d'ADR.
+  const AdrKind(this.label);
+
+  /// Libellé lisible en français.
+  final String label;
+
+  /// Désérialise une nature d'ADR depuis JSON (avec repli sur [functional]).
+  static AdrKind fromJson(Object? raw) {
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      for (final kind in values) {
+        if (kind.name.toLowerCase() == norm ||
+            kind.label.toLowerCase() == norm) {
+          return kind;
+        }
+      }
+      switch (norm) {
+        case 'fonctionnel':
+        case 'functional':
+        case 'design':
+        case 'metier':
+        case 'métier':
+          return AdrKind.functional;
+        case 'build':
+        case 'technique':
+        case 'technical':
+        case 'implementation':
+        case 'implémentation':
+          return AdrKind.build;
+      }
+    }
+    return AdrKind.functional;
+  }
+}
+
 /// Catégorie thématique d'un ADR.
 enum AdrCategory {
   /// Architecture globale, découpage modulaire, Bounded Contexts, patterns DDD.
@@ -198,6 +309,27 @@ enum AdrCategory {
     }
     return AdrCategory.architecture;
   }
+}
+
+/// Critère de tri d'une liste d'[ArchitectureDecisionRecord].
+enum AdrSortOrder {
+  /// Décisions les plus récentes en premier (par date puis numéro décroissant).
+  newestFirst('Plus récents d’abord'),
+
+  /// Décisions les plus anciennes en premier (par date puis numéro croissant).
+  oldestFirst('Plus anciens d’abord'),
+
+  /// Dernière modification la plus récente en premier.
+  recentlyUpdated('Modifiés récemment'),
+
+  /// Ordre alphabétique croissant sur le titre.
+  titleAsc('Titre (A → Z)');
+
+  /// Construit un critère de tri ADR.
+  const AdrSortOrder(this.label);
+
+  /// Libellé lisible en français.
+  final String label;
 }
 
 /// Nature de l'impact envisagé d'un ADR sur un système ou service existant.
@@ -834,6 +966,17 @@ class AdrOptionConsidered {
 /// Fiche immuable d'un Architecture Decision Record (format MADR enrichi).
 @immutable
 class ArchitectureDecisionRecord {
+  /// Couches hexagonales métier recevant les ADR de nature [AdrKind.functional].
+  static const Set<BuildTechStackSection> functionalBuildLayers =
+      <BuildTechStackSection>{
+        BuildTechStackSection.domain,
+        BuildTechStackSection.useCaseSaga,
+      };
+
+  /// Désérialise une liste de couches hexagonales Build (`name`, `slug` ou `label`).
+  static List<BuildTechStackSection> parseBuildLayers(Object? raw) =>
+      _readBuildLayers(raw);
+
   /// Construit un ADR immuable.
   ArchitectureDecisionRecord({
     required this.id,
@@ -842,6 +985,7 @@ class ArchitectureDecisionRecord {
     this.status = AdrStatus.proposed,
     this.scope = AdrScope.workspace,
     String? domainId,
+    this.kind = AdrKind.functional,
     this.category = AdrCategory.architecture,
     this.context = '',
     this.decision = '',
@@ -857,6 +1001,7 @@ class ArchitectureDecisionRecord {
     List<String> linkedUseCaseIds = const <String>[],
     List<String> linkedSagaIds = const <String>[],
     String? techStackId,
+    List<BuildTechStackSection> buildLayers = const <BuildTechStackSection>[],
     List<String> linkedSpecRefs = const <String>[],
     List<AdrSystemImpact> systemImpacts = const <AdrSystemImpact>[],
     List<String> decisionDrivers = const <String>[],
@@ -905,9 +1050,14 @@ class ArchitectureDecisionRecord {
          _dedupeStrings(linkedUseCaseIds),
        ),
        linkedSagaIds = List<String>.unmodifiable(_dedupeStrings(linkedSagaIds)),
-       techStackId = techStackId != null && techStackId.trim().isNotEmpty
+       techStackId = kind == AdrKind.build &&
+               techStackId != null &&
+               techStackId.trim().isNotEmpty
            ? techStackId.trim()
            : null,
+       buildLayers = kind == AdrKind.build
+           ? _normalizeBuildLayers(buildLayers)
+           : const <BuildTechStackSection>[],
        linkedSpecRefs = List<String>.unmodifiable(
          _dedupeStrings(linkedSpecRefs),
        ),
@@ -955,6 +1105,9 @@ class ArchitectureDecisionRecord {
   /// Identifiant du domaine ciblé lorsque [scope] vaut [AdrScope.domain].
   final String? domainId;
 
+  /// Nature d'application de l'ADR ([AdrKind.functional] ou [AdrKind.build]).
+  final AdrKind kind;
+
   /// Catégorie architecturale.
   final AdrCategory category;
 
@@ -997,8 +1150,13 @@ class ArchitectureDecisionRecord {
   /// Sagas ([OrchestrationSagaSpec.id]) impactées.
   final List<String> linkedSagaIds;
 
-  /// Stack technique ([BuildTechStackProfile.id]) concernée, le cas échéant.
+  /// Stack technique ([BuildTechStackProfile.id]) concernée lorsque [kind]
+  /// vaut [AdrKind.build] (`null` = aucune stack associée).
   final String? techStackId;
+
+  /// Couches hexagonales ciblées lorsque [kind] vaut [AdrKind.build]
+  /// (vide = aucune couche associée).
+  final List<BuildTechStackSection> buildLayers;
 
   /// Références Spec associées (`EXF-xxx`, `NFR-xxx`, `RG-xxx`, `JRN-xxx`).
   final List<String> linkedSpecRefs;
@@ -1051,6 +1209,54 @@ class ArchitectureDecisionRecord {
   /// Code normalisé `ADR-0001`.
   String get code => AdrCatalog.formatCode(number);
 
+  /// Date de référence principale pour le tri chronologique ([createdAt],
+  /// à défaut [decidedAt], sinon [updatedAt]).
+  DateTime? get referenceDate => createdAt ?? decidedAt ?? updatedAt;
+
+  /// Compare deux ADR du plus récent au plus ancien (par [referenceDate]
+  /// décroissante, avec repli déterministe sur [number] décroissant).
+  static int compareNewestFirst(
+    ArchitectureDecisionRecord a,
+    ArchitectureDecisionRecord b,
+  ) {
+    final da = a.referenceDate;
+    final db = b.referenceDate;
+    if (da == null && db == null) {
+      return b.number.compareTo(a.number);
+    }
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final cmp = db.compareTo(da);
+    return cmp != 0 ? cmp : b.number.compareTo(a.number);
+  }
+
+  /// Compare deux ADR selon [order].
+  static int compareBySortOrder(
+    ArchitectureDecisionRecord a,
+    ArchitectureDecisionRecord b, [
+    AdrSortOrder order = AdrSortOrder.newestFirst,
+  ]) {
+    switch (order) {
+      case AdrSortOrder.newestFirst:
+        return compareNewestFirst(a, b);
+      case AdrSortOrder.oldestFirst:
+        return compareNewestFirst(b, a);
+      case AdrSortOrder.recentlyUpdated:
+        final da = a.updatedAt ?? a.decidedAt ?? a.createdAt;
+        final db = b.updatedAt ?? b.decidedAt ?? b.createdAt;
+        if (da == null && db == null) {
+          return b.number.compareTo(a.number);
+        }
+        if (da == null) return 1;
+        if (db == null) return -1;
+        final cmp = db.compareTo(da);
+        return cmp != 0 ? cmp : b.number.compareTo(a.number);
+      case AdrSortOrder.titleAsc:
+        final cmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        return cmp != 0 ? cmp : b.number.compareTo(a.number);
+    }
+  }
+
   /// Ensemble unifié des identifiants de systèmes/services ciblés par cet ADR
   /// (fusion de [linkedServiceIds] et [systemImpacts]).
   Set<String> get allImpactedServiceIds => <String>{
@@ -1086,6 +1292,56 @@ class ArchitectureDecisionRecord {
     return domainId == targetDomainId.trim();
   }
 
+  bool _matchesDomainScope(
+    String? targetDomainId, {
+    bool includeWorkspace = true,
+  }) {
+    if (includeWorkspace && scope == AdrScope.workspace) return true;
+    if (targetDomainId == null || targetDomainId.trim().isEmpty) return false;
+    return scope == AdrScope.domain && domainId == targetDomainId.trim();
+  }
+
+  /// Indique si cet ADR doit être injecté dans les prompts IA de l'espace
+  /// Design pour [targetDomainId] (uniquement les ADR [AdrStatus.accepted] de
+  /// nature [AdrKind.functional]).
+  bool appliesToDesign(
+    String? targetDomainId, {
+    bool includeWorkspace = true,
+  }) =>
+      status.isBinding &&
+      kind == AdrKind.functional &&
+      _matchesDomainScope(targetDomainId, includeWorkspace: includeWorkspace);
+
+  /// Indique si cet ADR doit être injecté dans un prompt IA Build ciblant
+  /// [domainId], la couche hexagonale [section] et la stack [techStackId].
+  ///
+  /// - [AdrKind.functional] : uniquement sur les couches métier
+  ///   ([functionalBuildLayers] : `Domain`, `UseCase / Saga`).
+  /// - [AdrKind.build] : uniquement si une stack correspondant à [techStackId]
+  ///   ET la couche [section] sont associées à l'ADR (si stack ou couches vides,
+  ///   aucune stack / aucune couche n'est ciblée).
+  bool appliesToBuildPrompt({
+    required String? domainId,
+    required BuildTechStackSection section,
+    String? techStackId,
+    bool includeWorkspace = true,
+  }) {
+    if (!status.isBinding) return false;
+    if (!_matchesDomainScope(domainId, includeWorkspace: includeWorkspace)) {
+      return false;
+    }
+    if (kind == AdrKind.functional) {
+      return functionalBuildLayers.contains(section);
+    }
+    final adrStack = this.techStackId;
+    final promptStack = techStackId?.trim();
+    if (adrStack == null || adrStack.isEmpty) return false;
+    if (promptStack == null || promptStack.isEmpty || adrStack != promptStack) {
+      return false;
+    }
+    return buildLayers.contains(section);
+  }
+
   /// Indique si [query] correspond au code, titre, contexte, décision, impacts, tags ou références.
   bool matchesQuery(String query) {
     final needle = query.trim().toLowerCase();
@@ -1094,8 +1350,14 @@ class ArchitectureDecisionRecord {
         title.toLowerCase().contains(needle) ||
         context.toLowerCase().contains(needle) ||
         decision.toLowerCase().contains(needle) ||
+        kind.label.toLowerCase().contains(needle) ||
         category.label.toLowerCase().contains(needle) ||
         status.label.toLowerCase().contains(needle) ||
+        buildLayers.any(
+          (l) =>
+              l.label.toLowerCase().contains(needle) ||
+              l.slug.toLowerCase().contains(needle),
+        ) ||
         decisionDrivers.any((d) => d.toLowerCase().contains(needle)) ||
         enforcementRules.any((r) => r.toLowerCase().contains(needle)) ||
         systemImpacts.any(
@@ -1150,6 +1412,7 @@ class ArchitectureDecisionRecord {
     AdrScope? scope,
     String? domainId,
     bool clearDomainId = false,
+    AdrKind? kind,
     AdrCategory? category,
     String? context,
     String? decision,
@@ -1167,6 +1430,7 @@ class ArchitectureDecisionRecord {
     List<String>? linkedSagaIds,
     String? techStackId,
     bool clearTechStackId = false,
+    List<BuildTechStackSection>? buildLayers,
     List<String>? linkedSpecRefs,
     List<AdrSystemImpact>? systemImpacts,
     List<String>? decisionDrivers,
@@ -1191,6 +1455,13 @@ class ArchitectureDecisionRecord {
     final nextDomainId = nextScope == AdrScope.workspace
         ? null
         : (clearDomainId ? null : (domainId ?? this.domainId));
+    final nextKind = kind ?? this.kind;
+    final nextTechStackId = nextKind == AdrKind.functional
+        ? null
+        : (clearTechStackId ? null : (techStackId ?? this.techStackId));
+    final nextBuildLayers = nextKind == AdrKind.functional
+        ? const <BuildTechStackSection>[]
+        : (buildLayers ?? this.buildLayers);
     return ArchitectureDecisionRecord(
       id: id ?? this.id,
       number: number ?? this.number,
@@ -1198,6 +1469,7 @@ class ArchitectureDecisionRecord {
       status: status ?? this.status,
       scope: nextScope,
       domainId: nextDomainId,
+      kind: nextKind,
       category: category ?? this.category,
       context: context ?? this.context,
       decision: decision ?? this.decision,
@@ -1214,7 +1486,8 @@ class ArchitectureDecisionRecord {
       linkedValueObjectIds: linkedValueObjectIds ?? this.linkedValueObjectIds,
       linkedUseCaseIds: linkedUseCaseIds ?? this.linkedUseCaseIds,
       linkedSagaIds: linkedSagaIds ?? this.linkedSagaIds,
-      techStackId: clearTechStackId ? null : (techStackId ?? this.techStackId),
+      techStackId: nextTechStackId,
+      buildLayers: nextBuildLayers,
       linkedSpecRefs: linkedSpecRefs ?? this.linkedSpecRefs,
       systemImpacts: systemImpacts ?? this.systemImpacts,
       decisionDrivers: decisionDrivers ?? this.decisionDrivers,
@@ -1242,6 +1515,7 @@ class ArchitectureDecisionRecord {
     'status': status.name,
     'scope': scope.name,
     if (domainId != null) 'domainId': domainId,
+    'kind': kind.name,
     'category': category.name,
     'context': context,
     'decision': decision,
@@ -1260,7 +1534,10 @@ class ArchitectureDecisionRecord {
       'linkedValueObjectIds': linkedValueObjectIds,
     if (linkedUseCaseIds.isNotEmpty) 'linkedUseCaseIds': linkedUseCaseIds,
     if (linkedSagaIds.isNotEmpty) 'linkedSagaIds': linkedSagaIds,
-    if (techStackId != null) 'techStackId': techStackId,
+    if (kind == AdrKind.build && techStackId != null)
+      'techStackId': techStackId,
+    if (kind == AdrKind.build && buildLayers.isNotEmpty)
+      'buildLayers': [for (final layer in buildLayers) layer.name],
     if (linkedSpecRefs.isNotEmpty) 'linkedSpecRefs': linkedSpecRefs,
     if (systemImpacts.isNotEmpty)
       'systemImpacts': [for (final i in systemImpacts) i.toJson()],
@@ -1294,6 +1571,10 @@ class ArchitectureDecisionRecord {
         raw['scope'] == null && rawDomainId != null && rawDomainId.isNotEmpty
         ? AdrScope.domain
         : rawScope;
+    final parsedBuildLayers = _readBuildLayers(raw['buildLayers']);
+    final effectiveKind = raw['kind'] != null
+        ? AdrKind.fromJson(raw['kind'])
+        : (parsedBuildLayers.isNotEmpty ? AdrKind.build : AdrKind.functional);
     final rawOptions = raw['optionsConsidered'];
     final rawSystemImpacts = raw['systemImpacts'];
     final rawSteps = raw['implementationSteps'];
@@ -1306,6 +1587,7 @@ class ArchitectureDecisionRecord {
       status: AdrStatus.fromJson(raw['status']),
       scope: effectiveScope,
       domainId: rawDomainId,
+      kind: effectiveKind,
       category: AdrCategory.fromJson(raw['category']),
       context: (raw['context'] as String? ?? '').trim(),
       decision: (raw['decision'] as String? ?? '').trim(),
@@ -1323,6 +1605,7 @@ class ArchitectureDecisionRecord {
       linkedUseCaseIds: _readStringList(raw['linkedUseCaseIds']),
       linkedSagaIds: _readStringList(raw['linkedSagaIds']),
       techStackId: raw['techStackId'] as String?,
+      buildLayers: parsedBuildLayers,
       linkedSpecRefs: _readStringList(raw['linkedSpecRefs']),
       systemImpacts: rawSystemImpacts is List
           ? [for (final imp in rawSystemImpacts) AdrSystemImpact.fromJson(imp)]
@@ -1367,6 +1650,7 @@ class ArchitectureDecisionRecord {
           other.status == status &&
           other.scope == scope &&
           other.domainId == domainId &&
+          other.kind == kind &&
           other.category == category &&
           other.context == context &&
           other.decision == decision &&
@@ -1382,6 +1666,7 @@ class ArchitectureDecisionRecord {
           _listEquals(other.linkedUseCaseIds, linkedUseCaseIds) &&
           _listEquals(other.linkedSagaIds, linkedSagaIds) &&
           other.techStackId == techStackId &&
+          _listEquals(other.buildLayers, buildLayers) &&
           _listEquals(other.linkedSpecRefs, linkedSpecRefs) &&
           _listEquals(other.systemImpacts, systemImpacts) &&
           _listEquals(other.decisionDrivers, decisionDrivers) &&
@@ -1407,6 +1692,7 @@ class ArchitectureDecisionRecord {
     status,
     scope,
     domainId,
+    kind,
     category,
     context,
     decision,
@@ -1422,6 +1708,7 @@ class ArchitectureDecisionRecord {
     Object.hashAll(linkedUseCaseIds),
     Object.hashAll(linkedSagaIds),
     techStackId,
+    Object.hashAll(buildLayers),
     Object.hashAll(linkedSpecRefs),
     Object.hashAll(systemImpacts),
     Object.hashAll(decisionDrivers),
@@ -1489,6 +1776,49 @@ class AdrCatalog {
     return null;
   }
 
+  /// Recherche un ADR par identifiant (`adr_xxx`), code (`ADR-0001` ou `1`)
+  /// ou titre (correspondance exacte insensible à la casse, puis sous-chaîne).
+  ArchitectureDecisionRecord? findRecord(String? idOrCodeOrTitle) {
+    if (idOrCodeOrTitle == null) return null;
+    final trimmed = idOrCodeOrTitle.trim();
+    if (trimmed.isEmpty) return null;
+    final byId = recordById(trimmed);
+    if (byId != null) return byId;
+
+    final lower = trimmed.toLowerCase();
+    for (final r in records) {
+      if (r.code.toLowerCase() == lower) return r;
+    }
+
+    final numMatch = RegExp(r'^(?:adr[-_\s]*)?0*(\d+)$', caseSensitive: false)
+        .firstMatch(trimmed);
+    if (numMatch != null) {
+      final parsedNumber = int.tryParse(numMatch.group(1)!);
+      if (parsedNumber != null) {
+        for (final r in records) {
+          if (r.number == parsedNumber) return r;
+        }
+      }
+    }
+
+    for (final r in records) {
+      if (r.title.toLowerCase() == lower) return r;
+    }
+    for (final r in records) {
+      if (r.title.toLowerCase().contains(lower)) return r;
+    }
+    return null;
+  }
+
+  /// Retourne les ADR triés selon [order] (les plus récents d'abord par défaut).
+  List<ArchitectureDecisionRecord> sortedRecords([
+    AdrSortOrder order = AdrSortOrder.newestFirst,
+  ]) => [...records]
+    ..sort((a, b) => ArchitectureDecisionRecord.compareBySortOrder(a, b, order));
+
+  /// Retourne les ADR du plus récent au plus ancien.
+  List<ArchitectureDecisionRecord> get recordsNewestFirst => sortedRecords();
+
   /// Retourne les ADR transverses (portée workspace).
   List<ArchitectureDecisionRecord> get workspaceWide => [
     for (final r in records)
@@ -1508,13 +1838,16 @@ class AdrCatalog {
   ];
 
   /// Retourne les ADR [AdrStatus.accepted] applicables au domaine [domainId]
-  /// (décisions transverses workspace + décisions propres au domaine).
+  /// (décisions transverses workspace + décisions propres au domaine),
+  /// éventuellement filtrés par [kind].
   List<ArchitectureDecisionRecord> acceptedForDomain(
     String? domainId, {
     bool includeWorkspace = true,
+    AdrKind? kind,
   }) => [
     for (final r in records)
       if (r.status.isBinding &&
+          (kind == null || r.kind == kind) &&
           ((includeWorkspace && r.scope == AdrScope.workspace) ||
               (domainId != null &&
                   domainId.trim().isNotEmpty &&
@@ -1523,19 +1856,70 @@ class AdrCatalog {
         r,
   ];
 
+  /// Retourne les ADR [AdrStatus.accepted] applicables aux prompts IA de
+  /// l'espace Design pour [domainId] (uniquement les ADR [AdrKind.functional]).
+  List<ArchitectureDecisionRecord> acceptedForDesign(
+    String? domainId, {
+    bool includeWorkspace = true,
+  }) => [
+    for (final r in records)
+      if (r.appliesToDesign(domainId, includeWorkspace: includeWorkspace)) r,
+  ];
+
+  /// Retourne les ADR [AdrStatus.accepted] applicables à un prompt IA Build
+  /// ciblant [domainId], la couche hexagonale [section] et la stack [techStackId].
+  List<ArchitectureDecisionRecord> acceptedForBuildPrompt({
+    required String? domainId,
+    required BuildTechStackSection section,
+    String? techStackId,
+    bool includeWorkspace = true,
+  }) => [
+    for (final r in records)
+      if (r.appliesToBuildPrompt(
+        domainId: domainId,
+        section: section,
+        techStackId: techStackId,
+        includeWorkspace: includeWorkspace,
+      ))
+        r,
+  ];
+
   /// Formate un bloc de contraintes concis des ADR [AdrStatus.accepted] à
   /// injecter dans les prompts IA Design et Build.
+  ///
+  /// - Si [buildSection] est fourni : filtrage fin Build via
+  ///   [acceptedForBuildPrompt] (fonctionnels uniquement sur `Domain` /
+  ///   `UseCase / Saga`, Build uniquement si stack et couche correspondent).
+  /// - Sinon, si [forDesign] vaut `true` : filtrage Design via
+  ///   [acceptedForDesign] (uniquement les ADR [AdrKind.functional]).
+  /// - Sinon : tous les ADR acceptés applicables au domaine via
+  ///   [acceptedForDomain].
   String formatPromptConstraintsSection({
     String? domainId,
     DomainCatalog? catalog,
     bool includeWorkspace = true,
+    bool forDesign = false,
+    BuildTechStackSection? buildSection,
+    String? techStackId,
     String heading =
         'DÉCISIONS D’ARCHITECTURE ACTIVES (ADR ACCEPTÉS — CONTRAINTES IMPÉRATIVES)',
   }) {
-    final applicable = acceptedForDomain(
-      domainId,
-      includeWorkspace: includeWorkspace,
-    );
+    final applicable = buildSection != null
+        ? acceptedForBuildPrompt(
+            domainId: domainId,
+            section: buildSection,
+            techStackId: techStackId,
+            includeWorkspace: includeWorkspace,
+          )
+        : (forDesign
+              ? acceptedForDesign(
+                  domainId,
+                  includeWorkspace: includeWorkspace,
+                )
+              : acceptedForDomain(
+                  domainId,
+                  includeWorkspace: includeWorkspace,
+                ));
     if (applicable.isEmpty) return '';
     final domainNames = <String, String>{
       if (catalog != null)
@@ -1544,6 +1928,10 @@ class AdrCatalog {
     final serviceById = <String, Microservice>{
       if (catalog != null)
         for (final s in catalog.microservices) s.id: s,
+    };
+    final stackById = <String, BuildTechStackProfile>{
+      if (catalog != null)
+        for (final s in catalog.techStacks) s.id: s,
     };
     final buf = StringBuffer()
       ..writeln('$heading :')
@@ -1554,9 +1942,16 @@ class AdrCatalog {
       final scopeLabel = adr.scope == AdrScope.workspace
           ? 'Transverse'
           : 'Domaine ${domainNames[adr.domainId] ?? adr.domainId ?? ''}';
-      buf.writeln(
-        '- **${adr.code} · ${adr.title}** [$scopeLabel · ${adr.category.label}]',
-      );
+      final badges = <String>[
+        scopeLabel,
+        adr.kind.label,
+        if (adr.kind == AdrKind.build && adr.techStackId != null)
+          'Stack ${stackById[adr.techStackId]?.name ?? adr.techStackId}',
+        if (adr.kind == AdrKind.build && adr.buildLayers.isNotEmpty)
+          'Couches : ${adr.buildLayers.map((l) => l.label).join(', ')}',
+        adr.category.label,
+      ];
+      buf.writeln('- **${adr.code} · ${adr.title}** [${badges.join(' · ')}]');
       if (adr.decision.trim().isNotEmpty) {
         buf.writeln('  - Décision : ${adr.decision.trim()}');
       }

@@ -540,6 +540,182 @@ void main() {
         equals(resyncResult.updatedProject),
       );
     });
+
+    test('smartMerge réaligne les divergences cassantes locales (type, contrainte, enum, aggregateRoot, isInitial) tout en conservant les extensions additives et signale les ajouts locaux obligatoires restants', () {
+      final feat1Obj = BusinessObjectSpec(
+        id: 'obj_vehicule',
+        name: 'Véhicule',
+        technicalName: 'Vehicule',
+        aggregateRoot: true,
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_veh_id',
+            name: 'id',
+            type: BusinessAttributeType.uuid,
+            required: true,
+            unique: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_immat',
+            name: 'immatriculation',
+            type: BusinessAttributeType.string,
+            required: true,
+            schemaConstraints: JsonSchemaConstraints(maxLength: 20),
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_cat',
+            name: 'categorie',
+            type: BusinessAttributeType.enumeration,
+            required: true,
+            enumValues: const <String>['citadine', 'berline'],
+          ),
+        ],
+        lifecycleStates: const <LifecycleState>[
+          LifecycleState(name: 'disponible', isInitial: true),
+          LifecycleState(name: 'loue'),
+        ],
+      );
+
+      final initialSynced = FeatureObjectSyncEngine.executeSync(
+        project: buildTwoFeatureProject(feat1Objects: <BusinessObjectSpec>[feat1Obj]),
+        choices: const <FeatureObjectSyncChoice>[
+          FeatureObjectSyncChoice(
+            sourceObjectKey: 'obj_vehicule',
+            sourceKind: ObjectSyncSourceKind.feature,
+            sourceFeatureId: 'feat_01',
+          ),
+        ],
+        now: t1,
+      ).updatedProject;
+
+      // FEAT-02 introduit des divergences cassantes (type, contrainte durcie, enum retiré,
+      // aggregateRoot inversé, isInitial déplacé) + un ajout optionnel `gpsId`.
+      final feat2 = initialSynced.featureById('feat_02')!;
+      final divergedObj = BusinessObjectSpec(
+        id: 'obj_vehicule',
+        name: 'Véhicule',
+        technicalName: 'Vehicule',
+        aggregateRoot: false,
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_veh_id',
+            name: 'id',
+            type: BusinessAttributeType.uuid,
+            required: true,
+            unique: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_immat',
+            name: 'immatriculation',
+            type: BusinessAttributeType.boolean,
+            required: true,
+            schemaConstraints: JsonSchemaConstraints(maxLength: 8),
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_cat',
+            name: 'categorie',
+            type: BusinessAttributeType.enumeration,
+            required: true,
+            enumValues: const <String>['citadine', 'suv'],
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_gps',
+            name: 'gpsId',
+            type: BusinessAttributeType.string,
+            required: false,
+          ),
+        ],
+        lifecycleStates: const <LifecycleState>[
+          LifecycleState(name: 'disponible', isInitial: false),
+          LifecycleState(name: 'loue', isInitial: true),
+        ],
+      );
+      final divergedProject = initialSynced.updateFeature(
+        feat2.copyWith(businessObjects: <BusinessObjectSpec>[divergedObj]),
+      );
+
+      expect(
+        CrossFeatureObjectAnalyzer.analyzeFeature(
+          divergedProject,
+        ).warningObjectCount,
+        1,
+      );
+
+      const resyncChoices = <FeatureObjectSyncChoice>[
+        FeatureObjectSyncChoice(
+          sourceObjectKey: 'obj_vehicule',
+          sourceKind: ObjectSyncSourceKind.feature,
+          sourceFeatureId: 'feat_01',
+          resolution: FeatureObjectSyncResolution.smartMerge,
+        ),
+      ];
+
+      final preview = FeatureObjectSyncEngine.previewSync(
+        project: divergedProject,
+        choices: resyncChoices,
+      ).single;
+      expect(preview.isIdentical, isFalse);
+      expect(preview.remainingBreakingDivergences, isEmpty);
+
+      final resyncResult = FeatureObjectSyncEngine.executeSync(
+        project: divergedProject,
+        choices: resyncChoices,
+        now: t2,
+      );
+      expect(resyncResult.hasChanges, isTrue);
+      expect(resyncResult.mergedObjectIds, <String>['obj_vehicule']);
+
+      // L'alerte de divergence cassante est levée et gpsId + 'suv' (additifs) sont conservés !
+      expect(
+        CrossFeatureObjectAnalyzer.analyzeFeature(
+          resyncResult.updatedProject,
+        ).warningObjectCount,
+        0,
+      );
+      final merged = resyncResult.updatedProject.businessObjects.single;
+      expect(merged.aggregateRoot, isTrue);
+      final immat = merged.attributes.firstWhere(
+        (a) => a.name == 'immatriculation',
+      );
+      expect(immat.type, BusinessAttributeType.string);
+      expect(immat.schemaConstraints.maxLength, 20);
+      final cat = merged.attributes.firstWhere((a) => a.name == 'categorie');
+      expect(cat.enumValues, containsAll(<String>['citadine', 'berline', 'suv']));
+      expect(merged.attributes.any((a) => a.name == 'gpsId'), isTrue);
+      expect(
+        merged.lifecycleStates.firstWhere((s) => s.name == 'disponible').isInitial,
+        isTrue,
+      );
+
+      // Si un ajout local obligatoire sans defaultValue subsiste, remainingBreakingDivergences le signale.
+      final withRequiredLocal = divergedProject.updateFeature(
+        feat2.copyWith(
+          businessObjects: <BusinessObjectSpec>[
+            feat1Obj.copyWith(
+              attributes: <BusinessAttribute>[
+                ...feat1Obj.attributes,
+                BusinessAttribute(
+                  id: 'attr_local_req',
+                  name: 'codeInterne',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final reqPreview = FeatureObjectSyncEngine.previewSync(
+        project: withRequiredLocal,
+        choices: resyncChoices,
+      ).single;
+      expect(reqPreview.isIdentical, isTrue);
+      expect(reqPreview.remainingBreakingDivergences, isNotEmpty);
+      expect(
+        reqPreview.remainingBreakingDivergences.join(' | '),
+        contains('codeInterne'),
+      );
+    });
   });
 
   group('FeatureObjectSyncEngine — Design → Spec & alertes d’impact local', () {

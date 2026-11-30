@@ -13,6 +13,7 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../../models/architecture_decision_record.dart';
+import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
@@ -37,6 +38,7 @@ Future<ArchitectureDecisionRecord?> showAdrEditDialog(
   ArchitectureDecisionRecord? existing,
   AdrScope initialScope = AdrScope.workspace,
   String? initialDomainId,
+  AdrKind initialKind = AdrKind.functional,
   ArchitectureDecisionRecord? superseding,
 }) => showDialog<ArchitectureDecisionRecord>(
   context: context,
@@ -46,17 +48,22 @@ Future<ArchitectureDecisionRecord?> showAdrEditDialog(
     existing: existing,
     initialScope: initialScope,
     initialDomainId: initialDomainId,
+    initialKind: initialKind,
     superseding: superseding,
   ),
 );
 
 /// Vue complète de gouvernance des Architecture Decision Records (ADR).
 class AdrManagementView extends StatefulWidget {
+  /// Nombre d'ADR affichés par page dans la liste paginée.
+  static const int pageSize = 50;
+
   /// Crée la page ADR connectée à [controller].
   const AdrManagementView({
     required this.controller,
     this.initialDomainId,
     this.initialSelectedAdrId,
+    this.initialSortOrder = AdrSortOrder.newestFirst,
     this.onBack,
     this.pickAttachments,
     this.pasteAttachments,
@@ -75,6 +82,9 @@ class AdrManagementView extends StatefulWidget {
 
   /// Identifiant optionnel de la fiche ADR pré-sélectionnée.
   final String? initialSelectedAdrId;
+
+  /// Ordre de tri initial de la liste des ADR (les plus récents d'abord par défaut).
+  final AdrSortOrder initialSortOrder;
 
   /// Callback de retour au menu Design.
   final VoidCallback? onBack;
@@ -107,20 +117,99 @@ class _AdrManagementViewState extends State<AdrManagementView> {
 
   _AdrScopeFilter _scopeFilter = _AdrScopeFilter.all;
   String? _domainFilterId;
+  AdrKind? _kindFilter;
   AdrStatus? _statusFilter;
   AdrCategory? _categoryFilter;
+  late AdrSortOrder _sortOrder;
+  int _currentPage = 0;
   String? _selectedAdrId;
+  String? _pendingPageSyncAdrId;
   String _searchQuery = '';
+  late int _lastHandledAdrFocusRevision;
+
+  AdrScope? get _effectiveScopeFilter => switch (_scopeFilter) {
+    _AdrScopeFilter.all => null,
+    _AdrScopeFilter.workspace => AdrScope.workspace,
+    _AdrScopeFilter.domain => AdrScope.domain,
+  };
 
   @override
   void initState() {
     super.initState();
+    _sortOrder = widget.initialSortOrder;
     _selectedAdrId = widget.initialSelectedAdrId;
+    _pendingPageSyncAdrId = widget.initialSelectedAdrId;
+    _lastHandledAdrFocusRevision = widget.controller.adrFocusRevision;
     if (widget.initialDomainId != null &&
         widget.initialDomainId!.trim().isNotEmpty) {
       _scopeFilter = _AdrScopeFilter.domain;
       _domainFilterId = widget.initialDomainId!.trim();
     }
+  }
+
+  void _applyAiToolFocusIfNeeded(AdrCatalog adrCatalog) {
+    final rev = widget.controller.adrFocusRevision;
+    if (rev == _lastHandledAdrFocusRevision) return;
+    _lastHandledAdrFocusRevision = rev;
+
+    final aiScope = widget.controller.focusedAdrScope;
+    _scopeFilter = switch (aiScope) {
+      null => _AdrScopeFilter.all,
+      AdrScope.workspace => _AdrScopeFilter.workspace,
+      AdrScope.domain => _AdrScopeFilter.domain,
+    };
+    _domainFilterId = widget.controller.focusedAdrDomainId;
+    _kindFilter = widget.controller.focusedAdrKind;
+    _statusFilter = widget.controller.focusedAdrStatus;
+    _categoryFilter = widget.controller.focusedAdrCategory;
+
+    final aiAdrId = widget.controller.focusedAdrId;
+    if (aiAdrId != null) {
+      _selectedAdrId = aiAdrId;
+      _pendingPageSyncAdrId = aiAdrId;
+      final target = adrCatalog.recordById(aiAdrId);
+      if (target != null) {
+        if (_scopeFilter == _AdrScopeFilter.workspace &&
+            target.scope != AdrScope.workspace) {
+          _scopeFilter = _AdrScopeFilter.all;
+        } else if (_scopeFilter == _AdrScopeFilter.domain &&
+            (target.scope != AdrScope.domain ||
+                (_domainFilterId != null &&
+                    _domainFilterId != target.domainId))) {
+          _scopeFilter = _AdrScopeFilter.all;
+          _domainFilterId = null;
+        }
+        if (_kindFilter != null && target.kind != _kindFilter) {
+          _kindFilter = null;
+        }
+        if (_statusFilter != null && target.status != _statusFilter) {
+          _statusFilter = null;
+        }
+        if (_categoryFilter != null && target.category != _categoryFilter) {
+          _categoryFilter = null;
+        }
+        if (_searchQuery.trim().isNotEmpty &&
+            !target.matchesQuery(_searchQuery)) {
+          _searchQuery = '';
+          _searchCtrl.clear();
+        }
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AdrManagementView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSelectedAdrId != oldWidget.initialSelectedAdrId &&
+        widget.initialSelectedAdrId != null) {
+      _selectedAdrId = widget.initialSelectedAdrId;
+      _pendingPageSyncAdrId = widget.initialSelectedAdrId;
+    }
+  }
+
+  void _selectAdrAndSyncPage(String adrId) {
+    _selectedAdrId = adrId;
+    _pendingPageSyncAdrId = adrId;
   }
 
   @override
@@ -133,37 +222,44 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     if (_scopeFilter != _AdrScopeFilter.domain || _domainFilterId == null) {
       return null;
     }
-    return catalog.domains
-        .where((d) => d.id == _domainFilterId)
-        .firstOrNull;
+    return catalog.domains.where((d) => d.id == _domainFilterId).firstOrNull;
   }
 
   List<ArchitectureDecisionRecord> _filteredRecords(AdrCatalog adrCatalog) {
-    return adrCatalog.records.where((adr) {
-      switch (_scopeFilter) {
-        case _AdrScopeFilter.all:
-          break;
-        case _AdrScopeFilter.workspace:
-          if (adr.scope != AdrScope.workspace) return false;
-        case _AdrScopeFilter.domain:
-          if (_domainFilterId != null && _domainFilterId!.isNotEmpty) {
-            if (adr.scope != AdrScope.domain ||
-                adr.domainId != _domainFilterId) {
-              return false;
-            }
-          } else if (adr.scope != AdrScope.domain) {
+    final list =
+        adrCatalog.records.where((adr) {
+          switch (_scopeFilter) {
+            case _AdrScopeFilter.all:
+              break;
+            case _AdrScopeFilter.workspace:
+              if (adr.scope != AdrScope.workspace) return false;
+            case _AdrScopeFilter.domain:
+              if (_domainFilterId != null && _domainFilterId!.isNotEmpty) {
+                if (adr.scope != AdrScope.domain ||
+                    adr.domainId != _domainFilterId) {
+                  return false;
+                }
+              } else if (adr.scope != AdrScope.domain) {
+                return false;
+              }
+          }
+          if (_kindFilter != null && adr.kind != _kindFilter) return false;
+          if (_statusFilter != null && adr.status != _statusFilter) {
             return false;
           }
-      }
-      if (_statusFilter != null && adr.status != _statusFilter) return false;
-      if (_categoryFilter != null && adr.category != _categoryFilter) {
-        return false;
-      }
-      if (_searchQuery.trim().isNotEmpty && !adr.matchesQuery(_searchQuery)) {
-        return false;
-      }
-      return true;
-    }).toList();
+          if (_categoryFilter != null && adr.category != _categoryFilter) {
+            return false;
+          }
+          if (_searchQuery.trim().isNotEmpty &&
+              !adr.matchesQuery(_searchQuery)) {
+            return false;
+          }
+          return true;
+        }).toList()..sort(
+          (a, b) =>
+              ArchitectureDecisionRecord.compareBySortOrder(a, b, _sortOrder),
+        );
+    return list;
   }
 
   Future<void> _createOrEditAdr(
@@ -173,7 +269,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
   }) async {
     final domainCatalog = widget.controller.domainCatalog;
     final adrCatalog = widget.controller.adrCatalog;
-    final defaultScope = _scopeFilter == _AdrScopeFilter.domain &&
+    final defaultScope =
+        _scopeFilter == _AdrScopeFilter.domain &&
             _domainFilterId != null &&
             domainCatalog.domains.any((d) => d.id == _domainFilterId)
         ? AdrScope.domain
@@ -186,13 +283,14 @@ class _AdrManagementViewState extends State<AdrManagementView> {
       existing: existing,
       initialScope: superseding?.scope ?? defaultScope,
       initialDomainId: superseding?.domainId ?? _domainFilterId,
+      initialKind: superseding?.kind ?? _kindFilter ?? AdrKind.functional,
       superseding: superseding,
     );
     if (result == null || !mounted) return;
     try {
       final saved = await widget.controller.upsertAdr(result);
       if (!mounted) return;
-      setState(() => _selectedAdrId = saved.id);
+      setState(() => _selectAdrAndSyncPage(saved.id));
     } on Object catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(this.context)?.showSnackBar(
@@ -214,9 +312,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
       );
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text('$error')),
-      );
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text('$error')));
     }
   }
 
@@ -267,9 +364,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         );
     } on Object catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(this.context)?.showSnackBar(
-        SnackBar(content: Text('Erreur d’export : $error')),
-      );
+      ScaffoldMessenger.maybeOf(this.context)
+          ?.showSnackBar(SnackBar(content: Text('Erreur d’export : $error')));
     }
   }
 
@@ -281,12 +377,52 @@ class _AdrManagementViewState extends State<AdrManagementView> {
       builder: (context, _) {
         final domainCatalog = widget.controller.domainCatalog;
         final adrCatalog = widget.controller.adrCatalog;
+        _applyAiToolFocusIfNeeded(adrCatalog);
         final filtered = _filteredRecords(adrCatalog);
+        if (_pendingPageSyncAdrId != null) {
+          final syncIdx = filtered.indexWhere(
+            (r) => r.id == _pendingPageSyncAdrId,
+          );
+          if (syncIdx >= 0) {
+            _currentPage = syncIdx ~/ AdrManagementView.pageSize;
+          }
+          _pendingPageSyncAdrId = null;
+        }
+        final totalPages = filtered.isEmpty
+            ? 1
+            : ((filtered.length - 1) ~/ AdrManagementView.pageSize) + 1;
+        final effectivePage = _currentPage.clamp(0, totalPages - 1);
+        final startIndex = effectivePage * AdrManagementView.pageSize;
+        final endIndex = (startIndex + AdrManagementView.pageSize).clamp(
+          0,
+          filtered.length,
+        );
+        final pageRecords = filtered.isEmpty
+            ? const <ArchitectureDecisionRecord>[]
+            : filtered.sublist(startIndex, endIndex);
         final selected =
             filtered.where((r) => r.id == _selectedAdrId).firstOrNull ??
             adrCatalog.recordById(_selectedAdrId) ??
-            filtered.firstOrNull;
+            pageRecords.firstOrNull;
         final focusedDomain = _focusedDomain(domainCatalog);
+
+        widget.controller.focusAdr(
+          adrId: selected?.id,
+          updateAdrId: true,
+          scope: _effectiveScopeFilter,
+          updateScope: true,
+          domainId: focusedDomain?.id,
+          updateDomainId: true,
+          kind: _kindFilter,
+          updateKind: true,
+          status: _statusFilter,
+          updateStatus: true,
+          category: _categoryFilter,
+          updateCategory: true,
+          searchQuery: _searchQuery,
+          updateSearchQuery: true,
+          notify: false,
+        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -313,6 +449,15 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                                 controller: widget.controller,
                                 focusedDomain: focusedDomain,
                                 selectedAdr: selected,
+                                activeScopeFilter: _effectiveScopeFilter,
+                                hasExplicitScopeFilter: true,
+                                activeKindFilter: _kindFilter,
+                                hasExplicitKindFilter: true,
+                                activeStatusFilter: _statusFilter,
+                                hasExplicitStatusFilter: true,
+                                activeCategoryFilter: _categoryFilter,
+                                hasExplicitCategoryFilter: true,
+                                activeSearchQuery: _searchQuery,
                                 onCollapse: () =>
                                     setState(() => _chatFraction = 0),
                                 pickAttachments: widget.pickAttachments,
@@ -362,7 +507,12 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                           adrCatalog,
                           domainCatalog,
                           filtered,
+                          pageRecords,
                           selected,
+                          currentPage: effectivePage,
+                          totalPages: totalPages,
+                          startIndex: startIndex,
+                          endIndex: endIndex,
                         ),
                       ),
                     ],
@@ -471,6 +621,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 onSelectionChanged: (next) {
                   setState(() {
                     _scopeFilter = next.first;
+                    _currentPage = 0;
                     if (_scopeFilter == _AdrScopeFilter.domain &&
                         _domainFilterId == null) {
                       _domainFilterId =
@@ -487,9 +638,10 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                     key: const ValueKey('adr-domain-filter-dropdown'),
                     isExpanded: true,
                     isDense: true,
-                    initialValue: domainCatalog.domains.any(
-                      (d) => d.id == _domainFilterId,
-                    )
+                    initialValue:
+                        domainCatalog.domains.any(
+                          (d) => d.id == _domainFilterId,
+                        )
                         ? _domainFilterId
                         : null,
                     decoration: const InputDecoration(
@@ -508,14 +660,14 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                       for (final d in domainCatalog.domains)
                         DropdownMenuItem<String?>(
                           value: d.id,
-                          child: Text(
-                            d.name,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(d.name, overflow: TextOverflow.ellipsis),
                         ),
                     ],
                     onChanged: (next) {
-                      setState(() => _domainFilterId = next);
+                      setState(() {
+                        _domainFilterId = next;
+                        _currentPage = 0;
+                      });
                       if (next != null) {
                         widget.controller.setActiveDesignDomainId(next);
                       }
@@ -566,8 +718,13 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     AdrCatalog adrCatalog,
     DomainCatalog domainCatalog,
     List<ArchitectureDecisionRecord> filtered,
-    ArchitectureDecisionRecord? selected,
-  ) {
+    List<ArchitectureDecisionRecord> pageRecords,
+    ArchitectureDecisionRecord? selected, {
+    required int currentPage,
+    required int totalPages,
+    required int startIndex,
+    required int endIndex,
+  }) {
     final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -580,7 +737,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SizedBox(
-                width: 260,
+                width: 245,
                 child: TextField(
                   key: const ValueKey('adr-search-field'),
                   controller: _searchCtrl,
@@ -595,11 +752,85 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                             icon: const Icon(Icons.clear_rounded, size: 16),
                             onPressed: () {
                               _searchCtrl.clear();
-                              setState(() => _searchQuery = '');
+                              setState(() {
+                                _searchQuery = '';
+                                _currentPage = 0;
+                              });
                             },
                           ),
                   ),
-                  onChanged: (v) => setState(() => _searchQuery = v),
+                  onChanged: (v) => setState(() {
+                    _searchQuery = v;
+                    _currentPage = 0;
+                  }),
+                ),
+              ),
+              SizedBox(
+                width: 195,
+                child: DropdownButtonFormField<AdrSortOrder>(
+                  key: const ValueKey('adr-sort-dropdown'),
+                  isExpanded: true,
+                  isDense: true,
+                  initialValue: _sortOrder,
+                  decoration: const InputDecoration(
+                    labelText: 'Tri',
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    for (final order in AdrSortOrder.values)
+                      DropdownMenuItem<AdrSortOrder>(
+                        value: order,
+                        child: Text(
+                          order.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (next) {
+                    if (next != null) {
+                      setState(() {
+                        _sortOrder = next;
+                        _currentPage = 0;
+                      });
+                    }
+                  },
+                ),
+              ),
+              SizedBox(
+                width: 165,
+                child: DropdownButtonFormField<AdrKind?>(
+                  key: const ValueKey('adr-kind-filter'),
+                  isExpanded: true,
+                  isDense: true,
+                  initialValue: _kindFilter,
+                  decoration: const InputDecoration(
+                    labelText: 'Nature',
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    const DropdownMenuItem<AdrKind?>(
+                      value: null,
+                      child: Text('Toutes natures'),
+                    ),
+                    for (final k in AdrKind.values)
+                      DropdownMenuItem<AdrKind?>(
+                        value: k,
+                        child: Text(k.label),
+                      ),
+                  ],
+                  onChanged: (next) => setState(() {
+                    _kindFilter = next;
+                    _currentPage = 0;
+                  }),
                 ),
               ),
               SizedBox(
@@ -628,7 +859,10 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                         child: Text(s.label),
                       ),
                   ],
-                  onChanged: (next) => setState(() => _statusFilter = next),
+                  onChanged: (next) => setState(() {
+                    _statusFilter = next;
+                    _currentPage = 0;
+                  }),
                 ),
               ),
               SizedBox(
@@ -657,7 +891,10 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                         child: Text(c.label),
                       ),
                   ],
-                  onChanged: (next) => setState(() => _categoryFilter = next),
+                  onChanged: (next) => setState(() {
+                    _categoryFilter = next;
+                    _currentPage = 0;
+                  }),
                 ),
               ),
             ],
@@ -686,19 +923,37 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                             ),
                           ),
                         )
-                      : ListView.builder(
-                          key: const ValueKey('adr-list'),
-                          padding: const EdgeInsets.all(8),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) {
-                            final adr = filtered[index];
-                            return _buildAdrListTile(
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: KeyedSubtree(
+                                key: const ValueKey('adr-list'),
+                                child: ListView.builder(
+                                  key: ValueKey('adr-list-page-$currentPage'),
+                                  padding: const EdgeInsets.all(8),
+                                  itemCount: pageRecords.length,
+                                  itemBuilder: (context, index) {
+                                    final adr = pageRecords[index];
+                                    return _buildAdrListTile(
+                                      context,
+                                      adr,
+                                      domainCatalog,
+                                      selected?.id == adr.id,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            _buildPaginationBar(
                               context,
-                              adr,
-                              domainCatalog,
-                              selected?.id == adr.id,
-                            );
-                          },
+                              totalCount: filtered.length,
+                              currentPage: currentPage,
+                              totalPages: totalPages,
+                              startIndex: startIndex,
+                              endIndex: endIndex,
+                            ),
+                          ],
                         ),
                 ),
               ),
@@ -726,6 +981,100 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     );
   }
 
+  Widget _buildPaginationBar(
+    BuildContext context, {
+    required int totalCount,
+    required int currentPage,
+    required int totalPages,
+    required int startIndex,
+    required int endIndex,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final canPrev = currentPage > 0;
+    final canNext = currentPage < totalPages - 1;
+
+    return Container(
+      key: const ValueKey('adr-pagination-bar'),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '${startIndex + 1}–$endIndex sur $totalCount',
+              key: const ValueKey('adr-pagination-range'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('adr-page-first-btn'),
+            tooltip: 'Première page',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            onPressed: canPrev ? () => setState(() => _currentPage = 0) : null,
+            icon: const Icon(Icons.first_page_rounded),
+          ),
+          IconButton(
+            key: const ValueKey('adr-page-prev-btn'),
+            tooltip: 'Page précédente',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            onPressed: canPrev
+                ? () => setState(() => _currentPage = currentPage - 1)
+                : null,
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '${currentPage + 1} / $totalPages',
+              key: const ValueKey('adr-pagination-page'),
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('adr-page-next-btn'),
+            tooltip: 'Page suivante',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            onPressed: canNext
+                ? () => setState(() => _currentPage = currentPage + 1)
+                : null,
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+          IconButton(
+            key: const ValueKey('adr-page-last-btn'),
+            tooltip: 'Dernière page',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            iconSize: 18,
+            onPressed: canNext
+                ? () => setState(() => _currentPage = totalPages - 1)
+                : null,
+            icon: const Icon(Icons.last_page_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAdrListTile(
     BuildContext context,
     ArchitectureDecisionRecord adr,
@@ -737,12 +1086,24 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     final statusColor = adrStatusColor(adr.status, colors);
     final domain = adr.domainId == null
         ? null
-        : domainCatalog.domains
-              .where((d) => d.id == adr.domainId)
-              .firstOrNull;
+        : domainCatalog.domains.where((d) => d.id == adr.domainId).firstOrNull;
     final scopeBadge = adr.scope == AdrScope.workspace
         ? 'Transverse'
         : (domain?.domainCode ?? adr.domainId ?? 'Domaine');
+    final stack = adr.techStackId == null
+        ? null
+        : domainCatalog.techStacks
+              .where((s) => s.id == adr.techStackId)
+              .firstOrNull;
+    final dateLabel = adr.referenceDate?.toIso8601String().substring(0, 10);
+    final kindSummary = [
+      adr.kind.label,
+      if (adr.kind == AdrKind.build && stack != null) stack.code,
+      if (adr.kind == AdrKind.build && adr.buildLayers.isNotEmpty)
+        '${adr.buildLayers.length} couche(s)',
+      adr.category.label,
+      ?dateLabel,
+    ].join(' · ');
 
     return Card(
       key: ValueKey('adr-item-${adr.id}'),
@@ -813,7 +1174,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 ),
               ),
               Text(
-                adr.category.label,
+                kindSummary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
@@ -836,9 +1199,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     final statusColor = adrStatusColor(adr.status, colors);
     final domain = adr.domainId == null
         ? null
-        : domainCatalog.domains
-              .where((d) => d.id == adr.domainId)
-              .firstOrNull;
+        : domainCatalog.domains.where((d) => d.id == adr.domainId).firstOrNull;
     final successor = adrCatalog.recordById(adr.supersededById);
     final markdown = AdrMarkdownExporter.formatAdrMarkdown(
       adr,
@@ -878,6 +1239,16 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    Chip(
+                      avatar: Icon(
+                        adr.kind == AdrKind.build
+                            ? Icons.build_outlined
+                            : Icons.account_tree_outlined,
+                        size: 15,
+                      ),
+                      label: Text(adr.kind.label),
                       visualDensity: VisualDensity.compact,
                     ),
                     Chip(
@@ -933,10 +1304,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                     adr.status == AdrStatus.proposed)
                   OutlinedButton.icon(
                     key: const ValueKey('adr-supersede-btn'),
-                    onPressed: () => _createOrEditAdr(
-                      context,
-                      superseding: adr,
-                    ),
+                    onPressed: () =>
+                        _createOrEditAdr(context, superseding: adr),
                     icon: const Icon(Icons.swap_horiz_rounded, size: 17),
                     label: const Text('Remplacer'),
                   ),
@@ -1013,7 +1382,8 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 'Cet ADR a été remplacé par ${successor.code} — ${successor.title}',
               ),
               trailing: TextButton(
-                onPressed: () => setState(() => _selectedAdrId = successor.id),
+                onPressed: () =>
+                    setState(() => _selectAdrAndSyncPage(successor.id)),
                 child: const Text('Voir le successeur'),
               ),
             ),
@@ -1032,7 +1402,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                   ),
                   onPressed: adrCatalog.recordById(prevId) == null
                       ? null
-                      : () => setState(() => _selectedAdrId = prevId),
+                      : () => setState(() => _selectAdrAndSyncPage(prevId)),
                 ),
             ],
           ),
@@ -1047,9 +1417,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
             spacing: 8,
             children: [
               Text(
-                adr.context.isEmpty
-                    ? 'Aucun contexte renseigné.'
-                    : adr.context,
+                adr.context.isEmpty ? 'Aucun contexte renseigné.' : adr.context,
               ),
               if (adr.decisionDrivers.isNotEmpty)
                 _bulletGroup(
@@ -1198,7 +1566,10 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                                   widget.markdownViewerSurfaceBuilder,
                               openInBrowser: widget.markdownBrowserLauncher,
                             ),
-                            icon: const Icon(Icons.visibility_outlined, size: 16),
+                            icon: const Icon(
+                              Icons.visibility_outlined,
+                              size: 16,
+                            ),
                             label: const Text('Aperçu Mermaid'),
                           ),
                         ],
@@ -1230,11 +1601,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                   spacing: 8,
                   children: [
                     for (final impact in adr.systemImpacts)
-                      _buildSystemImpactCard(
-                        context,
-                        domainCatalog,
-                        impact,
-                      ),
+                      _buildSystemImpactCard(context, domainCatalog, impact),
                   ],
                 ),
         ),
@@ -1310,7 +1677,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                     ),
                     subtitle: adr.implementationSteps[i].owner.isEmpty
                         ? null
-                        : Text('Responsable : ${adr.implementationSteps[i].owner}'),
+                        : Text(
+                            'Responsable : ${adr.implementationSteps[i].owner}',
+                          ),
                     onChanged: (checked) async {
                       final nextSteps = [
                         for (var j = 0; j < adr.implementationSteps.length; j++)
@@ -1403,7 +1772,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
             ),
           ),
         ],
-        if (adr.techStackId != null ||
+        if (adr.kind == AdrKind.build ||
+            adr.techStackId != null ||
+            adr.buildLayers.isNotEmpty ||
             adr.allImpactedServiceIds.isNotEmpty ||
             adr.linkedContractIds.isNotEmpty ||
             adr.linkedValueObjectIds.isNotEmpty ||
@@ -1421,11 +1792,35 @@ class _AdrManagementViewState extends State<AdrManagementView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 6,
               children: [
-                if (adr.techStackId != null)
+                if (adr.kind == AdrKind.build) ...[
                   Text(
-                    'Stack technique : '
-                    '${domainCatalog.techStacks.where((s) => s.id == adr.techStackId).firstOrNull?.name ?? adr.techStackId}',
+                    'Stack Build : '
+                    '${adr.techStackId == null ? 'Aucune' : (domainCatalog.techStacks.where((s) => s.id == adr.techStackId).firstOrNull?.name ?? adr.techStackId)}',
                   ),
+                  if (adr.buildLayers.isEmpty)
+                    const Text('Couches Build : Aucune')
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text('Couches Build :'),
+                        for (final layer in adr.buildLayers)
+                          Chip(
+                            label: Text(layer.label),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                  if (adr.techStackId == null || adr.buildLayers.isEmpty)
+                    Text(
+                      'Non injecté dans les prompts Build tant qu’une stack et au moins une couche ne sont pas associées.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
                 if (adr.allImpactedServiceIds.isNotEmpty)
                   Text(
                     'Systèmes & Services : ${adr.allImpactedServiceIds.map((id) => domainCatalog.microservices.where((m) => m.id == id).firstOrNull?.name ?? id).join(', ')}',
@@ -1491,7 +1886,9 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         .firstOrNull;
     final svcTitle = svc != null
         ? '${svc.name} (${svc.serviceCode})'
-        : (impact.systemLabel.isNotEmpty ? impact.systemLabel : impact.systemId);
+        : (impact.systemLabel.isNotEmpty
+              ? impact.systemLabel
+              : impact.systemId);
     final impDomainId = impact.domainId ?? svc?.domainId;
     final impDomain = impDomainId == null
         ? null
@@ -1693,12 +2090,9 @@ class _SystemImpactEditorState {
 }
 
 class _StepEditorState {
-  _StepEditorState({
-    String title = '',
-    this.done = false,
-    String owner = '',
-  }) : titleCtrl = TextEditingController(text: title),
-       ownerCtrl = TextEditingController(text: owner);
+  _StepEditorState({String title = '', this.done = false, String owner = ''})
+    : titleCtrl = TextEditingController(text: title),
+      ownerCtrl = TextEditingController(text: owner);
 
   final TextEditingController titleCtrl;
   bool done;
@@ -1733,6 +2127,7 @@ class _AdrEditDialog extends StatefulWidget {
     this.existing,
     this.initialScope = AdrScope.workspace,
     this.initialDomainId,
+    this.initialKind = AdrKind.functional,
     this.superseding,
   });
 
@@ -1741,6 +2136,7 @@ class _AdrEditDialog extends StatefulWidget {
   final ArchitectureDecisionRecord? existing;
   final AdrScope initialScope;
   final String? initialDomainId;
+  final AdrKind initialKind;
   final ArchitectureDecisionRecord? superseding;
 
   @override
@@ -1771,8 +2167,10 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
   late AdrStatus _status;
   late AdrScope _scope;
   String? _domainId;
+  late AdrKind _kind;
   late AdrCategory _category;
   String? _techStackId;
+  late Set<BuildTechStackSection> _selectedBuildLayers;
   late List<String> _selectedServiceIds;
   late List<String> _selectedContractIds;
   late List<String> _selectedValueObjectIds;
@@ -1792,7 +2190,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
       text: e?.title ?? (sup != null ? 'Remplacement : ${sup.title}' : ''),
     );
     _contextCtrl = TextEditingController(
-      text: e?.context ??
+      text:
+          e?.context ??
           (sup != null
               ? 'Évolution de ${sup.code} (${sup.title}) :\n${sup.context}'
               : ''),
@@ -1849,12 +2248,16 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
       _domainId = widget.domainCatalog.domains.firstOrNull?.id;
       if (_domainId == null) _scope = AdrScope.workspace;
     }
+    _kind = e?.kind ?? sup?.kind ?? widget.initialKind;
     _category = e?.category ?? sup?.category ?? AdrCategory.architecture;
     _techStackId = e?.techStackId ?? sup?.techStackId;
     if (_techStackId != null &&
         !widget.domainCatalog.techStacks.any((s) => s.id == _techStackId)) {
       _techStackId = null;
     }
+    _selectedBuildLayers = Set<BuildTechStackSection>.from(
+      e?.buildLayers ?? sup?.buildLayers ?? const <BuildTechStackSection>[],
+    );
     _selectedServiceIds = List<String>.from(
       e?.linkedServiceIds ?? sup?.linkedServiceIds ?? const [],
     );
@@ -1896,11 +2299,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
     _steps = [
       for (final step
           in e?.implementationSteps ?? const <AdrImplementationStep>[])
-        _StepEditorState(
-          title: step.title,
-          done: step.done,
-          owner: step.owner,
-        ),
+        _StepEditorState(title: step.title, done: step.done, owner: step.owner),
     ];
     _qualityImpacts = [
       for (final q in e?.qualityImpacts ?? const <AdrQualityImpact>[])
@@ -2036,6 +2435,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
       status: _status,
       scope: _scope,
       domainId: _scope == AdrScope.domain ? _domainId : null,
+      kind: _kind,
       category: _category,
       context: _contextCtrl.text.trim(),
       decision: _decisionCtrl.text.trim(),
@@ -2052,7 +2452,10 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
       linkedValueObjectIds: _selectedValueObjectIds,
       linkedUseCaseIds: _selectedUseCaseIds,
       linkedSagaIds: _selectedSagaIds,
-      techStackId: _techStackId,
+      techStackId: _kind == AdrKind.build ? _techStackId : null,
+      buildLayers: _kind == AdrKind.build
+          ? _selectedBuildLayers.toList()
+          : const <BuildTechStackSection>[],
       linkedSpecRefs: _splitCsv(_specRefsCtrl.text),
       systemImpacts: systemImpacts,
       decisionDrivers: _splitLines(_driversCtrl.text),
@@ -2192,7 +2595,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                           if (v == null) return;
                           setState(() {
                             _scope = v;
-                            if (_scope == AdrScope.domain && _domainId == null) {
+                            if (_scope == AdrScope.domain &&
+                                _domainId == null) {
                               _domainId = domains.firstOrNull?.id;
                             }
                           });
@@ -2223,6 +2627,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                       ),
                   ],
                 ),
+                _buildKindAndBuildTargetingSection(context),
                 TextFormField(
                   key: const ValueKey('adr-context-field'),
                   controller: _contextCtrl,
@@ -2259,9 +2664,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                     ),
                     TextButton.icon(
                       key: const ValueKey('adr-add-option-btn'),
-                      onPressed: () => setState(
-                        () => _options.add(_OptionEditorState()),
-                      ),
+                      onPressed: () =>
+                          setState(() => _options.add(_OptionEditorState())),
                       icon: const Icon(Icons.add_rounded, size: 17),
                       label: const Text('Ajouter une option'),
                     ),
@@ -2377,8 +2781,13 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                       key: const ValueKey('adr-add-system-impact-btn'),
                       onPressed: () {
                         final allServices = widget.domainCatalog.microservices;
-                        final firstSvc = allServices
-                                .where((s) => _domainId == null || s.domainId == _domainId)
+                        final firstSvc =
+                            allServices
+                                .where(
+                                  (s) =>
+                                      _domainId == null ||
+                                      s.domainId == _domainId,
+                                )
                                 .firstOrNull ??
                             allServices.firstOrNull;
                         setState(() {
@@ -2487,9 +2896,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                         ),
                         TextButton.icon(
                           key: const ValueKey('adr-add-step-btn'),
-                          onPressed: () => setState(
-                            () => _steps.add(_StepEditorState()),
-                          ),
+                          onPressed: () =>
+                              setState(() => _steps.add(_StepEditorState())),
                           icon: const Icon(Icons.add_rounded, size: 17),
                           label: const Text('Ajouter une étape'),
                         ),
@@ -2501,9 +2909,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                         children: [
                           Checkbox(
                             value: _steps[i].done,
-                            onChanged: (v) => setState(
-                              () => _steps[i].done = v ?? false,
-                            ),
+                            onChanged: (v) =>
+                                setState(() => _steps[i].done = v ?? false),
                           ),
                           Expanded(
                             flex: 2,
@@ -2669,29 +3076,6 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                       ),
                   ],
                 ),
-                if (widget.domainCatalog.techStacks.isNotEmpty)
-                  DropdownButtonFormField<String?>(
-                    isExpanded: true,
-                    initialValue: _techStackId,
-                    decoration: const InputDecoration(
-                      labelText: 'Stack technique associée (optionnel)',
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Aucune'),
-                      ),
-                      for (final s in widget.domainCatalog.techStacks)
-                        DropdownMenuItem<String?>(
-                          value: s.id,
-                          child: Text(
-                            '${s.name} (${s.code})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (v) => setState(() => _techStackId = v),
-                  ),
                 if (services.isNotEmpty)
                   Wrap(
                     spacing: 6,
@@ -2758,6 +3142,175 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
           child: const Text('Enregistrer'),
         ),
       ],
+    );
+  }
+
+  Widget _buildKindAndBuildTargetingSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final techStacks = widget.domainCatalog.techStacks;
+
+    return Container(
+      key: const ValueKey('adr-kind-section'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              Text('Nature de l’ADR', style: theme.textTheme.titleSmall),
+              SegmentedButton<AdrKind>(
+                key: const ValueKey('adr-kind-field'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment<AdrKind>(
+                    value: AdrKind.functional,
+                    icon: Icon(Icons.account_tree_outlined, size: 16),
+                    label: Text('Fonctionnel'),
+                  ),
+                  ButtonSegment<AdrKind>(
+                    value: AdrKind.build,
+                    icon: Icon(Icons.build_outlined, size: 16),
+                    label: Text('Build'),
+                  ),
+                ],
+                selected: <AdrKind>{_kind},
+                onSelectionChanged: (next) {
+                  if (next.isEmpty) return;
+                  setState(() => _kind = next.first);
+                },
+              ),
+            ],
+          ),
+          Text(
+            _kind == AdrKind.functional
+                ? 'Injecté dans les agents IA Design et uniquement dans les couches métier Build (Domain, UseCase / Saga).'
+                : 'Exclu des agents IA Design. Injecté dans les prompts Build uniquement pour la stack et les couches sélectionnées (optionnel : si vide, aucune stack ni aucune couche associée).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          if (_kind == AdrKind.build) ...[
+            if (techStacks.isEmpty)
+              Text(
+                'Aucune stack technique n’est configurée dans le catalogue Build.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              )
+            else
+              DropdownButtonFormField<String?>(
+                key: const ValueKey('adr-tech-stack-field'),
+                isExpanded: true,
+                initialValue: techStacks.any((s) => s.id == _techStackId)
+                    ? _techStackId
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Stack technique associée (optionnel)',
+                  isDense: true,
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Aucune stack'),
+                  ),
+                  for (final s in techStacks)
+                    DropdownMenuItem<String?>(
+                      value: s.id,
+                      child: Text(
+                        '${s.name} (${s.code})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _techStackId = v),
+              ),
+            Builder(
+              builder: (context) {
+                final selectedStack = _techStackId == null
+                    ? null
+                    : techStacks.where((s) => s.id == _techStackId).firstOrNull;
+                final stackType = selectedStack?.stackType;
+                final visibleLayers = stackType != null
+                    ? <BuildTechStackSection>[
+                        ...stackType.sections,
+                        for (final layer in _selectedBuildLayers)
+                          if (!stackType.sections.contains(layer)) layer,
+                      ]
+                    : BuildTechStackSection.values;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    Row(
+                      spacing: 8,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Couches associées (${_selectedBuildLayers.length}/${visibleLayers.length})',
+                            style: theme.textTheme.labelLarge,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        TextButton(
+                          key: const ValueKey('adr-build-layers-all-btn'),
+                          onPressed: () => setState(() {
+                            _selectedBuildLayers =
+                                Set<BuildTechStackSection>.from(visibleLayers);
+                          }),
+                          child: const Text('Toutes'),
+                        ),
+                        TextButton(
+                          key: const ValueKey('adr-build-layers-clear-btn'),
+                          onPressed: _selectedBuildLayers.isEmpty
+                              ? null
+                              : () => setState(
+                                  () => _selectedBuildLayers.clear(),
+                                ),
+                          child: const Text('Aucune'),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final section in visibleLayers)
+                          FilterChip(
+                            key: ValueKey('adr-build-layer-${section.name}'),
+                            label: Text(
+                              stackType != null
+                                  ? section.labelFor(stackType)
+                                  : section.label,
+                            ),
+                            selected: _selectedBuildLayers.contains(section),
+                            onSelected: (selected) => setState(() {
+                              if (selected) {
+                                _selectedBuildLayers.add(section);
+                              } else {
+                                _selectedBuildLayers.remove(section);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -2891,8 +3444,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
               maxLines: 2,
               decoration: const InputDecoration(
                 labelText: 'Impact envisagé sur ce système/service',
-                hintText:
-                    'Ajout d’un endpoint webhook et migration du schéma client…',
+                hintText: 'Ajout d’un endpoint webhook et migration du schéma client…',
               ),
             ),
             TextFormField(
@@ -2911,17 +3463,14 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
 
   Widget _buildDesignLinksSection(BuildContext context) {
     final targetDomains = _scope == AdrScope.domain && _domainId != null
-        ? widget.domainCatalog.domains
-              .where((d) => d.id == _domainId)
-              .toList()
+        ? widget.domainCatalog.domains.where((d) => d.id == _domainId).toList()
         : widget.domainCatalog.domains;
 
     final contractEntries = [
       for (final d in targetDomains)
         if (d.contracts != null)
           for (final g in d.contracts!.groups)
-            for (final entry in g.children)
-              (domain: d, entry: entry),
+            for (final entry in g.children) (domain: d, entry: entry),
     ];
     final valueObjects = [
       for (final vo in widget.domainCatalog.sharedValueObjects)
@@ -3046,10 +3595,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
         if (sagas.isNotEmpty) ...[
           const Align(
             alignment: Alignment.centerLeft,
-            child: Text(
-              'Sagas',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
+            child: Text('Sagas', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
           const SizedBox(height: 4),
           Wrap(

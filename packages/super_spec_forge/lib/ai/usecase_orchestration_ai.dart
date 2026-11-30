@@ -257,6 +257,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
     final adrBlock = adrCatalog?.formatPromptConstraintsSection(
       domainId: domain.id,
       catalog: catalog,
+      forDesign: true,
     );
     if (adrBlock != null && adrBlock.isNotEmpty) {
       buf

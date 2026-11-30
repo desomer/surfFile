@@ -1726,62 +1726,24 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
               ],
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              IconButton(
-                tooltip: 'Joindre un fichier',
-                icon: const Icon(Icons.attach_file_rounded, size: 18),
-                onPressed: widget.controller.isSending
-                    ? null
-                    : _attachFromPicker,
-              ),
-              IconButton(
-                tooltip: 'Coller depuis le presse-papiers',
-                icon: const Icon(Icons.content_paste_rounded, size: 18),
-                onPressed: widget.controller.isSending
-                    ? null
-                    : _attachFromClipboard,
-              ),
-              Expanded(
-                child: Focus(
-                  onKeyEvent: _handleKeyEvent,
-                  child: TextField(
-                    key: const ValueKey('company-glossary-chat-input'),
-                    controller: _inputCtrl,
-                    minLines: 1,
-                    maxLines: 4,
-                    enabled: !widget.controller.isSending,
-                    decoration: const InputDecoration(
-                      hintText: 'Demander à extraire ou vérifier des termes…',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              if (widget.controller.isSending)
-                SpecStopAiButton(
-                  buttonKey: const ValueKey('company-glossary-chat-stop'),
-                  indicatorKey: const ValueKey(
-                    'company-glossary-chat-stop-indicator',
-                  ),
-                  onStop: widget.controller.stopAiGeneration,
-                )
-              else
-                IconButton.filled(
-                  key: const ValueKey('company-glossary-chat-send'),
-                  onPressed: () => _send(),
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                ),
-            ],
+        SpecChatInputBar(
+          controller: _inputCtrl,
+          sending: widget.controller.isSending,
+          hintText: 'Demander à extraire ou vérifier des termes…',
+          onSend: () => _send(),
+          onStop: widget.controller.stopAiGeneration,
+          onAttachFromPicker: _attachFromPicker,
+          onAttachFromClipboard: _attachFromClipboard,
+          onInputKeyEvent: _handleKeyEvent,
+          attachTooltip: 'Joindre un fichier',
+          pasteTooltip: 'Coller depuis le presse-papiers',
+          attachButtonKey: const ValueKey('company-glossary-chat-attach'),
+          pasteButtonKey: const ValueKey('company-glossary-chat-paste'),
+          inputKey: const ValueKey('company-glossary-chat-input'),
+          sendButtonKey: const ValueKey('company-glossary-chat-send'),
+          stopButtonKey: const ValueKey('company-glossary-chat-stop'),
+          stopIndicatorKey: const ValueKey(
+            'company-glossary-chat-stop-indicator',
           ),
         ),
       ],

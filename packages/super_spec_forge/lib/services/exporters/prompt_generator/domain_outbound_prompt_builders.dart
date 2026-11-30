@@ -7,6 +7,8 @@ import '../../../models/build_tech_stack_profile.dart';
 import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/domain_contracts.dart';
+import '../../../models/domain_outbound_mappings.dart';
 import '../../spec_storage_slug.dart';
 import 'prompt_evolution_sections.dart';
 import 'prompt_generator_models.dart';
@@ -17,6 +19,7 @@ import 'prompt_yaml_header_builder.dart';
 BuildHexaPromptSpec buildDomainOutboundImplementationPrompt({
   required FunctionalDomain domain,
   required PromptMetadataDates dates,
+  DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
@@ -67,6 +70,7 @@ BuildHexaPromptSpec buildDomainOutboundImplementationPrompt({
 
   final body = _formatImplementationBody(
     domain: domain,
+    catalog: catalog,
     techStack: techStack,
     glossary: glossary,
     modelPreferences: modelPreferences,
@@ -91,6 +95,7 @@ BuildHexaPromptSpec buildDomainOutboundImplementationPrompt({
 BuildHexaPromptSpec buildDomainOutboundUnitTestPrompt({
   required FunctionalDomain domain,
   required PromptMetadataDates dates,
+  DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
@@ -140,6 +145,7 @@ BuildHexaPromptSpec buildDomainOutboundUnitTestPrompt({
 
   final body = _formatUnitTestBody(
     domain: domain,
+    catalog: catalog,
     techStack: techStack,
     evolutionDecision: evolutionDecision,
   );
@@ -209,12 +215,15 @@ _collectOutboundContext(FunctionalDomain domain) {
 
 String _formatImplementationBody({
   required FunctionalDomain domain,
+  DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   required PromptEvolutionDecision evolutionDecision,
 }) {
   final ctx = _collectOutboundContext(domain);
+  final outboundDoc = domain.outboundMappings;
+  final outboundCalls = outboundDoc?.calls ?? const [];
   final buf = StringBuffer()
     ..writeln(
       '# Adaptateurs Outbound — Domaine `${domain.domainCode}`',
@@ -246,7 +255,8 @@ String _formatImplementationBody({
   buf.writeln('## 3. Ports Sortants, Événements & Messages Inventoriés');
   if (ctx.nonRepositoryPorts.isEmpty &&
       ctx.emittedEvents.isEmpty &&
-      ctx.messageContracts.isEmpty) {
+      ctx.messageContracts.isEmpty &&
+      outboundCalls.isEmpty) {
     buf.writeln(
       '- Aucun port sortant externe ou événement explicite déclaré : implémente le port Logger et l’adaptateur de bus d’événements standard du domaine.',
     );
@@ -261,11 +271,94 @@ String _formatImplementationBody({
       buf.writeln('- Contrat message : $msg');
     }
   }
+
+  if (outboundDoc != null && outboundCalls.isNotEmpty) {
+    buf
+      ..writeln()
+      ..writeln('## 4. Spécifications de Mapping Sortant & Anti-Corruption Layer (ACL)');
+    for (final call in outboundCalls) {
+      final d = outboundDoc.detailsFor(call.id);
+      final method = DomainOutboundMappings.methodOf(call);
+      final path = DomainOutboundMappings.openApiPathOf(call);
+      final isAsync = DomainOutboundMappings.isAsyncCall(call);
+      final svc = catalog?.microservices
+          .where((s) => s.id == d.targetServiceId)
+          .firstOrNull;
+      final reqEntry = d.requestDomainEntryId == null
+          ? null
+          : domain.contracts?.entryById(d.requestDomainEntryId);
+      final resEntry = d.responseDomainEntryId == null
+          ? null
+          : domain.contracts?.entryById(d.responseDomainEntryId);
+
+      buf.writeln(
+        '### `$method $path`${d.title.isNotEmpty ? ' — ${d.title}' : ''}',
+      );
+      buf.writeln(
+        '- **Système cible** : `${svc?.name ?? call.parent?.name ?? 'externe'}`'
+        '${isAsync ? ' · AsyncAPI (`${d.asyncProtocol.isEmpty ? 'kafka' : d.asyncProtocol}`)' : ' · HTTP/REST'}',
+      );
+      if (d.portSignature.isNotEmpty) {
+        buf.writeln('- **Port sortant implémenté** : `${d.portSignature}`');
+      }
+      if (reqEntry != null) {
+        buf.writeln(
+          '- **Modèle Domaine source (Aller)** : `${DomainContracts.technicalNameOf(reqEntry)}`',
+        );
+      }
+      if (resEntry != null) {
+        buf.writeln(
+          '- **Modèle Domaine produit (Retour)** : `${DomainContracts.technicalNameOf(resEntry)}`',
+        );
+      }
+      buf.writeln(
+        '- **Résilience & Auth** : auth=`${d.resilience.authScheme}`'
+        '${d.resilience.secretConfigKey.isNotEmpty ? ' (config `${d.resilience.secretConfigKey}`)' : ''}, '
+        'timeout=`${d.resilience.timeoutMs}ms`, retries=`${d.resilience.maxRetries}` (`${d.resilience.backoffStrategy}`)'
+        '${d.resilience.circuitBreakerEnabled ? ', circuit-breaker=${d.resilience.failureThreshold}' : ''}'
+        '${d.resilience.idempotencyKeySource.isNotEmpty ? ', idempotence=`${d.resilience.idempotencyKeySource}`' : ''}',
+      );
+      if (d.requestMappings.isNotEmpty) {
+        buf.writeln('- **Mapping Aller (`Domaine → Externe`)** :');
+        for (final m in d.requestMappings) {
+          buf.writeln(
+            '  - `${m.sourcePath}` (${m.sourceKind.shortLabel}) → `${m.targetPath}` [${m.transformationSummary}]'
+            '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
+          );
+        }
+      }
+      if (d.responseMappings.isNotEmpty) {
+        buf.writeln('- **Mapping Retour (`Externe → Domaine`)** :');
+        for (final m in d.responseMappings) {
+          buf.writeln(
+            '  - `${m.sourcePath}` → `${m.targetPath}` [${m.transformationSummary}]'
+            '${m.notes.isNotEmpty ? ' — ${m.notes}' : ''}',
+          );
+        }
+      }
+      if (d.errorMappings.isNotEmpty) {
+        buf.writeln('- **Traduction d’erreurs (`ACL Error Mapping`)** :');
+        for (final e in d.errorMappings) {
+          buf.writeln(
+            '  - `${e.externalStatusOrCode}` → `${e.domainErrorName}`'
+            '${e.retryable ? ' (retryable)' : ' (non-retryable)'}'
+            '${e.fallbackStrategy.isNotEmpty ? ' · fallback: ${e.fallbackStrategy}' : ''}',
+          );
+        }
+      }
+      buf.writeln();
+    }
+  }
+
   buf
     ..writeln()
-    ..writeln('## 4. Livrables Attendus')
     ..writeln(
-      '1. Implémente chaque adaptateur sortant (messaging, logger, clients externes) en respectant strictement les interfaces des ports définies dans le domaine.',
+      outboundCalls.isNotEmpty
+          ? '## 5. Livrables Attendus'
+          : '## 4. Livrables Attendus',
+    )
+    ..writeln(
+      '1. Implémente chaque adaptateur sortant et son mapper ACL (messaging, logger, clients externes) en respectant strictement les interfaces des ports, les règles de mapping champ-à-champ et les traductions d’erreurs définies dans le domaine.',
     )
     ..writeln(
       '2. Déclare et exporte les bindings d’injection de dépendances correspondants dans le module du domaine.',
@@ -284,10 +377,13 @@ String _formatImplementationBody({
 
 String _formatUnitTestBody({
   required FunctionalDomain domain,
+  DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
   required PromptEvolutionDecision evolutionDecision,
 }) {
   final ctx = _collectOutboundContext(domain);
+  final outboundDoc = domain.outboundMappings;
+  final outboundCalls = outboundDoc?.calls ?? const [];
   final buf = StringBuffer()
     ..writeln(
       '# Tests Unitaires Outbound — Domaine `${domain.domainCode}`',
@@ -325,6 +421,24 @@ String _formatUnitTestBody({
     buf.writeln(
       '- Événements couverts : ${ctx.emittedEvents.map((e) => '`$e`').join(', ')}',
     );
+  }
+  if (outboundDoc != null && outboundCalls.isNotEmpty) {
+    buf.writeln('- Mappings ACL & Erreurs par appel externe à vérifier unitairement :');
+    for (final call in outboundCalls) {
+      final d = outboundDoc.detailsFor(call.id);
+      final method = DomainOutboundMappings.methodOf(call);
+      final path = DomainOutboundMappings.openApiPathOf(call);
+      final svc = catalog?.microservices
+          .where((s) => s.id == d.targetServiceId)
+          .firstOrNull;
+      buf.writeln(
+        '  - `$method $path` (${svc?.name ?? call.parent?.name ?? 'externe'}) : '
+        '${d.requestMappings.length} mapping(s) aller, '
+        '${d.responseMappings.length} mapping(s) retour, '
+        '${d.errorMappings.length} erreur(s) traduite(s) '
+        '(${d.errorMappings.map((e) => '${e.externalStatusOrCode}→${e.domainErrorName}').join(', ')}).',
+      );
+    }
   }
   buf
     ..writeln()

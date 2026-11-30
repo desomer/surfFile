@@ -23,6 +23,7 @@ import '../design/contract_entry_view.dart'
     show ContractPhaseStatusStrip, contractTypeColor;
 import '../design/iteration_snapshot_dialogs.dart' show EvolutionDriftBadge;
 import '../workspace/markdown_viewer_dialog.dart';
+import 'build_application_selector.dart';
 import 'build_tech_stacks_dialog.dart';
 
 /// Vue « Sélection des Prompts IA » regroupant :
@@ -35,6 +36,7 @@ class BuildPromptsSelectionView extends StatefulWidget {
   const BuildPromptsSelectionView({
     required this.domain,
     required this.groups,
+    this.selectedApplication,
     this.techStacks = const <BuildTechStackProfile>[],
     this.selectedTechStackId,
     this.onTechStackChanged,
@@ -61,6 +63,9 @@ class BuildPromptsSelectionView extends StatefulWidget {
 
   /// Groupes de prompts par élément de design sélectionné.
   final List<BuildItemPromptGroup> groups;
+
+  /// Applicatif interne cible sélectionné dans le fil d'Ariane, ou `null` pour « Domaine global ».
+  final Microservice? selectedApplication;
 
   /// Profils de stacks techniques disponibles dans le catalogue.
   final List<BuildTechStackProfile> techStacks;
@@ -126,6 +131,10 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
       <BuildTechStackSection>{
         BuildTechStackSection.outbound,
         BuildTechStackSection.inbound,
+        BuildTechStackSection.bffDownstream,
+        BuildTechStackSection.bffAuthSession,
+        BuildTechStackSection.frontNavigation,
+        BuildTechStackSection.frontPlatform,
         BuildTechStackSection.boilerplate,
         BuildTechStackSection.devTools,
         BuildTechStackSection.checkIntegration,
@@ -149,11 +158,16 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
   @override
   void didUpdateWidget(BuildPromptsSelectionView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.domain.id != widget.domain.id) {
+    if (oldWidget.domain.id != widget.domain.id ||
+        oldWidget.selectedApplication?.id != widget.selectedApplication?.id) {
       _deselectedPromptIds.clear();
       _initializedPromptIds.clear();
     }
     _initializeDefaultSelections(widget.groups);
+    if (_sectionFilter != null &&
+        !_availableSections.contains(_sectionFilter)) {
+      _sectionFilter = null;
+    }
   }
 
   void _initializeDefaultSelections(List<BuildItemPromptGroup> groups) {
@@ -271,7 +285,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
   ) async {
     if (selectedPrompts.isEmpty || _exporting) return;
     final previewTimestamp = (widget.nowProvider ?? DateTime.now)();
-    final chosenPath = await showDialog<String>(
+    final selection = await showDialog<_ExportPromptsDialogResult>(
       context: context,
       builder: (_) => _ExportPromptsFolderDialog(
         domain: widget.domain,
@@ -281,8 +295,14 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
         pickDirectory: widget.pickDirectory,
       ),
     );
-    final normalizedPath = chosenPath?.trim();
-    if (normalizedPath == null || normalizedPath.isEmpty || !mounted) return;
+    final normalizedPath = selection?.directoryPath.trim();
+    if (selection == null ||
+        normalizedPath == null ||
+        normalizedPath.isEmpty ||
+        selection.orderedPrompts.isEmpty ||
+        !mounted) {
+      return;
+    }
 
     setState(() => _exporting = true);
     try {
@@ -290,7 +310,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
       final exportTimestamp = (widget.nowProvider ?? DateTime.now)();
       final result = await BuildPromptsFolderExporter.exportToDirectory(
         domain: widget.domain,
-        prompts: selectedPrompts,
+        prompts: selection.orderedPrompts,
         outputDirectory: Directory(normalizedPath),
         timestamp: exportTimestamp,
       );
@@ -403,45 +423,67 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
         if (widget.selectedTechStackId == null &&
             widget.techStacks.isNotEmpty &&
             widget.onTechStackChanged != null)
-          Container(
-            key: const ValueKey('build-prompts-no-stack-banner'),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.tertiaryContainer.withValues(alpha: 0.45),
-              border: Border(
-                bottom: BorderSide(
-                  color: colors.outlineVariant.withValues(alpha: 0.65),
+          Builder(
+            builder: (context) {
+              final selectedApp = widget.selectedApplication;
+              final recommended =
+                  recommendedTechStackForApplication(
+                    selectedApp,
+                    widget.techStacks,
+                  ) ??
+                  widget.techStacks.first;
+              final targetText = selectedApp != null
+                  ? 'à l’applicatif « ${selectedApp.name} » (${selectedApp.kind.shortLabel})'
+                  : 'au domaine « ${widget.domain.name} »';
+              return Container(
+                key: const ValueKey('build-prompts-no-stack-banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
                 ),
-              ),
-            ),
-            child: Row(
-              spacing: 12,
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 18,
-                  color: colors.onTertiaryContainer,
-                ),
-                Expanded(
-                  child: Text(
-                    'Aucune stack technique affectée au domaine « ${widget.domain.name} » : les contraintes et dossiers de stack ne sont pas ajoutés en fin de prompt.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onTertiaryContainer,
+                decoration: BoxDecoration(
+                  color: colors.tertiaryContainer.withValues(alpha: 0.45),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: 0.65),
                     ),
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('build-prompts-apply-default-stack-btn'),
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () =>
-                      widget.onTechStackChanged!(widget.techStacks.first.id),
-                  icon: const Icon(Icons.layers_rounded, size: 15),
-                  label: Text('Appliquer ${widget.techStacks.first.name}'),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: colors.onTertiaryContainer,
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Aucune stack technique affectée $targetText : les contraintes et dossiers de stack ne sont pas ajoutés en fin de prompt.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onTertiaryContainer,
+                        ),
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey(
+                        'build-prompts-apply-default-stack-btn',
+                      ),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () =>
+                          widget.onTechStackChanged!(recommended.id),
+                      icon: Icon(
+                        iconForTechStackType(recommended.stackType),
+                        size: 15,
+                      ),
+                      label: Text('Appliquer ${recommended.name}'),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         Expanded(
           child: ListView.separated(
@@ -572,7 +614,15 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
               ChoiceChip(
                 key: ValueKey('build-prompts-section-filter-${section.name}'),
                 avatar: Icon(_iconForSection(section), size: 14),
-                label: Text(section.label),
+                label: Text(
+                  section.labelFor(
+                    widget.techStacks
+                            .where((s) => s.id == widget.selectedTechStackId)
+                            .firstOrNull
+                            ?.stackType ??
+                        BuildTechStackType.backendService,
+                  ),
+                ),
                 selected: _sectionFilter == section,
                 visualDensity: VisualDensity.compact,
                 onSelected: (selected) =>
@@ -657,6 +707,23 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
   }
 }
 
+class _ExportPromptsDialogResult {
+  const _ExportPromptsDialogResult({
+    required this.directoryPath,
+    required this.orderedPrompts,
+  });
+
+  final String directoryPath;
+  final List<BuildHexaPromptSpec> orderedPrompts;
+}
+
+class _OrderableExportPrompt {
+  const _OrderableExportPrompt({required this.stableKey, required this.prompt});
+
+  final String stableKey;
+  final BuildHexaPromptSpec prompt;
+}
+
 class _ExportPromptsFolderDialog extends StatefulWidget {
   const _ExportPromptsFolderDialog({
     required this.domain,
@@ -680,6 +747,7 @@ class _ExportPromptsFolderDialog extends StatefulWidget {
 class _ExportPromptsFolderDialogState
     extends State<_ExportPromptsFolderDialog> {
   late final TextEditingController _pathController;
+  late List<_OrderableExportPrompt> _orderedEntries;
   String? _error;
 
   @override
@@ -688,6 +756,48 @@ class _ExportPromptsFolderDialogState
     _pathController = TextEditingController(
       text: widget.initialDirectory ?? '',
     );
+    _orderedEntries = _buildInitialEntries();
+  }
+
+  List<_OrderableExportPrompt> _buildInitialEntries() =>
+      <_OrderableExportPrompt>[
+        for (var i = 0; i < widget.prompts.length; i++)
+          _OrderableExportPrompt(
+            stableKey: '${widget.prompts[i].id}#$i',
+            prompt: widget.prompts[i],
+          ),
+      ];
+
+  bool get _isOrderModified {
+    if (_orderedEntries.length != widget.prompts.length) return true;
+    for (var i = 0; i < _orderedEntries.length; i++) {
+      if (!identical(_orderedEntries[i].prompt, widget.prompts[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _reorderItem(int oldIndex, int newIndex) {
+    setState(() {
+      final moved = _orderedEntries.removeAt(oldIndex);
+      _orderedEntries.insert(newIndex, moved);
+    });
+  }
+
+  void _moveBy(int index, int delta) {
+    final next = index + delta;
+    if (next < 0 || next >= _orderedEntries.length) return;
+    setState(() {
+      final moved = _orderedEntries.removeAt(index);
+      _orderedEntries.insert(next, moved);
+    });
+  }
+
+  void _resetOrder() {
+    setState(() {
+      _orderedEntries = _buildInitialEntries();
+    });
   }
 
   @override
@@ -714,21 +824,32 @@ class _ExportPromptsFolderDialogState
       setState(() => _error = 'Veuillez choisir ou saisir un dossier cible.');
       return;
     }
-    Navigator.of(context).pop(value);
+    Navigator.of(context).pop(
+      _ExportPromptsDialogResult(
+        directoryPath: value,
+        orderedPrompts: List<BuildHexaPromptSpec>.unmodifiable(
+          _orderedEntries.map((e) => e.prompt),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final orderedPrompts = <BuildHexaPromptSpec>[
+      for (final entry in _orderedEntries) entry.prompt,
+    ];
     final planned = BuildPromptsFolderExporter.planFileNames(
       domain: widget.domain,
-      prompts: widget.prompts,
+      prompts: orderedPrompts,
       timestamp: widget.previewTimestamp,
     );
-    const maxPreviewItems = 6;
-    final visiblePlanned = planned.take(maxPreviewItems).toList(growable: false);
-    final remainingCount = planned.length - visiblePlanned.length;
+    final orderWidth = planned.length >= 100
+        ? planned.length.toString().length
+        : 2;
+    final listHeight = (planned.length * 64.0).clamp(72.0, 340.0);
 
     return AlertDialog(
       key: const ValueKey('build-export-prompts-dialog'),
@@ -740,7 +861,7 @@ class _ExportPromptsFolderDialogState
         ],
       ),
       content: SizedBox(
-        width: 580,
+        width: 660,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -784,42 +905,194 @@ class _ExportPromptsFolderDialogState
               ],
             ),
             const SizedBox(height: 14),
-            Text(
-              '${planned.length} fichier(s) horodaté(s) à générer (<date>-<heure>-<type>-<nom>.md) :',
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Ordre d’export — ${planned.length} fichier(s) (<date>-<heure>-<num>-<type>-<nom>.md) :',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (planned.length > 1)
+                  TextButton.icon(
+                    key: const ValueKey('build-export-prompts-reset-order-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _isOrderModified ? _resetOrder : null,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                    label: const Text('Réinitialiser l’ordre'),
+                  ),
+              ],
             ),
-            const SizedBox(height: 6),
+            if (planned.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Glissez-déposez les prompts ou utilisez les flèches pour ajuster leur numéro d’ordre.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              const SizedBox(height: 6),
             Container(
-              padding: const EdgeInsets.all(10),
+              height: listHeight,
               decoration: BoxDecoration(
                 color: colors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: colors.outlineVariant),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  for (final entry in visiblePlanned)
-                    Text(
-                      entry.fileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontFamily: 'monospace',
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: ReorderableListView.builder(
+                  key: const ValueKey('build-export-prompts-order-list'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  buildDefaultDragHandles: false,
+                  itemCount: _orderedEntries.length,
+                  onReorderItem: _reorderItem,
+                  itemBuilder: (context, index) {
+                    final orderable = _orderedEntries[index];
+                    final prompt = orderable.prompt;
+                    final plannedEntry = planned[index];
+                    final orderLabel =
+                        BuildPromptsFolderExporter.formatOrderSegment(
+                          index + 1,
+                          width: orderWidth,
+                        );
+                    return Container(
+                      key: ValueKey(
+                        'build-export-prompt-item-${orderable.stableKey}',
                       ),
-                    ),
-                  if (remainingCount > 0)
-                    Text(
-                      '… et $remainingCount autre(s) fichier(s)',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontStyle: FontStyle.italic,
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
                       ),
-                    ),
-                ],
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: colors.outlineVariant.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          if (planned.length > 1)
+                            ReorderableDragStartListener(
+                              index: index,
+                              child: Tooltip(
+                                message: 'Glisser pour réordonner',
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Icon(
+                                    Icons.drag_indicator_rounded,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              orderLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontFamily: 'monospace',
+                                fontWeight: FontWeight.w700,
+                                color: colors.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              key: ValueKey(
+                                'build-export-prompt-row-${prompt.id}',
+                              ),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  prompt.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  plannedEntry.fileName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (planned.length > 1) ...[
+                            IconButton(
+                              key: ValueKey(
+                                'build-export-prompt-up-${prompt.id}',
+                              ),
+                              tooltip: 'Monter',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 30,
+                                height: 30,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: index > 0
+                                  ? () => _moveBy(index, -1)
+                                  : null,
+                              icon: const Icon(
+                                Icons.arrow_upward_rounded,
+                                size: 16,
+                              ),
+                            ),
+                            IconButton(
+                              key: ValueKey(
+                                'build-export-prompt-down-${prompt.id}',
+                              ),
+                              tooltip: 'Descendre',
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 30,
+                                height: 30,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed: index < _orderedEntries.length - 1
+                                  ? () => _moveBy(index, 1)
+                                  : null,
+                              icon: const Icon(
+                                Icons.arrow_downward_rounded,
+                                size: 16,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -835,7 +1108,7 @@ class _ExportPromptsFolderDialogState
           key: const ValueKey('build-export-prompts-confirm-btn'),
           onPressed: _submit,
           icon: const Icon(Icons.drive_file_move_outlined, size: 17),
-          label: Text('Exporter (${widget.prompts.length})'),
+          label: Text('Exporter (${_orderedEntries.length})'),
         ),
       ],
     );
@@ -936,9 +1209,7 @@ class _PromptGenerationModeSelector extends StatelessWidget {
     required ThemeData theme,
   }) {
     final bg = selected
-        ? (enabled
-              ? colors.primaryContainer
-              : colors.surfaceContainerHighest)
+        ? (enabled ? colors.primaryContainer : colors.surfaceContainerHighest)
         : Colors.transparent;
     final fg = selected
         ? (enabled ? colors.onPrimaryContainer : colors.onSurface)
@@ -1204,6 +1475,42 @@ class _BuildPromptGroupCard extends StatelessWidget {
           colors.secondaryContainer,
           colors.onSecondaryContainer,
         ),
+        BuildTechStackSection.bffContracts => (
+          Colors.purple.withValues(alpha: 0.14),
+          Colors.purple.shade800,
+        ),
+        BuildTechStackSection.bffOrchestration => (
+          Colors.indigo.withValues(alpha: 0.14),
+          Colors.indigo.shade800,
+        ),
+        BuildTechStackSection.bffDownstream => (
+          Colors.amber.withValues(alpha: 0.18),
+          Colors.amber.shade900,
+        ),
+        BuildTechStackSection.bffAuthSession => (
+          Colors.deepOrange.withValues(alpha: 0.14),
+          Colors.deepOrange.shade800,
+        ),
+        BuildTechStackSection.frontData => (
+          Colors.amber.withValues(alpha: 0.18),
+          Colors.amber.shade900,
+        ),
+        BuildTechStackSection.frontState => (
+          Colors.indigo.withValues(alpha: 0.14),
+          Colors.indigo.shade800,
+        ),
+        BuildTechStackSection.frontPresentation => (
+          Colors.purple.withValues(alpha: 0.14),
+          Colors.purple.shade800,
+        ),
+        BuildTechStackSection.frontNavigation => (
+          Colors.teal.withValues(alpha: 0.15),
+          Colors.teal.shade800,
+        ),
+        BuildTechStackSection.frontPlatform => (
+          Colors.deepOrange.withValues(alpha: 0.14),
+          Colors.deepOrange.shade800,
+        ),
         BuildTechStackSection.boilerplate => (
           Colors.blueGrey.withValues(alpha: 0.16),
           Colors.blueGrey.shade800,
@@ -1234,6 +1541,18 @@ class _BuildPromptGroupCard extends StatelessWidget {
         return (colors.secondaryContainer, colors.onSecondaryContainer);
       case BuildDesignItemKind.saga:
         return (colors.tertiaryContainer, colors.onTertiaryContainer);
+      case BuildDesignItemKind.uiComponent:
+        final base = Colors.purple.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontScreen:
+        final base = Colors.teal.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontRoute:
+        final base = Colors.indigo.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontGuard:
+        final base = Colors.deepOrange.shade700;
+        return (base.withValues(alpha: 0.15), base);
     }
   }
 }
@@ -1467,6 +1786,42 @@ class _BuildPromptTile extends StatelessWidget {
       Colors.deepOrange.withValues(alpha: 0.14),
       Colors.deepOrange.shade800,
     ),
+    BuildTechStackSection.bffContracts => (
+      Colors.purple.withValues(alpha: 0.14),
+      Colors.purple.shade800,
+    ),
+    BuildTechStackSection.bffOrchestration => (
+      Colors.indigo.withValues(alpha: 0.14),
+      Colors.indigo.shade800,
+    ),
+    BuildTechStackSection.bffDownstream => (
+      Colors.amber.withValues(alpha: 0.18),
+      Colors.amber.shade900,
+    ),
+    BuildTechStackSection.bffAuthSession => (
+      Colors.deepOrange.withValues(alpha: 0.14),
+      Colors.deepOrange.shade800,
+    ),
+    BuildTechStackSection.frontData => (
+      Colors.amber.withValues(alpha: 0.18),
+      Colors.amber.shade900,
+    ),
+    BuildTechStackSection.frontState => (
+      Colors.indigo.withValues(alpha: 0.14),
+      Colors.indigo.shade800,
+    ),
+    BuildTechStackSection.frontPresentation => (
+      Colors.purple.withValues(alpha: 0.14),
+      Colors.purple.shade800,
+    ),
+    BuildTechStackSection.frontNavigation => (
+      Colors.teal.withValues(alpha: 0.15),
+      Colors.teal.shade800,
+    ),
+    BuildTechStackSection.frontPlatform => (
+      Colors.deepOrange.withValues(alpha: 0.14),
+      Colors.deepOrange.shade800,
+    ),
     BuildTechStackSection.boilerplate => (
       Colors.blueGrey.withValues(alpha: 0.16),
       Colors.blueGrey.shade800,
@@ -1536,6 +1891,10 @@ IconData _iconForItemKind(BuildDesignItemKind kind) => switch (kind) {
   BuildDesignItemKind.model => Icons.data_object_rounded,
   BuildDesignItemKind.useCase => Icons.check_circle_outline_rounded,
   BuildDesignItemKind.saga => Icons.account_tree_outlined,
+  BuildDesignItemKind.uiComponent => Icons.widgets_outlined,
+  BuildDesignItemKind.frontScreen => Icons.web_outlined,
+  BuildDesignItemKind.frontRoute => Icons.alt_route_rounded,
+  BuildDesignItemKind.frontGuard => Icons.shield_outlined,
 };
 
 IconData _iconForSection(BuildTechStackSection section) => switch (section) {
@@ -1544,6 +1903,15 @@ IconData _iconForSection(BuildTechStackSection section) => switch (section) {
   BuildTechStackSection.outbound => Icons.call_made_rounded,
   BuildTechStackSection.inbound => Icons.call_received_rounded,
   BuildTechStackSection.persistence => Icons.storage_rounded,
+  BuildTechStackSection.bffContracts => Icons.api_rounded,
+  BuildTechStackSection.bffOrchestration => Icons.hub_outlined,
+  BuildTechStackSection.bffDownstream => Icons.cloud_sync_outlined,
+  BuildTechStackSection.bffAuthSession => Icons.shield_outlined,
+  BuildTechStackSection.frontData => Icons.sync_alt_rounded,
+  BuildTechStackSection.frontState => Icons.memory_rounded,
+  BuildTechStackSection.frontPresentation => Icons.widgets_outlined,
+  BuildTechStackSection.frontNavigation => Icons.alt_route_rounded,
+  BuildTechStackSection.frontPlatform => Icons.phonelink_setup_rounded,
   BuildTechStackSection.boilerplate => Icons.foundation_rounded,
   BuildTechStackSection.devTools => Icons.build_circle_outlined,
   BuildTechStackSection.checkIntegration => Icons.fact_check_outlined,

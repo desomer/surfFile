@@ -1,7 +1,6 @@
  import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -114,6 +113,69 @@ class _NoopSpecAiService implements SpecAiService {
     String? staticGuideOverride,
   }) => const Stream<GeminiStreamEvent>.empty();
 }
+
+Future<void> _waitForPromptsExportIdle(WidgetTester tester) async {
+  await tester.pump();
+  for (var i = 0; i < 200; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+    final stillExporting = find
+        .descendant(
+          of: find.byKey(const ValueKey('build-export-selected-prompts-btn')),
+          matching: find.byType(CircularProgressIndicator),
+        )
+        .evaluate()
+        .isNotEmpty;
+    if (!stillExporting) break;
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<List<File>> _exportPromptsInDialog(
+  WidgetTester tester, {
+  required Directory targetDir,
+  bool enterPath = true,
+  bool useBrowseButton = false,
+}) async {
+  await tester.tap(
+    find.byKey(const ValueKey('build-export-selected-prompts-btn')),
+  );
+  await tester.pumpAndSettle();
+  expect(
+    find.byKey(const ValueKey('build-export-prompts-dialog')),
+    findsOneWidget,
+  );
+  if (useBrowseButton) {
+    await tester.tap(
+      find.byKey(const ValueKey('build-export-prompts-browse-btn')),
+    );
+    await tester.pumpAndSettle();
+  } else if (enterPath) {
+    await tester.enterText(
+      find.byKey(const ValueKey('build-export-prompts-dir-field')),
+      targetDir.path,
+    );
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(
+    find.byKey(const ValueKey('build-export-prompts-confirm-btn')),
+  );
+  await _waitForPromptsExportIdle(tester);
+  if (!targetDir.existsSync()) return const <File>[];
+  final files =
+      targetDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.md'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+  return files;
+}
+
+String _combineExportedContents(List<File> files) =>
+    files.map((f) => f.readAsStringSync()).join('\n');
 
 FunctionalDomain _buildBillingDomain() {
   var contracts = DomainContracts.parse(
@@ -870,12 +932,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Invoice'), findsOneWidget);
 
-      // Le bouton « Sélection des Prompts IA » est désactivé tant qu'aucun item n'est coché.
+      // Le bouton « Sélection des Prompts IA » reste actif même sans item coché
+      // (pour accéder aux prompts autonomes Boilerplate, Dev Tools, etc.).
       final nextPromptsBtn = find.byKey(
         const ValueKey('build-next-prompts-btn'),
       );
       expect(nextPromptsBtn, findsOneWidget);
-      expect(tester.widget<FilledButton>(nextPromptsBtn).onPressed, isNull);
+      expect(tester.widget<FilledButton>(nextPromptsBtn).onPressed, isNotNull);
+      expect(find.text('Sélection des Prompts IA'), findsOneWidget);
 
       // Cycle direct d'un indicateur sur un Modèle (Code : pending -> inProgress -> done)
       // sans basculer la sélection multiple de la carte parente.
@@ -885,7 +949,11 @@ void main() {
       );
       await tester.tap(invoiceCodePhase);
       await tester.pumpAndSettle();
-      expect(tester.widget<FilledButton>(nextPromptsBtn).onPressed, isNull);
+      expect(find.text('Sélection des Prompts IA'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('build-clear-selection-btn')),
+        findsNothing,
+      );
 
       var savedBilling = controller.domainCatalog.domains.firstWhere(
         (d) => d.id == 'dom_billing',
@@ -954,24 +1022,6 @@ void main() {
       expect(find.text('Invoice'), findsOneWidget);
 
       // Sélection multiple : 1 Modèle + 1 Use Case + 1 Saga -> active « Sélection des Prompts IA (3) ».
-      String? lastClipboardText;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall call) async {
-          if (call.method == 'Clipboard.setData') {
-            final args = call.arguments as Map<dynamic, dynamic>;
-            lastClipboardText = args['text'] as String?;
-          }
-          return null;
-        },
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        );
-      });
-
       final invoiceCard = find.byKey(
         ValueKey('build-item-model-$invoiceNodeId'),
       );
@@ -1066,7 +1116,7 @@ void main() {
         findsNothing,
       );
 
-      // Décoche 1 prompt puis copie les 7 prompts sélectionnés.
+      // Décoche 1 prompt puis exporte les 7 prompts sélectionnés dans un dossier.
       await tester.tap(
         find.byKey(
           ValueKey('build-prompt-check-model:$invoiceNodeId:domain:unitTest'),
@@ -1074,15 +1124,43 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('7 / 20 prompt(s) · 9 groupe(s)'), findsOneWidget);
-
-      await tester.tap(
+      expect(
         find.byKey(const ValueKey('build-copy-selected-prompts-btn')),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
-      expect(find.text('7 prompt(s) copié(s)'), findsOneWidget);
-      expect(lastClipboardText, isNotNull);
-      expect(lastClipboardText, contains('7 prompts'));
-      expect(lastClipboardText, contains('InvoiceRepository'));
+      expect(find.text('Exporter vers dossier (7)'), findsOneWidget);
+
+      final exportDir = Directory.systemTemp.createTempSync(
+        'ssf_build_export_7_',
+      );
+      addTearDown(() {
+        if (exportDir.existsSync()) exportDir.deleteSync(recursive: true);
+      });
+      final exportedFiles = await _exportPromptsInDialog(
+        tester,
+        targetDir: exportDir,
+      );
+      expect(
+        find.text('7 prompt(s) exporté(s) dans ${exportDir.path}'),
+        findsOneWidget,
+      );
+      expect(exportedFiles, hasLength(7));
+      expect(
+        controller.domainCatalog.domains
+            .firstWhere((d) => d.id == billing.id)
+            .promptsExportDirectory,
+        exportDir.path,
+      );
+      final combinedExported = _combineExportedContents(exportedFiles);
+      expect(combinedExported, contains('InvoiceRepository'));
+      for (var i = 0; i < exportedFiles.length; i++) {
+        final name = SpecStorageIo.fileNameOf(exportedFiles[i].path);
+        final expectedNum = (i + 1).toString().padLeft(2, '0');
+        expect(
+          name,
+          matches(RegExp('^\\d{8}-\\d{6}-$expectedNum-[a-z0-9-]+-[a-z0-9-]+\\.md\$')),
+        );
+      }
 
       // Vérifie que les groupes autonomes Outbound, Inbound, Boilerplate, Dev Tools,
       // Check Integration et Playground sont présents en bas de la liste et désactivés par défaut.
@@ -1433,6 +1511,8 @@ void main() {
           );
         case (BuildTechStackSection.playground, BuildHexaPromptRole.unitTest):
           expect(prompt.promptMarkdown, contains('test/billing/playground/'));
+        default:
+          fail('Section inattendue pour la stack Backend : ${prompt.section}');
       }
     }
 
@@ -1494,24 +1574,6 @@ void main() {
       );
       addTearDown(controller.dispose);
       await controller.initialize(restoreLastProject: false);
-
-      String? lastClipboardText;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall call) async {
-          if (call.method == 'Clipboard.setData') {
-            final args = call.arguments as Map<dynamic, dynamic>;
-            lastClipboardText = args['text'] as String?;
-          }
-          return null;
-        },
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        );
-      });
 
       await tester.pumpWidget(
         SuperSpecForgeApp(controller: controller, restoreLastProject: false),
@@ -1671,38 +1733,44 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('build-next-prompts-btn')));
       await tester.pumpAndSettle();
 
-      await tester.tap(
-        find.byKey(const ValueKey('build-copy-selected-prompts-btn')),
+      final exportDir = Directory.systemTemp.createTempSync(
+        'ssf_build_export_stack_',
       );
-      await tester.pumpAndSettle();
-
-      expect(lastClipboardText, isNotNull);
-      expect(lastClipboardText, contains('stack: java-spring'));
+      addTearDown(() {
+        if (exportDir.existsSync()) exportDir.deleteSync(recursive: true);
+      });
+      final exportedFiles = await _exportPromptsInDialog(
+        tester,
+        targetDir: exportDir,
+      );
+      expect(exportedFiles, hasLength(2));
+      final exportedText = _combineExportedContents(exportedFiles);
+      expect(exportedText, contains('stack: java-spring'));
       expect(
-        lastClipboardText,
+        exportedText,
         contains(
           '## Extension Stack Technique & Structure des Dossiers (Java 21 / Spring Boot)',
         ),
       );
       expect(
-        lastClipboardText,
+        exportedText,
         contains('src/main/java/com/acme/billing/application/'),
       );
       expect(
-        lastClipboardText,
+        exportedText,
         contains('src/test/java/com/acme/billing/application/'),
       );
       expect(
-        lastClipboardText,
+        exportedText,
         contains('Utilise des records Java pour les Commands/Queries.'),
       );
       expect(
-        lastClipboardText,
+        exportedText,
         contains('Utilise JUnit 5 avec fakes en mémoire.'),
       );
-      expect(lastClipboardText, contains('## Documentation IA'));
+      expect(exportedText, contains('## Documentation IA'));
       expect(
-        lastClipboardText,
+        exportedText,
         contains('Mettre à jour `docs/architecture.md` pour `billing`.'),
       );
     },
@@ -1988,7 +2056,8 @@ void main() {
       // Le menu complet permet de sauter directement sur l'onglet Playground.
       await tester.tap(menuBtn);
       await tester.pumpAndSettle();
-      final playgroundIndex = BuildTechStackSection.values.length;
+      final playgroundIndex =
+          BuildTechStackProfile.tsNestJsPreset.sections.length;
       await tester.tap(
         find.byKey(ValueKey('tech-stack-tabs-menu-item-$playgroundIndex')),
       );
@@ -2081,26 +2150,9 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize(restoreLastProject: false);
 
-      String? copiedMarkdown;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall call) async => null,
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        );
-      });
-
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: BuildDesignItemsView(
-              controller: controller,
-              onCopiedPrompt: (md) => copiedMarkdown = md,
-            ),
-          ),
+          home: Scaffold(body: BuildDesignItemsView(controller: controller)),
         ),
       );
       await tester.pumpAndSettle();
@@ -2218,13 +2270,20 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(
-        find.byKey(const ValueKey('build-copy-selected-prompts-btn')),
+      final exportDir = Directory.systemTemp.createTempSync(
+        'ssf_build_export_vo_',
       );
-      await tester.pumpAndSettle();
-      expect(copiedMarkdown, isNotNull);
+      addTearDown(() {
+        if (exportDir.existsSync()) exportDir.deleteSync(recursive: true);
+      });
+      final exportedFiles = await _exportPromptsInDialog(
+        tester,
+        targetDir: exportDir,
+      );
+      expect(exportedFiles, hasLength(4));
+      final exportedText = _combineExportedContents(exportedFiles);
       expect(
-        copiedMarkdown,
+        exportedText,
         allOf(
           contains('kind: value-object-implementation'),
           contains('kind: value-object-unit-test'),
@@ -2379,26 +2438,9 @@ void main() {
       addTearDown(controller.dispose);
       await controller.initialize(restoreLastProject: false);
 
-      String? copiedMarkdown;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall call) async => null,
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        );
-      });
-
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: BuildDesignItemsView(
-              controller: controller,
-              onCopiedPrompt: (md) => copiedMarkdown = md,
-            ),
-          ),
+          home: Scaffold(body: BuildDesignItemsView(controller: controller)),
         ),
       );
       await tester.pumpAndSettle();
@@ -2660,13 +2702,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(ucDeltaBadge, findsOneWidget);
 
-      await tester.tap(
-        find.byKey(const ValueKey('build-copy-selected-prompts-btn')),
+      final exportDirDelta = Directory.systemTemp.createTempSync(
+        'ssf_build_export_delta_',
       );
-      await tester.pumpAndSettle();
-      expect(copiedMarkdown, isNotNull);
+      final exportDirFull = Directory.systemTemp.createTempSync(
+        'ssf_build_export_full_',
+      );
+      addTearDown(() {
+        if (exportDirDelta.existsSync()) {
+          exportDirDelta.deleteSync(recursive: true);
+        }
+        if (exportDirFull.existsSync()) {
+          exportDirFull.deleteSync(recursive: true);
+        }
+      });
+
+      final deltaFiles = await _exportPromptsInDialog(
+        tester,
+        targetDir: exportDirDelta,
+      );
+      expect(deltaFiles, isNotEmpty);
+      final deltaMarkdown = _combineExportedContents(deltaFiles);
       expect(
-        copiedMarkdown,
+        deltaMarkdown,
         allOf(
           contains('## Évolution Inter-Itérations'),
           contains('Itération 1 — MVP'),
@@ -2692,12 +2750,14 @@ void main() {
       );
       expect(find.text('Création complète'), findsWidgets);
 
-      await tester.tap(
-        find.byKey(const ValueKey('build-copy-selected-prompts-btn')),
+      final fullFiles = await _exportPromptsInDialog(
+        tester,
+        targetDir: exportDirFull,
       );
-      await tester.pumpAndSettle();
+      expect(fullFiles, isNotEmpty);
+      final fullMarkdown = _combineExportedContents(fullFiles);
       expect(
-        copiedMarkdown,
+        fullMarkdown,
         allOf(
           isNot(contains('## Évolution Inter-Itérations')),
           contains('Money'),
@@ -2707,4 +2767,1002 @@ void main() {
       );
     },
   );
+
+  group('BuildPromptsFolderExporter & persistance dossier domaine', () {
+    test(
+      'FunctionalDomain sérialise et restaure promptsExportDirectory (et clearPromptsExportDirectory)',
+      () {
+        const domain = FunctionalDomain(
+          id: 'dom_export',
+          domainCode: 'billing',
+          name: 'Facturation',
+          promptsExportDirectory: r'C:\dev\prompts\billing',
+        );
+        final json = domain.toJson();
+        expect(json['promptsExportDirectory'], r'C:\dev\prompts\billing');
+
+        final restored = FunctionalDomain.fromJson(json);
+        expect(restored.promptsExportDirectory, r'C:\dev\prompts\billing');
+
+        final cleared = restored.copyWith(clearPromptsExportDirectory: true);
+        expect(cleared.promptsExportDirectory, isNull);
+        expect(cleared.toJson().containsKey('promptsExportDirectory'), isFalse);
+      },
+    );
+
+    test(
+      'génère les fichiers horodatés et numérotés <date>-<heure>-<num>-<type>-<nom>.md en LF',
+      () async {
+        final domain = _buildBillingDomain();
+        final projection = BuildDomainDesignItems.fromDomain(domain);
+        final invoiceItem = projection.models.firstWhere(
+          (m) => m.name == 'Invoice',
+        );
+        final useCaseItem = projection.useCases.single;
+        final sagaItem = projection.sagas.single;
+
+        final groups = BuildHexaPromptGenerator.generateGroups(
+          domain: domain,
+          selectedItems: <BuildDesignItem>[invoiceItem, useCaseItem, sagaItem],
+        );
+        final allPrompts = groups.expand((g) => g.prompts).toList();
+        final ts = DateTime(2026, 11, 28, 9, 5, 7);
+
+        final tempDir = await Directory.systemTemp.createTemp(
+          'ssf_prompts_exporter_',
+        );
+        addTearDown(() {
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+
+        final result = await BuildPromptsFolderExporter.exportToDirectory(
+          domain: domain,
+          prompts: allPrompts,
+          outputDirectory: tempDir,
+          timestamp: ts,
+        );
+
+        expect(result.exportedFiles, hasLength(allPrompts.length));
+        final fileNames = result.exportedFiles.map((e) => e.fileName).toList();
+        expect(
+          fileNames,
+          containsAllInOrder(<String>[
+            '20261128-090507-01-model-implementation-invoice.md',
+            '20261128-090507-02-model-unit-test-invoice.md',
+            '20261128-090507-03-model-persistence-implementation-invoice.md',
+            '20261128-090507-04-model-persistence-unit-test-invoice.md',
+            '20261128-090507-05-usecase-implementation-issue-invoice.md',
+            '20261128-090507-06-usecase-unit-test-issue-invoice.md',
+            '20261128-090507-07-saga-implementation-invoice-settlement-saga.md',
+            '20261128-090507-08-saga-unit-test-invoice-settlement-saga.md',
+            '20261128-090507-09-outbound-implementation-billing.md',
+            '20261128-090507-12-inbound-unit-test-billing.md',
+          ]),
+        );
+
+        for (final entry in result.exportedFiles) {
+          expect(entry.file.existsSync(), isTrue);
+          final content = entry.file.readAsStringSync();
+          expect(content, isNot(contains('\r\n')));
+          expect(content.endsWith('\n'), isTrue);
+        }
+
+        // Vérifie la numérotation séquentielle sur prompts identiques et l'adaptation à 3 chiffres (>= 100).
+        final duplicatePrompt = allPrompts.first;
+        final planned = BuildPromptsFolderExporter.planFileNames(
+          domain: domain,
+          prompts: <BuildHexaPromptSpec>[duplicatePrompt, duplicatePrompt],
+          timestamp: ts,
+        );
+        expect(
+          planned[0].fileName,
+          '20261128-090507-01-model-implementation-invoice.md',
+        );
+        expect(
+          planned[1].fileName,
+          '20261128-090507-02-model-implementation-invoice.md',
+        );
+
+        final largePlanned = BuildPromptsFolderExporter.planFileNames(
+          domain: domain,
+          prompts: List<BuildHexaPromptSpec>.filled(100, duplicatePrompt),
+          timestamp: ts,
+        );
+        expect(
+          largePlanned.first.fileName,
+          '20261128-090507-001-model-implementation-invoice.md',
+        );
+        expect(
+          largePlanned.last.fileName,
+          '20261128-090507-100-model-implementation-invoice.md',
+        );
+      },
+    );
+
+    testWidgets(
+      'parcourir un dossier le persiste sur le domaine, pré-remplit le dialogue et permet de réordonner les prompts avant export',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final billing = _buildBillingDomain();
+        final controller = _createController(
+          DomainCatalog(domains: <FunctionalDomain>[billing]),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        final firstDir = Directory.systemTemp.createTempSync(
+          'ssf_prompts_dir_1_',
+        );
+        final secondDir = Directory.systemTemp.createTempSync(
+          'ssf_prompts_dir_2_',
+        );
+        addTearDown(() {
+          if (firstDir.existsSync()) firstDir.deleteSync(recursive: true);
+          if (secondDir.existsSync()) secondDir.deleteSync(recursive: true);
+        });
+
+        final seenInitialDirs = <String?>[];
+        var pickCall = 0;
+        BuildPromptsFolderExportResult? lastResult;
+        final fixedNow = DateTime(2026, 11, 28, 18, 52, 3);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BuildDesignItemsView(
+                controller: controller,
+                nowProvider: () => fixedNow,
+                onExportedPrompts: (res) => lastResult = res,
+                pickDirectory: (initialDir) async {
+                  seenInitialDirs.add(initialDir);
+                  pickCall++;
+                  return pickCall == 1 ? firstDir.path : secondDir.path;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Sélectionne le Use Case et ouvre la page Sélection des Prompts IA.
+        await tester.tap(
+          find.byKey(const ValueKey('build-item-useCase-uc_issue_invoice')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('build-next-prompts-btn')));
+        await tester.pumpAndSettle();
+
+        // Premier export via « Parcourir… » : choisit firstDir et le persiste sur le domaine.
+        final firstFiles = await _exportPromptsInDialog(
+          tester,
+          targetDir: firstDir,
+          enterPath: false,
+          useBrowseButton: true,
+        );
+        expect(seenInitialDirs, equals(<String?>[null]));
+        expect(
+          controller.domainCatalog.domains.single.promptsExportDirectory,
+          firstDir.path,
+        );
+        expect(lastResult, isNotNull);
+        expect(
+          firstFiles.map((f) => SpecStorageIo.fileNameOf(f.path)),
+          equals(<String>[
+            '20261128-185203-01-usecase-implementation-issue-invoice.md',
+            '20261128-185203-02-usecase-unit-test-issue-invoice.md',
+          ]),
+        );
+
+        // Deuxième ouverture : le dossier persisté du domaine est pré-rempli et passé à pickDirectory.
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-selected-prompts-btn')),
+        );
+        await tester.pumpAndSettle();
+        final dirField = tester.widget<TextField>(
+          find.byKey(const ValueKey('build-export-prompts-dir-field')),
+        );
+        expect(dirField.controller?.text, firstDir.path);
+        expect(
+          find.text(
+            '20261128-185203-01-usecase-implementation-issue-invoice.md',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('20261128-185203-02-usecase-unit-test-issue-invoice.md'),
+          findsOneWidget,
+        );
+
+        // Réordonne : remonte le Test unitaire en position 01 -> vérifie l'aperçu temps réel.
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'build-export-prompt-up-useCase:uc_issue_invoice:useCaseSaga:unitTest',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text('20261128-185203-01-usecase-unit-test-issue-invoice.md'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            '20261128-185203-02-usecase-implementation-issue-invoice.md',
+          ),
+          findsOneWidget,
+        );
+
+        // Teste la réinitialisation de l'ordre puis inverse à nouveau avant d'exporter.
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-prompts-reset-order-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            '20261128-185203-01-usecase-implementation-issue-invoice.md',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'build-export-prompt-down-useCase:uc_issue_invoice:useCaseSaga:implementation',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-prompts-browse-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(seenInitialDirs, equals(<String?>[null, firstDir.path]));
+        expect(dirField.controller?.text, secondDir.path);
+
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-prompts-confirm-btn')),
+        );
+        await _waitForPromptsExportIdle(tester);
+
+        expect(
+          controller.domainCatalog.domains.single.promptsExportDirectory,
+          secondDir.path,
+        );
+        final secondFiles =
+            secondDir
+                .listSync()
+                .whereType<File>()
+                .map((f) => SpecStorageIo.fileNameOf(f.path))
+                .toList()
+              ..sort();
+        expect(
+          secondFiles,
+          equals(<String>[
+            '20261128-185203-01-usecase-unit-test-issue-invoice.md',
+            '20261128-185203-02-usecase-implementation-issue-invoice.md',
+          ]),
+        );
+        expect(
+          lastResult!.exportedFiles.map((e) => e.prompt.role).toList(),
+          equals(<BuildHexaPromptRole>[
+            BuildHexaPromptRole.unitTest,
+            BuildHexaPromptRole.implementation,
+          ]),
+        );
+      },
+    );
+
+    testWidgets(
+      'Build : domaine sans élément de design permet d’accéder aux Prompts IA (Boilerplate, Dev Tools, etc.)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final emptyDomain = FunctionalDomain(
+          id: 'dom_bootstrap',
+          name: 'Bootstrap',
+          description: 'Domaine initial sans élément de design.',
+          domainCode: 'bootstrap',
+        );
+        final controller = _createController(
+          DomainCatalog(domains: <FunctionalDomain>[emptyDomain]),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Build'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-link-agentic_prompts')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('build-domain-empty-state')),
+          findsOneWidget,
+        );
+        // La barre supérieure expose le sélecteur de stack et le bouton Prompts IA actif.
+        expect(
+          find.byKey(const ValueKey('build-domain-stack-selector')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('build-search-field')), findsNothing);
+        final topNextBtn = find.byKey(const ValueKey('build-next-prompts-btn'));
+        expect(topNextBtn, findsOneWidget);
+        expect(tester.widget<FilledButton>(topNextBtn).onPressed, isNotNull);
+
+        // Ouvre les Prompts IA via le bouton de l'état vide.
+        await tester.tap(
+          find.byKey(const ValueKey('build-empty-next-prompts-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('build-prompts-selection-page')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Build › ${BuildLinksView.agenticPromptsLabel} › Sélection des Prompts IA',
+          ),
+          findsOneWidget,
+        );
+
+        final promptsScrollable = find.descendant(
+          of: find.byKey(const ValueKey('build-prompts-selection-page')),
+          matching: find.byType(Scrollable),
+        );
+        for (final sectionName in const <String>[
+          'outbound',
+          'inbound',
+          'boilerplate',
+          'devTools',
+          'checkIntegration',
+          'playground',
+        ]) {
+          final groupKey = ValueKey('build-prompt-group-standalone-$sectionName');
+          await tester.scrollUntilVisible(
+            find.byKey(groupKey),
+            400,
+            scrollable: promptsScrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(find.byKey(groupKey), findsOneWidget);
+        }
+
+        // Retour au niveau 0 puis nouvel accès via le bouton de la barre d'outils.
+        await tester.tap(find.byKey(const ValueKey('build-items-crumb')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('build-domain-empty-state')),
+          findsOneWidget,
+        );
+
+        await tester.tap(topNextBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('build-prompts-selection-page')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('Presets BFF (NestJS), Front Flutter (Clean + Riverpod) & onglets par type', () {
+    test(
+      'BuildHexaPromptGenerator adapte les groupes et prompts aux stacks BFF et Front Flutter',
+      () {
+        final billing = _buildBillingDomain();
+        final projection = BuildDomainDesignItems.fromDomain(billing);
+        final invoiceItem = projection.models.firstWhere(
+          (m) => m.name == 'Invoice',
+        );
+
+        // 1. Stack BFF (TypeScript / NestJS)
+        final bffGroups = BuildHexaPromptGenerator.generateGroups(
+          domain: billing,
+          selectedItems: <BuildDesignItem>[invoiceItem],
+          techStack: BuildTechStackProfile.bffTsNestJsPreset,
+          referenceDate: DateTime.utc(2026, 11, 29),
+        );
+        // Modèle sans persistance DB métier (2 prompts) + 8 sections autonomes BFF.
+        expect(bffGroups.first.prompts, hasLength(2));
+        expect(
+          bffGroups.first.prompts.any(
+            (p) => p.section == BuildTechStackSection.persistence,
+          ),
+          isFalse,
+        );
+        final bffStandaloneSections = bffGroups
+            .skip(1)
+            .map((g) => g.standaloneSection)
+            .toList();
+        expect(
+          bffStandaloneSections,
+          equals(const <BuildTechStackSection>[
+            BuildTechStackSection.bffContracts,
+            BuildTechStackSection.bffOrchestration,
+            BuildTechStackSection.bffDownstream,
+            BuildTechStackSection.bffAuthSession,
+            BuildTechStackSection.boilerplate,
+            BuildTechStackSection.devTools,
+            BuildTechStackSection.checkIntegration,
+            BuildTechStackSection.playground,
+          ]),
+        );
+        final bffDownstreamImpl = bffGroups
+            .firstWhere(
+              (g) => g.standaloneSection == BuildTechStackSection.bffDownstream,
+            )
+            .prompts
+            .first;
+        expect(
+          bffDownstreamImpl.promptMarkdown,
+          allOf(
+            contains('stack: bff-ts-nestjs'),
+            contains('stackType: bff'),
+            contains('Anti-Corruption Layer'),
+            contains('src/\n└── modules/\n    └── billing/\n        └── downstream/'),
+          ),
+        );
+
+        // 2. Stack Front Flutter (Clean Architecture + Riverpod)
+        final flutterGroups = BuildHexaPromptGenerator.generateGroups(
+          domain: billing,
+          selectedItems: <BuildDesignItem>[invoiceItem],
+          techStack: BuildTechStackProfile.frontFlutterRiverpodPreset,
+          referenceDate: DateTime.utc(2026, 11, 29),
+        );
+        // Modèle sans persistance MongoDB (2 prompts Domain) + 9 sections autonomes Front Mobile.
+        expect(flutterGroups.first.prompts, hasLength(2));
+        expect(
+          flutterGroups.first.prompts.first.promptMarkdown,
+          allOf(
+            contains('lib/\n└── features/\n    └── billing/\n        └── domain/'),
+            contains('CLEAN ARCHITECTURE'),
+          ),
+        );
+        final flutterStandaloneSections = flutterGroups
+            .skip(1)
+            .map((g) => g.standaloneSection)
+            .toList();
+        expect(
+          flutterStandaloneSections,
+          equals(const <BuildTechStackSection>[
+            BuildTechStackSection.frontData,
+            BuildTechStackSection.frontState,
+            BuildTechStackSection.frontPresentation,
+            BuildTechStackSection.frontNavigation,
+            BuildTechStackSection.frontPlatform,
+            BuildTechStackSection.boilerplate,
+            BuildTechStackSection.devTools,
+            BuildTechStackSection.checkIntegration,
+            BuildTechStackSection.playground,
+          ]),
+        );
+        final flutterStateImpl = flutterGroups
+            .firstWhere(
+              (g) => g.standaloneSection == BuildTechStackSection.frontState,
+            )
+            .prompts
+            .first;
+        expect(
+          flutterStateImpl.promptMarkdown,
+          allOf(
+            contains('stack: flutter-clean-riverpod'),
+            contains('stackType: front-mobile'),
+            contains('RIVERPOD'),
+            contains('presentation/\n            ├── state/'),
+          ),
+        );
+
+        // 3. Stack Front Web (TypeScript / Nuxt)
+        final nuxtGroups = BuildHexaPromptGenerator.generateGroups(
+          domain: billing,
+          selectedItems: <BuildDesignItem>[invoiceItem],
+          techStack: BuildTechStackProfile.frontTsNuxtPreset,
+          referenceDate: DateTime.utc(2026, 11, 29),
+        );
+        expect(nuxtGroups.first.prompts, hasLength(2));
+        final nuxtStandaloneSections = nuxtGroups
+            .skip(1)
+            .map((g) => g.standaloneSection)
+            .toList();
+        expect(
+          nuxtStandaloneSections,
+          equals(const <BuildTechStackSection>[
+            BuildTechStackSection.frontData,
+            BuildTechStackSection.frontState,
+            BuildTechStackSection.frontPresentation,
+            BuildTechStackSection.frontNavigation,
+            BuildTechStackSection.boilerplate,
+            BuildTechStackSection.devTools,
+            BuildTechStackSection.checkIntegration,
+            BuildTechStackSection.playground,
+          ]),
+        );
+        final nuxtStateImpl = nuxtGroups
+            .firstWhere(
+              (g) => g.standaloneSection == BuildTechStackSection.frontState,
+            )
+            .prompts
+            .first;
+        expect(
+          nuxtStateImpl.promptMarkdown,
+          allOf(
+            contains('stack: front-ts-nuxt'),
+            contains('stackType: front-web'),
+            contains('Pinia'),
+            contains('app/\n└── features/\n    └── billing/\n        └── state/'),
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'BuildTechStacksView adapte dynamiquement les onglets selon le type de stack et permet d’importer les presets manquants',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1500, 920));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        // Simule un ancien workspace n'ayant que la stack Backend historique.
+        final controller = _createController(
+          DomainCatalog(
+            domains: <FunctionalDomain>[_buildBillingDomain()],
+            techStacks: const <BuildTechStackProfile>[
+              BuildTechStackProfile.tsNestJsPreset,
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Build'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('build-link-tech_stacks')));
+        await tester.pumpAndSettle();
+
+        // Onglets Backend visibles (Domain, Persistance), onglets BFF/Front masqués.
+        expect(find.byKey(const ValueKey('tech-stack-tab-domain')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-persistence')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffContracts')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontState')),
+          findsNothing,
+        );
+
+        // Bouton d'import 1-clic des 2 presets manquants (BFF + Front Flutter).
+        final importBtn = find.byKey(
+          const ValueKey('tech-stack-import-missing-presets-btn'),
+        );
+        expect(importBtn, findsOneWidget);
+        await tester.tap(importBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          controller.domainCatalog.techStacks.map((s) => s.id),
+          containsAll(<String>[
+            BuildTechStackProfile.defaultTsNestJsId,
+            BuildTechStackProfile.defaultBffTsNestJsId,
+            BuildTechStackProfile.defaultFrontTsNuxtId,
+            BuildTechStackProfile.defaultFrontFlutterRiverpodId,
+          ]),
+        );
+        expect(importBtn, findsNothing);
+
+        // Sélectionne le preset BFF -> onglets dédiés BFF affichés.
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'tech-stack-item-${BuildTechStackProfile.defaultBffTsNestJsId}',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffContracts')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffOrchestration')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffDownstream')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffAuthSession')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-persistence')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-reset-preset-btn')),
+          findsOneWidget,
+        );
+
+        // Sélectionne le preset Front Flutter -> onglets Clean + Riverpod + Natifs & Offline.
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'tech-stack-item-${BuildTechStackProfile.defaultFrontFlutterRiverpodId}',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('tech-stack-tab-domain')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontData')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontState')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontPresentation')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontNavigation')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontPlatform')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-bffContracts')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-useCaseSaga')),
+          findsNothing,
+        );
+
+        // Crée une nouvelle stack de type Front Web -> libellés Web et sans Natifs & Offline.
+        await tester.tap(find.byKey(const ValueKey('tech-stack-add-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('tech-stack-type-field')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Front Web').last);
+        await tester.pumpAndSettle();
+
+        expect(find.text('State & Store'), findsOneWidget);
+        expect(find.text('UI & Composants'), findsOneWidget);
+        expect(find.text('Routing & Guards'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('tech-stack-tab-frontPlatform')),
+          findsNothing,
+        );
+      },
+    );
+
+    test(
+      'BuildHexaPromptGenerator injecte targetService (YAML + Applicatif Cible) et résout la stack de l’applicatif',
+      () {
+        final billing = _buildBillingDomain().copyWith(
+          techStackId: BuildTechStackProfile.defaultTsNestJsId,
+        );
+        const bffService = Microservice(
+          id: 'svc_billing_bff',
+          domainId: 'dom_billing',
+          serviceCode: 'billing-bff',
+          name: 'BFF Facturation',
+          kind: DomainSystemKind.bff,
+          description: 'Agrège factures et moyens de paiement pour le portail.',
+          techStackId: BuildTechStackProfile.defaultBffTsNestJsId,
+        );
+        final catalog = DomainCatalog(
+          domains: <FunctionalDomain>[billing],
+          microservices: const <Microservice>[bffService],
+        );
+        final projection = BuildDomainDesignItems.fromDomain(billing);
+        final invoiceItem = projection.models.firstWhere(
+          (m) => m.name == 'Invoice',
+        );
+
+        final groups = BuildHexaPromptGenerator.generateGroups(
+          domain: billing,
+          selectedItems: <BuildDesignItem>[invoiceItem],
+          catalog: catalog,
+          targetService: bffService,
+          referenceDate: DateTime.utc(2026, 11, 29),
+        );
+
+        // Utilise la stack BFF de l'applicatif (et non la stack Backend du domaine).
+        expect(
+          groups.any(
+            (g) => g.standaloneSection == BuildTechStackSection.bffContracts,
+          ),
+          isTrue,
+        );
+        expect(
+          groups.any(
+            (g) => g.standaloneSection == BuildTechStackSection.outbound,
+          ),
+          isFalse,
+        );
+
+        final firstPrompt = groups.first.prompts.first;
+        final yaml =
+            loadYaml(
+                  BuildHexaPromptGenerator.extractYamlHeader(
+                    firstPrompt.promptMarkdown,
+                  )!,
+                )
+                as YamlMap;
+        expect(yaml['generation']['application'], 'billing-bff');
+        expect(yaml['generation']['applicationKind'], 'bff');
+        expect(yaml['generation']['stack'], 'bff-ts-nestjs');
+        expect(yaml['tags'], contains('billing-bff'));
+        expect(
+          firstPrompt.promptMarkdown,
+          allOf(
+            contains('## Applicatif Cible'),
+            contains('BFF Facturation'),
+            contains('`billing-bff`'),
+            contains('Agrège factures et moyens de paiement pour le portail.'),
+          ),
+        );
+      },
+    );
+
+    testWidgets(
+      'Build › Prompts agentiques : sélecteur d’applicatif (1er par défaut, bascule BFF/Mobile/Domaine global, stack & dossier dédiés)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1500, 920));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final bffExportDir = Directory.systemTemp.createTempSync(
+          'ssf_bff_export_',
+        );
+        addTearDown(() {
+          if (bffExportDir.existsSync()) {
+            bffExportDir.deleteSync(recursive: true);
+          }
+        });
+
+        final billing = _buildBillingDomain().copyWith(
+          techStackId: BuildTechStackProfile.defaultTsNestJsId,
+          promptsExportDirectory: r'C:\dev\prompts\billing-domain',
+        );
+        const bffService = Microservice(
+          id: 'svc_billing_bff',
+          domainId: 'dom_billing',
+          serviceCode: 'billing-bff',
+          name: 'BFF Facturation',
+          kind: DomainSystemKind.bff,
+          techStackId: BuildTechStackProfile.defaultBffTsNestJsId,
+        );
+        const mobileService = Microservice(
+          id: 'svc_billing_mobile',
+          domainId: 'dom_billing',
+          serviceCode: 'billing-mobile',
+          name: 'App Facturation Mobile',
+          kind: DomainSystemKind.mobileApp,
+        );
+        const externalStripe = Microservice(
+          id: 'svc_stripe',
+          domainId: 'dom_billing',
+          serviceCode: 'stripe-api',
+          name: 'Stripe Paiement',
+          kind: DomainSystemKind.externalApp,
+        );
+
+        final controller = _createController(
+          DomainCatalog(
+            domains: <FunctionalDomain>[billing],
+            microservices: const <Microservice>[
+              bffService,
+              mobileService,
+              externalStripe,
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BuildDesignItemsView(
+                controller: controller,
+                pickDirectory: (String? initialDirectory) async =>
+                    bffExportDir.path,
+                nowProvider: () => DateTime(2026, 11, 29, 18, 0, 0),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Fil d'Ariane : sélecteur d'applicatif présent juste après le domaine,
+        // avec le 1er applicatif interne (BFF) sélectionné par défaut.
+        final appCrumb = find.byKey(const ValueKey('build-application-crumb'));
+        expect(appCrumb, findsOneWidget);
+        expect(
+          find.descendant(
+            of: appCrumb,
+            matching: find.text('BFF Facturation'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: appCrumb, matching: find.text('BFF')),
+          findsOneWidget,
+        );
+        // La stack affichée dans la barre d'outils correspond à celle du BFF.
+        expect(
+          tester
+              .widget<DropdownButton<String?>>(
+                find.byKey(const ValueKey('build-domain-stack-selector')),
+              )
+              .value,
+          BuildTechStackProfile.defaultBffTsNestJsId,
+        );
+
+        // Vérifie que le menu du fil d'Ariane liste Domaine global + applicatifs internes,
+        // et exclut Stripe (externalApp).
+        await tester.tap(appCrumb);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('build-application-option-domain')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('build-application-option-${bffService.id}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('build-application-option-${mobileService.id}')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Stripe Paiement'), findsNothing);
+        // Ferme le menu en re-sélectionnant BFF Facturation.
+        await tester.tap(
+          find.byKey(ValueKey('build-application-option-${bffService.id}')),
+        );
+        await tester.pumpAndSettle();
+
+        // Passe au niveau 1 (Sélection des Prompts IA) : le même chevron d'applicatif reste visible.
+        await tester.tap(find.byKey(const ValueKey('build-next-prompts-btn')));
+        await tester.pumpAndSettle();
+
+        expect(appCrumb, findsOneWidget);
+        expect(
+          find.descendant(
+            of: appCrumb,
+            matching: find.text('BFF Facturation'),
+          ),
+          findsOneWidget,
+        );
+        // Groupes BFF affichés.
+        expect(
+          find.byKey(const ValueKey('build-prompt-group-standalone-bffContracts')),
+          findsOneWidget,
+        );
+
+        // Exporte un prompt du BFF : le dialogue s'initialise avec le dossier de repli du domaine,
+        // puis persiste le nouveau dossier sur le Microservice BFF sans altérer le domaine.
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-selected-prompts-btn')),
+        );
+        await tester.pumpAndSettle();
+        final dirField = tester.widget<TextField>(
+          find.byKey(const ValueKey('build-export-prompts-dir-field')),
+        );
+        expect(dirField.controller?.text, r'C:\dev\prompts\billing-domain');
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-prompts-browse-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-export-prompts-confirm-btn')),
+        );
+        await _waitForPromptsExportIdle(tester);
+
+        final savedBff = controller.domainCatalog.microservices.firstWhere(
+          (s) => s.id == bffService.id,
+        );
+        expect(savedBff.promptsExportDirectory, bffExportDir.path);
+        expect(
+          controller.domainCatalog.domains.single.promptsExportDirectory,
+          r'C:\dev\prompts\billing-domain',
+        );
+
+        // Bascule depuis le fil d'Ariane vers l'applicatif Mobile (sans stack) ->
+        // la bannière 1-clic suggère Front Flutter.
+        await tester.tap(appCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(ValueKey('build-application-option-${mobileService.id}')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: appCrumb,
+            matching: find.text('App Facturation Mobile'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('build-prompts-no-stack-banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Appliquer Front Flutter — Clean + Riverpod'),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('build-prompts-apply-default-stack-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final updatedMobile = controller.domainCatalog.microservices.firstWhere(
+          (s) => s.id == mobileService.id,
+        );
+        expect(
+          updatedMobile.techStackId,
+          BuildTechStackProfile.defaultFrontFlutterRiverpodId,
+        );
+        // La stack du domaine reste intacte (Backend NestJS).
+        expect(
+          controller.domainCatalog.domains.single.techStackId,
+          BuildTechStackProfile.defaultTsNestJsId,
+        );
+        expect(
+          find.byKey(const ValueKey('build-prompt-group-standalone-frontData')),
+          findsOneWidget,
+        );
+
+        // Bascule depuis le fil d'Ariane vers « Domaine global » -> retrouve la stack Backend du domaine.
+        await tester.tap(appCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-application-option-domain')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: appCrumb,
+            matching: find.text('Domaine global'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('build-prompt-group-standalone-outbound')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('build-prompt-group-standalone-frontData')),
+          findsNothing,
+        );
+      },
+    );
+  });
 }

@@ -62,8 +62,27 @@ abstract final class AdrMarkdownExporter {
       ..writeln('| Attribut | Valeur |')
       ..writeln('| :--- | :--- |')
       ..writeln('| **Statut** | ${record.status.label} (`${record.status.name}`) |')
+      ..writeln('| **Nature** | ${record.kind.label} (`${record.kind.name}`) |')
       ..writeln('| **Portée** | $scopeText |')
       ..writeln('| **Catégorie** | ${record.category.label} |');
+    if (record.kind == AdrKind.build) {
+      final stack = record.techStackId == null
+          ? null
+          : domainCatalog?.techStacks
+                .where((s) => s.id == record.techStackId)
+                .firstOrNull;
+      final stackLabel = record.techStackId == null
+          ? 'Aucune'
+          : (stack == null
+                ? '`${record.techStackId}`'
+                : '${stack.name} (`${stack.code}`)');
+      final layersLabel = record.buildLayers.isEmpty
+          ? 'Aucune'
+          : record.buildLayers.map((l) => l.label).join(', ');
+      buf
+        ..writeln('| **Stack Build** | $stackLabel |')
+        ..writeln('| **Couches Build** | $layersLabel |');
+    }
     if (record.deciders.isNotEmpty) {
       buf.writeln('| **Décideurs** | ${record.deciders.join(', ')} |');
     }
@@ -312,6 +331,7 @@ abstract final class AdrMarkdownExporter {
 
     final hasLinks =
         record.techStackId != null ||
+        record.buildLayers.isNotEmpty ||
         record.allImpactedServiceIds.isNotEmpty ||
         record.linkedContractIds.isNotEmpty ||
         record.linkedValueObjectIds.isNotEmpty ||
@@ -328,6 +348,11 @@ abstract final class AdrMarkdownExporter {
             .firstOrNull;
         buf.writeln(
           '- **Stack technique** : ${stack == null ? record.techStackId : '${stack.name} (`${stack.code}`)'}',
+        );
+      }
+      if (record.buildLayers.isNotEmpty) {
+        buf.writeln(
+          '- **Couches Build ciblées** : ${record.buildLayers.map((l) => '`${l.label}`').join(', ')}',
         );
       }
       if (record.allImpactedServiceIds.isNotEmpty) {
@@ -429,9 +454,9 @@ abstract final class AdrMarkdownExporter {
 
     buf
       ..writeln(
-        '| Code | Titre | Statut | Portée | Catégorie | Systèmes impactés | Date |',
+        '| Code | Titre | Nature | Statut | Portée | Catégorie | Systèmes impactés | Date |',
       )
-      ..writeln('| :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
+      ..writeln('| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |');
     for (final adr in adrCatalog.records) {
       final scopeLabel = adr.scope == AdrScope.workspace
           ? 'Transverse'
@@ -444,7 +469,7 @@ abstract final class AdrMarkdownExporter {
           ? '—'
           : '$impactCount système(s)';
       buf.writeln(
-        '| [${adr.code}](./$file) | ${adr.title} | ${adr.status.label} | '
+        '| [${adr.code}](./$file) | ${adr.title} | ${adr.kind.label} | ${adr.status.label} | '
         '$scopeLabel | ${adr.category.label} | $impactLabel | $dateLabel |',
       );
     }

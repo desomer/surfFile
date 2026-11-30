@@ -88,9 +88,16 @@ abstract final class PromptEvolutionSections {
       BuildDesignItemKind.model => DesignArtifactKind.model,
       BuildDesignItemKind.useCase => DesignArtifactKind.useCase,
       BuildDesignItemKind.saga => DesignArtifactKind.saga,
+      BuildDesignItemKind.uiComponent ||
+      BuildDesignItemKind.frontScreen ||
+      BuildDesignItemKind.frontRoute ||
+      BuildDesignItemKind.frontGuard => null,
     };
     final report =
-        evolutionReport?.reportFor(artifactKind, item.id) ?? item.evolution;
+        (artifactKind == null
+            ? null
+            : evolutionReport?.reportFor(artifactKind, item.id)) ??
+        item.evolution;
 
     switch (mode) {
       case BuildPromptGenerationMode.fullFromScratch:
@@ -1014,6 +1021,21 @@ abstract final class PromptEvolutionSections {
             '- **Stabilité des contrats non modifiés** : préserve strictement les routes HTTP, schémas d’événements et bindings existants non touchés par l’itération.',
           );
         }
+      case BuildTechStackSection.bffContracts:
+      case BuildTechStackSection.bffOrchestration:
+      case BuildTechStackSection.bffDownstream:
+      case BuildTechStackSection.bffAuthSession:
+        buf.writeln(
+          '- **Évolution incrémentale BFF** : adapte uniquement les endpoints, schémas Zod, ViewModels, orchestrateurs fan-out/fan-in, clients downstream ou règles de cache/auth impactés par l’itération depuis `$baselineLabel`, sans casser les contrats écrans inchangés.',
+        );
+      case BuildTechStackSection.frontData:
+      case BuildTechStackSection.frontState:
+      case BuildTechStackSection.frontPresentation:
+      case BuildTechStackSection.frontNavigation:
+      case BuildTechStackSection.frontPlatform:
+        buf.writeln(
+          '- **Évolution incrémentale Front (Clean Architecture)** : fais évoluer uniquement les DTOs/mappers/repositories, providers/notifiers, écrans/widgets, routes ou services natifs impactés depuis `$baselineLabel`, en préservant les états et parcours existants non concernés.',
+        );
       case BuildTechStackSection.boilerplate:
       case BuildTechStackSection.devTools:
       case BuildTechStackSection.playground:

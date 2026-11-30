@@ -53,12 +53,16 @@ class DomainManagementView extends StatefulWidget {
 class _DomainManagementViewState extends State<DomainManagementView> {
   String? _selectedDomainId;
   DomainSystemKind? _selectedApplicatifKind;
+  int _domainAdrPage = 0;
+  int _workspaceAdrPage = 0;
   final DomainSecretCipher _cipher = DomainSecretCipher();
 
   void _selectDomain(String? id) {
     setState(() {
       _selectedDomainId = id;
       _selectedApplicatifKind = null;
+      _domainAdrPage = 0;
+      _workspaceAdrPage = 0;
     });
     widget.controller.setActiveDesignDomainId(id);
     widget.onDomainSelected?.call(id);
@@ -957,7 +961,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               adr.status == AdrStatus.accepted ||
               adr.status == AdrStatus.proposed,
         )
-        .toList();
+        .toList()
+      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
     final hasBreakingImpact = impactingAdrs.any(
       (adr) => adr.systemImpacts.any(
         (imp) => imp.systemId == service.id && imp.breakingChange,
@@ -1449,10 +1454,39 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final adrCatalog = widget.controller.adrCatalog;
-    final domainAdrs = adrCatalog.forDomain(domain.id);
+    final domainAdrs = adrCatalog.forDomain(domain.id).toList()
+      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
     final workspaceAcceptedAdrs = adrCatalog.workspaceWide
         .where((r) => r.status.isBinding)
-        .toList();
+        .toList()
+      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
+
+    const pageSize = AdrManagementView.pageSize;
+    final domainTotalPages = domainAdrs.isEmpty
+        ? 1
+        : ((domainAdrs.length - 1) ~/ pageSize) + 1;
+    final effectiveDomainPage = _domainAdrPage.clamp(0, domainTotalPages - 1);
+    final domainStart = effectiveDomainPage * pageSize;
+    final domainEnd = (domainStart + pageSize).clamp(0, domainAdrs.length);
+    final pagedDomainAdrs = domainAdrs.isEmpty
+        ? const <ArchitectureDecisionRecord>[]
+        : domainAdrs.sublist(domainStart, domainEnd);
+
+    final workspaceTotalPages = workspaceAcceptedAdrs.isEmpty
+        ? 1
+        : ((workspaceAcceptedAdrs.length - 1) ~/ pageSize) + 1;
+    final effectiveWorkspacePage = _workspaceAdrPage.clamp(
+      0,
+      workspaceTotalPages - 1,
+    );
+    final workspaceStart = effectiveWorkspacePage * pageSize;
+    final workspaceEnd = (workspaceStart + pageSize).clamp(
+      0,
+      workspaceAcceptedAdrs.length,
+    );
+    final pagedWorkspaceAdrs = workspaceAcceptedAdrs.isEmpty
+        ? const <ArchitectureDecisionRecord>[]
+        : workspaceAcceptedAdrs.sublist(workspaceStart, workspaceEnd);
 
     Future<void> openAdrDialog({
       ArchitectureDecisionRecord? existing,
@@ -1524,8 +1558,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             message:
                 'Aucun ADR propre à ce domaine. Ajoutez une décision ou ouvrez l’atelier ADR.',
           )
-        else
-          for (final adr in domainAdrs)
+        else ...[
+          for (final adr in pagedDomainAdrs)
             Card(
               key: ValueKey('domain-adr-card-${adr.id}'),
               elevation: 0,
@@ -1549,7 +1583,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 ),
                 title: Text('${adr.code} · ${adr.title}'),
                 subtitle: Text(
-                  '${adr.status.label} · ${adr.category.label}'
+                  '${adr.status.label} · ${adr.kind.label} · ${adr.category.label}'
                   '${adr.decision.isEmpty ? '' : '\n${adr.decision}'}',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
@@ -1606,6 +1640,18 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 ),
               ),
             ),
+          if (domainTotalPages > 1)
+            _buildInlineAdrPagination(
+              context,
+              keyPrefix: 'domain-adr',
+              startIndex: domainStart,
+              endIndex: domainEnd,
+              totalCount: domainAdrs.length,
+              currentPage: effectiveDomainPage,
+              totalPages: domainTotalPages,
+              onPageChanged: (p) => setState(() => _domainAdrPage = p),
+            ),
+        ],
         if (workspaceAcceptedAdrs.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
@@ -1616,7 +1662,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             ),
           ),
           const SizedBox(height: 8),
-          for (final adr in workspaceAcceptedAdrs)
+          for (final adr in pagedWorkspaceAdrs)
             Card(
               elevation: 0,
               color: colors.surfaceContainerLow,
@@ -1632,8 +1678,74 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 ),
               ),
             ),
+          if (workspaceTotalPages > 1)
+            _buildInlineAdrPagination(
+              context,
+              keyPrefix: 'domain-workspace-adr',
+              startIndex: workspaceStart,
+              endIndex: workspaceEnd,
+              totalCount: workspaceAcceptedAdrs.length,
+              currentPage: effectiveWorkspacePage,
+              totalPages: workspaceTotalPages,
+              onPageChanged: (p) => setState(() => _workspaceAdrPage = p),
+            ),
         ],
       ],
+    );
+  }
+
+  Widget _buildInlineAdrPagination(
+    BuildContext context, {
+    required String keyPrefix,
+    required int startIndex,
+    required int endIndex,
+    required int totalCount,
+    required int currentPage,
+    required int totalPages,
+    required ValueChanged<int> onPageChanged,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final canPrev = currentPage > 0;
+    final canNext = currentPage < totalPages - 1;
+    return Padding(
+      key: ValueKey('$keyPrefix-pagination-bar'),
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            '${startIndex + 1}–$endIndex sur $totalCount',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            key: ValueKey('$keyPrefix-page-prev-btn'),
+            tooltip: 'Page précédente',
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            onPressed: canPrev ? () => onPageChanged(currentPage - 1) : null,
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+          Text(
+            'Page ${currentPage + 1} / $totalPages',
+            key: ValueKey('$keyPrefix-pagination-page'),
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          IconButton(
+            key: ValueKey('$keyPrefix-page-next-btn'),
+            tooltip: 'Page suivante',
+            visualDensity: VisualDensity.compact,
+            iconSize: 18,
+            onPressed: canNext ? () => onPageChanged(currentPage + 1) : null,
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+        ],
+      ),
     );
   }
 

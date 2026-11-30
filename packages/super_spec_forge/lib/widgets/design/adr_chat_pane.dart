@@ -22,6 +22,15 @@ class AdrChatPane extends StatefulWidget {
     required this.focusedDomain,
     required this.selectedAdr,
     required this.onCollapse,
+    this.activeScopeFilter,
+    this.hasExplicitScopeFilter = false,
+    this.activeKindFilter,
+    this.hasExplicitKindFilter = false,
+    this.activeStatusFilter,
+    this.hasExplicitStatusFilter = false,
+    this.activeCategoryFilter,
+    this.hasExplicitCategoryFilter = false,
+    this.activeSearchQuery = '',
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -37,6 +46,33 @@ class AdrChatPane extends StatefulWidget {
 
   /// Fiche ADR actuellement sélectionnée dans l'atelier, le cas échéant.
   final ArchitectureDecisionRecord? selectedAdr;
+
+  /// Filtre de portée actif dans l'atelier (`null` = tous les scopes).
+  final AdrScope? activeScopeFilter;
+
+  /// Indique si [activeScopeFilter] provient explicitement de la vue parente.
+  final bool hasExplicitScopeFilter;
+
+  /// Filtre de nature actif (`null` = toutes natures).
+  final AdrKind? activeKindFilter;
+
+  /// Indique si [activeKindFilter] provient explicitement de la vue parente.
+  final bool hasExplicitKindFilter;
+
+  /// Filtre de statut actif (`null` = tous statuts).
+  final AdrStatus? activeStatusFilter;
+
+  /// Indique si [activeStatusFilter] provient explicitement de la vue parente.
+  final bool hasExplicitStatusFilter;
+
+  /// Filtre de catégorie actif (`null` = toutes catégories).
+  final AdrCategory? activeCategoryFilter;
+
+  /// Indique si [activeCategoryFilter] provient explicitement de la vue parente.
+  final bool hasExplicitCategoryFilter;
+
+  /// Recherche plein texte active dans l'atelier ADR.
+  final String activeSearchQuery;
 
   /// Callback repliant le volet de chat sur son rail latéral.
   final VoidCallback onCollapse;
@@ -65,14 +101,43 @@ class _AdrChatPaneState extends State<AdrChatPane> {
     super.dispose();
   }
 
+  String _selectedAdrScopeBadge(ArchitectureDecisionRecord adr) {
+    final catalog = _controller.domainCatalog;
+    final scopePart = adr.scope == AdrScope.workspace
+        ? 'Transverse'
+        : () {
+            final dom = adr.domainId == null
+                ? null
+                : catalog.domains
+                      .where((d) => d.id == adr.domainId)
+                      .firstOrNull;
+            return 'Domaine ${dom?.name ?? adr.domainId ?? ''}';
+          }();
+    if (adr.kind == AdrKind.build) {
+      final stack = adr.techStackId == null
+          ? null
+          : catalog.techStacks
+                .where((s) => s.id == adr.techStackId)
+                .firstOrNull;
+      return '$scopePart · Build${stack == null ? '' : ' ${stack.name}'}';
+    }
+    return scopePart;
+  }
+
   List<String> _quickPrompts() {
     final domain = widget.focusedDomain;
     final adr = widget.selectedAdr;
+    final adrDomain = adr?.scope == AdrScope.domain && adr?.domainId != null
+        ? _controller.domainCatalog.domains
+              .where((d) => d.id == adr!.domainId)
+              .firstOrNull
+        : null;
+    final effectiveDomain = domain ?? adrDomain;
     return <String>[
-      if (domain == null)
+      if (effectiveDomain == null)
         'Analyse le workspace et propose les ADR transverses essentiels (messaging, auth/SSO, observabilité, persistance, CI/CD).'
       else
-        'Analyse le domaine « ${domain.name} » (${domain.domainCode}) et propose les ADR structurants adaptés à ses services, contrats et Sagas.',
+        'Analyse le domaine « ${effectiveDomain.name} » (${effectiveDomain.domainCode}) et propose les ADR structurants adaptés à ses services, contrats et Sagas.',
       if (adr != null)
         'Challenge ${adr.code} (« ${adr.title} ») : complète les options pour/contre, les compromis négatifs et les risques.',
       if (adr != null && adr.status == AdrStatus.accepted)
@@ -104,6 +169,15 @@ class _AdrChatPaneState extends State<AdrChatPane> {
         text,
         focusedDomainId: widget.focusedDomain?.id,
         focusedAdrId: widget.selectedAdr?.id,
+        activeScopeFilter: widget.activeScopeFilter,
+        hasExplicitScopeFilter: widget.hasExplicitScopeFilter,
+        activeKindFilter: widget.activeKindFilter,
+        hasExplicitKindFilter: widget.hasExplicitKindFilter,
+        activeStatusFilter: widget.activeStatusFilter,
+        hasExplicitStatusFilter: widget.hasExplicitStatusFilter,
+        activeCategoryFilter: widget.activeCategoryFilter,
+        hasExplicitCategoryFilter: widget.hasExplicitCategoryFilter,
+        activeSearchQuery: widget.activeSearchQuery,
         attachments: attachments,
         requestsMoreQuestions: requestsMoreQuestions,
       ),
@@ -122,12 +196,20 @@ class _AdrChatPaneState extends State<AdrChatPane> {
     final busy = _controller.isSending;
     final sendingThis = _controller.isSendingAdr;
     final prompts = _quickPrompts();
-    final focusLabel = widget.focusedDomain != null
+    final filterLabel = widget.focusedDomain != null
         ? 'Domaine : ${widget.focusedDomain!.name}'
-        : 'Transverse (Workspace)';
-    final selectedLabel = widget.selectedAdr != null
-        ? ' · ${widget.selectedAdr!.code}'
-        : '';
+        : switch (widget.activeScopeFilter) {
+            AdrScope.workspace => 'Transverse (Workspace)',
+            AdrScope.domain => 'Domaine',
+            null =>
+              widget.hasExplicitScopeFilter
+                  ? 'Tous les scopes'
+                  : 'Transverse (Workspace)',
+          };
+    final selectedAdr = widget.selectedAdr;
+    final scopeSubtitle = selectedAdr != null
+        ? '${selectedAdr.code} (${_selectedAdrScopeBadge(selectedAdr)})'
+        : filterLabel;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -156,7 +238,8 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                           ),
                         ),
                         Text(
-                          '$focusLabel$selectedLabel',
+                          scopeSubtitle,
+                          key: const ValueKey('$_keyPrefix-scope-subtitle'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
@@ -194,6 +277,16 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                       final inspection = _controller.inspectAdrAiContext(
                         focusedDomainId: widget.focusedDomain?.id,
                         focusedAdrId: widget.selectedAdr?.id,
+                        activeScopeFilter: widget.activeScopeFilter,
+                        hasExplicitScopeFilter: widget.hasExplicitScopeFilter,
+                        activeKindFilter: widget.activeKindFilter,
+                        hasExplicitKindFilter: widget.hasExplicitKindFilter,
+                        activeStatusFilter: widget.activeStatusFilter,
+                        hasExplicitStatusFilter: widget.hasExplicitStatusFilter,
+                        activeCategoryFilter: widget.activeCategoryFilter,
+                        hasExplicitCategoryFilter:
+                            widget.hasExplicitCategoryFilter,
+                        activeSearchQuery: widget.activeSearchQuery,
                       );
                       showSpecAiContextDialog(context, inspection: inspection);
                     },
@@ -273,6 +366,18 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                             answers,
                             focusedDomainId: widget.focusedDomain?.id,
                             focusedAdrId: widget.selectedAdr?.id,
+                            activeScopeFilter: widget.activeScopeFilter,
+                            hasExplicitScopeFilter:
+                                widget.hasExplicitScopeFilter,
+                            activeKindFilter: widget.activeKindFilter,
+                            hasExplicitKindFilter: widget.hasExplicitKindFilter,
+                            activeStatusFilter: widget.activeStatusFilter,
+                            hasExplicitStatusFilter:
+                                widget.hasExplicitStatusFilter,
+                            activeCategoryFilter: widget.activeCategoryFilter,
+                            hasExplicitCategoryFilter:
+                                widget.hasExplicitCategoryFilter,
+                            activeSearchQuery: widget.activeSearchQuery,
                           ),
                       onAskMore: (answers) =>
                           _controller.submitAdrAskUserAnswers(
@@ -280,16 +385,48 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                             answers,
                             focusedDomainId: widget.focusedDomain?.id,
                             focusedAdrId: widget.selectedAdr?.id,
+                            activeScopeFilter: widget.activeScopeFilter,
+                            hasExplicitScopeFilter:
+                                widget.hasExplicitScopeFilter,
+                            activeKindFilter: widget.activeKindFilter,
+                            hasExplicitKindFilter: widget.hasExplicitKindFilter,
+                            activeStatusFilter: widget.activeStatusFilter,
+                            hasExplicitStatusFilter:
+                                widget.hasExplicitStatusFilter,
+                            activeCategoryFilter: widget.activeCategoryFilter,
+                            hasExplicitCategoryFilter:
+                                widget.hasExplicitCategoryFilter,
+                            activeSearchQuery: widget.activeSearchQuery,
                             askMore: true,
                           ),
                       onSkipAskUser: () => _controller.skipAdrAskUser(
                         message.id,
                         focusedDomainId: widget.focusedDomain?.id,
                         focusedAdrId: widget.selectedAdr?.id,
+                        activeScopeFilter: widget.activeScopeFilter,
+                        hasExplicitScopeFilter: widget.hasExplicitScopeFilter,
+                        activeKindFilter: widget.activeKindFilter,
+                        hasExplicitKindFilter: widget.hasExplicitKindFilter,
+                        activeStatusFilter: widget.activeStatusFilter,
+                        hasExplicitStatusFilter: widget.hasExplicitStatusFilter,
+                        activeCategoryFilter: widget.activeCategoryFilter,
+                        hasExplicitCategoryFilter:
+                            widget.hasExplicitCategoryFilter,
+                        activeSearchQuery: widget.activeSearchQuery,
                       ),
                       onRetry: () => _controller.retryLastAdrTurn(
                         focusedDomainId: widget.focusedDomain?.id,
                         focusedAdrId: widget.selectedAdr?.id,
+                        activeScopeFilter: widget.activeScopeFilter,
+                        hasExplicitScopeFilter: widget.hasExplicitScopeFilter,
+                        activeKindFilter: widget.activeKindFilter,
+                        hasExplicitKindFilter: widget.hasExplicitKindFilter,
+                        activeStatusFilter: widget.activeStatusFilter,
+                        hasExplicitStatusFilter: widget.hasExplicitStatusFilter,
+                        activeCategoryFilter: widget.activeCategoryFilter,
+                        hasExplicitCategoryFilter:
+                            widget.hasExplicitCategoryFilter,
+                        activeSearchQuery: widget.activeSearchQuery,
                       ),
                     );
                   },
@@ -298,8 +435,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
         SpecChatComposer(
           keyPrefix: _keyPrefix,
           sending: busy,
-          hintText:
-              'Arbitrer ou rédiger un ADR ($focusLabel$selectedLabel)…',
+          hintText: 'Arbitrer ou rédiger un ADR ($scopeSubtitle)…',
           onSend: (text, attachments) => _send(text, attachments: attachments),
           onStop: _controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,

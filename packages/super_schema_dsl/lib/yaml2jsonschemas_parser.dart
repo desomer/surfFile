@@ -94,15 +94,22 @@ class Yaml2JsonSchemasParser {
     'default',
     'method',
     'path',
+    'protocol',
   };
 
   static final _endpointPattern = RegExp(
     r'^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+(/[^\s]*)$',
     caseSensitive: false,
   );
+  static final _asyncEndpointPattern = RegExp(
+    r'^(SUBSCRIBE|PUBLISH|RECEIVE|SEND)\s+([^\s]+)$',
+    caseSensitive: false,
+  );
   static final _whenPrefix = RegExp(r'^when(?:\s|$)');
   static final _whenPattern = RegExp(r'^when\s+([A-Za-z_][\w-]*)\s*==\s*(.+)$');
-  static final _keyPattern = RegExp(r'^([A-Za-z_][\w-]*)(\[\])?([!?]{1,2})?$');
+  static final _keyPattern = RegExp(
+    r'^([A-Za-z_][\w-]*|[1-5]\d{2})(\[\])?([!?]{1,2})?$',
+  );
   static final _termPattern = RegExp(
     r'^([A-Za-z_]\w*)\s*(?:\((.*)\))?\s*(\[\])?\s*([!?]{1,2})?$',
   );
@@ -175,7 +182,9 @@ class Yaml2JsonSchemasParser {
     _ids.clear();
     _definitions = {};
     for (final key in document.keys) {
-      if (_endpointPattern.hasMatch(key.trim())) {
+      final trimmed = key.trim();
+      if (_endpointPattern.hasMatch(trimmed) ||
+          _asyncEndpointPattern.hasMatch(trimmed)) {
         continue;
       }
       final name = _key(key, key).name;
@@ -262,10 +271,15 @@ class Yaml2JsonSchemasParser {
     if (_whenPrefix.hasMatch(trimmedKey)) {
       return _when(trimmedKey, value, parent);
     }
-    final endpointMatch =
-        parent == null ? _endpointPattern.firstMatch(trimmedKey) : null;
-    if (endpointMatch != null) {
-      return _endpoint(trimmedKey, endpointMatch, value, parent);
+    if (parent == null || parent.type == objectType) {
+      final restMatch = _endpointPattern.firstMatch(trimmedKey);
+      if (restMatch != null) {
+        return _endpoint(trimmedKey, restMatch, value, parent, isAsync: false);
+      }
+      final asyncMatch = _asyncEndpointPattern.firstMatch(trimmedKey);
+      if (asyncMatch != null) {
+        return _endpoint(trimmedKey, asyncMatch, value, parent, isAsync: true);
+      }
     }
     final key = _key(rawKey, _location(parent, rawKey));
     final node = _typed(key.name, value, parent);
@@ -279,8 +293,9 @@ class Yaml2JsonSchemasParser {
     String name,
     Match match,
     Object? value,
-    JsonNode? parent,
-  ) {
+    JsonNode? parent, {
+    required bool isAsync,
+  }) {
     final method = match[1]!.toUpperCase();
     final path = match[2]!;
     final mapValue = (value is Map<String, Object?>)
@@ -294,6 +309,9 @@ class Yaml2JsonSchemasParser {
     final node = _object(name, mapValue, parent, type: endpointType);
     node.properties['method'] = method;
     node.properties['path'] = path;
+    if (isAsync) {
+      node.properties['protocol'] = 'asyncapi';
+    }
     return node;
   }
 
@@ -635,6 +653,176 @@ class Yaml2JsonSchemasParser {
     List() => [for (final item in value) _plain(item)],
     _ => value,
   };
+
+  static final _queryParamPattern = RegExp(
+    r'^([A-Za-z_][\w-]*)(\[\])?([!?]{1,2})?(?::([^=]+))?(?:=(.+))?$',
+  );
+
+  /// Analyse une URL d'endpoint DSL (ex. `/users/{id:uuid}?limit:int=20&active=true`
+  /// ou `/users/:id/orders/:orderId(uuid)`), extrait les paramètres `path` et `query`
+  /// avec leurs types DSL et calcule le chemin normalisé OpenAPI 3.0.3 (`/users/{id}`).
+  static ParsedEndpointUrl parseEndpointUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    final qIndex = trimmed.indexOf('?');
+    final rawPath = qIndex >= 0 ? trimmed.substring(0, qIndex) : trimmed;
+    final rawQuery = qIndex >= 0 ? trimmed.substring(qIndex + 1) : '';
+
+    final pathParams = <ParsedUrlParam>[];
+    final seenPath = <String>{};
+    final openApiPath = rawPath.replaceAllMapped(
+      RegExp(
+        r'\{([A-Za-z_][\w-]*)(?::([^}\s]+))?\}|(?<=^|/)\:([A-Za-z_][\w-]*)(?:\(([^)\s]+)\))?(?=/|$)',
+      ),
+      (match) {
+        final openApiName = match[1];
+        final openApiType = match[2];
+        final postmanName = match[3];
+        final postmanType = match[4];
+        final name = openApiName ?? postmanName!;
+        final rawType = (openApiType ?? postmanType)?.trim();
+        final hasExplicitType = rawType != null && rawType.isNotEmpty;
+        final baseType = hasExplicitType ? rawType : 'string';
+        final typeExpr = baseType.endsWith('!') ? baseType : '$baseType!';
+        if (seenPath.add(name)) {
+          pathParams.add(
+            ParsedUrlParam(
+              name: name,
+              typeExpression: typeExpr,
+              hasExplicitType: hasExplicitType,
+            ),
+          );
+        }
+        return '{$name}';
+      },
+    );
+
+    final queryParams = <ParsedUrlParam>[];
+    final seenQuery = <String>{};
+    if (rawQuery.isNotEmpty) {
+      for (final rawPart in _split(rawQuery, '&')) {
+        final segment = rawPart.trim();
+        if (segment.isEmpty) continue;
+        final match = _queryParamPattern.firstMatch(segment);
+        if (match == null) continue;
+        final name = match[1]!;
+        final keyArray = match[2] != null;
+        final keyModifiers = match[3] ?? '';
+        final explicitType = match[4]?.trim();
+        final defaultVal = match[5]?.trim();
+
+        final String typeBase;
+        final bool hasExplicitType;
+        if (explicitType != null && explicitType.isNotEmpty) {
+          typeBase = explicitType;
+          hasExplicitType = true;
+        } else if (defaultVal != null && defaultVal.isNotEmpty) {
+          typeBase = _inferQueryDefaultType(defaultVal);
+          hasExplicitType = true;
+        } else {
+          typeBase = 'string';
+          hasExplicitType = keyArray || keyModifiers.isNotEmpty;
+        }
+
+        final buffer = StringBuffer(typeBase);
+        if (keyArray && !typeBase.contains('[]')) {
+          buffer.write('[]');
+        }
+        if (keyModifiers.isNotEmpty &&
+            !typeBase.endsWith('!') &&
+            !typeBase.endsWith('?')) {
+          buffer.write(keyModifiers);
+        }
+        if (defaultVal != null && defaultVal.isNotEmpty) {
+          buffer.write(' = $defaultVal');
+        }
+
+        if (seenQuery.add(name)) {
+          queryParams.add(
+            ParsedUrlParam(
+              name: name,
+              typeExpression: buffer.toString(),
+              hasExplicitType: hasExplicitType,
+            ),
+          );
+        }
+      }
+    }
+
+    return ParsedEndpointUrl(
+      rawUrl: trimmed,
+      rawPath: rawPath,
+      openApiPath: openApiPath,
+      pathParams: List<ParsedUrlParam>.unmodifiable(pathParams),
+      queryParams: List<ParsedUrlParam>.unmodifiable(queryParams),
+    );
+  }
+
+  static String _inferQueryDefaultType(String literal) {
+    if (literal == 'true' || literal == 'false') return 'bool';
+    if (int.tryParse(literal) != null) return 'int';
+    if (double.tryParse(literal) != null) return 'number';
+    return 'string';
+  }
+}
+
+/// Paramètre extrait d'une URL d'endpoint (`path` ou `query`).
+class ParsedUrlParam {
+  /// Crée un paramètre URL extrait.
+  const ParsedUrlParam({
+    required this.name,
+    required this.typeExpression,
+    required this.hasExplicitType,
+  });
+
+  /// Nom du paramètre (ex. `sku`, `currency`, `limit`).
+  final String name;
+
+  /// Expression DSL produite (ex. `uuid!`, `string!`, `int = 20`, `string`).
+  final String typeExpression;
+
+  /// Indique si le type/modificateur a été précisé explicitement dans l'URL.
+  final bool hasExplicitType;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ParsedUrlParam &&
+          other.name == name &&
+          other.typeExpression == typeExpression &&
+          other.hasExplicitType == hasExplicitType;
+
+  @override
+  int get hashCode => Object.hash(name, typeExpression, hasExplicitType);
+
+  @override
+  String toString() => '$name: $typeExpression';
+}
+
+/// Résultat d'analyse d'une URL d'endpoint DSL (chemin OpenAPI + paramètres).
+class ParsedEndpointUrl {
+  /// Crée un résultat d'analyse d'URL d'endpoint.
+  const ParsedEndpointUrl({
+    required this.rawUrl,
+    required this.rawPath,
+    required this.openApiPath,
+    required this.pathParams,
+    required this.queryParams,
+  });
+
+  /// URL brute telle que saisie dans le DSL.
+  final String rawUrl;
+
+  /// Partie chemin avant `?`.
+  final String rawPath;
+
+  /// Chemin normalisé OpenAPI 3.0.3 (ex. `/users/{id}/prices/{sku}`).
+  final String openApiPath;
+
+  /// Paramètres de chemin extraits dans l'ordre d'apparition.
+  final List<ParsedUrlParam> pathParams;
+
+  /// Paramètres de requête (`?a&b:int=10`) extraits dans l'ordre d'apparition.
+  final List<ParsedUrlParam> queryParams;
 }
 
 class _Term {

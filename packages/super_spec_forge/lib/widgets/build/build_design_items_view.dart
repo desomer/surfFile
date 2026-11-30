@@ -14,6 +14,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../../models/build_design_item.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/frontend_design_spec.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/build_hexa_prompt_generator.dart';
@@ -34,6 +35,7 @@ import '../design/iteration_snapshot_dialogs.dart'
         EvolutionDriftBadge,
         SemVerBumpActionChip;
 import '../workspace/markdown_viewer_dialog.dart';
+import 'build_application_selector.dart';
 import 'build_prompts_selection_view.dart';
 import 'build_tech_stacks_dialog.dart';
 
@@ -151,6 +153,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   final Set<BuildDesignItemKind> _collapsedKinds = <BuildDesignItemKind>{};
   final Map<String, Set<String>> _selectedKeysByDomain =
       <String, Set<String>>{};
+  final Map<String, String?> _selectedServiceIdByDomain = <String, String?>{};
   String? _selectedDomainId;
   int _level = 0;
   BuildDesignItemKind? _kindFilter;
@@ -285,10 +288,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
 
   void _toggleItemSelection(String domainId, BuildDesignItem item) {
     setState(() {
-      final set = _selectedKeysByDomain.putIfAbsent(
-        domainId,
-        () => <String>{},
-      );
+      final set = _selectedKeysByDomain.putIfAbsent(domainId, () => <String>{});
       final key = _selectionKey(item);
       if (!set.remove(key)) {
         set.add(key);
@@ -303,10 +303,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     required bool select,
   }) {
     setState(() {
-      final set = _selectedKeysByDomain.putIfAbsent(
-        domainId,
-        () => <String>{},
-      );
+      final set = _selectedKeysByDomain.putIfAbsent(domainId, () => <String>{});
       for (final item in items) {
         final key = _selectionKey(item);
         if (select) {
@@ -441,6 +438,138 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
             domain.id,
             spec.copyWith(sagas: nextSagas),
           );
+        case BuildDesignItemKind.uiComponent:
+          final frontend = domain.frontendDesign;
+          if (frontend == null) return;
+          var found = false;
+          final nextComponents = <FrontendUiComponentSpec>[
+            for (final comp in frontend.components)
+              if (comp.id == item.id)
+                () {
+                  found = true;
+                  final nextStates = Map<ContractStage, ContractStatus>.from(
+                    comp.states,
+                  )..[stage] = nextContractStatus(comp.states[stage]);
+                  return comp.copyWith(states: nextStates);
+                }()
+              else
+                comp,
+          ];
+          if (!found) return;
+          final updatedFrontend = frontend.copyWith(components: nextComponents);
+          final catalog = widget.controller.domainCatalog;
+          await widget.controller.updateDomainCatalog(
+            catalog.copyWith(
+              domains: <FunctionalDomain>[
+                for (final existing in catalog.domains)
+                  if (existing.id == domain.id)
+                    existing.copyWith(frontendDesign: updatedFrontend)
+                  else
+                    existing,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
+        case BuildDesignItemKind.frontScreen:
+          final frontend = domain.frontendDesign;
+          if (frontend == null) return;
+          var found = false;
+          final nextScreens = <FrontendScreenDesignSpec>[
+            for (final scr in frontend.screens)
+              if (scr.id == item.id)
+                () {
+                  found = true;
+                  final nextStates = Map<ContractStage, ContractStatus>.from(
+                    scr.states,
+                  )..[stage] = nextContractStatus(scr.states[stage]);
+                  return scr.copyWith(states: nextStates);
+                }()
+              else
+                scr,
+          ];
+          if (!found) return;
+          final updatedFrontend = frontend.copyWith(screens: nextScreens);
+          final catalog = widget.controller.domainCatalog;
+          await widget.controller.updateDomainCatalog(
+            catalog.copyWith(
+              domains: <FunctionalDomain>[
+                for (final existing in catalog.domains)
+                  if (existing.id == domain.id)
+                    existing.copyWith(frontendDesign: updatedFrontend)
+                  else
+                    existing,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
+        case BuildDesignItemKind.frontRoute:
+          final frontend = domain.frontendDesign;
+          if (frontend == null) return;
+          var found = false;
+          final nextRoutes = <FrontendRouteSpec>[
+            for (final route in frontend.navigation.routes)
+              if (route.id == item.id)
+                () {
+                  found = true;
+                  final nextStates = Map<ContractStage, ContractStatus>.from(
+                    route.states,
+                  )..[stage] = nextContractStatus(route.states[stage]);
+                  return route.copyWith(states: nextStates);
+                }()
+              else
+                route,
+          ];
+          if (!found) return;
+          final updatedFrontend = frontend.copyWith(
+            navigation: frontend.navigation.copyWith(routes: nextRoutes),
+          );
+          final catalog = widget.controller.domainCatalog;
+          await widget.controller.updateDomainCatalog(
+            catalog.copyWith(
+              domains: <FunctionalDomain>[
+                for (final existing in catalog.domains)
+                  if (existing.id == domain.id)
+                    existing.copyWith(frontendDesign: updatedFrontend)
+                  else
+                    existing,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
+        case BuildDesignItemKind.frontGuard:
+          final frontend = domain.frontendDesign;
+          if (frontend == null) return;
+          var found = false;
+          final nextGuards = <FrontendRouteGuardSpec>[
+            for (final guard in frontend.navigation.guards)
+              if (guard.id == item.id)
+                () {
+                  found = true;
+                  final nextStates = Map<ContractStage, ContractStatus>.from(
+                    guard.states,
+                  )..[stage] = nextContractStatus(guard.states[stage]);
+                  return guard.copyWith(states: nextStates);
+                }()
+              else
+                guard,
+          ];
+          if (!found) return;
+          final updatedFrontend = frontend.copyWith(
+            navigation: frontend.navigation.copyWith(guards: nextGuards),
+          );
+          final catalog = widget.controller.domainCatalog;
+          await widget.controller.updateDomainCatalog(
+            catalog.copyWith(
+              domains: <FunctionalDomain>[
+                for (final existing in catalog.domains)
+                  if (existing.id == domain.id)
+                    existing.copyWith(frontendDesign: updatedFrontend)
+                  else
+                    existing,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
       }
     } on Object catch (error) {
       if (!mounted) return;
@@ -461,8 +590,15 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   }
 
   Widget _buildContent(BuildContext context) {
-    final domains = widget.controller.domainCatalog.domains;
+    final catalog = widget.controller.domainCatalog;
+    final domains = catalog.domains;
     final selected = _resolveSelectedDomain(domains);
+    final availableServices = selected == null
+        ? const <Microservice>[]
+        : catalog.buildableServicesForDomain(selected.id);
+    final targetService = selected == null
+        ? null
+        : _resolveSelectedService(selected, availableServices);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -473,6 +609,37 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           selectedDomain: selected,
           onDomainSelected: (domain) => _selectDomain(domain, selected),
           segments: [
+            if (selected != null && availableServices.isNotEmpty)
+              DesignBreadcrumbSegment(
+                key: const ValueKey('build-application-crumb'),
+                icon: targetService != null
+                    ? iconForDomainSystemKind(targetService.kind)
+                    : Icons.domain_rounded,
+                label: targetService?.name ?? 'Domaine global',
+                badge: targetService?.kind.shortLabel,
+                tooltip: 'Choisir l’applicatif cible du domaine',
+                isAccent: targetService != null,
+                menuOptions: <DesignBreadcrumbMenuOption>[
+                  DesignBreadcrumbMenuOption(
+                    key: const ValueKey('build-application-option-domain'),
+                    icon: Icons.domain_rounded,
+                    label: 'Domaine global',
+                    tooltip: 'Cibler le domaine fonctionnel dans son ensemble',
+                    selected: targetService == null,
+                    onSelected: () => _selectService(selected.id, null),
+                  ),
+                  for (final service in availableServices)
+                    DesignBreadcrumbMenuOption(
+                      key: ValueKey('build-application-option-${service.id}'),
+                      icon: iconForDomainSystemKind(service.kind),
+                      label: '${service.name} (${service.kind.shortLabel})',
+                      tooltip:
+                          '${service.name} · ${service.serviceCode} · ${service.kind.label}',
+                      selected: targetService?.id == service.id,
+                      onSelected: () => _selectService(selected.id, service.id),
+                    ),
+                ],
+              ),
             DesignBreadcrumbSegment(
               key: const ValueKey('build-items-crumb'),
               label: 'Items de design & avancement',
@@ -495,20 +662,73 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         Expanded(
           child: selected == null
               ? _buildNoDomainState(context)
-              : _buildDomainPages(context, selected),
+              : _buildDomainPages(
+                  context,
+                  selected,
+                  availableServices,
+                  targetService,
+                ),
         ),
       ],
     );
   }
 
-  Future<void> _updateDomainTechStack(
+  Microservice? _resolveSelectedService(
     FunctionalDomain domain,
+    List<Microservice> availableServices,
+  ) {
+    if (availableServices.isEmpty) return null;
+    if (_selectedServiceIdByDomain.containsKey(domain.id)) {
+      final storedId = _selectedServiceIdByDomain[domain.id];
+      if (storedId == null) return null;
+      return availableServices.where((s) => s.id == storedId).firstOrNull ??
+          availableServices.first;
+    }
+    return availableServices.first;
+  }
+
+  void _selectService(String domainId, String? serviceId) {
+    setState(() {
+      _selectedServiceIdByDomain[domainId] = serviceId;
+    });
+  }
+
+  Future<void> _updateTargetTechStack(
+    FunctionalDomain domain,
+    Microservice? targetService,
     String? stackId,
   ) async {
     final catalog = widget.controller.domainCatalog;
     final normalized = (stackId == null || stackId.trim().isEmpty)
         ? null
         : stackId.trim();
+    if (targetService != null) {
+      if (targetService.techStackId == normalized) return;
+      try {
+        await widget.controller.updateDomainCatalog(
+          catalog.copyWith(
+            microservices: <Microservice>[
+              for (final item in catalog.microservices)
+                if (item.id == targetService.id)
+                  normalized == null
+                      ? item.copyWith(clearTechStackId: true)
+                      : item.copyWith(techStackId: normalized)
+                else
+                  item,
+            ],
+            updatedAt: DateTime.now().toUtc(),
+          ),
+        );
+      } on Object catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(error is FormatException ? error.message : '$error'),
+          ),
+        );
+      }
+      return;
+    }
     if (domain.techStackId == normalized) return;
     try {
       await widget.controller.updateDomainCatalog(
@@ -535,13 +755,31 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     }
   }
 
-  Future<void> _updateDomainPromptsExportDirectory(
+  Future<void> _updateTargetPromptsExportDirectory(
     FunctionalDomain domain,
+    Microservice? targetService,
     String directoryPath,
   ) async {
     final catalog = widget.controller.domainCatalog;
     final normalized = directoryPath.trim();
-    if (normalized.isEmpty || domain.promptsExportDirectory == normalized) {
+    if (normalized.isEmpty) return;
+    if (targetService != null) {
+      if (targetService.promptsExportDirectory == normalized) return;
+      await widget.controller.updateDomainCatalog(
+        catalog.copyWith(
+          microservices: <Microservice>[
+            for (final item in catalog.microservices)
+              if (item.id == targetService.id)
+                item.copyWith(promptsExportDirectory: normalized)
+              else
+                item,
+          ],
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+      return;
+    }
+    if (domain.promptsExportDirectory == normalized) {
       return;
     }
     await widget.controller.updateDomainCatalog(
@@ -561,27 +799,52 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   Future<void> _openTechStacksDialog(
     BuildContext context,
     FunctionalDomain domain,
+    Microservice? targetService,
   ) => showBuildTechStacksDialog(
     context,
     controller: widget.controller,
-    initialStackId: domain.techStackId,
+    initialStackId: targetService != null
+        ? targetService.techStackId
+        : domain.techStackId,
     onStackSaved: (profile, {required created}) {
+      final latestCatalog = widget.controller.domainCatalog;
       final latestDomain =
-          widget.controller.domainCatalog.domains
-              .where((d) => d.id == domain.id)
-              .firstOrNull ??
+          latestCatalog.domains.where((d) => d.id == domain.id).firstOrNull ??
           domain;
-      if (created || latestDomain.techStackId == null) {
-        unawaited(_updateDomainTechStack(latestDomain, profile.id));
+      final latestService = targetService == null
+          ? null
+          : latestCatalog.microservices
+                .where((s) => s.id == targetService.id)
+                .firstOrNull;
+      final currentStackId = latestService != null
+          ? latestService.techStackId
+          : latestDomain.techStackId;
+      if (created || currentStackId == null) {
+        unawaited(
+          _updateTargetTechStack(latestDomain, latestService, profile.id),
+        );
       }
     },
   );
 
-  Widget _buildDomainPages(BuildContext context, FunctionalDomain domain) {
+  Widget _buildDomainPages(
+    BuildContext context,
+    FunctionalDomain domain,
+    List<Microservice> availableServices,
+    Microservice? targetService,
+  ) {
     final catalog = widget.controller.domainCatalog;
+    final activeStackId = targetService != null
+        ? targetService.techStackId
+        : domain.techStackId;
+    final activeExportDirectory =
+        targetService?.promptsExportDirectory ?? domain.promptsExportDirectory;
     final projection = BuildDomainDesignItems.fromDomain(
       domain,
       catalog: catalog,
+      targetApplicationId: targetService?.kind.isFrontend == true
+          ? targetService!.id
+          : null,
     );
     final selectedItems = _selectedItemsOf(projection);
     final promptGroups = _level >= 1
@@ -590,6 +853,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
             selectedItems: selectedItems,
             catalog: catalog,
             adrCatalog: widget.controller.adrCatalog,
+            targetService: targetService,
             glossary: widget.controller.companyGlossary,
             modelPreferences: widget.controller.modelPreferences,
             mode: _promptMode,
@@ -601,26 +865,38 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
       physics: const NeverScrollableScrollPhysics(),
       children: [
         _KeepAlive(
-          child: _buildDomainBody(context, domain, projection, selectedItems),
+          child: _buildDomainBody(
+            context,
+            domain,
+            targetService,
+            activeStackId,
+            projection,
+            selectedItems,
+          ),
         ),
         BuildPromptsSelectionView(
           key: ValueKey('build-prompts-view-${domain.id}'),
           domain: domain,
           groups: promptGroups,
+          selectedApplication: targetService,
           techStacks: catalog.techStacks,
-          selectedTechStackId: domain.techStackId,
+          selectedTechStackId: activeStackId,
           onTechStackChanged: (stackId) =>
-              unawaited(_updateDomainTechStack(domain, stackId)),
+              unawaited(_updateTargetTechStack(domain, targetService, stackId)),
           onManageTechStacks: () =>
-              unawaited(_openTechStacksDialog(context, domain)),
+              unawaited(_openTechStacksDialog(context, domain, targetService)),
           onBackToItems: () => _goToLevel(0),
           onStageTap: widget.editableIndicators
               ? (item, stage) => unawaited(_cycleItemStage(domain, item, stage))
               : null,
           onCopiedPrompt: widget.onCopiedPrompt,
-          exportDirectory: domain.promptsExportDirectory,
+          exportDirectory: activeExportDirectory,
           onExportDirectoryChanged: (dirPath) =>
-              _updateDomainPromptsExportDirectory(domain, dirPath),
+              _updateTargetPromptsExportDirectory(
+                domain,
+                targetService,
+                dirPath,
+              ),
           pickDirectory: widget.pickDirectory,
           onExportedPrompts: widget.onExportedPrompts,
           nowProvider: widget.nowProvider,
@@ -661,9 +937,33 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     );
   }
 
+  List<BuildDesignItemKind> _availableKinds(
+    FunctionalDomain domain,
+    BuildDomainDesignItems projection,
+  ) {
+    final hasFrontend =
+        (domain.frontendDesign?.hasContent ?? false) ||
+        projection.uiComponents.isNotEmpty ||
+        projection.frontScreens.isNotEmpty ||
+        projection.frontRoutes.isNotEmpty ||
+        projection.frontGuards.isNotEmpty;
+    return <BuildDesignItemKind>[
+      for (final kind in BuildDesignItemKind.values)
+        if (hasFrontend ||
+            _kindFilter == kind ||
+            (kind != BuildDesignItemKind.uiComponent &&
+                kind != BuildDesignItemKind.frontScreen &&
+                kind != BuildDesignItemKind.frontRoute &&
+                kind != BuildDesignItemKind.frontGuard))
+          kind,
+    ];
+  }
+
   Widget _buildDomainBody(
     BuildContext context,
     FunctionalDomain domain,
+    Microservice? targetService,
+    String? activeStackId,
     BuildDomainDesignItems projection,
     List<BuildDesignItem> selectedItems,
   ) {
@@ -676,9 +976,10 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         : null;
     final effectiveActionableOnly =
         projection.hasBaseline && _actionableOnlyFilter;
+    final availableKinds = _availableKinds(domain, projection);
 
     final filteredByKind = <BuildDesignItemKind, List<BuildDesignItem>>{
-      for (final kind in BuildDesignItemKind.values)
+      for (final kind in availableKinds)
         kind: projection.filterItems(
           kind,
           query: query,
@@ -690,8 +991,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         ),
     };
     final visibleFilteredItems = <BuildDesignItem>[
-      for (final kind in BuildDesignItemKind.values)
-        if (_kindFilter == null || _kindFilter == kind) ...filteredByKind[kind]!,
+      for (final kind in availableKinds)
+        if (_kindFilter == null || _kindFilter == kind)
+          ...filteredByKind[kind]!,
     ];
     final totalFiltered = filteredByKind.values.fold<int>(
       0,
@@ -699,7 +1001,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     );
 
     final visibleKinds = <BuildDesignItemKind>[
-      for (final kind in BuildDesignItemKind.values)
+      for (final kind in availableKinds)
         if (_kindFilter == null || _kindFilter == kind)
           if (!hasEffectiveFilters || filteredByKind[kind]!.isNotEmpty) kind,
     ];
@@ -707,15 +1009,16 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!projection.isEmpty)
-          _buildTopToolbar(
-            theme: theme,
-            colors: colors,
-            domain: domain,
-            projection: projection,
-            visibleFilteredItems: visibleFilteredItems,
-            selectedItems: selectedItems,
-          ),
+        _buildTopToolbar(
+          theme: theme,
+          colors: colors,
+          domain: domain,
+          targetService: targetService,
+          activeStackId: activeStackId,
+          projection: projection,
+          visibleFilteredItems: visibleFilteredItems,
+          selectedItems: selectedItems,
+        ),
         if (projection.removedArtifacts.isNotEmpty)
           _buildRemovedArtifactsBanner(
             context,
@@ -763,15 +1066,15 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     required ThemeData theme,
     required ColorScheme colors,
     required FunctionalDomain domain,
+    required Microservice? targetService,
+    required String? activeStackId,
     required BuildDomainDesignItems projection,
     required List<BuildDesignItem> visibleFilteredItems,
     required List<BuildDesignItem> selectedItems,
   }) {
     final allVisibleSelected =
         visibleFilteredItems.isNotEmpty &&
-        visibleFilteredItems.every(
-          (item) => _isItemSelected(domain.id, item),
-        );
+        visibleFilteredItems.every((item) => _isItemSelected(domain.id, item));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
@@ -792,7 +1095,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                if (widget.showFilters) ...[
+                if (widget.showFilters && !projection.isEmpty) ...[
                   ConstrainedBox(
                     constraints: const BoxConstraints(
                       minWidth: 200,
@@ -852,12 +1155,12 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                     visualDensity: VisualDensity.compact,
                     onSelected: (_) => setState(() => _kindFilter = null),
                   ),
-                  for (final kind in BuildDesignItemKind.values)
+                  for (final kind in _availableKinds(domain, projection))
                     ChoiceChip(
                       key: ValueKey('build-filter-kind-${kind.name}'),
                       avatar: Icon(_iconForKind(kind), size: 15),
                       label: Text(
-                        '${kind.shortLabel}s (${projection.itemsOf(kind).length})',
+                        '${kind.pluralLabel} (${projection.itemsOf(kind).length})',
                       ),
                       selected: _kindFilter == kind,
                       visualDensity: VisualDensity.compact,
@@ -916,75 +1219,86 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                   dropdownKey: const ValueKey('build-domain-stack-selector'),
                   manageButtonKey: const ValueKey('build-manage-stacks-btn'),
                   techStacks: widget.controller.domainCatalog.techStacks,
-                  selectedStackId: domain.techStackId,
-                  onChanged: (stackId) =>
-                      unawaited(_updateDomainTechStack(domain, stackId)),
-                  onManageStacks: () =>
-                      unawaited(_openTechStacksDialog(context, domain)),
+                  selectedStackId: activeStackId,
+                  onChanged: (stackId) => unawaited(
+                    _updateTargetTechStack(domain, targetService, stackId),
+                  ),
+                  onManageStacks: () => unawaited(
+                    _openTechStacksDialog(context, domain, targetService),
+                  ),
                 ),
-                if (projection.actionableCount > 0)
+                if (!projection.isEmpty) ...[
+                  if (projection.actionableCount > 0)
+                    TextButton.icon(
+                      key: const ValueKey('build-select-all-evolved'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => _toggleItemsBatch(
+                        domain.id,
+                        projection.allItems.where((item) => item.isEvolved),
+                        select: true,
+                      ),
+                      icon: const Icon(Icons.bolt_rounded, size: 16),
+                      label: Text(
+                        'Sélectionner les évolués (${projection.actionableCount})',
+                      ),
+                    ),
                   TextButton.icon(
-                    key: const ValueKey('build-select-all-evolved'),
+                    key: const ValueKey('build-select-all-btn'),
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
-                    onPressed: () => _toggleItemsBatch(
-                      domain.id,
-                      projection.allItems.where((item) => item.isEvolved),
-                      select: true,
+                    onPressed: visibleFilteredItems.isEmpty
+                        ? null
+                        : () => _toggleItemsBatch(
+                            domain.id,
+                            visibleFilteredItems,
+                            select: !allVisibleSelected,
+                          ),
+                    icon: Icon(
+                      allVisibleSelected
+                          ? Icons.deselect_rounded
+                          : Icons.select_all_rounded,
+                      size: 16,
                     ),
-                    icon: const Icon(Icons.bolt_rounded, size: 16),
                     label: Text(
-                      'Sélectionner les évolués (${projection.actionableCount})',
+                      allVisibleSelected
+                          ? 'Désélectionner visibles'
+                          : 'Tout sélectionner',
                     ),
                   ),
-                TextButton.icon(
-                  key: const ValueKey('build-select-all-btn'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: visibleFilteredItems.isEmpty
-                      ? null
-                      : () => _toggleItemsBatch(
-                          domain.id,
-                          visibleFilteredItems,
-                          select: !allVisibleSelected,
-                        ),
-                  icon: Icon(
-                    allVisibleSelected
-                        ? Icons.deselect_rounded
-                        : Icons.select_all_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    allVisibleSelected
-                        ? 'Désélectionner visibles'
-                        : 'Tout sélectionner',
-                  ),
-                ),
-                if (selectedItems.isNotEmpty)
-                  TextButton(
-                    key: const ValueKey('build-clear-selection-btn'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+                  if (selectedItems.isNotEmpty)
+                    TextButton(
+                      key: const ValueKey('build-clear-selection-btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => _clearDomainSelection(domain.id),
+                      child: const Text('Effacer la sélection'),
                     ),
-                    onPressed: () => _clearDomainSelection(domain.id),
-                    child: const Text('Effacer la sélection'),
-                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 12),
-          FilledButton.icon(
-            key: const ValueKey('build-next-prompts-btn'),
-            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: selectedItems.isEmpty ? null : () => _goToLevel(1),
-            iconAlignment: IconAlignment.end,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 17),
-            label: Text(
-              selectedItems.isEmpty
-                  ? 'Sélection des Prompts IA'
-                  : 'Sélection des Prompts IA (${selectedItems.length})',
+          Tooltip(
+            message: selectedItems.isEmpty
+                ? 'Accéder aux prompts du domaine (Boilerplate, Dev Tools, Outbound, Inbound, Playground…)'
+                : 'Ouvrir les prompts IA des ${selectedItems.length} item(s) sélectionné(s) et du domaine',
+            child: FilledButton.icon(
+              key: const ValueKey('build-next-prompts-btn'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () => _goToLevel(1),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 17),
+              label: Text(
+                selectedItems.isEmpty
+                    ? 'Sélection des Prompts IA'
+                    : 'Sélection des Prompts IA (${selectedItems.length})',
+              ),
             ),
           ),
         ],
@@ -1003,7 +1317,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          spacing: 8,
+          spacing: 10,
           children: [
             Icon(
               Icons.construction_outlined,
@@ -1018,11 +1332,19 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               ),
             ),
             Text(
-              'Définissez vos modèles & contrats, cas d’usage ou sagas dans l’espace Design pour suivre leur avancement ici.',
+              'Définissez vos modèles & contrats, cas d’usage ou sagas dans l’espace Design pour suivre leur avancement ici.\n'
+              'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt (Boilerplate, Dev Tools, Playground, adaptateurs…).',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
+            ),
+            const SizedBox(height: 4),
+            FilledButton.tonalIcon(
+              key: const ValueKey('build-empty-next-prompts-btn'),
+              onPressed: () => _goToLevel(1),
+              icon: const Icon(Icons.terminal_rounded, size: 17),
+              label: const Text('Accéder aux Prompts IA'),
             ),
           ],
         ),
@@ -1095,11 +1417,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               child: Row(
                 spacing: 8,
                 children: [
-                  Icon(
-                    Icons.warning_amber_rounded,
-                    size: 18,
-                    color: warningFg,
-                  ),
+                  Icon(Icons.warning_amber_rounded, size: 18, color: warningFg),
                   Expanded(
                     child: Text(
                       'Éléments supprimés depuis « ${baselineLabel ?? ''} » (${projection.removedArtifacts.length}) — à décommissionner',
@@ -1307,8 +1625,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                                         ArtifactEvolutionDiffDialog.show(
                                           context,
                                           report: item.evolution!,
-                                          baselineLabel:
-                                              projection.baselineSnapshot?.label,
+                                          baselineLabel: projection
+                                              .baselineSnapshot
+                                              ?.label,
                                           onApplyRecommendedVersion: (v) =>
                                               unawaited(
                                                 _applyItemVersionBump(
@@ -1360,6 +1679,10 @@ IconData _iconForKind(BuildDesignItemKind kind) => switch (kind) {
   BuildDesignItemKind.model => Icons.data_object_rounded,
   BuildDesignItemKind.useCase => Icons.check_circle_outline_rounded,
   BuildDesignItemKind.saga => Icons.account_tree_outlined,
+  BuildDesignItemKind.uiComponent => Icons.widgets_outlined,
+  BuildDesignItemKind.frontScreen => Icons.web_outlined,
+  BuildDesignItemKind.frontRoute => Icons.alt_route_rounded,
+  BuildDesignItemKind.frontGuard => Icons.shield_outlined,
 };
 
 class _StageFilterDropdown extends StatelessWidget {
@@ -1758,6 +2081,18 @@ class _BuildDesignItemCardState extends State<_BuildDesignItemCard> {
         return (colors.secondaryContainer, colors.onSecondaryContainer);
       case BuildDesignItemKind.saga:
         return (colors.tertiaryContainer, colors.onTertiaryContainer);
+      case BuildDesignItemKind.uiComponent:
+        final base = Colors.purple.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontScreen:
+        final base = Colors.teal.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontRoute:
+        final base = Colors.indigo.shade700;
+        return (base.withValues(alpha: 0.15), base);
+      case BuildDesignItemKind.frontGuard:
+        final base = Colors.deepOrange.shade700;
+        return (base.withValues(alpha: 0.15), base);
     }
   }
 }

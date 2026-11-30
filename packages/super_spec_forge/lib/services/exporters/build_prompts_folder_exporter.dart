@@ -24,7 +24,7 @@ class BuildPromptsExportEntry {
   /// Spécification du prompt exporté.
   final BuildHexaPromptSpec prompt;
 
-  /// Nom du fichier généré (`<date>-<heure>-<type>-<nom>.md`).
+  /// Nom du fichier généré (`<date>-<heure>-<num>-<type>-<nom>.md`).
   final String fileName;
 
   /// Fichier écrit dans le dossier de destination.
@@ -54,7 +54,7 @@ class BuildPromptsFolderExportResult {
 }
 
 /// Exporte une sélection de [BuildHexaPromptSpec] en fichiers Markdown individuels
-/// horodatés au format `<date>-<heure>-<type>-<nom>.md`.
+/// horodatés et numérotés au format `<date>-<heure>-<num>-<type>-<nom>.md`.
 abstract final class BuildPromptsFolderExporter {
   /// Formate le segment `<date>` au format compact triable `YYYYMMDD`.
   static String formatDateSegment(DateTime timestamp) {
@@ -70,6 +70,13 @@ abstract final class BuildPromptsFolderExporter {
     final mm = timestamp.minute.toString().padLeft(2, '0');
     final ss = timestamp.second.toString().padLeft(2, '0');
     return '$hh$mm$ss';
+  }
+
+  /// Formate le segment `<num>` sur au moins 2 chiffres (`01`, `02`, …, `001` si >= 100).
+  static String formatOrderSegment(int orderNumber, {int width = 2}) {
+    final safeOrder = orderNumber < 1 ? 1 : orderNumber;
+    final effectiveWidth = width < 2 ? 2 : width;
+    return safeOrder.toString().padLeft(effectiveWidth, '0');
   }
 
   /// Retourne le segment `<type>` en `kebab-case` identifiant la nature du prompt
@@ -92,42 +99,51 @@ abstract final class BuildPromptsFolderExporter {
     fallback: 'prompt',
   );
 
-  /// Construit le nom de fichier `<date>-<heure>-<type>-<nom>.md` pour [prompt].
+  /// Construit le nom de fichier `<date>-<heure>-<num>-<type>-<nom>.md` pour [prompt].
   static String fileNameFor({
     required BuildHexaPromptSpec prompt,
     required FunctionalDomain domain,
     required DateTime timestamp,
+    int orderNumber = 1,
+    int orderWidth = 2,
   }) {
     final date = formatDateSegment(timestamp);
     final time = formatTimeSegment(timestamp);
+    final num = formatOrderSegment(orderNumber, width: orderWidth);
     final type = typeSegmentFor(prompt);
     final name = nameSegmentFor(prompt, domain);
-    return '$date-$time-$type-$name.md';
+    return '$date-$time-$num-$type-$name.md';
   }
 
-  /// Calcule les noms de fichiers uniques (insensibles à la casse pour Windows)
-  /// pour un lot ordonné de [prompts].
-  static List<({BuildHexaPromptSpec prompt, String fileName})>
-  planFileNames({
+  /// Calcule les noms de fichiers ordonnés et uniques (insensibles à la casse
+  /// pour Windows) pour un lot ordonné de [prompts].
+  static List<({BuildHexaPromptSpec prompt, String fileName})> planFileNames({
     required FunctionalDomain domain,
     required Iterable<BuildHexaPromptSpec> prompts,
     required DateTime timestamp,
   }) {
+    final promptList = prompts.toList(growable: false);
+    final orderWidth = promptList.length >= 100
+        ? promptList.length.toString().length
+        : 2;
     final planned = <({BuildHexaPromptSpec prompt, String fileName})>[];
     final usedLower = <String>{};
-    for (final prompt in prompts) {
+    for (var i = 0; i < promptList.length; i++) {
+      final prompt = promptList[i];
       final baseName = fileNameFor(
         prompt: prompt,
         domain: domain,
         timestamp: timestamp,
+        orderNumber: i + 1,
+        orderWidth: orderWidth,
       );
       var candidate = baseName;
       if (!usedLower.add(candidate.toLowerCase())) {
         final stem = baseName.substring(0, baseName.length - 3);
-        var index = 2;
+        var suffix = 2;
         do {
-          candidate = '$stem-$index.md';
-          index++;
+          candidate = '$stem-$suffix.md';
+          suffix++;
         } while (!usedLower.add(candidate.toLowerCase()));
       }
       planned.add((prompt: prompt, fileName: candidate));

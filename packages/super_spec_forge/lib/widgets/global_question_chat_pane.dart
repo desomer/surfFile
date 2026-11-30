@@ -395,71 +395,23 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ],
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              IconButton(
-                key: const ValueKey('spec-global-chat-attach'),
-                tooltip: 'Joindre un fichier (image ou texte)',
-                visualDensity: VisualDensity.compact,
-                onPressed: widget.controller.isSending
-                    ? null
-                    : _attachFromPicker,
-                icon: const Icon(Icons.attach_file_rounded),
-              ),
-              IconButton(
-                key: const ValueKey('spec-global-chat-paste'),
-                tooltip: 'Coller depuis le presse-papiers',
-                visualDensity: VisualDensity.compact,
-                onPressed: widget.controller.isSending
-                    ? null
-                    : _attachFromClipboard,
-                icon: const Icon(Icons.content_paste_rounded),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Focus(
-                  onKeyEvent: _handleKeyEvent,
-                  skipTraversal: true,
-                  child: TextField(
-                    key: const ValueKey('spec-global-chat-input'),
-                    controller: _inputController,
-                    enabled: !widget.controller.isSending,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      hintText:
-                          'Poser une question sur l’ensemble du projet… (Entrée pour envoyer)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (widget.controller.isSending)
-                SpecStopAiButton(
-                  buttonKey: const ValueKey('spec-global-chat-stop'),
-                  indicatorKey: const ValueKey(
-                    'spec-global-chat-stop-indicator',
-                  ),
-                  onStop: widget.controller.stopAiGeneration,
-                )
-              else
-                FilledButton.icon(
-                  key: const ValueKey('spec-global-chat-send'),
-                  onPressed: () => _send(),
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: const Text('Envoyer'),
-                ),
-            ],
-          ),
+        SpecChatInputBar(
+          controller: _inputController,
+          sending: widget.controller.isSending,
+          hintText:
+              'Poser une question sur l’ensemble du projet… (Entrée pour envoyer)',
+          onSend: () => _send(),
+          onStop: widget.controller.stopAiGeneration,
+          onAttachFromPicker: _attachFromPicker,
+          onAttachFromClipboard: _attachFromClipboard,
+          onInputKeyEvent: _handleKeyEvent,
+          pasteTooltip: 'Coller depuis le presse-papiers',
+          attachButtonKey: const ValueKey('spec-global-chat-attach'),
+          pasteButtonKey: const ValueKey('spec-global-chat-paste'),
+          inputKey: const ValueKey('spec-global-chat-input'),
+          sendButtonKey: const ValueKey('spec-global-chat-send'),
+          stopButtonKey: const ValueKey('spec-global-chat-stop'),
+          stopIndicatorKey: const ValueKey('spec-global-chat-stop-indicator'),
         ),
       ],
     );
@@ -510,25 +462,31 @@ class _GlobalChatHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Architecte Transverse · Questions globales',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Architecte Transverse · Questions globales',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '${project.lexicon.terms.length} terme(s) · '
-                    '${project.cahierDesCharges.functionalRequirements.length} EXF · '
-                    '${project.businessObjects.length} objet(s) · '
-                    '${project.businessRules.length} RG',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                    Text(
+                      '${project.lexicon.terms.length} terme(s) · '
+                      '${project.cahierDesCharges.functionalRequirements.length} EXF · '
+                      '${project.businessObjects.length} objet(s) · '
+                      '${project.businessRules.length} RG',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

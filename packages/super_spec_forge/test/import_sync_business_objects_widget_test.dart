@@ -635,4 +635,169 @@ void main() {
       expect(find.text('Sync · Design · Facturation'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Test 4 : resynchroniser un objet avec divergence cassante via smartMerge par défaut lève l’alerte tout en conservant les extensions additives',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final vehiculeV1 = _buildVehicule();
+      final initialSynced = FeatureObjectSyncEngine.executeSync(
+        project: _buildFleetProject(
+          feat1Objects: <BusinessObjectSpec>[vehiculeV1],
+          feat1Rules: <BusinessRuleSpec>[_buildRg001()],
+        ),
+        choices: const <FeatureObjectSyncChoice>[
+          FeatureObjectSyncChoice(
+            sourceObjectKey: 'obj_vehicule',
+            sourceKind: ObjectSyncSourceKind.feature,
+            sourceFeatureId: 'feat_01',
+          ),
+        ],
+      ).updatedProject;
+
+      final divergedVehicule = vehiculeV1.copyWith(
+        attributes: <BusinessAttribute>[
+          vehiculeV1.attributes.first,
+          BusinessAttribute(
+            id: 'attr_veh_immat',
+            name: 'immatriculation',
+            type: BusinessAttributeType.boolean,
+            required: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_gps',
+            name: 'gpsId',
+            type: BusinessAttributeType.string,
+            required: false,
+          ),
+        ],
+      );
+
+      final controller = await _initController(
+        project: initialSynced.copyWith(
+          businessObjects: <BusinessObjectSpec>[divergedVehicule],
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BusinessObjectsEditorView(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('spec-objects-cross-feature-warning-banner')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey('spec-objects-cross-feature-warning-details-btn'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('cross-impact-sync-obj_vehicule-feat_01')),
+      );
+      await tester.pumpAndSettle();
+
+      // En gardant la résolution par défaut (smartMerge), l'objet n'est PAS affiché comme Identique.
+      expect(find.text('Identique'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('import-sync-submit-btn')));
+      await tester.pumpAndSettle();
+
+      // L'alerte de divergence cassante disparaît et gpsId (extension additive) est conservé.
+      expect(
+        find.byKey(const ValueKey('spec-objects-cross-feature-warning-banner')),
+        findsNothing,
+      );
+      expect(find.text('Partagé · FEAT-01'), findsOneWidget);
+      final updatedVeh = controller.project!.activeFeature.businessObjects.single;
+      expect(
+        updatedVeh.attributes
+            .firstWhere((a) => a.name == 'immatriculation')
+            .type,
+        BusinessAttributeType.string,
+      );
+      expect(updatedVeh.attributes.any((a) => a.name == 'gpsId'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'Test 5 : un ajout local obligatoire sans valeur par défaut affiche une alerte de divergence cassante restante au lieu du badge Identique',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final vehiculeV1 = _buildVehicule();
+      final initialSynced = FeatureObjectSyncEngine.executeSync(
+        project: _buildFleetProject(
+          feat1Objects: <BusinessObjectSpec>[vehiculeV1],
+          feat1Rules: <BusinessRuleSpec>[_buildRg001()],
+        ),
+        choices: const <FeatureObjectSyncChoice>[
+          FeatureObjectSyncChoice(
+            sourceObjectKey: 'obj_vehicule',
+            sourceKind: ObjectSyncSourceKind.feature,
+            sourceFeatureId: 'feat_01',
+          ),
+        ],
+      ).updatedProject;
+
+      final vehiculeWithRequiredLocal = vehiculeV1.copyWith(
+        attributes: <BusinessAttribute>[
+          ...vehiculeV1.attributes,
+          BusinessAttribute(
+            id: 'attr_local_req',
+            name: 'codeInterne',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+        ],
+      );
+
+      final controller = await _initController(
+        project: initialSynced.copyWith(
+          businessObjects: <BusinessObjectSpec>[vehiculeWithRequiredLocal],
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BusinessObjectsEditorView(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey('spec-objects-cross-feature-warning-details-btn'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('cross-impact-sync-obj_vehicule-feat_01')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Identique'), findsNothing);
+      expect(
+        find.byKey(
+          const ValueKey('import-sync-remaining-breaking-obj_vehicule'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

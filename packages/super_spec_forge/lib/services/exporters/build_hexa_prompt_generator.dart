@@ -11,6 +11,7 @@ import '../../models/business_object_spec.dart';
 import '../../models/company_glossary.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_iteration_snapshot.dart';
+import '../../models/frontend_design_spec.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../models/value_object_spec.dart';
 import '../design_evolution_analyzer.dart';
@@ -21,6 +22,8 @@ import 'prompt_generator/domain_dev_tools_prompt_builders.dart';
 import 'prompt_generator/domain_inbound_prompt_builders.dart';
 import 'prompt_generator/domain_outbound_prompt_builders.dart';
 import 'prompt_generator/domain_playground_prompt_builders.dart';
+import 'prompt_generator/domain_stack_section_prompt_builders.dart';
+import 'prompt_generator/frontend_design_prompt_builders.dart';
 import 'prompt_generator/model_implementation_prompt_builder.dart';
 import 'prompt_generator/model_persistence_prompt_builder.dart';
 import 'prompt_generator/model_persistence_unit_test_prompt_builder.dart';
@@ -73,6 +76,7 @@ abstract final class BuildHexaPromptGenerator {
     DomainCatalog? catalog,
     AdrCatalog? adrCatalog,
     BuildTechStackProfile? techStack,
+    Microservice? targetService,
     CompanyGlossary? glossary,
     BusinessObjectModelPreferences? modelPreferences,
     DateTime? referenceDate,
@@ -88,7 +92,10 @@ abstract final class BuildHexaPromptGenerator {
     );
     final effectiveCatalog = _synchronizeDomainInCatalog(domain, catalog);
     final effectiveStack =
-        techStack ?? effectiveCatalog?.techStackForDomain(domain);
+        techStack ??
+        (targetService != null
+            ? effectiveCatalog?.techStackForService(targetService)
+            : effectiveCatalog?.techStackForDomain(domain));
     final effectiveBaseline =
         baselineOverride ??
         evolutionReport?.baseline ??
@@ -148,6 +155,46 @@ abstract final class BuildHexaPromptGenerator {
           mode: mode,
           evolutionReport: effectiveEvolution,
         ),
+        BuildDesignItemKind.uiComponent => _buildUiComponentPrompts(
+          domain: domain,
+          item: item,
+          dates: dates,
+          techStack: effectiveStack,
+          glossary: glossary,
+          modelPreferences: modelPreferences,
+          mode: mode,
+          evolutionReport: effectiveEvolution,
+        ),
+        BuildDesignItemKind.frontScreen => _buildFrontScreenPrompts(
+          domain: domain,
+          item: item,
+          dates: dates,
+          techStack: effectiveStack,
+          glossary: glossary,
+          modelPreferences: modelPreferences,
+          mode: mode,
+          evolutionReport: effectiveEvolution,
+        ),
+        BuildDesignItemKind.frontRoute => _buildFrontRoutePrompts(
+          domain: domain,
+          item: item,
+          dates: dates,
+          techStack: effectiveStack,
+          glossary: glossary,
+          modelPreferences: modelPreferences,
+          mode: mode,
+          evolutionReport: effectiveEvolution,
+        ),
+        BuildDesignItemKind.frontGuard => _buildFrontGuardPrompts(
+          domain: domain,
+          item: item,
+          dates: dates,
+          techStack: effectiveStack,
+          glossary: glossary,
+          modelPreferences: modelPreferences,
+          mode: mode,
+          evolutionReport: effectiveEvolution,
+        ),
       };
       if (prompts.isNotEmpty) {
         groups.add(BuildItemPromptGroup(item: item, prompts: prompts));
@@ -159,52 +206,105 @@ abstract final class BuildHexaPromptGenerator {
             mode: mode,
             evolutionReport: effectiveEvolution,
           );
-      groups.add(
-        BuildItemPromptGroup.standalone(
-          section: BuildTechStackSection.outbound,
-          subtitle: 'Adaptateurs sortants hors persistance (messaging, logger, clients)',
-          domainCode: domain.domainCode,
-          prompts: <BuildHexaPromptSpec>[
-            buildDomainOutboundImplementationPrompt(
+      final stackType =
+          effectiveStack?.stackType ?? BuildTechStackType.backendService;
+      if (effectiveStack != null && stackType.isBff) {
+        for (final section in const <BuildTechStackSection>[
+          BuildTechStackSection.bffContracts,
+          BuildTechStackSection.bffOrchestration,
+          BuildTechStackSection.bffDownstream,
+          BuildTechStackSection.bffAuthSession,
+        ]) {
+          groups.add(
+            buildDomainStackSectionGroup(
               domain: domain,
+              section: section,
               dates: dates,
               techStack: effectiveStack,
+              targetService: targetService,
+              selectedItems: selectedItems,
               glossary: glossary,
               modelPreferences: modelPreferences,
               evolutionDecision: adapterDecision,
             ),
-            buildDomainOutboundUnitTestPrompt(
+          );
+        }
+      } else if (effectiveStack != null && stackType.isFrontend) {
+        final frontSections = <BuildTechStackSection>[
+          BuildTechStackSection.frontData,
+          BuildTechStackSection.frontState,
+          BuildTechStackSection.frontPresentation,
+          BuildTechStackSection.frontNavigation,
+          if (stackType == BuildTechStackType.frontMobile)
+            BuildTechStackSection.frontPlatform,
+        ];
+        for (final section in frontSections) {
+          groups.add(
+            buildDomainStackSectionGroup(
               domain: domain,
+              section: section,
               dates: dates,
               techStack: effectiveStack,
-              evolutionDecision: adapterDecision,
-            ),
-          ],
-        ),
-      );
-      groups.add(
-        BuildItemPromptGroup.standalone(
-          section: BuildTechStackSection.inbound,
-          subtitle: 'Points d’entrée entrants (contrôleurs, DTOs, consumers, guards)',
-          domainCode: domain.domainCode,
-          prompts: <BuildHexaPromptSpec>[
-            buildDomainInboundImplementationPrompt(
-              domain: domain,
-              dates: dates,
-              techStack: effectiveStack,
+              targetService: targetService,
+              selectedItems: selectedItems,
               glossary: glossary,
               modelPreferences: modelPreferences,
               evolutionDecision: adapterDecision,
             ),
-            buildDomainInboundUnitTestPrompt(
-              domain: domain,
-              dates: dates,
-              techStack: effectiveStack,
-              evolutionDecision: adapterDecision,
-            ),
-          ],
-        ),
-      );
+          );
+        }
+      } else {
+        groups.add(
+          BuildItemPromptGroup.standalone(
+            section: BuildTechStackSection.outbound,
+            subtitle:
+                'Adaptateurs sortants hors persistance (messaging, logger, clients)',
+            domainCode: domain.domainCode,
+            prompts: <BuildHexaPromptSpec>[
+              buildDomainOutboundImplementationPrompt(
+                domain: domain,
+                dates: dates,
+                catalog: catalog,
+                techStack: effectiveStack,
+                glossary: glossary,
+                modelPreferences: modelPreferences,
+                evolutionDecision: adapterDecision,
+              ),
+              buildDomainOutboundUnitTestPrompt(
+                domain: domain,
+                dates: dates,
+                catalog: catalog,
+                techStack: effectiveStack,
+                evolutionDecision: adapterDecision,
+              ),
+            ],
+          ),
+        );
+        groups.add(
+          BuildItemPromptGroup.standalone(
+            section: BuildTechStackSection.inbound,
+            subtitle:
+                'Points d’entrée entrants (contrôleurs, DTOs, consumers, guards)',
+            domainCode: domain.domainCode,
+            prompts: <BuildHexaPromptSpec>[
+              buildDomainInboundImplementationPrompt(
+                domain: domain,
+                dates: dates,
+                techStack: effectiveStack,
+                glossary: glossary,
+                modelPreferences: modelPreferences,
+                evolutionDecision: adapterDecision,
+              ),
+              buildDomainInboundUnitTestPrompt(
+                domain: domain,
+                dates: dates,
+                techStack: effectiveStack,
+                evolutionDecision: adapterDecision,
+              ),
+            ],
+          ),
+        );
+      }
       groups.add(
         BuildItemPromptGroup.standalone(
           section: BuildTechStackSection.boilerplate,
@@ -216,6 +316,7 @@ abstract final class BuildHexaPromptGenerator {
               domain: domain,
               dates: dates,
               techStack: effectiveStack,
+              targetService: targetService,
               glossary: glossary,
               modelPreferences: modelPreferences,
             ),
@@ -297,8 +398,10 @@ abstract final class BuildHexaPromptGenerator {
         ),
       );
     }
-    if (adrCatalog == null ||
-        adrCatalog.acceptedForDomain(domain.id).isEmpty) {
+    final hasAcceptedAdrs =
+        adrCatalog != null &&
+        adrCatalog.acceptedForDomain(domain.id).isNotEmpty;
+    if (!hasAcceptedAdrs && targetService == null) {
       return groups;
     }
     return <BuildItemPromptGroup>[
@@ -306,26 +409,39 @@ abstract final class BuildHexaPromptGenerator {
         () {
           final injected = <BuildHexaPromptSpec>[
             for (final prompt in group.prompts)
-              BuildHexaPromptSpec(
-                id: prompt.id,
-                item: prompt.item,
-                section: prompt.section,
-                role: prompt.role,
-                title: prompt.title,
-                summary: prompt.summary,
-                promptMarkdown: SpecStorageIo.normalizeLf(
-                  PromptMarkdownSections.injectAcceptedAdrsIntoPrompt(
-                    prompt.promptMarkdown,
+              () {
+                var markdown = prompt.promptMarkdown;
+                if (hasAcceptedAdrs) {
+                  markdown = PromptMarkdownSections.injectAcceptedAdrsIntoPrompt(
+                    markdown,
                     domain: domain,
+                    section: prompt.section,
+                    techStackId: effectiveStack?.id,
                     adrCatalog: adrCatalog,
                     catalog: effectiveCatalog,
-                  ),
-                ),
-                isEvolutionDelta: prompt.isEvolutionDelta,
-                baselineLabel: prompt.baselineLabel,
-                baselineVersion: prompt.baselineVersion,
-                changeBump: prompt.changeBump,
-              ),
+                  );
+                }
+                if (targetService != null) {
+                  markdown =
+                      PromptMarkdownSections.injectTargetApplicationIntoPrompt(
+                        markdown,
+                        targetService: targetService,
+                      );
+                }
+                return BuildHexaPromptSpec(
+                  id: prompt.id,
+                  item: prompt.item,
+                  section: prompt.section,
+                  role: prompt.role,
+                  title: prompt.title,
+                  summary: prompt.summary,
+                  promptMarkdown: SpecStorageIo.normalizeLf(markdown),
+                  isEvolutionDelta: prompt.isEvolutionDelta,
+                  baselineLabel: prompt.baselineLabel,
+                  baselineVersion: prompt.baselineVersion,
+                  changeBump: prompt.changeBump,
+                );
+              }(),
           ];
           return group.item != null
               ? BuildItemPromptGroup(item: group.item!, prompts: injected)
@@ -510,6 +626,8 @@ abstract final class BuildHexaPromptGenerator {
       currentVersion: ctx.detail.version,
       evolutionReport: evolutionReport,
     );
+    final includePersistence =
+        techStack == null || techStack.stackType.isBackendHexagonal;
     return <BuildHexaPromptSpec>[
       buildModelImplementationPrompt(
         ctx: ctx,
@@ -525,19 +643,21 @@ abstract final class BuildHexaPromptGenerator {
         techStack: techStack,
         evolutionDecision: decision,
       ),
-      buildModelPersistencePrompt(
-        ctx: ctx,
-        dates: dates,
-        techStack: techStack,
-        modelPreferences: modelPreferences,
-        evolutionDecision: decision,
-      ),
-      buildModelPersistenceUnitTestPrompt(
-        ctx: ctx,
-        dates: dates,
-        techStack: techStack,
-        evolutionDecision: decision,
-      ),
+      if (includePersistence) ...<BuildHexaPromptSpec>[
+        buildModelPersistencePrompt(
+          ctx: ctx,
+          dates: dates,
+          techStack: techStack,
+          modelPreferences: modelPreferences,
+          evolutionDecision: decision,
+        ),
+        buildModelPersistenceUnitTestPrompt(
+          ctx: ctx,
+          dates: dates,
+          techStack: techStack,
+          evolutionDecision: decision,
+        ),
+      ],
     ];
   }
 
@@ -635,6 +755,250 @@ abstract final class BuildHexaPromptGenerator {
         domain: domain,
         item: item,
         saga: saga,
+        dates: dates,
+        techStack: techStack,
+        evolutionDecision: decision,
+      ),
+    ];
+  }
+
+  static List<BuildHexaPromptSpec> _buildUiComponentPrompts({
+    required FunctionalDomain domain,
+    required BuildDesignItem item,
+    required PromptMetadataDates dates,
+    BuildTechStackProfile? techStack,
+    CompanyGlossary? glossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    required BuildPromptGenerationMode mode,
+    DomainEvolutionReport? evolutionReport,
+  }) {
+    final frontend = domain.frontendDesign;
+    final existing =
+        frontend?.componentById(item.id) ??
+        frontend?.components
+            .where(
+              (c) => c.technicalName.toLowerCase() == item.name.toLowerCase(),
+            )
+            .firstOrNull;
+    final component =
+        existing ??
+        FrontendUiComponentSpec(
+          id: item.id,
+          technicalName: BusinessAttribute.isValidDslIdentifier(item.name)
+              ? item.name
+              : BusinessAttribute.toPascalCaseDslIdentifier(item.name),
+          name: item.subtitle.isNotEmpty ? item.subtitle : item.name,
+          atomicLevel: FrontendAtomicLevel.fromJson(item.primaryBadge),
+          version: ValueObjectSpec.versionPattern.hasMatch(item.version)
+              ? item.version
+              : '0.1.0',
+          states: item.states,
+        );
+    final decision = PromptEvolutionSections.resolveArtifactDecision(
+      mode: mode,
+      item: item,
+      currentVersion: component.version,
+      evolutionReport: evolutionReport,
+    );
+
+    return <BuildHexaPromptSpec>[
+      buildUiComponentImplementationPrompt(
+        domain: domain,
+        item: item,
+        component: component,
+        dates: dates,
+        techStack: techStack,
+        glossary: glossary,
+        modelPreferences: modelPreferences,
+        evolutionDecision: decision,
+      ),
+      buildUiComponentUnitTestPrompt(
+        domain: domain,
+        item: item,
+        component: component,
+        dates: dates,
+        techStack: techStack,
+        evolutionDecision: decision,
+      ),
+    ];
+  }
+
+  static List<BuildHexaPromptSpec> _buildFrontScreenPrompts({
+    required FunctionalDomain domain,
+    required BuildDesignItem item,
+    required PromptMetadataDates dates,
+    BuildTechStackProfile? techStack,
+    CompanyGlossary? glossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    required BuildPromptGenerationMode mode,
+    DomainEvolutionReport? evolutionReport,
+  }) {
+    final frontend = domain.frontendDesign;
+    final existing =
+        frontend?.screenById(item.id) ??
+        frontend?.screens
+            .where(
+              (s) => s.technicalName.toLowerCase() == item.name.toLowerCase(),
+            )
+            .firstOrNull;
+    final screen =
+        existing ??
+        FrontendScreenDesignSpec(
+          id: item.id,
+          code: item.primaryBadge,
+          technicalName: BusinessAttribute.isValidDslIdentifier(item.name)
+              ? item.name
+              : BusinessAttribute.toPascalCaseDslIdentifier(item.name),
+          name: item.subtitle.isNotEmpty ? item.subtitle : item.name,
+          routePath: item.secondaryBadge.isNotEmpty ? item.secondaryBadge : '/',
+          version: ValueObjectSpec.versionPattern.hasMatch(item.version)
+              ? item.version
+              : '0.1.0',
+          states: item.states,
+        );
+    final decision = PromptEvolutionSections.resolveArtifactDecision(
+      mode: mode,
+      item: item,
+      currentVersion: screen.version,
+      evolutionReport: evolutionReport,
+    );
+
+    return <BuildHexaPromptSpec>[
+      buildFrontScreenImplementationPrompt(
+        domain: domain,
+        item: item,
+        screen: screen,
+        dates: dates,
+        techStack: techStack,
+        glossary: glossary,
+        modelPreferences: modelPreferences,
+        evolutionDecision: decision,
+      ),
+      buildFrontScreenUnitTestPrompt(
+        domain: domain,
+        item: item,
+        screen: screen,
+        dates: dates,
+        techStack: techStack,
+        evolutionDecision: decision,
+      ),
+    ];
+  }
+
+  static List<BuildHexaPromptSpec> _buildFrontRoutePrompts({
+    required FunctionalDomain domain,
+    required BuildDesignItem item,
+    required PromptMetadataDates dates,
+    BuildTechStackProfile? techStack,
+    CompanyGlossary? glossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    required BuildPromptGenerationMode mode,
+    DomainEvolutionReport? evolutionReport,
+  }) {
+    final nav = domain.frontendDesign?.navigation;
+    final existing =
+        nav?.routeById(item.id) ??
+        nav?.routes
+            .where(
+              (r) => r.technicalName.toLowerCase() == item.name.toLowerCase(),
+            )
+            .firstOrNull;
+    final route =
+        existing ??
+        FrontendRouteSpec(
+          id: item.id,
+          technicalName: BusinessAttribute.isValidDslIdentifier(item.name)
+              ? item.name
+              : BusinessAttribute.toPascalCaseDslIdentifier(item.name),
+          name: item.subtitle.isNotEmpty ? item.subtitle : item.name,
+          path: item.secondaryBadge.startsWith('/') ? item.secondaryBadge : '/',
+          version: ValueObjectSpec.versionPattern.hasMatch(item.version)
+              ? item.version
+              : '0.1.0',
+          states: item.states,
+        );
+    final decision = PromptEvolutionSections.resolveArtifactDecision(
+      mode: mode,
+      item: item,
+      currentVersion: route.version,
+      evolutionReport: evolutionReport,
+    );
+
+    return <BuildHexaPromptSpec>[
+      buildFrontRouteImplementationPrompt(
+        domain: domain,
+        item: item,
+        route: route,
+        dates: dates,
+        techStack: techStack,
+        glossary: glossary,
+        modelPreferences: modelPreferences,
+        evolutionDecision: decision,
+      ),
+      buildFrontRouteUnitTestPrompt(
+        domain: domain,
+        item: item,
+        route: route,
+        dates: dates,
+        techStack: techStack,
+        evolutionDecision: decision,
+      ),
+    ];
+  }
+
+  static List<BuildHexaPromptSpec> _buildFrontGuardPrompts({
+    required FunctionalDomain domain,
+    required BuildDesignItem item,
+    required PromptMetadataDates dates,
+    BuildTechStackProfile? techStack,
+    CompanyGlossary? glossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    required BuildPromptGenerationMode mode,
+    DomainEvolutionReport? evolutionReport,
+  }) {
+    final nav = domain.frontendDesign?.navigation;
+    final existing =
+        nav?.guardById(item.id) ??
+        nav?.guards
+            .where(
+              (g) => g.technicalName.toLowerCase() == item.name.toLowerCase(),
+            )
+            .firstOrNull;
+    final guard =
+        existing ??
+        FrontendRouteGuardSpec(
+          id: item.id,
+          technicalName: BusinessAttribute.isValidDslIdentifier(item.name)
+              ? item.name
+              : BusinessAttribute.toPascalCaseDslIdentifier(item.name),
+          name: item.subtitle.isNotEmpty ? item.subtitle : item.name,
+          version: ValueObjectSpec.versionPattern.hasMatch(item.version)
+              ? item.version
+              : '0.1.0',
+          states: item.states,
+        );
+    final decision = PromptEvolutionSections.resolveArtifactDecision(
+      mode: mode,
+      item: item,
+      currentVersion: guard.version,
+      evolutionReport: evolutionReport,
+    );
+
+    return <BuildHexaPromptSpec>[
+      buildFrontGuardImplementationPrompt(
+        domain: domain,
+        item: item,
+        guard: guard,
+        dates: dates,
+        techStack: techStack,
+        glossary: glossary,
+        modelPreferences: modelPreferences,
+        evolutionDecision: decision,
+      ),
+      buildFrontGuardUnitTestPrompt(
+        domain: domain,
+        item: item,
+        guard: guard,
         dates: dates,
         techStack: techStack,
         evolutionDecision: decision,

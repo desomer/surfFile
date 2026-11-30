@@ -49,9 +49,23 @@ abstract final class PromptYamlHeaderBuilder {
       BuildDesignItemKind.model => 'model',
       BuildDesignItemKind.useCase => 'usecase',
       BuildDesignItemKind.saga => 'saga',
+      BuildDesignItemKind.uiComponent => 'ui-component',
+      BuildDesignItemKind.frontScreen => 'front-screen',
+      BuildDesignItemKind.frontRoute => 'front-route',
+      BuildDesignItemKind.frontGuard => 'front-guard',
     };
+    if (itemKind == BuildDesignItemKind.uiComponent ||
+        itemKind == BuildDesignItemKind.frontScreen ||
+        itemKind == BuildDesignItemKind.frontRoute ||
+        itemKind == BuildDesignItemKind.frontGuard) {
+      return '$prefix-${section.slug}-$rolePart';
+    }
     if (section == BuildTechStackSection.persistence) {
       return '$prefix-persistence-$rolePart';
+    }
+    if (section != BuildTechStackSection.domain &&
+        section != BuildTechStackSection.useCaseSaga) {
+      return '$prefix-${section.slug}-$rolePart';
     }
     return '$prefix-$rolePart';
   }
@@ -64,9 +78,13 @@ abstract final class PromptYamlHeaderBuilder {
     BuildTechStackSection? section,
   }) {
     final base = toKebabSlug(rawName);
-    final slugRole = section == BuildTechStackSection.persistence
-        ? 'persistence-${roleSlug(role)}'
-        : roleSlug(role);
+    final slugRole = switch (section) {
+      null ||
+      BuildTechStackSection.domain ||
+      BuildTechStackSection.useCaseSaga => roleSlug(role),
+      BuildTechStackSection.persistence => 'persistence-${roleSlug(role)}',
+      _ => '${section.slug}-${roleSlug(role)}',
+    };
     return base.isEmpty ? slugRole : '$base-$slugRole';
   }
 

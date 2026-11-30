@@ -9,7 +9,39 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/domain_catalog.dart';
 
-/// Segment cliquable, actif ou secondaire du fil d'Ariane Design.
+/// Option sélectionnable dans un segment menu déroulant du fil d'Ariane.
+@immutable
+class DesignBreadcrumbMenuOption {
+  /// Crée une option de menu du fil d'Ariane.
+  const DesignBreadcrumbMenuOption({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.key,
+    this.icon,
+    this.tooltip,
+  });
+
+  /// Clé optionnelle appliquée au widget de l'option.
+  final Key? key;
+
+  /// Libellé affiché dans le menu.
+  final String label;
+
+  /// Indique si cette option est actuellement active.
+  final bool selected;
+
+  /// Callback exécuté lors de la sélection de cette option.
+  final VoidCallback onSelected;
+
+  /// Icône optionnelle affichée dans le `ChoiceChip`.
+  final IconData? icon;
+
+  /// Infobulle optionnelle.
+  final String? tooltip;
+}
+
+/// Segment cliquable, menu déroulant, actif ou secondaire du fil d'Ariane Design.
 @immutable
 class DesignBreadcrumbSegment {
   /// Crée un segment de fil d'Ariane.
@@ -17,6 +49,11 @@ class DesignBreadcrumbSegment {
     required this.label,
     this.key,
     this.onTap,
+    this.icon,
+    this.badge,
+    this.tooltip,
+    this.menuOptions,
+    this.isAccent = false,
     this.isParent = false,
     this.isSecondary = false,
     this.padding,
@@ -30,6 +67,21 @@ class DesignBreadcrumbSegment {
 
   /// Action exécutée au clic sur un segment parent, ou `null` si inactif.
   final VoidCallback? onTap;
+
+  /// Icône optionnelle affichée à gauche du libellé.
+  final IconData? icon;
+
+  /// Badge compact optionnel affiché à droite du libellé (ex. `BFF`, `App Mobile`).
+  final String? badge;
+
+  /// Infobulle optionnelle affichée au survol du segment.
+  final String? tooltip;
+
+  /// Options de menu déroulant lorsque ce segment agit comme sélecteur interactif.
+  final List<DesignBreadcrumbMenuOption>? menuOptions;
+
+  /// Utilise une teinte d'accentuation (`tertiaryContainer`) pour distinguer le segment.
+  final bool isAccent;
 
   /// Force le style de segment parent même sans [onTap].
   final bool isParent;
@@ -225,6 +277,8 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final tipRight = !isLast;
+    final menuOptions = segment.menuOptions;
+    final hasMenu = menuOptions != null && menuOptions.isNotEmpty;
     final isClickable = segment.onTap != null;
 
     final Color bg;
@@ -240,7 +294,15 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
         fontSize: 12,
         fontFeatures: const [FontFeature.tabularFigures()],
       );
-    } else if (isClickable || segment.isParent) {
+    } else if (segment.isAccent) {
+      bg = colors.tertiaryContainer;
+      fg = colors.onTertiaryContainer;
+      textStyle = theme.textTheme.labelLarge?.copyWith(
+        color: fg,
+        fontWeight: FontWeight.w600,
+        fontSize: 13,
+      );
+    } else if (hasMenu || isClickable || segment.isParent) {
       bg = colors.secondaryContainer;
       fg = colors.onSecondaryContainer;
       textStyle = theme.textTheme.labelLarge?.copyWith(
@@ -269,14 +331,59 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
         height: _ribbonHeight,
         alignment: Alignment.center,
         padding: innerPadding,
-        child: Text(
-          segment.label,
-          style: textStyle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            if (segment.icon != null) Icon(segment.icon, size: 15, color: fg),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                segment.label,
+                style: textStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (segment.badge != null && segment.badge!.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: fg.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  segment.badge!,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: fg,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            if (hasMenu)
+              Icon(Icons.arrow_drop_down_rounded, size: 18, color: fg),
+          ],
         ),
       ),
     );
+
+    if (hasMenu) {
+      return _buildChevronShell(
+        notchLeft: true,
+        tipRight: tipRight,
+        backgroundColor: bg,
+        borderColor: colors.outlineVariant.withValues(alpha: 0.65),
+        separatorColor: colors.surfaceContainerLow,
+        child: _BreadcrumbMenuSegment(
+          triggerKey: segment.key,
+          tooltip: segment.tooltip,
+          foregroundColor: fg,
+          options: menuOptions,
+          child: content,
+        ),
+      );
+    }
 
     return _buildChevronShell(
       notchLeft: true,
@@ -375,6 +482,67 @@ Path _buildChevronPath(
       ..close();
   }
   return path;
+}
+
+class _BreadcrumbMenuSegment extends StatefulWidget {
+  const _BreadcrumbMenuSegment({
+    required this.foregroundColor,
+    required this.options,
+    required this.child,
+    this.triggerKey,
+    this.tooltip,
+  });
+
+  final Key? triggerKey;
+  final String? tooltip;
+  final Color foregroundColor;
+  final List<DesignBreadcrumbMenuOption> options;
+  final Widget child;
+
+  @override
+  State<_BreadcrumbMenuSegment> createState() => _BreadcrumbMenuSegmentState();
+}
+
+class _BreadcrumbMenuSegmentState extends State<_BreadcrumbMenuSegment> {
+  final MenuController _menu = MenuController();
+
+  @override
+  Widget build(BuildContext context) {
+    return MenuAnchor(
+      controller: _menu,
+      menuChildren: [
+        for (final option in widget.options)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: ChoiceChip(
+              key: option.key,
+              avatar: option.icon != null ? Icon(option.icon, size: 15) : null,
+              label: Text(option.label, overflow: TextOverflow.ellipsis),
+              tooltip: option.tooltip,
+              selected: option.selected,
+              onSelected: (_) {
+                option.onSelected();
+                _menu.close();
+              },
+            ),
+          ),
+      ],
+      builder: (context, menu, _) {
+        final trigger = InkWell(
+          key: widget.triggerKey,
+          mouseCursor: SystemMouseCursors.click,
+          hoverColor: widget.foregroundColor.withValues(alpha: 0.10),
+          splashColor: widget.foregroundColor.withValues(alpha: 0.16),
+          onTap: () => menu.isOpen ? menu.close() : menu.open(),
+          child: widget.child,
+        );
+        if (widget.tooltip == null || widget.tooltip!.isEmpty) {
+          return trigger;
+        }
+        return Tooltip(message: widget.tooltip!, child: trigger);
+      },
+    );
+  }
 }
 
 class _ChevronClipper extends CustomClipper<Path> {

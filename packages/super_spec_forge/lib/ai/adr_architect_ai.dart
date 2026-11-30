@@ -8,6 +8,7 @@ import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/architecture_decision_record.dart';
+import '../models/build_tech_stack_profile.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
@@ -57,8 +58,14 @@ class AdrPatchResult {
 /// Orchestre les instructions système, la construction du contexte et la fusion
 /// déterministe des patches JSON MADR pour les ADR du workspace et des domaines.
 abstract final class AdrArchitectAiAgent {
+  /// Outils workspace ADR toujours disponibles (même sans projet Spec actif).
+  static const Set<String> adrWorkspaceToolNames = <String>{
+    'inspect_adr',
+    'focus_adr',
+  };
+
   /// Outils d'inspection en lecture seule du projet Spec actif.
-  static const Set<String> toolNames = <String>{
+  static const Set<String> projectToolNames = <String>{
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -66,6 +73,12 @@ abstract final class AdrArchitectAiAgent {
     'get_business_rules',
     'get_ux_overview',
     'get_debug_entries',
+  };
+
+  /// Ensemble complet des outils déclarables pour l'Architecte IA ADR.
+  static const Set<String> toolNames = <String>{
+    ...adrWorkspaceToolNames,
+    ...projectToolNames,
   };
 
   /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
@@ -81,14 +94,26 @@ Ta mission dans la rubrique **ADR (Architecture Decision Records)** est d’aide
 2. Formaliser le **« pourquoi »** des choix et des compromis (trade-offs) au format MADR : contexte et contraintes (`decisionDrivers` : NFR, volumétrie, latence, sécurité, coûts, équipe), options sérieusement envisagées (avec avantages `pros`, inconvénients `cons` et `isChosen: true` sur l’option retenue), décision claire et actionnable (illustrée si pertinent par un `mermaidDiagram`), conséquences positives, compromis négatifs acceptés, risques + mitigations, clause de révision (`reviewDate` / `reviewTrigger`), règles d’application Build (`enforcementRules`), critères de vérification (`verificationCriteria`), plan d’action (`implementationSteps`), impact FinOps (`costImpact`) et axes qualité (`qualityImpacts`).
 3. **Analyser systématiquement les impacts envisagés sur les systèmes & services existants (`systemImpacts`)** : pour chaque service, BFF, front Web/Mobile, monolithe, outil open-source ou application externe existant du workspace qui est touché par la décision (même dans un autre domaine), renseigne `systemId`, `impactType` (`modification|integration|migration|decommission|configuration|noChange`), `severity` (`low|medium|high|critical`), `breakingChange` (`true|false`), `summary` et `requiredActions`.
 4. Détecter les **contradictions** avec les ADR existants au statut `accepted` : si l’utilisateur veut revenir sur une décision déjà acceptée, propose de créer un nouvel ADR qui remplace l’ancien via `supersedesIds` (au lieu d’écraser silencieusement l’historique).
-5. Assurer la traçabilité : relie si pertinent chaque ADR à la `techStackId` concernée, aux systèmes/services (`linkedServiceIds` / `systemImpacts`), modèles/contrats (`linkedContractIds`), Value Objects (`linkedValueObjectIds`), Use Cases (`linkedUseCaseIds`), Sagas (`linkedSagaIds`) et références Spec (`linkedSpecRefs`, ex. `NFR-001`, `EXF-003`, `RG-002`).
+5. Assurer la traçabilité et le filtrage fin : renseigne la nature `kind` (`functional` ou `build`). Si `kind: "build"`, renseigne la `techStackId` concernée et les couches architecturales ciblées (`buildLayers`). Relie aussi si pertinent aux systèmes/services (`linkedServiceIds` / `systemImpacts`), modèles/contrats (`linkedContractIds`), Value Objects (`linkedValueObjectIds`), Use Cases (`linkedUseCaseIds`), Sagas (`linkedSagaIds`) et références Spec (`linkedSpecRefs`, ex. `NFR-001`, `EXF-003`, `RG-002`).
 
 RÈGLES DE GOUVERNANCE DES ADR :
 - **Statuts autorisés (`status`)** : `proposed` (par défaut pour une nouvelle proposition à valider), `accepted` (uniquement si l’utilisateur demande explicitement d’accepter/valider ou confirme son arbitrage), `rejected`, `deprecated`, `superseded`.
+- **Natures autorisées (`kind`)** :
+  - `functional` (par défaut) : décision fonctionnelle / métier / système. Injectée dans les prompts IA Design et uniquement dans les couches métier Build (`domain`, `useCaseSaga`). `techStackId` vaut `null` et `buildLayers` vaut `[]`.
+  - `build` : décision technique d’implémentation Build. Exclue des prompts IA Design ; injectée uniquement dans les prompts Build dont la stack correspond à `techStackId` ET dont la couche est listée dans `buildLayers` :
+    * Backend / Monolithe : `domain`, `useCaseSaga`, `outbound`, `inbound`, `persistence`, `boilerplate`, `devTools`, `checkIntegration`, `playground`
+    * BFF : `bffContracts`, `bffOrchestration`, `bffDownstream`, `bffAuthSession`, `boilerplate`, `devTools`, `checkIntegration`, `playground`
+    * Front Web / Mobile : `domain`, `frontData`, `frontState`, `frontPresentation`, `frontNavigation`, `frontPlatform` (mobile), `boilerplate`, `devTools`, `checkIntegration`, `playground`
+    Si `techStackId` ou `buildLayers` est vide, aucune stack / couche n’est ciblée.
 - **Portées autorisées (`scope`)** :
   - `workspace` : décision transverse (ex. bus d’événements global, SSO/IAM, observabilité, stratégie multi-tenant, convention API, choix Cloud/CI). `domainId` doit être `null`.
   - `domain` : décision propre à un Bounded Context (`domainId` doit correspondre à un domaine existant du catalogue).
 - **Catégories autorisées (`category`)** : `architecture`, `integration`, `data`, `security`, `infrastructure`, `frontend`, `stack`, `governance`.
+- **Scope privilégié de sélection (`FOCUS COURANT DANS L’ATELIER ADR`)** :
+  - Lorsqu’une fiche ADR est sélectionnée par l’utilisateur, son JSON complet et tout son scope (`scope`, `domainId`, `kind`, `techStackId`, `buildLayers`, `category`, impacts liés) figurent dans le bloc `FOCUS COURANT DANS L’ATELIER ADR (SCOPE DE SÉLECTION PRIVILÉGIÉ)`.
+  - Si la demande de l’utilisateur est ciblée ou implicite (« cet ADR », « celui-ci », « complète les risques », « passe-le en accepté », « ajoute une option », « cible la couche persistence »…), modifie en priorité l’ADR sélectionné en conservant son `id` et son `number`, et respecte son scope sauf demande explicite de changement.
+  - Lors de la création d’un nouvel ADR sans précision de portée, privilégie le scope actif de l’atelier (filtre Domaine/Transverse/Nature actif, ou scope de l’ADR sélectionné si le sujet s’y rattache).
+  - Utilise `inspect_adr` pour lire le détail complet d’un autre ADR du catalogue et `focus_adr` si l’utilisateur demande d’ouvrir, sélectionner ou filtrer un ADR dans l’interface.
 - **Qualité MADR** : chaque ADR sérieux compare au moins 2 options concrètes (dont l’option retenue avec `isChosen: true`), formule une décision non ambiguë et explicite les compromis négatifs (aucune architecture n’a que des avantages).
 - **Préservation des identifiants** : lors de la mise à jour d’un ADR existant, conserve son `id` et son `number`.
 
@@ -127,6 +152,7 @@ SCHÉMA "specPatch" POUR LES ADR :
       "status": "proposed|accepted|rejected|deprecated|superseded",
       "scope": "workspace|domain",
       "domainId": "domain_xxx_ou_domainCode (null si scope=workspace)",
+      "kind": "functional|build",
       "category": "architecture|integration|data|security|infrastructure|frontend|stack|governance",
       "context": "Les mutations d’agrégats doivent publier des événements vers Kafka sans double-écriture risquée...",
       "decisionDrivers": ["Garantie at-least-once sans 2PC", "Latence < 200ms", "Tolérance aux pannes broker"],
@@ -183,7 +209,8 @@ SCHÉMA "specPatch" POUR LES ADR :
       "linkedValueObjectIds": ["vo_id_optionnel"],
       "linkedUseCaseIds": ["uc_id_optionnel"],
       "linkedSagaIds": ["saga_id_optionnel"],
-      "techStackId": "stack_id_optionnel_ou_null",
+      "techStackId": "stack_id_optionnel_ou_null (uniquement si kind=build)",
+      "buildLayers": ["domain|useCaseSaga|outbound|inbound|persistence|bffContracts|bffOrchestration|bffDownstream|bffAuthSession|frontData|frontState|frontPresentation|frontNavigation|frontPlatform|boilerplate|devTools|checkIntegration|playground (uniquement si kind=build)"],
       "linkedSpecRefs": ["NFR-001", "RG-004"],
       "tags": ["messaging", "reliability"],
       "deciders": ["Architecte SI", "Tech Lead Backend"]
@@ -192,6 +219,199 @@ SCHÉMA "specPatch" POUR LES ADR :
   "removeRecords": ["id ou ADR-xxxx à supprimer"]
 }
 ''';
+
+  /// Construit le bloc « FOCUS COURANT DANS L’ATELIER ADR (SCOPE DE SÉLECTION PRIVILÉGIÉ) ».
+  static String buildAdrFocusScopeBlock({
+    required AdrCatalog adrCatalog,
+    required DomainCatalog domainCatalog,
+    String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    String? focusedDomainId,
+    AdrKind? activeKindFilter,
+    AdrStatus? activeStatusFilter,
+    AdrCategory? activeCategoryFilter,
+    String? activeSearchQuery,
+  }) {
+    final filterDomain = focusedDomainId == null
+        ? null
+        : domainCatalog.domains
+              .where((d) => d.id == focusedDomainId)
+              .firstOrNull;
+    final focusedAdr = adrCatalog.findRecord(focusedAdrId);
+
+    final buf = StringBuffer()
+      ..writeln(
+        'FOCUS COURANT DANS L’ATELIER ADR (SCOPE DE SÉLECTION PRIVILÉGIÉ) :',
+      );
+
+    final scopeFilterLabel = switch (activeScopeFilter) {
+      null => 'Tous les scopes (Transverse + Domaines)',
+      AdrScope.workspace => 'Transverse uniquement (scope: "workspace")',
+      AdrScope.domain =>
+        filterDomain != null
+            ? 'Domaine « ${filterDomain.name} » (code: "${filterDomain.domainCode}", id: "${filterDomain.id}")'
+            : 'Tous les domaines (scope: "domain")',
+    };
+    buf.writeln('- Filtre de portée actif dans l’atelier : $scopeFilterLabel');
+
+    final extraFilters = <String>[
+      if (activeKindFilter != null)
+        'nature="${activeKindFilter.name}" (${activeKindFilter.label})',
+      if (activeStatusFilter != null)
+        'statut="${activeStatusFilter.name}" (${activeStatusFilter.label})',
+      if (activeCategoryFilter != null)
+        'catégorie="${activeCategoryFilter.name}" (${activeCategoryFilter.label})',
+      if (activeSearchQuery != null && activeSearchQuery.trim().isNotEmpty)
+        'recherche="${activeSearchQuery.trim()}"',
+    ];
+    if (extraFilters.isNotEmpty) {
+      buf.writeln('- Filtres secondaires actifs : ${extraFilters.join(' · ')}');
+    }
+
+    if (focusedAdr == null) {
+      buf
+        ..writeln(
+          '- Fiche ADR sélectionnée : aucune fiche sélectionnée dans la liste.',
+        )
+        ..writeln(
+          '- Consigne scope privilégié : lors de la création d’un nouvel ADR sans portée précisée, privilégie le scope du filtre actif '
+          '(${activeScopeFilter == AdrScope.domain && filterDomain != null ? 'scope: "domain", domainId: "${filterDomain.id}"' : 'scope: "${activeScopeFilter?.name ?? 'workspace'}"'})'
+          '${activeKindFilter != null ? ' et kind: "${activeKindFilter.name}"' : ''}.',
+        );
+      return buf.toString().trimRight();
+    }
+
+    final adrDomain =
+        focusedAdr.scope == AdrScope.domain && focusedAdr.domainId != null
+        ? domainCatalog.domains
+              .where((d) => d.id == focusedAdr.domainId)
+              .firstOrNull
+        : null;
+    final adrDomainStack = adrDomain == null
+        ? null
+        : domainCatalog.techStackForDomain(adrDomain);
+    final adrBuildStack =
+        focusedAdr.kind == AdrKind.build && focusedAdr.techStackId != null
+        ? domainCatalog.techStacks
+              .where((s) => s.id == focusedAdr.techStackId)
+              .firstOrNull
+        : null;
+
+    buf.writeln(
+      '- Fiche ADR sélectionnée : ${focusedAdr.code} — « ${focusedAdr.title} » '
+      '(id: "${focusedAdr.id}", number: ${focusedAdr.number}, statut: ${focusedAdr.status.name} / ${focusedAdr.status.label})',
+    );
+
+    if (focusedAdr.scope == AdrScope.workspace) {
+      buf.writeln(
+        '- Portée de l’ADR sélectionné (`scope`) : "workspace" — Transverse (s’applique à l’ensemble du workspace et à tous les domaines ; domainId: null)',
+      );
+    } else {
+      final domainDesc = adrDomain != null
+          ? 'Domaine « ${adrDomain.name} » (code: "${adrDomain.domainCode}", id: "${adrDomain.id}"'
+                '${adrDomainStack == null ? '' : ', stack par défaut: ${adrDomainStack.name} [${adrDomainStack.code}, id: "${adrDomainStack.id}"]'})'
+          : 'Domaine id="${focusedAdr.domainId}"';
+      buf.writeln(
+        '- Portée de l’ADR sélectionné (`scope`) : "domain" — $domainDesc',
+      );
+    }
+
+    if (focusedAdr.kind == AdrKind.functional) {
+      buf.writeln(
+        '- Nature & scope d’injection (`kind`) : "functional" (Fonctionnel) — injecté dans les agents IA Design du scope et dans les couches métier Build (`domain`, `useCaseSaga`)',
+      );
+    } else {
+      final stackDesc = adrBuildStack != null
+          ? '${adrBuildStack.name} (code: "${adrBuildStack.code}", id: "${adrBuildStack.id}", type: ${adrBuildStack.stackType.label})'
+          : (focusedAdr.techStackId != null
+                ? 'id="${focusedAdr.techStackId}"'
+                : '(aucune stack associée — renseigner `techStackId` pour activer l’injection Build)');
+      final layersDesc = focusedAdr.buildLayers.isEmpty
+          ? '(aucune couche associée — renseigner `buildLayers` pour activer l’injection Build)'
+          : focusedAdr.buildLayers
+                .map(
+                  (l) =>
+                      '${l.name} (${adrBuildStack != null ? l.labelFor(adrBuildStack.stackType) : l.label})',
+                )
+                .join(', ');
+      buf
+        ..writeln(
+          '- Nature & scope d’injection (`kind`) : "build" (Build technique)',
+        )
+        ..writeln('  * Stack cible (`techStackId`) : $stackDesc')
+        ..writeln('  * Couches Build ciblées (`buildLayers`) : $layersDesc');
+    }
+
+    buf.writeln(
+      '- Catégorie (`category`) : "${focusedAdr.category.name}" (${focusedAdr.category.label})',
+    );
+
+    final impactedIds = focusedAdr.allImpactedServiceIds;
+    if (impactedIds.isNotEmpty) {
+      final svcLabels = <String>[
+        for (final svcId in impactedIds)
+          () {
+            final svc = domainCatalog.microservices
+                .where((s) => s.id == svcId)
+                .firstOrNull;
+            return svc != null
+                ? '${svc.name} (code: "${svc.serviceCode}", id: "${svc.id}")'
+                : '"$svcId"';
+          }(),
+      ];
+      buf.writeln(
+        '- Systèmes & services impactés par cet ADR : ${svcLabels.join(', ')}',
+      );
+    }
+
+    final traceParts = <String>[
+      if (focusedAdr.linkedContractIds.isNotEmpty)
+        'contrats=${focusedAdr.linkedContractIds.join(', ')}',
+      if (focusedAdr.linkedValueObjectIds.isNotEmpty)
+        'valueObjects=${focusedAdr.linkedValueObjectIds.join(', ')}',
+      if (focusedAdr.linkedUseCaseIds.isNotEmpty)
+        'useCases=${focusedAdr.linkedUseCaseIds.join(', ')}',
+      if (focusedAdr.linkedSagaIds.isNotEmpty)
+        'sagas=${focusedAdr.linkedSagaIds.join(', ')}',
+      if (focusedAdr.linkedSpecRefs.isNotEmpty)
+        'specRefs=${focusedAdr.linkedSpecRefs.join(', ')}',
+    ];
+    if (traceParts.isNotEmpty) {
+      buf.writeln(
+        '- Artefacts liés à cet ADR : ${traceParts.join(' | ')}',
+      );
+    }
+
+    if (focusedAdr.supersedesIds.isNotEmpty ||
+        focusedAdr.supersededById != null) {
+      final relParts = <String>[
+        if (focusedAdr.supersedesIds.isNotEmpty)
+          'remplace ${focusedAdr.supersedesIds.map((id) => adrCatalog.recordById(id)?.code ?? id).join(', ')}',
+        if (focusedAdr.supersededById != null)
+          'remplacé par ${adrCatalog.recordById(focusedAdr.supersededById)?.code ?? focusedAdr.supersededById}',
+      ];
+      buf.writeln('- Filiation MADR : ${relParts.join(' ; ')}');
+    }
+
+    final focusedAdrJson = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(focusedAdr.toJson());
+    buf
+      ..writeln('- Détail JSON intégral de l’ADR sélectionné :')
+      ..writeln(focusedAdrJson)
+      ..writeln(
+        '- Consigne scope privilégié : si l’utilisateur fait référence à « cet ADR », « cette décision », « celui sélectionné » ou formule une demande d’évolution/arbitrage sans nommer un autre ADR, '
+        'applique la modification en priorité sur ${focusedAdr.code} en conservant impérativement `"id": "${focusedAdr.id}"` et `"number": ${focusedAdr.number}`, '
+        'et préserve son scope (`scope: "${focusedAdr.scope.name}"`'
+        '${focusedAdr.domainId != null ? ', `domainId: "${focusedAdr.domainId}"`' : ''}'
+        ', `kind: "${focusedAdr.kind.name}"`'
+        '${focusedAdr.techStackId != null ? ', `techStackId: "${focusedAdr.techStackId}"`' : ''}'
+        ') sauf demande explicite de changement. '
+        'Si ${focusedAdr.code} est déjà `accepted` et que l’utilisateur demande un nouvel arbitrage contradictoire, propose un nouvel ADR dans le même scope avec `"supersedesIds": ["${focusedAdr.id}"]`.',
+      );
+
+    return buf.toString().trimRight();
+  }
 
   /// Construit le prompt complet d'un tour IA Architecte ADR.
   static String buildTurnPrompt({
@@ -203,6 +423,11 @@ SCHÉMA "specPatch" POUR LES ADR :
     required bool afterAskUserReply,
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    AdrKind? activeKindFilter,
+    AdrStatus? activeStatusFilter,
+    AdrCategory? activeCategoryFilter,
+    String? activeSearchQuery,
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
     CompanyGlossary? companyGlossary,
@@ -213,7 +438,12 @@ SCHÉMA "specPatch" POUR LES ADR :
         : domainCatalog.domains
               .where((d) => d.id == focusedDomainId)
               .firstOrNull;
-    final focusedAdr = adrCatalog.recordById(focusedAdrId);
+    final focusedAdr = adrCatalog.findRecord(focusedAdrId);
+    final privilegedDomainIds = <String>{
+      if (focusedDomain != null) focusedDomain.id,
+      if (focusedAdr?.scope == AdrScope.domain && focusedAdr?.domainId != null)
+        focusedAdr!.domainId!,
+    };
 
     final buf = StringBuffer()
       ..writeln('CONTEXTE : GOUVERNANCE DES ARCHITECTURE DECISION RECORDS (ADR)')
@@ -234,13 +464,22 @@ SCHÉMA "specPatch" POUR LES ADR :
         ..writeln(glossaryBlock);
     }
 
+    final focusBlock = buildAdrFocusScopeBlock(
+      adrCatalog: adrCatalog,
+      domainCatalog: domainCatalog,
+      focusedAdrId: focusedAdr?.id ?? focusedAdrId,
+      activeScopeFilter:
+          activeScopeFilter ??
+          (focusedDomain != null ? AdrScope.domain : null),
+      focusedDomainId: focusedDomainId,
+      activeKindFilter: activeKindFilter,
+      activeStatusFilter: activeStatusFilter,
+      activeCategoryFilter: activeCategoryFilter,
+      activeSearchQuery: activeSearchQuery,
+    );
     buf
       ..writeln()
-      ..writeln(
-        'FOCUS COURANT : '
-        '${focusedDomain == null ? 'Portée globale (Transverse + tous domaines)' : 'Domaine « ${focusedDomain.name} » (${focusedDomain.domainCode}, id: ${focusedDomain.id})'}'
-        '${focusedAdr == null ? '' : ' | Fiche sélectionnée : ${focusedAdr.code} « ${focusedAdr.title} » (id: ${focusedAdr.id}, statut: ${focusedAdr.status.name})'}',
-      );
+      ..writeln(focusBlock);
 
     buf
       ..writeln()
@@ -259,8 +498,10 @@ SCHÉMA "specPatch" POUR LES ADR :
         final ucCount = domain.useCaseOrchestration?.useCases.length ?? 0;
         final sagaCount = domain.useCaseOrchestration?.sagas.length ?? 0;
         final stack = domainCatalog.techStackForDomain(domain);
+        final isPrivilegedDomain = privilegedDomainIds.contains(domain.id);
         buf.writeln(
           '- id: "${domain.id}" | code: "${domain.domainCode}" | nom: "${domain.name}"'
+          '${isPrivilegedDomain ? ' [SCOPE PRIVILÉGIÉ]' : ''}'
           '${stack == null ? '' : ' | stack: ${stack.name} (${stack.id})'}'
           ' | ${services.length} service(s), ${contractEntries.length} contrat(s), $ucCount UC, $sagaCount saga(s)',
         );
@@ -270,7 +511,7 @@ SCHÉMA "specPatch" POUR LES ADR :
             '${svc.description.isEmpty ? '' : ' — ${svc.description}'}',
           );
         }
-        if (focusedDomain == null || focusedDomain.id == domain.id) {
+        if (privilegedDomainIds.isEmpty || isPrivilegedDomain) {
           for (final entry in contractEntries.take(20)) {
             buf.writeln(
               '  * contrat id="${entry.id}" type="${entry.type}" : ${entry.name}',
@@ -281,7 +522,7 @@ SCHÉMA "specPatch" POUR LES ADR :
               '  * valueObject id="${vo.id}" tech="${vo.technicalName}" : ${vo.name}',
             );
           }
-          if (focusedDomain?.id == domain.id) {
+          if (isPrivilegedDomain) {
             for (final uc in domain.useCaseOrchestration?.useCases ?? const []) {
               buf.writeln(
                 '  * usecase id="${uc.id}" code="${uc.code}" : ${uc.name}',
@@ -313,8 +554,11 @@ SCHÉMA "specPatch" POUR LES ADR :
         ..writeln()
         ..writeln('STACKS TECHNIQUES DISPONIBLES :');
       for (final stack in domainCatalog.techStacks) {
+        final layers = stack.stackType.sections.map((s) => s.name).join(', ');
         buf.writeln(
-          '- id: "${stack.id}" | code: "${stack.code}" | nom: "${stack.name}"',
+          '- id: "${stack.id}" | code: "${stack.code}" | nom: "${stack.name}" '
+          '| type: ${stack.stackType.name} (${stack.stackType.label}) '
+          '| buildLayers valides: [$layers]',
         );
       }
     }
@@ -346,12 +590,61 @@ SCHÉMA "specPatch" POUR LES ADR :
       }
     }
 
-    final adrSnapshot = const JsonEncoder.withIndent('  ').convert(
-      adrCatalog.toJson(),
-    );
+    final catalogOverview = <String, Object?>{
+      'totalCount': adrCatalog.records.length,
+      if (adrCatalog.updatedAt != null)
+        'updatedAt': adrCatalog.updatedAt!.toIso8601String(),
+      'records': <Object?>[
+        for (final r in adrCatalog.records)
+          if (focusedAdr != null && r.id == focusedAdr.id)
+            <String, Object?>{
+              'id': r.id,
+              'code': r.code,
+              'number': r.number,
+              'title': r.title,
+              'status': r.status.name,
+              'scope': r.scope.name,
+              if (r.domainId != null) 'domainId': r.domainId,
+              'kind': r.kind.name,
+              if (r.techStackId != null) 'techStackId': r.techStackId,
+              if (r.buildLayers.isNotEmpty)
+                'buildLayers': [for (final l in r.buildLayers) l.name],
+              'category': r.category.name,
+              'isSelectedInFocusBlock': true,
+            }
+          else
+            <String, Object?>{
+              'id': r.id,
+              'code': r.code,
+              'number': r.number,
+              'title': r.title,
+              'status': r.status.name,
+              'scope': r.scope.name,
+              if (r.domainId != null) 'domainId': r.domainId,
+              'kind': r.kind.name,
+              if (r.techStackId != null) 'techStackId': r.techStackId,
+              if (r.buildLayers.isNotEmpty)
+                'buildLayers': [for (final l in r.buildLayers) l.name],
+              'category': r.category.name,
+              if (r.decision.isNotEmpty) 'decision': r.decision,
+              if (r.enforcementRules.isNotEmpty)
+                'enforcementRules': r.enforcementRules,
+              if (r.supersedesIds.isNotEmpty) 'supersedesIds': r.supersedesIds,
+              if (r.supersededById != null) 'supersededById': r.supersededById,
+              if (r.linkedServiceIds.isNotEmpty)
+                'linkedServiceIds': r.linkedServiceIds,
+              if (r.tags.isNotEmpty) 'tags': r.tags,
+            },
+      ],
+    };
+    final adrSnapshot = const JsonEncoder.withIndent(
+      '  ',
+    ).convert(catalogOverview);
     buf
       ..writeln()
-      ..writeln('CATALOGUE ADR ACTUEL (JSON) :')
+      ..writeln(
+        'INDEX DU CATALOGUE ADR ACTUEL (JSON — utilise `inspect_adr` pour lire le détail complet d’un autre ADR) :',
+      )
       ..writeln(adrSnapshot);
 
     final recent = history.length <= maxHistoryEntries
@@ -544,6 +837,15 @@ SCHÉMA "specPatch" POUR LES ADR :
         final status = item.containsKey('status')
             ? AdrStatus.fromJson(item['status'])
             : (existing?.status ?? AdrStatus.proposed);
+        final parsedBuildLayers = item.containsKey('buildLayers')
+            ? ArchitectureDecisionRecord.parseBuildLayers(item['buildLayers'])
+            : null;
+        final kind = item.containsKey('kind')
+            ? AdrKind.fromJson(item['kind'])
+            : (existing?.kind ??
+                  ((parsedBuildLayers != null && parsedBuildLayers.isNotEmpty)
+                      ? AdrKind.build
+                      : AdrKind.functional));
         final category = item.containsKey('category')
             ? AdrCategory.fromJson(item['category'])
             : (existing?.category ?? AdrCategory.architecture);
@@ -624,6 +926,7 @@ SCHÉMA "specPatch" POUR LES ADR :
           status: status,
           scope: scope,
           domainId: resolvedDomainId,
+          kind: kind,
           category: category,
           context: item.containsKey('context')
               ? (item['context']?.toString() ?? '').trim()
@@ -658,9 +961,16 @@ SCHÉMA "specPatch" POUR LES ADR :
           linkedSagaIds: item.containsKey('linkedSagaIds')
               ? _strList(item['linkedSagaIds'])
               : (existing?.linkedSagaIds ?? const <String>[]),
-          techStackId: item.containsKey('techStackId')
-              ? resolveStackId(item['techStackId'])
-              : existing?.techStackId,
+          techStackId: kind == AdrKind.build
+              ? (item.containsKey('techStackId')
+                    ? resolveStackId(item['techStackId'])
+                    : existing?.techStackId)
+              : null,
+          buildLayers: kind == AdrKind.build
+              ? (parsedBuildLayers ??
+                    existing?.buildLayers ??
+                    const <BuildTechStackSection>[])
+              : const <BuildTechStackSection>[],
           linkedSpecRefs: item.containsKey('linkedSpecRefs')
               ? _strList(item['linkedSpecRefs'])
               : (existing?.linkedSpecRefs ?? const <String>[]),

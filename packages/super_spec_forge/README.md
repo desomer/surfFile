@@ -80,6 +80,16 @@ Les données sont stockées dans un **dossier Workspace sélectionnable** (par d
     └── attachments/                    # Pièces jointes dédupliquées
 ```
 
+## Espace Design (4 volets par rôle)
+
+L'onglet **Design** organise ses entrées sous quatre en-têtes repliables alignés sur les profils Build (`BuildTechStackProfile`) :
+1. **Pour l’urbaniste & architecte** : *Gestion des domaines*, *Systèmes & Services*, *Décisions d’architecture (ADR)* et *Cartes des flux système*.
+2. **Pour le concepteur backend** : *Modèles & Contrats*, *Catalogue des Value Objects*, *Mapping sortant*, *Cas d’usage & orchestration*, *Points d’entrée entrants* et *Adaptateurs d’infrastructure*.
+3. **Pour le concepteur frontend** : *Écrans, Vues & Formulaires* (`frontPresentation`), *Navigation, Shell & Guards* (`frontNavigation`), *Design System & Composants UI*, *Gestion d’état & Flux UI* (`frontState`), *Contrats API, DTOs & Cache client* (`frontData`) et *Capacités natives, Sécurité & Offline* (`frontPlatform`).
+4. **Pour le concepteur BFF** : *Contrats d’écran & ViewModels* (`bffContracts`), *Agrégation & Orchestration BFF* (`bffOrchestration`), *Clients Downstream & ACL* (`bffDownstream`) et *Sécurité, Sessions & Cache BFF* (`bffAuthSession`).
+
+Les trois en-têtes concepteurs (Backend, Frontend, BFF) — séparés visuellement de la catégorie globale **Pour l’urbaniste & architecte** — affichent automatiquement le nom du projet en cours lorsqu'un projet est ouvert (`— <Nom du projet>`, à l'image de `Spécifications — <Nom du projet>` dans **Spec**), et les sous-titres des cartes reflètent dynamiquement les compteurs du `DomainCatalog` (domaines, applicatifs BFF / Front Web / Mobile, cibles downstream, ADR, contrats, Value Objects, cas d'usage/sagas, composants UI et écrans Frontend conçus) ainsi que les livrables UX du projet actif (`UxForgeSpec` : thème visuel, routes et écrans).
+
 ## Gestion des domaines
 
 L'onglet **Design → Gestion des domaines** permet de gérer les domaines
@@ -200,13 +210,30 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
   (`qualityImpacts`) et liaisons Design complètes (contrats, Value Objects, Use Cases, Sagas).
 - **Architecte IA ADR** (`AdrArchitectAiAgent`) : chat dédié à gauche pour comparer les
   options (pour/contre), analyser les impacts sur l’existant, expliciter les compromis et
-  détecter les contradictions avec les ADR déjà acceptés.
+  détecter les contradictions avec les ADR déjà acceptés, avec injection automatique du
+  **scope privilégié de l’ADR sélectionné** (`scope` workspace/domaine, `kind` fonctionnel/build,
+  `techStackId`, `buildLayers`, catégorie, filtres actifs et JSON complet) ainsi que les outils
+  IA `inspect_adr` et `focus_adr`.
 - **Garde-fou actif dans Design & Build** : tout ADR au statut **Accepté** applicable est
   injecté automatiquement dans les prompts des agents IA **Design** (*Systèmes & Services*,
   *Modèles & Contrats*, *Couche Domain*, *Cas d’usage & orchestration*) et dans les prompts
   **Build** générés par `BuildHexaPromptGenerator`.
+- **Navigation, tri & pagination** : liste triée par défaut du **plus récent au plus ancien**
+  (`AdrSortOrder.newestFirst`, avec sélecteur de tri *Plus récents d’abord*, *Plus anciens d’abord*,
+  *Modifiés récemment*, *Titre A → Z*) et paginée à **50 ADR par page** (`AdrManagementView.pageSize`).
 - **Export Markdown Git** : génération de `docs/adr/ADR-xxxx-<slug>.md` et `docs/adr/README.md`
   ainsi qu’aperçu Markdown en direct.
+
+## Conception Frontend (Design System, Écrans, Maquettes & Figma MCP)
+
+Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs structurent le pont technique entre **Spec › Wizard UX & Parcours** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
+- **Portée Domaine & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Systèmes & Services**.
+- **Promotion 1-clic non destructive `Spec UX → Design`** (`FrontendDesignPromoter`) : importe la graine visuelle (`UxVisualThemeSeed`), fusionne les écrans (`UxScreenSpec`) et promeut la navigation (`UxNavigationSpec` → shell principal, routes typées avec extraction des `:pathParams`, liaisons écrans et guards initiaux Auth/RBAC) sans écraser les enrichissements techniques existants (jalons `ContractStage`, liens Figma, captures, `props`, `testKey`, guards et notes).
+- **Design System & Composants UI** (`DesignSystemComponentsView`) : définition des tokens (`primaryHex`, `secondaryHex`, `neutralHex`, typographie, unité d’espacement, densité, cible WCAG `AA`/`AAA`), lien vers la librairie Figma et catalogue d’atomes/molécules/organismes/templates typés (`props`, `variants`, `emittedEvents`, `testKeyPattern`).
+- **Écrans, Vues & Formulaires** (`FrontendScreensViewsView`) : découpage technique en 4 sous-onglets (**Composition & Zones** liées aux composants UI et contrats, **Formulaires & Règles** reliés aux `ValueObjectSpec` et `RG-xxx`, **4 États & Responsive** `loading`/`empty`/`error`/`data`, et **Maquettes & Figma**).
+- **Navigation, Shell & Guards** (`FrontendNavigationGuardsView`, `FrontendNavigationSpec`) : atelier agnostique Web/Mobile en 4 onglets (**Shells & Layouts** responsives Desktop/Tablette/Mobile, **Routes & Paramètres** hiérarchiques `path`/`query` reliés aux `ValueObjectSpec` et écrans, **Guards & Matrice d’accès** interactive Routes × Guards avec protection anti-open-redirect, et **Deep Links & Erreurs** 404/403/401/500), accompagné d’un bandeau temps réel de diagnostics de cohérence (`FrontendNavigationDiagnostics`) et d’un mode IA dédié (`FrontendDesignWorkspaceMode.navigationAndGuards`).
+- **Maquettes locales & Liens Figma structurés** (`FigmaNodeReference`, `FrontendMockupStore`) : extraction automatique de `fileKey` et `nodeId` depuis les URLs Figma (`?node-id=12-34` → `12:34`), statut de synchronisation (*Brouillon*, *Prêt pour dev*, *À mettre à jour*), captures externalisées sous `<workspace>/domains/mockups/` et analyse visuelle en 1 clic par l’agent IA (`FrontendDesignAiAgent`, nourri des ADR Acceptés).
+- **Pont direct vers Build & Figma MCP** : suivi des 4 jalons sur les **Composants UI**, **Écrans & Vues**, **Routes Front** et **Guards Navigation** dans **Build → Prompts agentiques**, génération de prompts unitaires par composant/écran/route/guard et injection automatique dans les prompts `frontPresentation`, `frontNavigation` et `boilerplate`.
 
 ## Suivi Build par domaine
 
@@ -220,7 +247,8 @@ quatre indicateurs d'avancement (`Conception`, `Validation`, `Code`, `Livraison`
 - **Value Objects** (`ValueObjectSpec` du domaine et du `Shared Kernel`),
 - **Modèles & Contrats** (toutes les entrées du catalogue `DomainContracts` : `model`, `part`, `component`, DTO, messages),
 - **Cas d’usage** (`ApplicationUseCaseSpec`),
-- **Sagas** (`OrchestrationSagaSpec`).
+- **Sagas** (`OrchestrationSagaSpec`),
+- **Composants UI** (`FrontendUiComponentSpec`) et **Écrans & Vues** (`FrontendScreenDesignSpec`) lorsqu'une conception Frontend est présente sur le domaine.
 
 Une barre de recherche et de filtrage rapide (catégorie, étape, statut et évolution inter-itérations) permet
 d'isoler les éléments à implémenter ou livrer, et un clic direct sur les icônes

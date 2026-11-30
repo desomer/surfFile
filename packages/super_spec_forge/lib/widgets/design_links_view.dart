@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/architecture_decision_record.dart';
 import '../models/domain_catalog.dart';
+import '../models/domain_inbound_endpoints.dart';
+import '../models/ux/ux_forge_spec.dart';
 import 'quote_illustrations.dart';
 
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
@@ -18,6 +20,7 @@ class DesignLinkItem {
     required this.icon,
     this.subtitle,
     this.tooltip,
+    this.isComingSoon = false,
   });
 
   /// Identifiant stable du lien (utilisé pour les clés de test et callbacks).
@@ -34,6 +37,9 @@ class DesignLinkItem {
 
   /// Info-bulle optionnelle au survol.
   final String? tooltip;
+
+  /// Indique si la fonctionnalité est encore à venir (carte affichée grisée).
+  final bool isComingSoon;
 }
 
 /// Section repliable regroupant plusieurs [DesignLinkItem].
@@ -44,6 +50,7 @@ class DesignLinkSection {
     required this.id,
     required this.title,
     required this.items,
+    this.showSeparatorAfter = false,
   });
 
   /// Identifiant stable de la section.
@@ -54,6 +61,10 @@ class DesignLinkSection {
 
   /// Cartes de liens appartenant à cette section.
   final List<DesignLinkItem> items;
+
+  /// Indique s'il faut insérer un séparateur horizontal et un espacement accru
+  /// après cette section (ex. entre une catégorie globale et les volets projet).
+  final bool showSeparatorAfter;
 }
 
 /// Vue principale de l'onglet Design présentant des sections repliables de cartes-liens.
@@ -78,11 +89,13 @@ class DesignLinksView extends StatefulWidget {
   /// Illustration SVG monochrome affichée à côté de la citation Design.
   static const quoteIllustrationSvg = QuoteIllustrations.design;
 
-  /// Sections par défaut (urbaniste & architecte, puis concepteur backend).
+  /// Sections par défaut (urbaniste & architecte, concepteur backend,
+  /// concepteur frontend, puis concepteur BFF).
   static const List<DesignLinkSection> defaultSections = <DesignLinkSection>[
     DesignLinkSection(
       id: 'urban_planner_architect',
       title: 'Pour l’urbaniste & architecte',
+      showSeparatorAfter: true,
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'domain_management',
@@ -109,6 +122,7 @@ class DesignLinksView extends StatefulWidget {
           label: 'Cartes des flux système',
           icon: Icons.account_tree_outlined,
           subtitle: 'Flux inter-systèmes & dépendances',
+          isComingSoon: true,
         ),
       ],
     ),
@@ -153,23 +167,163 @@ class DesignLinksView extends StatefulWidget {
           label: 'Adaptateurs d’infrastructure',
           icon: Icons.speaker_notes_outlined,
           subtitle: 'Persistance, messaging & connecteurs',
+          isComingSoon: true,
+        ),
+      ],
+    ),
+    DesignLinkSection(
+      id: 'frontend_designer',
+      title: 'Pour le concepteur frontend',
+      items: <DesignLinkItem>[
+        DesignLinkItem(
+          id: 'front_presentation',
+          label: 'Écrans, Vues & Formulaires',
+          icon: Icons.dashboard_customize_outlined,
+          subtitle: 'Pages, formulaires & 4 états visuels',
+          tooltip:
+              'Structurer les écrans, sous-widgets, validations de formulaires et états loading/empty/error/data',
+        ),
+        DesignLinkItem(
+          id: 'front_navigation',
+          label: 'Navigation, Shell & Guards',
+          icon: Icons.alt_route_rounded,
+          subtitle: 'Routes typées, guards & deep links',
+          tooltip:
+              'Concevoir l’arborescence de routes typées, le shell applicatif, les guards auth/RBAC et les deep links',
+        ),
+        DesignLinkItem(
+          id: 'front_design_system',
+          label: 'Design System & Composants UI',
+          icon: Icons.palette_outlined,
+          subtitle: 'DESIGN.md, TOKENS.json, Figma & composants UI',
+          tooltip:
+              'Gérer DESIGN.md (règles UX, accessibilité, responsive), TOKENS.json (couleurs, espacements, typographie), la source Figma officielle et les composants UI',
+        ),
+        DesignLinkItem(
+          id: 'front_state',
+          label: 'Gestion d’état & Flux UI',
+          icon: Icons.bolt_rounded,
+          subtitle: 'Providers/Store, états & invalidation',
+          tooltip:
+              'Modéliser les Providers/Notifiers ou Stores par feature, les états immuables et les stratégies d’invalidation',
+          isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'front_data',
+          label: 'Contrats API, DTOs & Cache client',
+          icon: Icons.cloud_sync_outlined,
+          subtitle: 'DataSources, mappers DTO & cache TTL',
+          tooltip:
+              'Spécifier la consommation API/BFF, les DTOs JSON, les mappers vers le Domain client et le cache local',
+          isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'front_platform',
+          label: 'Capacités natives, Sécurité & Offline',
+          icon: Icons.phonelink_lock_rounded,
+          subtitle: 'Coffre tokens, offline-first & OS',
+          tooltip:
+              'Encapsuler le stockage chiffré, la connectivité/reprise offline, les permissions OS, le push et le lifecycle',
+          isComingSoon: true,
+        ),
+      ],
+    ),
+    DesignLinkSection(
+      id: 'bff_designer',
+      title: 'Pour le concepteur BFF',
+      items: <DesignLinkItem>[
+        DesignLinkItem(
+          id: 'bff_contracts',
+          label: 'Contrats d’écran & ViewModels',
+          icon: Icons.api_rounded,
+          subtitle: 'Endpoints UI, ViewModels & RFC 7807',
+          tooltip:
+              'Concevoir les endpoints BFF par écran, la validation d’entrée, les ViewModels façonnés et les erreurs RFC 7807',
+          isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'bff_orchestration',
+          label: 'Agrégation & Orchestration BFF',
+          icon: Icons.call_split_rounded,
+          subtitle: 'Fan-out/fan-in, fallbacks & assemblage',
+          tooltip:
+              'Orchestrer les appels parallèles multi-services, les fallbacks partiels et l’assemblage des ViewModels',
+          isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'bff_downstream',
+          label: 'Clients Downstream & ACL',
+          icon: Icons.swap_horiz_rounded,
+          subtitle: 'Ports downstream, ACL & résilience',
+          tooltip:
+              'Définir les ports et clients downstream, l’Anti-Corruption Layer et les politiques timeout/retry/circuit-breaker',
+          isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'bff_auth_session',
+          label: 'Sécurité, Sessions & Cache BFF',
+          icon: Icons.shield_outlined,
+          subtitle: 'Sessions, CSRF, RBAC, Redis & quotas',
+          tooltip:
+              'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
+          isComingSoon: true,
         ),
       ],
     ),
   ];
 
   /// Construit les sections Design enrichies avec les compteurs courants du
-  /// workspace ([domainCatalog] et [adrCatalog]).
+  /// workspace ([domainCatalog], [adrCatalog]), de la spécification UX
+  /// ([uxSpec]) et du nom du projet actif ([activeProjectName]).
   static List<DesignLinkSection> buildDefaultSections({
     DomainCatalog? domainCatalog,
     AdrCatalog? adrCatalog,
+    UxForgeSpec? uxSpec,
+    String? activeProjectName,
   }) {
+    final trimmedProjectName = activeProjectName?.trim() ?? '';
+    String withProject(String baseTitle) => trimmedProjectName.isEmpty
+        ? baseTitle
+        : '$baseTitle — $trimmedProjectName';
+
     final catalog = domainCatalog;
     final domainsCount = catalog?.domains.length ?? 0;
     final envsCount = catalog?.environments.length ?? 0;
     final appsCount = catalog?.microservices.length ?? 0;
     final extAppsCount =
         catalog?.microservices.where((s) => s.kind.isOffTheShelf).length ?? 0;
+    final bffCount =
+        catalog?.microservices
+            .where((s) => s.kind == DomainSystemKind.bff)
+            .length ??
+        0;
+    final downstreamCount =
+        catalog?.microservices
+            .where(
+              (s) =>
+                  s.kind == DomainSystemKind.microservice ||
+                  s.kind == DomainSystemKind.monolith ||
+                  s.kind.isExternal,
+            )
+            .length ??
+        0;
+    final bffStacksCount =
+        catalog?.techStacks.where((s) => s.stackType.isBff).length ?? 0;
+    final webFrontCount =
+        catalog?.microservices
+            .where((s) => s.kind == DomainSystemKind.webFront)
+            .length ??
+        0;
+    final mobileAppCount =
+        catalog?.microservices
+            .where((s) => s.kind == DomainSystemKind.mobileApp)
+            .length ??
+        0;
+    final frontAppsCount = webFrontCount + mobileAppCount;
+
+    final uxScreensCount = uxSpec?.screens.length ?? 0;
+    final uxRoutesCount = uxSpec?.navigation.routes.length ?? 0;
+    final hasUxNavigation = uxSpec?.navigation.hasContent ?? false;
 
     final totalAdrs = adrCatalog?.records.length ?? 0;
     final acceptedAdrs =
@@ -185,9 +339,20 @@ class DesignLinksView extends StatefulWidget {
 
     var contractsCount = 0;
     var domainsWithContracts = 0;
+    var inboundEndpointsCount = 0;
+    var inboundAsyncCount = 0;
+    var domainsWithInboundEndpoints = 0;
+    var outboundCallsCount = 0;
+    var outboundMappingsRulesCount = 0;
     var domainVosCount = 0;
     var useCasesCount = 0;
     var sagasCount = 0;
+    var designedComponentsCount = 0;
+    var designedScreensCount = 0;
+    var designedRoutesCount = 0;
+    var designedGuardsCount = 0;
+    var designedShellsCount = 0;
+    var hasDesignedTokens = false;
     if (catalog != null) {
       for (final domain in catalog.domains) {
         final count =
@@ -200,9 +365,35 @@ class DesignLinksView extends StatefulWidget {
           contractsCount += count;
           domainsWithContracts++;
         }
+        final eps = domain.inboundEndpoints?.endpoints ?? const [];
+        if (eps.isNotEmpty) {
+          inboundEndpointsCount += eps.length;
+          inboundAsyncCount += eps
+              .where(DomainInboundEndpoints.isAsyncEndpoint)
+              .length;
+          domainsWithInboundEndpoints++;
+        }
+        final outCalls = domain.outboundMappings?.calls.length ?? 0;
+        if (outCalls > 0) {
+          outboundCallsCount += outCalls;
+          outboundMappingsRulesCount +=
+              domain.outboundMappings?.totalMappingsCount ?? 0;
+        }
         domainVosCount += domain.valueObjects.length;
         useCasesCount += domain.useCaseOrchestration?.useCases.length ?? 0;
         sagasCount += domain.useCaseOrchestration?.sagas.length ?? 0;
+        designedComponentsCount +=
+            domain.frontendDesign?.components.length ?? 0;
+        designedScreensCount += domain.frontendDesign?.screens.length ?? 0;
+        designedRoutesCount +=
+            domain.frontendDesign?.navigation.routes.length ?? 0;
+        designedGuardsCount +=
+            domain.frontendDesign?.navigation.guards.length ?? 0;
+        designedShellsCount +=
+            domain.frontendDesign?.navigation.shells.length ?? 0;
+        if (domain.frontendDesign?.tokens.hasContent == true) {
+          hasDesignedTokens = true;
+        }
       }
     }
     final sharedVosCount = catalog?.sharedValueObjects.length ?? 0;
@@ -239,16 +430,97 @@ class DesignLinksView extends StatefulWidget {
                     : '$domainVosCount Value Object(s)'))
         : 'Shared Kernel & Value Objects métier';
 
+    final outboundSubtitle = outboundCallsCount > 0
+        ? (outboundMappingsRulesCount > 0
+              ? '$outboundCallsCount appel(s) · $outboundMappingsRulesCount mapping(s) ACL'
+              : '$outboundCallsCount appel(s) sortant(s)')
+        : 'Traduction vers les ports sortants';
+
     final useCasesSubtitle = (useCasesCount + sagasCount) > 0
         ? (sagasCount > 0
               ? '$useCasesCount cas d’usage · $sagasCount saga(s)'
               : '$useCasesCount cas d’usage défini(s)')
         : 'Use cases, commandes, queries & sagas';
 
+    final inboundRestCount = inboundEndpointsCount - inboundAsyncCount;
+    final inboundSubtitle = inboundEndpointsCount > 0
+        ? (inboundAsyncCount > 0 && inboundRestCount > 0
+              ? '$inboundRestCount REST · $inboundAsyncCount AsyncAPI'
+              : (inboundAsyncCount > 0
+                    ? '$inboundAsyncCount canal(aux) AsyncAPI'
+                    : (domainsWithInboundEndpoints > 1
+                          ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines'
+                          : '$inboundEndpointsCount endpoint(s) défini(s)')))
+        : 'API REST, AsyncAPI & contrôleurs';
+
+    final bffContractsSubtitle = bffCount > 0
+        ? (uxScreensCount > 0
+              ? '$bffCount BFF · $uxScreensCount écran(s) cibles'
+              : '$bffCount BFF · ViewModels & RFC 7807')
+        : 'Endpoints UI, ViewModels & RFC 7807';
+
+    final bffOrchestrationSubtitle = bffCount > 0
+        ? '$bffCount BFF · Fan-out/fan-in & fallbacks'
+        : 'Fan-out/fan-in, fallbacks & assemblage';
+
+    final bffDownstreamSubtitle = (bffCount > 0 && downstreamCount > 0)
+        ? '$downstreamCount cible(s) · ACL & résilience'
+        : 'Ports downstream, ACL & résilience';
+
+    final bffAuthSessionSubtitle = bffCount > 0
+        ? (bffStacksCount > 0
+              ? '$bffCount BFF · Sessions, Redis & quotas'
+              : '$bffCount BFF · CSRF, RBAC & Redis')
+        : 'Sessions, CSRF, RBAC, Redis & quotas';
+
+    final frontDesignSystemSubtitle = designedComponentsCount > 0
+        ? '$designedComponentsCount composant(s) UI · Tokens'
+        : (hasDesignedTokens
+              ? 'Tokens configurés · WCAG'
+              : (hasUxNavigation && uxSpec != null
+                    ? 'Thème ${uxSpec.navigation.visualTheme.accentHex} · ${uxSpec.navigation.visualTheme.density.label}'
+                    : 'Tokens thème, atomes/molécules & WCAG'));
+
+    final frontPresentationSubtitle = designedScreensCount > 0
+        ? '$designedScreensCount écran(s) conçu(s) · 4 états'
+        : (uxScreensCount > 0
+              ? '$uxScreensCount écran(s) UX · Formulaires & 4 états'
+              : (frontAppsCount > 0
+                    ? '$frontAppsCount front(s) · Pages & 4 états'
+                    : 'Pages, formulaires & 4 états visuels'));
+
+    final frontNavigationSubtitle =
+        (designedRoutesCount > 0 ||
+            designedGuardsCount > 0 ||
+            designedShellsCount > 0)
+        ? '$designedRoutesCount route(s) · $designedGuardsCount guard(s) · $designedShellsCount shell(s)'
+        : (uxRoutesCount > 0 && uxSpec != null
+              ? '$uxRoutesCount route(s) · ${uxSpec.navigation.shellPattern.label}'
+              : 'Routes typées, guards & deep links');
+
+    final frontStateSubtitle = frontAppsCount > 0
+        ? '$frontAppsCount front(s) · États & invalidation'
+        : 'Providers/Store, états & invalidation';
+
+    final frontDataSubtitle = bffCount > 0
+        ? '$bffCount BFF cible(s) · DTOs & mappers'
+        : (frontAppsCount > 0
+              ? '$frontAppsCount front(s) · DataSources & DTOs'
+              : 'DataSources, mappers DTO & cache TTL');
+
+    final frontPlatformSubtitle = (mobileAppCount > 0 && webFrontCount > 0)
+        ? '$mobileAppCount mobile · $webFrontCount web · Offline-first'
+        : (mobileAppCount > 0
+              ? '$mobileAppCount mobile · Coffre & offline-first'
+              : (webFrontCount > 0
+                    ? '$webFrontCount front(s) web · Stockage & PWA'
+                    : 'Coffre tokens, offline-first & OS'));
+
     return <DesignLinkSection>[
       DesignLinkSection(
         id: 'urban_planner_architect',
         title: 'Pour l’urbaniste & architecte',
+        showSeparatorAfter: true,
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'domain_management',
@@ -275,12 +547,13 @@ class DesignLinksView extends StatefulWidget {
             label: 'Cartes des flux système',
             icon: Icons.account_tree_outlined,
             subtitle: 'Flux inter-systèmes & dépendances',
+            isComingSoon: true,
           ),
         ],
       ),
       DesignLinkSection(
         id: 'backend_designer',
-        title: 'Pour le concepteur backend',
+        title: withProject('Pour le concepteur backend'),
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'models_contracts',
@@ -296,11 +569,11 @@ class DesignLinksView extends StatefulWidget {
             tooltip:
                 'Définir les Value Objects immuables (Shared Kernel & par domaine) de l’Architecture Hexagonale',
           ),
-          const DesignLinkItem(
+          DesignLinkItem(
             id: 'outbound_mapping',
             label: 'Mapping sortant',
             icon: Icons.map_outlined,
-            subtitle: 'Traduction vers les ports sortants',
+            subtitle: outboundSubtitle,
           ),
           DesignLinkItem(
             id: 'usecase_orchestration',
@@ -308,17 +581,117 @@ class DesignLinksView extends StatefulWidget {
             icon: Icons.check_circle_outline_rounded,
             subtitle: useCasesSubtitle,
           ),
-          const DesignLinkItem(
+          DesignLinkItem(
             id: 'inbound_entry_points',
             label: 'Points d’entrée entrants',
             icon: Icons.hub_outlined,
-            subtitle: 'API REST, événements & contrôleurs',
+            subtitle: inboundSubtitle,
           ),
           const DesignLinkItem(
             id: 'infra_adapters',
             label: 'Adaptateurs d’infrastructure',
             icon: Icons.speaker_notes_outlined,
             subtitle: 'Persistance, messaging & connecteurs',
+            isComingSoon: true,
+          ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'frontend_designer',
+        title: withProject('Pour le concepteur frontend'),
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'front_presentation',
+            label: 'Écrans, Vues & Formulaires',
+            icon: Icons.dashboard_customize_outlined,
+            subtitle: frontPresentationSubtitle,
+            tooltip:
+                'Structurer les écrans, sous-widgets, validations de formulaires et états loading/empty/error/data',
+          ),
+          DesignLinkItem(
+            id: 'front_navigation',
+            label: 'Navigation, Shell & Guards',
+            icon: Icons.alt_route_rounded,
+            subtitle: frontNavigationSubtitle,
+            tooltip:
+                'Concevoir l’arborescence de routes typées, le shell applicatif, les guards auth/RBAC et les deep links',
+          ),
+          DesignLinkItem(
+            id: 'front_design_system',
+            label: 'Design System & Composants UI',
+            icon: Icons.palette_outlined,
+            subtitle: frontDesignSystemSubtitle,
+            tooltip:
+                'Gérer DESIGN.md (règles UX, accessibilité, responsive), TOKENS.json (couleurs, espacements, typographie), la source Figma officielle et les composants UI',
+          ),
+          DesignLinkItem(
+            id: 'front_state',
+            label: 'Gestion d’état & Flux UI',
+            icon: Icons.bolt_rounded,
+            subtitle: frontStateSubtitle,
+            tooltip:
+                'Modéliser les Providers/Notifiers ou Stores par feature, les états immuables et les stratégies d’invalidation',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'front_data',
+            label: 'Contrats API, DTOs & Cache client',
+            icon: Icons.cloud_sync_outlined,
+            subtitle: frontDataSubtitle,
+            tooltip:
+                'Spécifier la consommation API/BFF, les DTOs JSON, les mappers vers le Domain client et le cache local',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'front_platform',
+            label: 'Capacités natives, Sécurité & Offline',
+            icon: Icons.phonelink_lock_rounded,
+            subtitle: frontPlatformSubtitle,
+            tooltip:
+                'Encapsuler le stockage chiffré, la connectivité/reprise offline, les permissions OS, le push et le lifecycle',
+            isComingSoon: true,
+          ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'bff_designer',
+        title: withProject('Pour le concepteur BFF'),
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'bff_contracts',
+            label: 'Contrats d’écran & ViewModels',
+            icon: Icons.api_rounded,
+            subtitle: bffContractsSubtitle,
+            tooltip:
+                'Concevoir les endpoints BFF par écran, la validation d’entrée, les ViewModels façonnés et les erreurs RFC 7807',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'bff_orchestration',
+            label: 'Agrégation & Orchestration BFF',
+            icon: Icons.call_split_rounded,
+            subtitle: bffOrchestrationSubtitle,
+            tooltip:
+                'Orchestrer les appels parallèles multi-services, les fallbacks partiels et l’assemblage des ViewModels',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'bff_downstream',
+            label: 'Clients Downstream & ACL',
+            icon: Icons.swap_horiz_rounded,
+            subtitle: bffDownstreamSubtitle,
+            tooltip:
+                'Définir les ports et clients downstream, l’Anti-Corruption Layer et les politiques timeout/retry/circuit-breaker',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'bff_auth_session',
+            label: 'Sécurité, Sessions & Cache BFF',
+            icon: Icons.shield_outlined,
+            subtitle: bffAuthSessionSubtitle,
+            tooltip:
+                'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
+            isComingSoon: true,
           ),
         ],
       ),
@@ -409,7 +782,21 @@ class _DesignLinksViewState extends State<DesignLinksView> {
               const SizedBox(height: 22),
             ],
             for (var i = 0; i < widget.sections.length; i++) ...[
-              if (i > 0) const SizedBox(height: 28),
+              if (i > 0)
+                if (widget.sections[i - 1].showSeparatorAfter)
+                  Padding(
+                    key: ValueKey(
+                      '${widget.keyPrefix}-section-separator-${widget.sections[i - 1].id}',
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    child: Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.outlineVariant.withValues(alpha: 0.75),
+                    ),
+                  )
+                else
+                  const SizedBox(height: 28),
               _buildSection(context, theme, colors, widget.sections[i]),
             ],
           ],
@@ -515,37 +902,68 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final isComingSoon = widget.item.isComingSoon;
 
-    final topColor = isDark
-        ? Color.lerp(
-            colors.surfaceContainerHighest,
-            colors.onSurface,
-            _hovered ? 0.16 : 0.10,
-          )!
-        : Color.lerp(
-            colors.surfaceContainerLowest,
-            colors.primary,
-            _hovered ? 0.07 : 0.02,
-          )!;
-    final bottomColor = isDark
-        ? Color.lerp(
-            colors.surfaceContainerHigh,
-            colors.surfaceContainer,
-            _hovered ? 0.10 : 0.45,
-          )!
-        : Color.lerp(
-            colors.surfaceContainerHigh,
-            colors.surfaceContainer,
-            _hovered ? 0.25 : 0.55,
-          )!;
-    final borderColor = isDark
-        ? colors.outline.withValues(alpha: _hovered ? 0.85 : 0.55)
-        : (_hovered
-              ? colors.primary.withValues(alpha: 0.55)
-              : colors.outlineVariant);
+    final topColor = isComingSoon
+        ? (isDark
+              ? colors.surfaceContainer.withValues(alpha: _hovered ? 0.56 : 0.48)
+              : colors.surfaceContainerLow.withValues(
+                  alpha: _hovered ? 0.88 : 0.78,
+                ))
+        : (isDark
+              ? Color.lerp(
+                  colors.surfaceContainerHighest,
+                  colors.onSurface,
+                  _hovered ? 0.16 : 0.10,
+                )!
+              : Color.lerp(
+                  colors.surfaceContainerLowest,
+                  colors.primary,
+                  _hovered ? 0.07 : 0.02,
+                )!);
+    final bottomColor = isComingSoon
+        ? (isDark
+              ? colors.surfaceContainerLow.withValues(
+                  alpha: _hovered ? 0.62 : 0.54,
+                )
+              : colors.surfaceContainer.withValues(
+                  alpha: _hovered ? 0.88 : 0.78,
+                ))
+        : (isDark
+              ? Color.lerp(
+                  colors.surfaceContainerHigh,
+                  colors.surfaceContainer,
+                  _hovered ? 0.10 : 0.45,
+                )!
+              : Color.lerp(
+                  colors.surfaceContainerHigh,
+                  colors.surfaceContainer,
+                  _hovered ? 0.25 : 0.55,
+                )!);
+    final borderColor = isComingSoon
+        ? colors.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.55)
+        : (isDark
+              ? colors.outline.withValues(alpha: _hovered ? 0.85 : 0.55)
+              : (_hovered
+                    ? colors.primary.withValues(alpha: 0.55)
+                    : colors.outlineVariant));
+    final iconColor = isComingSoon
+        ? colors.onSurface.withValues(alpha: 0.38)
+        : colors.onSurface;
+    final labelColor = isComingSoon
+        ? colors.onSurface.withValues(alpha: 0.45)
+        : colors.onSurface;
+    final subtitleColor = isComingSoon
+        ? colors.onSurfaceVariant.withValues(alpha: 0.48)
+        : colors.onSurfaceVariant;
+    final chevronColor = isComingSoon
+        ? colors.onSurface.withValues(alpha: 0.28)
+        : colors.onSurface.withValues(alpha: 0.85);
 
     final card = MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: isComingSoon
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
@@ -562,13 +980,15 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
             colors: [topColor, bottomColor],
           ),
           border: Border.all(color: borderColor, width: 1.15),
-          boxShadow: [
-            BoxShadow(
-              color: colors.shadow.withValues(alpha: isDark ? 0.22 : 0.06),
-              blurRadius: _hovered ? 10 : 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          boxShadow: isComingSoon
+              ? const <BoxShadow>[]
+              : [
+                  BoxShadow(
+                    color: colors.shadow.withValues(alpha: isDark ? 0.22 : 0.06),
+                    blurRadius: _hovered ? 10 : 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -580,7 +1000,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
                 children: [
-                  Icon(widget.item.icon, size: 24, color: colors.onSurface),
+                  Icon(widget.item.icon, size: 24, color: iconColor),
                   const SizedBox(width: 12),
                   Expanded(
                     child: widget.item.subtitle == null
@@ -592,7 +1012,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                               fontWeight: FontWeight.w600,
                               fontSize: 13.5,
                               height: 1.25,
-                              color: colors.onSurface,
+                              color: labelColor,
                             ),
                           )
                         : Column(
@@ -607,7 +1027,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                                   fontWeight: FontWeight.w600,
                                   fontSize: 13.5,
                                   height: 1.25,
-                                  color: colors.onSurface,
+                                  color: labelColor,
                                 ),
                               ),
                               const SizedBox(height: 3),
@@ -618,7 +1038,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontSize: 11.5,
                                   height: 1.25,
-                                  color: colors.onSurfaceVariant,
+                                  color: subtitleColor,
                                 ),
                               ),
                             ],
@@ -628,7 +1048,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                   Icon(
                     Icons.chevron_right_rounded,
                     size: 22,
-                    color: colors.onSurface.withValues(alpha: 0.85),
+                    color: chevronColor,
                   ),
                 ],
               ),

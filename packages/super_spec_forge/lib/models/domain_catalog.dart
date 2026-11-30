@@ -6,7 +6,10 @@ import 'package:flutter/foundation.dart';
 
 import 'build_tech_stack_profile.dart';
 import 'domain_contracts.dart';
+import 'domain_inbound_endpoints.dart';
 import 'domain_iteration_snapshot.dart';
+import 'domain_outbound_mappings.dart';
+import 'frontend_design_spec.dart';
 import 'spec_stage_chat.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
@@ -208,7 +211,10 @@ class FunctionalDomain {
     this.techStackId,
     this.promptsExportDirectory,
     this.contracts,
+    this.inboundEndpoints,
+    this.outboundMappings,
     this.useCaseOrchestration,
+    this.frontendDesign,
     this.systemsServicesChat = const <SpecChatMessage>[],
     this.valueObjects = const <ValueObjectSpec>[],
     this.valueObjectsChat = const <SpecChatMessage>[],
@@ -242,8 +248,17 @@ class FunctionalDomain {
   /// Catalogue de modèles et contrats, absent pour un domaine encore vierge.
   final DomainContracts? contracts;
 
+  /// Catalogue des points d'entrée entrants (endpoints API), absent si vierge.
+  final DomainInboundEndpoints? inboundEndpoints;
+
+  /// Catalogue des appels externes et mappings sortants (ACL), absent si vierge.
+  final DomainOutboundMappings? outboundMappings;
+
   /// Spécification « Cas d’usage & orchestration » du domaine, absente si vierge.
   final UseCaseOrchestrationSpec? useCaseOrchestration;
+
+  /// Spécification Frontend (Design System, composants UI, écrans & maquettes) du domaine.
+  final FrontendDesignSpec? frontendDesign;
 
   /// Historique de conversation IA « Systèmes & Services » du domaine.
   final List<SpecChatMessage> systemsServicesChat;
@@ -279,6 +294,7 @@ class FunctionalDomain {
       throw const FormatException('La description du domaine dépasse 2000 caractères.');
     }
     useCaseOrchestration?.validate();
+    frontendDesign?.validate();
     final voIds = <String>{};
     final voTechNames = <String>{};
     for (final vo in valueObjects) {
@@ -325,7 +341,11 @@ class FunctionalDomain {
     String? promptsExportDirectory,
     bool clearPromptsExportDirectory = false,
     DomainContracts? contracts,
+    DomainInboundEndpoints? inboundEndpoints,
+    DomainOutboundMappings? outboundMappings,
     UseCaseOrchestrationSpec? useCaseOrchestration,
+    FrontendDesignSpec? frontendDesign,
+    bool clearFrontendDesign = false,
     List<SpecChatMessage>? systemsServicesChat,
     List<ValueObjectSpec>? valueObjects,
     List<SpecChatMessage>? valueObjectsChat,
@@ -343,7 +363,12 @@ class FunctionalDomain {
         ? null
         : (promptsExportDirectory ?? this.promptsExportDirectory),
     contracts: contracts ?? this.contracts,
+    inboundEndpoints: inboundEndpoints ?? this.inboundEndpoints,
+    outboundMappings: outboundMappings ?? this.outboundMappings,
     useCaseOrchestration: useCaseOrchestration ?? this.useCaseOrchestration,
+    frontendDesign: clearFrontendDesign
+        ? null
+        : (frontendDesign ?? this.frontendDesign),
     systemsServicesChat: systemsServicesChat == null
         ? this.systemsServicesChat
         : List<SpecChatMessage>.unmodifiable(systemsServicesChat),
@@ -374,8 +399,14 @@ class FunctionalDomain {
         promptsExportDirectory!.trim().isNotEmpty)
       'promptsExportDirectory': promptsExportDirectory,
     if (contracts != null) 'contracts': contracts!.toJson(),
+    if (inboundEndpoints != null)
+      'inboundEndpoints': inboundEndpoints!.toJson(),
+    if (outboundMappings != null)
+      'outboundMappings': outboundMappings!.toJson(),
     if (useCaseOrchestration != null && !useCaseOrchestration!.isEmpty)
       'useCaseOrchestration': useCaseOrchestration!.toJson(),
+    if (frontendDesign != null && frontendDesign!.hasContent)
+      'frontendDesign': frontendDesign!.toJson(),
     if (systemsServicesChat.isNotEmpty)
       'systemsServicesChat': [
         for (final msg in systemsServicesChat) msg.toJson(),
@@ -423,9 +454,18 @@ class FunctionalDomain {
           ? null
           : rawExportDir,
       contracts: raw.containsKey('contracts') ? DomainContracts.fromJson(raw['contracts']) : null,
+      inboundEndpoints: raw['inboundEndpoints'] != null
+          ? DomainInboundEndpoints.fromJson(raw['inboundEndpoints'])
+          : null,
+      outboundMappings: raw['outboundMappings'] != null
+          ? DomainOutboundMappings.fromJson(raw['outboundMappings'])
+          : null,
       useCaseOrchestration: raw['useCaseOrchestration'] != null
           ? UseCaseOrchestrationSpec.fromJson(raw['useCaseOrchestration'])
           : null,
+      frontendDesign: raw['frontendDesign'] == null
+          ? null
+          : FrontendDesignSpec.fromJson(raw['frontendDesign']),
       systemsServicesChat: rawChat is List
           ? List<SpecChatMessage>.unmodifiable(<SpecChatMessage>[
               for (final msg in rawChat)
@@ -459,6 +499,75 @@ class FunctionalDomain {
     item.validate();
     return item;
   }
+
+  static bool _chatMapEquals(
+    Map<String, List<SpecChatMessage>> a,
+    Map<String, List<SpecChatMessage>> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final otherList = b[entry.key];
+      if (otherList == null || !listEquals(entry.value, otherList)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _contractsEqual(DomainContracts? a, DomainContracts? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.source == b.source &&
+        mapEquals(a.details, b.details) &&
+        mapEquals(a.objects, b.objects) &&
+        mapEquals(a.domainLayers, b.domainLayers) &&
+        _chatMapEquals(a.chats, b.chats) &&
+        _chatMapEquals(a.domainLayerChats, b.domainLayerChats);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FunctionalDomain &&
+          other.id == id &&
+          other.domainCode == domainCode &&
+          other.name == name &&
+          other.description == description &&
+          other.isActive == isActive &&
+          other.techStackId == techStackId &&
+          other.promptsExportDirectory == promptsExportDirectory &&
+          _contractsEqual(other.contracts, contracts) &&
+          other.inboundEndpoints == inboundEndpoints &&
+          other.outboundMappings == outboundMappings &&
+          other.useCaseOrchestration == useCaseOrchestration &&
+          other.frontendDesign == frontendDesign &&
+          listEquals(other.systemsServicesChat, systemsServicesChat) &&
+          listEquals(other.valueObjects, valueObjects) &&
+          listEquals(other.valueObjectsChat, valueObjectsChat) &&
+          listEquals(other.iterationSnapshots, iterationSnapshots) &&
+          other.activeBaselineSnapshotId == activeBaselineSnapshotId;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    domainCode,
+    name,
+    description,
+    isActive,
+    techStackId,
+    promptsExportDirectory,
+    contracts?.source,
+    inboundEndpoints,
+    outboundMappings,
+    useCaseOrchestration,
+    frontendDesign,
+    Object.hashAll(systemsServicesChat),
+    Object.hashAll(valueObjects),
+    Object.hashAll(valueObjectsChat),
+    Object.hashAll(iterationSnapshots),
+    activeBaselineSnapshotId,
+  );
 }
 
 /// Environnement logique, librement nommé, rattaché à un domaine.
@@ -582,6 +691,7 @@ class Microservice {
     this.description = '',
     this.isActive = true,
     this.techStackId,
+    this.promptsExportDirectory,
     this.vendor = '',
   });
 
@@ -609,6 +719,10 @@ class Microservice {
   /// Identifiant optionnel du profil de stack technique ([BuildTechStackProfile.id]).
   final String? techStackId;
 
+  /// Chemin optionnel du dossier local persistant utilisé pour exporter les
+  /// prompts agentiques Markdown de cet applicatif (repli sur le domaine).
+  final String? promptsExportDirectory;
+
   /// Fournisseur, éditeur ou propriétaire tiers optionnel (ex. `Stripe`, `SendGrid`).
   final String vendor;
 
@@ -627,6 +741,11 @@ class Microservice {
     if (vendor.length > 255) {
       throw const FormatException('Le fournisseur dépasse 255 caractères.');
     }
+    if (promptsExportDirectory != null && promptsExportDirectory!.length > 1024) {
+      throw const FormatException(
+        'Le dossier d’export des prompts de l’applicatif dépasse 1024 caractères.',
+      );
+    }
   }
 
   /// Copie modifiée.
@@ -640,6 +759,8 @@ class Microservice {
     bool? isActive,
     String? techStackId,
     bool clearTechStackId = false,
+    String? promptsExportDirectory,
+    bool clearPromptsExportDirectory = false,
     String? vendor,
   }) => Microservice(
     id: id ?? this.id,
@@ -650,6 +771,9 @@ class Microservice {
     description: description ?? this.description,
     isActive: isActive ?? this.isActive,
     techStackId: clearTechStackId ? null : (techStackId ?? this.techStackId),
+    promptsExportDirectory: clearPromptsExportDirectory
+        ? null
+        : (promptsExportDirectory ?? this.promptsExportDirectory),
     vendor: vendor ?? this.vendor,
   );
 
@@ -664,6 +788,9 @@ class Microservice {
     'isActive': isActive,
     if (techStackId != null && techStackId!.trim().isNotEmpty)
       'techStackId': techStackId,
+    if (promptsExportDirectory != null &&
+        promptsExportDirectory!.trim().isNotEmpty)
+      'promptsExportDirectory': promptsExportDirectory,
     if (vendor.trim().isNotEmpty) 'vendor': vendor,
   };
 
@@ -671,6 +798,7 @@ class Microservice {
   factory Microservice.fromJson(Object? raw) {
     if (raw is! Map) throw const FormatException('Microservice invalide.');
     final rawStackId = (raw['techStackId'] as String?)?.trim();
+    final rawExportDir = (raw['promptsExportDirectory'] as String?)?.trim();
     final item = Microservice(
       id: raw['id'] as String? ?? '',
       domainId: raw['domainId'] as String? ?? '',
@@ -682,6 +810,9 @@ class Microservice {
       techStackId: (rawStackId == null || rawStackId.isEmpty)
           ? null
           : rawStackId,
+      promptsExportDirectory: (rawExportDir == null || rawExportDir.isEmpty)
+          ? null
+          : rawExportDir,
       vendor: (raw['vendor'] as String? ?? '').trim(),
     );
     item.validate();
@@ -700,6 +831,7 @@ class Microservice {
           other.description == description &&
           other.isActive == isActive &&
           other.techStackId == techStackId &&
+          other.promptsExportDirectory == promptsExportDirectory &&
           other.vendor == vendor;
 
   @override
@@ -712,6 +844,7 @@ class Microservice {
     description,
     isActive,
     techStackId,
+    promptsExportDirectory,
     vendor,
   );
 }
@@ -1108,6 +1241,16 @@ class DomainCatalog {
     if (stackId == null || stackId.isEmpty) return null;
     return techStacks.where((stack) => stack.id == stackId).firstOrNull;
   }
+
+  /// Retourne les applicatifs internes constructibles (hors applications externes
+  /// et outils open-source sur étagère) rattachés au domaine [domainId].
+  List<Microservice> buildableServicesForDomain(String domainId) =>
+      List<Microservice>.unmodifiable(
+        microservices.where(
+          (service) =>
+              service.domainId == domainId && !service.kind.isOffTheShelf,
+        ),
+      );
 
   /// Valide l'intégrité référentielle et l'unicité de toutes les entités.
   void validate() {

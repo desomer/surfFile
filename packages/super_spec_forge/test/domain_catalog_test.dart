@@ -482,7 +482,8 @@ void main() {
       code: 'java-spring-boot',
       name: 'Java 21 / Spring Boot 3',
       technicalStack: '- Java 21, Spring Boot 3, JPA, JUnit 5',
-      aiDocumentation: '- Mettre à jour `docs/architecture.md` pour `{{domain}}`.',
+      aiDocumentation:
+          '- Mettre à jour `docs/architecture.md` pour `{{domain}}`.',
       domainImplementationFolderStructure:
           'src/main/java/com/acme/{{domain}}/domain/',
       domainUnitTestFolderStructure:
@@ -503,7 +504,8 @@ void main() {
           'src/main/java/com/acme/{{domain}}/infrastructure/persistence/',
       persistenceUnitTestFolderStructure:
           'src/test/java/com/acme/{{domain}}/infrastructure/persistence/',
-      boilerplateImplementationFolderStructure: 'src/main/java/com/acme/shared/',
+      boilerplateImplementationFolderStructure:
+          'src/main/java/com/acme/shared/',
       boilerplateUnitTestFolderStructure: 'src/test/java/com/acme/shared/',
       devToolsImplementationFolderStructure: 'build-tools/',
       devToolsUnitTestFolderStructure: 'src/test/java/com/acme/architecture/',
@@ -538,7 +540,20 @@ void main() {
     final restored = DomainCatalog.fromJson(
       jsonDecode(jsonEncode(catalog.toJson())),
     );
-    expect(restored.techStacks, hasLength(2));
+    expect(
+      restored.techStacks,
+      hasLength(BuildTechStackProfile.defaults.length + 1),
+    );
+    expect(
+      restored.techStacks.map((s) => s.code),
+      containsAll(<String>[
+        'ts-nestjs',
+        'bff-ts-nestjs',
+        'front-ts-nuxt',
+        'flutter-clean-riverpod',
+        'java-spring-boot',
+      ]),
+    );
     expect(
       restored.techStackForDomain(restored.domains.single),
       equals(customStack),
@@ -646,23 +661,28 @@ void main() {
 
     // Rétrocompatibilité : un ancien JSON de stack migre `implementation*`,
     // `unitTest*` et `persistence*` vers Domain et Persistance.
-    final migratedStack = BuildTechStackProfile.fromJson(const <String, Object?>{
-      'id': 'stack_legacy',
-      'code': 'legacy-stack',
-      'name': 'Legacy Stack',
-      'implementationFolderStructure': 'legacy/domain/{{domain}}/',
-      'implementationExtension': 'legacy-domain-ext',
-      'unitTestFolderStructure': 'legacy/test/{{domain}}/',
-      'unitTestExtension': 'legacy-test-ext',
-      'persistenceFolderStructure': 'legacy/persistence/{{domain}}/',
-      'persistenceExtension': 'legacy-persistence-ext',
-    });
+    final migratedStack = BuildTechStackProfile.fromJson(
+      const <String, Object?>{
+        'id': 'stack_legacy',
+        'code': 'legacy-stack',
+        'name': 'Legacy Stack',
+        'implementationFolderStructure': 'legacy/domain/{{domain}}/',
+        'implementationExtension': 'legacy-domain-ext',
+        'unitTestFolderStructure': 'legacy/test/{{domain}}/',
+        'unitTestExtension': 'legacy-test-ext',
+        'persistenceFolderStructure': 'legacy/persistence/{{domain}}/',
+        'persistenceExtension': 'legacy-persistence-ext',
+      },
+    );
     expect(
       migratedStack.domainImplementationFolderStructure,
       'legacy/domain/{{domain}}/',
     );
     expect(migratedStack.domainImplementationExtension, 'legacy-domain-ext');
-    expect(migratedStack.domainUnitTestFolderStructure, 'legacy/test/{{domain}}/');
+    expect(
+      migratedStack.domainUnitTestFolderStructure,
+      'legacy/test/{{domain}}/',
+    );
     expect(migratedStack.domainUnitTestExtension, 'legacy-test-ext');
     expect(
       migratedStack.persistenceImplementationFolderStructure,
@@ -673,7 +693,7 @@ void main() {
       'legacy-persistence-ext',
     );
 
-    // Rétrocompatibilité : un ancien JSON sans `techStacks` charge la stack par défaut.
+    // Rétrocompatibilité : un ancien JSON sans `techStacks` charge les presets par défaut.
     final legacy = DomainCatalog.fromJson(const <String, Object?>{
       'domains': <Object?>[
         <String, Object?>{
@@ -683,8 +703,153 @@ void main() {
         },
       ],
     });
-    expect(legacy.techStacks.single.code, 'ts-nestjs');
+    expect(
+      legacy.techStacks.map((s) => s.code),
+      equals(<String>[
+        'ts-nestjs',
+        'bff-ts-nestjs',
+        'front-ts-nuxt',
+        'flutter-clean-riverpod',
+      ]),
+    );
     expect(legacy.domains.single.techStackId, isNull);
+    expect(migratedStack.stackType, BuildTechStackType.backendService);
+
+    // Presets BFF (TypeScript / NestJS) et Front Flutter (Clean + Riverpod) :
+    // validation, sections dédiées, interpolation {{domain}} et aller-retour JSON.
+    for (final preset in BuildTechStackProfile.defaults) {
+      preset.validate();
+      expect(
+        BuildTechStackProfile.defaultPresetById(preset.id),
+        equals(preset),
+      );
+      final roundTrip = BuildTechStackProfile.fromJson(
+        jsonDecode(jsonEncode(preset.toJson())),
+      );
+      expect(roundTrip, equals(preset));
+    }
+
+    final bffPreset = BuildTechStackProfile.bffTsNestJsPreset;
+    expect(bffPreset.stackType, BuildTechStackType.bff);
+    expect(
+      bffPreset.sections,
+      equals(const <BuildTechStackSection>[
+        BuildTechStackSection.bffContracts,
+        BuildTechStackSection.bffOrchestration,
+        BuildTechStackSection.bffDownstream,
+        BuildTechStackSection.bffAuthSession,
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSection.devTools,
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSection.playground,
+      ]),
+    );
+    for (final section in bffPreset.sections) {
+      for (final subRole in BuildTechStackSubRole.values) {
+        expect(
+          bffPreset.resolveFolderStructureFor(
+            'checkout',
+            section: section,
+            subRole: subRole,
+          ),
+          isNotEmpty,
+        );
+        expect(bffPreset.extensionFor(section, subRole), isNotEmpty);
+      }
+    }
+    expect(
+      bffPreset.resolveFolderStructureFor(
+        'checkout',
+        section: BuildTechStackSection.bffDownstream,
+        subRole: BuildTechStackSubRole.implementation,
+      ),
+      contains('checkout/'),
+    );
+
+    final flutterPreset = BuildTechStackProfile.frontFlutterRiverpodPreset;
+    expect(flutterPreset.stackType, BuildTechStackType.frontMobile);
+    expect(
+      flutterPreset.sections,
+      equals(const <BuildTechStackSection>[
+        BuildTechStackSection.domain,
+        BuildTechStackSection.frontData,
+        BuildTechStackSection.frontState,
+        BuildTechStackSection.frontPresentation,
+        BuildTechStackSection.frontNavigation,
+        BuildTechStackSection.frontPlatform,
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSection.devTools,
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSection.playground,
+      ]),
+    );
+    for (final section in flutterPreset.sections) {
+      for (final subRole in BuildTechStackSubRole.values) {
+        expect(
+          flutterPreset.resolveFolderStructureFor(
+            'checkout',
+            section: section,
+            subRole: subRole,
+          ),
+          isNotEmpty,
+        );
+        expect(flutterPreset.extensionFor(section, subRole), isNotEmpty);
+      }
+    }
+    expect(
+      flutterPreset.resolveFolderStructureFor(
+        'checkout',
+        section: BuildTechStackSection.frontState,
+        subRole: BuildTechStackSubRole.implementation,
+      ),
+      contains('lib/\n└── features/\n    └── checkout/'),
+    );
+    expect(
+      BuildTechStackSection.frontState.labelFor(BuildTechStackType.frontWeb),
+      'State & Store',
+    );
+    expect(
+      BuildTechStackSection.frontState.labelFor(BuildTechStackType.frontMobile),
+      'State & Providers',
+    );
+
+    final nuxtPreset = BuildTechStackProfile.frontTsNuxtPreset;
+    expect(nuxtPreset.stackType, BuildTechStackType.frontWeb);
+    expect(
+      nuxtPreset.sections,
+      equals(const <BuildTechStackSection>[
+        BuildTechStackSection.domain,
+        BuildTechStackSection.frontData,
+        BuildTechStackSection.frontState,
+        BuildTechStackSection.frontPresentation,
+        BuildTechStackSection.frontNavigation,
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSection.devTools,
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSection.playground,
+      ]),
+    );
+    for (final section in nuxtPreset.sections) {
+      for (final subRole in BuildTechStackSubRole.values) {
+        expect(
+          nuxtPreset.resolveFolderStructureFor(
+            'checkout',
+            section: section,
+            subRole: subRole,
+          ),
+          isNotEmpty,
+        );
+        expect(nuxtPreset.extensionFor(section, subRole), isNotEmpty);
+      }
+    }
+    expect(
+      nuxtPreset.resolveFolderStructureFor(
+        'checkout',
+        section: BuildTechStackSection.frontState,
+        subRole: BuildTechStackSubRole.implementation,
+      ),
+      contains('app/\n└── features/\n    └── checkout/'),
+    );
 
     // Un domaine pointant sur une stack inexistante est rejeté.
     expect(
@@ -703,204 +868,392 @@ void main() {
   });
 
   group('DomainSystemKind & SystemsServicesAiAgent', () {
-    test(
-      'rétrocompatibilité JSON microservice par défaut et sérialisation des 7 catégories (dont Tools openSource)',
-      () {
-        final legacySvc = Microservice.fromJson(const <String, Object?>{
-          'id': 'svc_1',
-          'domainId': 'dom_1',
-          'serviceCode': 'legacy-api',
-          'name': 'Legacy API',
-        });
-        expect(legacySvc.kind, DomainSystemKind.microservice);
-        expect(legacySvc.vendor, isEmpty);
-        expect(legacySvc.techStackId, isNull);
+    test('rétrocompatibilité JSON microservice par défaut et sérialisation des 7 catégories (dont Tools openSource)', () {
+      final legacySvc = Microservice.fromJson(const <String, Object?>{
+        'id': 'svc_1',
+        'domainId': 'dom_1',
+        'serviceCode': 'legacy-api',
+        'name': 'Legacy API',
+      });
+      expect(legacySvc.kind, DomainSystemKind.microservice);
+      expect(legacySvc.vendor, isEmpty);
+      expect(legacySvc.techStackId, isNull);
 
-        expect(
-          DomainSystemKind.fromJson('Tools openSource'),
-          DomainSystemKind.openSourceTool,
-        );
-        expect(
-          DomainSystemKind.openSourceTool.label,
-          'Tools openSource',
-        );
+      expect(
+        DomainSystemKind.fromJson('Tools openSource'),
+        DomainSystemKind.openSourceTool,
+      );
+      expect(DomainSystemKind.openSourceTool.label, 'Tools openSource');
 
-        for (final kind in DomainSystemKind.values) {
-          final svc = Microservice(
-            id: 'svc_${kind.name}',
+      for (final kind in DomainSystemKind.values) {
+        final svc = Microservice(
+          id: 'svc_${kind.name}',
+          domainId: 'dom_1',
+          serviceCode: 'code-${kind.name.toLowerCase()}',
+          name: 'Nom ${kind.shortLabel}',
+          kind: kind,
+          vendor: kind.isOffTheShelf ? 'Stripe / Apache' : '',
+          techStackId: kind.isOffTheShelf ? null : 'stack_ts_nestjs',
+          promptsExportDirectory: kind.isOffTheShelf
+              ? null
+              : r'C:\dev\prompts\' + kind.name,
+        );
+        final restored = Microservice.fromJson(svc.toJson());
+        expect(restored, equals(svc));
+      }
+
+      // clearPromptsExportDirectory réinitialise le dossier d'export de l'applicatif.
+      const withDir = Microservice(
+        id: 'svc_dir',
+        domainId: 'dom_1',
+        serviceCode: 'bff-checkout',
+        name: 'BFF Checkout',
+        kind: DomainSystemKind.bff,
+        promptsExportDirectory: r'C:\dev\prompts\bff-checkout',
+      );
+      final clearedDir = withDir.copyWith(clearPromptsExportDirectory: true);
+      expect(clearedDir.promptsExportDirectory, isNull);
+      expect(
+        clearedDir.toJson().containsKey('promptsExportDirectory'),
+        isFalse,
+      );
+
+      // buildableServicesForDomain exclut externalApp, openSourceTool et les autres domaines.
+      final catalogWithSystems = DomainCatalog(
+        domains: const [
+          FunctionalDomain(id: 'dom_1', domainCode: 'orders', name: 'Orders'),
+          FunctionalDomain(id: 'dom_2', domainCode: 'billing', name: 'Billing'),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_bff',
             domainId: 'dom_1',
-            serviceCode: 'code-${kind.name.toLowerCase()}',
-            name: 'Nom ${kind.shortLabel}',
-            kind: kind,
-            vendor: kind.isOffTheShelf ? 'Stripe / Apache' : '',
-            techStackId: kind.isOffTheShelf ? null : 'stack_ts_nestjs',
-          );
-          final restored = Microservice.fromJson(svc.toJson());
-          expect(restored, equals(svc));
-        }
-
-        // Stack inexistante sur un service rejetée par DomainCatalog.validate()
-        expect(
-          () => DomainCatalog(
-            domains: const [
-              FunctionalDomain(
-                id: 'dom_1',
-                domainCode: 'orders',
-                name: 'Orders',
-              ),
-            ],
-            microservices: const [
-              Microservice(
-                id: 'svc_bad_stack',
-                domainId: 'dom_1',
-                serviceCode: 'order-bff',
-                name: 'Order BFF',
-                kind: DomainSystemKind.bff,
-                techStackId: 'stack_inconnue',
-              ),
-            ],
-          ).validate(),
-          throwsFormatException,
-        );
-      },
-    );
-
-    test(
-      'SystemsServicesAiAgent.applyPatch crée, met à jour, valide les stacks et protège les configurations liées',
-      () {
-        const domain = FunctionalDomain(
-          id: 'dom_orders',
-          domainCode: 'orders',
-          name: 'Commandes',
-        );
-        final initialCatalog = DomainCatalog(domains: const [domain]);
-
-        final created = SystemsServicesAiAgent.applyPatch(
-          initialCatalog,
-          domainId: domain.id,
-          patch: const <String, Object?>{
-            'systems': <Object?>[
-              <String, Object?>{
-                'serviceCode': 'stripe-psp',
-                'name': 'Stripe Paiement',
-                'kind': 'externalApp',
-                'vendor': 'Stripe',
-                'description': 'Autorisation et capture CB',
-              },
-              <String, Object?>{
-                'serviceCode': 'keycloak-iam',
-                'name': 'Keycloak IAM',
-                'kind': 'openSourceTool',
-                'vendor': 'Apache 2.0',
-                'description': 'Fournisseur d’identité OIDC open-source',
-              },
-              <String, Object?>{
-                'serviceCode': 'shop-web',
-                'name': 'Boutique Web',
-                'kind': 'webFront',
-                'techStackId': 'ts-nestjs',
-              },
-              <String, Object?>{
-                'serviceCode': 'shop-mobile',
-                'name': 'App Mobile Client',
-                'kind': 'mobileApp',
-              },
-              <String, Object?>{
-                'serviceCode': 'mobile-bff',
-                'name': 'BFF Mobile',
-                'kind': 'bff',
-              },
-              <String, Object?>{
-                'serviceCode': 'orders-service',
-                'name': 'Service Commandes',
-                'kind': 'microservice',
-              },
-              <String, Object?>{
-                'serviceCode': 'legacy-erp',
-                'name': 'Monolithe ERP',
-                'kind': 'monolith',
-              },
-            ],
-          },
-        );
-
-        expect(created.addedCount, 7);
-        expect(created.updatedCount, 0);
-        expect(created.catalog.microservices, hasLength(7));
-        expect(created.catalog.auditLog, hasLength(1));
-
-        final ossTool = created.catalog.microservices.firstWhere(
-          (s) => s.serviceCode == 'keycloak-iam',
-        );
-        expect(ossTool.kind, DomainSystemKind.openSourceTool);
-        expect(ossTool.techStackId, isNull);
-
-        final webFront = created.catalog.microservices.firstWhere(
-          (s) => s.serviceCode == 'shop-web',
-        );
-        expect(webFront.kind, DomainSystemKind.webFront);
-        expect(
-          webFront.techStackId,
-          initialCatalog.techStacks.first.id,
-        );
-
-        // Mise à jour sans doublon + suppression d'un système non référencé
-        final updated = SystemsServicesAiAgent.applyPatch(
-          created.catalog,
-          domainId: domain.id,
-          patch: const <String, Object?>{
-            'systems': <Object?>[
-              <String, Object?>{
-                'serviceCode': 'stripe-psp',
-                'name': 'Stripe Paiement v2',
-                'kind': 'externalApp',
-                'vendor': 'Stripe Inc.',
-              },
-            ],
-            'removeSystems': <Object?>['legacy-erp'],
-          },
-        );
-        expect(updated.addedCount, 0);
-        expect(updated.updatedCount, 1);
-        expect(updated.removedCount, 1);
-        expect(updated.catalog.microservices, hasLength(6));
-
-        // Protection si une ConfigurationEntry cible le système
-        final stripe = updated.catalog.microservices.firstWhere(
-          (s) => s.serviceCode == 'stripe-psp',
-        );
-        final withEnvAndConfig = updated.catalog.copyWith(
-          environments: const [
-            LogicalEnvironment(
-              id: 'env_prod',
-              domainId: 'dom_orders',
-              environmentCode: 'prod',
-              name: 'Production',
-            ),
-          ],
-          configurationEntries: [
-            ConfigurationEntry(
-              id: 'cfg_stripe',
-              domainId: 'dom_orders',
-              environmentId: 'env_prod',
-              microserviceId: stripe.id,
-              configKey: 'STRIPE_PUBLIC_KEY',
-              entryType: ConfigurationEntryType.plainVariable,
-              plainValue: 'pk_live_123',
-            ),
-          ],
-        );
-        expect(
-          () => SystemsServicesAiAgent.applyPatch(
-            withEnvAndConfig,
-            domainId: domain.id,
-            patch: const <String, Object?>{
-              'removeSystems': <Object?>['stripe-psp'],
-            },
+            serviceCode: 'orders-bff',
+            name: 'Orders BFF',
+            kind: DomainSystemKind.bff,
           ),
-          throwsFormatException,
-        );
-      },
-    );
+          Microservice(
+            id: 'svc_mobile',
+            domainId: 'dom_1',
+            serviceCode: 'orders-app',
+            name: 'Orders Mobile',
+            kind: DomainSystemKind.mobileApp,
+          ),
+          Microservice(
+            id: 'svc_ext',
+            domainId: 'dom_1',
+            serviceCode: 'stripe-api',
+            name: 'Stripe',
+            kind: DomainSystemKind.externalApp,
+          ),
+          Microservice(
+            id: 'svc_oss',
+            domainId: 'dom_1',
+            serviceCode: 'keycloak',
+            name: 'Keycloak',
+            kind: DomainSystemKind.openSourceTool,
+          ),
+          Microservice(
+            id: 'svc_other_domain',
+            domainId: 'dom_2',
+            serviceCode: 'billing-api',
+            name: 'Billing API',
+            kind: DomainSystemKind.microservice,
+          ),
+        ],
+      );
+      expect(
+        catalogWithSystems.buildableServicesForDomain('dom_1').map((s) => s.id),
+        equals(<String>['svc_bff', 'svc_mobile']),
+      );
+
+      // Stack inexistante sur un service rejetée par DomainCatalog.validate()
+      expect(
+        () => DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_1', domainCode: 'orders', name: 'Orders'),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_bad_stack',
+              domainId: 'dom_1',
+              serviceCode: 'order-bff',
+              name: 'Order BFF',
+              kind: DomainSystemKind.bff,
+              techStackId: 'stack_inconnue',
+            ),
+          ],
+        ).validate(),
+        throwsFormatException,
+      );
+    });
+
+    test('SystemsServicesAiAgent.applyPatch crée, met à jour, valide les stacks et protège les configurations liées', () {
+      const domain = FunctionalDomain(
+        id: 'dom_orders',
+        domainCode: 'orders',
+        name: 'Commandes',
+      );
+      final initialCatalog = DomainCatalog(domains: const [domain]);
+
+      final created = SystemsServicesAiAgent.applyPatch(
+        initialCatalog,
+        domainId: domain.id,
+        patch: const <String, Object?>{
+          'systems': <Object?>[
+            <String, Object?>{
+              'serviceCode': 'stripe-psp',
+              'name': 'Stripe Paiement',
+              'kind': 'externalApp',
+              'vendor': 'Stripe',
+              'description': 'Autorisation et capture CB',
+            },
+            <String, Object?>{
+              'serviceCode': 'keycloak-iam',
+              'name': 'Keycloak IAM',
+              'kind': 'openSourceTool',
+              'vendor': 'Apache 2.0',
+              'description': 'Fournisseur d’identité OIDC open-source',
+            },
+            <String, Object?>{
+              'serviceCode': 'shop-web',
+              'name': 'Boutique Web',
+              'kind': 'webFront',
+              'techStackId': 'ts-nestjs',
+            },
+            <String, Object?>{
+              'serviceCode': 'shop-mobile',
+              'name': 'App Mobile Client',
+              'kind': 'mobileApp',
+            },
+            <String, Object?>{
+              'serviceCode': 'mobile-bff',
+              'name': 'BFF Mobile',
+              'kind': 'bff',
+            },
+            <String, Object?>{
+              'serviceCode': 'orders-service',
+              'name': 'Service Commandes',
+              'kind': 'microservice',
+            },
+            <String, Object?>{
+              'serviceCode': 'legacy-erp',
+              'name': 'Monolithe ERP',
+              'kind': 'monolith',
+            },
+          ],
+        },
+      );
+
+      expect(created.addedCount, 7);
+      expect(created.updatedCount, 0);
+      expect(created.catalog.microservices, hasLength(7));
+      expect(created.catalog.auditLog, hasLength(1));
+
+      final ossTool = created.catalog.microservices.firstWhere(
+        (s) => s.serviceCode == 'keycloak-iam',
+      );
+      expect(ossTool.kind, DomainSystemKind.openSourceTool);
+      expect(ossTool.techStackId, isNull);
+
+      final webFront = created.catalog.microservices.firstWhere(
+        (s) => s.serviceCode == 'shop-web',
+      );
+      expect(webFront.kind, DomainSystemKind.webFront);
+      expect(webFront.techStackId, initialCatalog.techStacks.first.id);
+
+      // Mise à jour sans doublon + suppression d'un système non référencé
+      final updated = SystemsServicesAiAgent.applyPatch(
+        created.catalog,
+        domainId: domain.id,
+        patch: const <String, Object?>{
+          'systems': <Object?>[
+            <String, Object?>{
+              'serviceCode': 'stripe-psp',
+              'name': 'Stripe Paiement v2',
+              'kind': 'externalApp',
+              'vendor': 'Stripe Inc.',
+            },
+          ],
+          'removeSystems': <Object?>['legacy-erp'],
+        },
+      );
+      expect(updated.addedCount, 0);
+      expect(updated.updatedCount, 1);
+      expect(updated.removedCount, 1);
+      expect(updated.catalog.microservices, hasLength(6));
+
+      // Protection si une ConfigurationEntry cible le système
+      final stripe = updated.catalog.microservices.firstWhere(
+        (s) => s.serviceCode == 'stripe-psp',
+      );
+      final withEnvAndConfig = updated.catalog.copyWith(
+        environments: const [
+          LogicalEnvironment(
+            id: 'env_prod',
+            domainId: 'dom_orders',
+            environmentCode: 'prod',
+            name: 'Production',
+          ),
+        ],
+        configurationEntries: [
+          ConfigurationEntry(
+            id: 'cfg_stripe',
+            domainId: 'dom_orders',
+            environmentId: 'env_prod',
+            microserviceId: stripe.id,
+            configKey: 'STRIPE_PUBLIC_KEY',
+            entryType: ConfigurationEntryType.plainVariable,
+            plainValue: 'pk_live_123',
+          ),
+        ],
+      );
+      expect(
+        () => SystemsServicesAiAgent.applyPatch(
+          withEnvAndConfig,
+          domainId: domain.id,
+          patch: const <String, Object?>{
+            'removeSystems': <Object?>['stripe-psp'],
+          },
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('FrontendDesignSpec et FunctionalDomain.frontendDesign valident Figma, mockups, portées et JSON', () {
+      final figmaDesign = FigmaNodeReference.fromUrl(
+        'https://www.figma.com/design/AbCdEf12345/Design-System?node-id=12-34&t=xyz',
+        frameName: 'OrderCard',
+        status: FigmaSyncStatus.readyForDev,
+      );
+      expect(figmaDesign.fileKey, 'AbCdEf12345');
+      expect(figmaDesign.nodeId, '12:34');
+      expect(figmaDesign.isNotEmpty, isTrue);
+
+      final figmaEncoded = FigmaNodeReference.parseFigmaUrl(
+        'https://www.figma.com/file/Key987/Spec?node-id=45%3A67',
+      );
+      expect(figmaEncoded.fileKey, 'Key987');
+      expect(figmaEncoded.nodeId, '45:67');
+      expect(
+        FigmaNodeReference.parseFigmaUrl('https://example.com/not-figma'),
+        (fileKey: '', nodeId: ''),
+      );
+      expect(
+        () => const FigmaNodeReference(url: 'ftp://figma.com/x').validate(),
+        throwsFormatException,
+      );
+      expect(
+        () => const FrontendMockupSnapshot(
+          id: 'm1',
+          label: 'Invalid',
+          relativePath: '../escape.png',
+        ).validate(),
+        throwsFormatException,
+      );
+
+      final emptyDomain = FunctionalDomain(
+        id: 'dom_front',
+        domainCode: 'front-domain',
+        name: 'Front Domain',
+        frontendDesign: FrontendDesignSpec.empty,
+      );
+      expect(emptyDomain.toJson().containsKey('frontendDesign'), isFalse);
+
+      final spec = FrontendDesignSpec(
+        tokens: FrontendDesignTokensSpec(
+          primaryHex: '#1a2b3c',
+          figmaLibrary: figmaDesign,
+          conventions: const ['Grille 8px', 'Tokens Material 3'],
+        ),
+        components: [
+          FrontendUiComponentSpec(
+            id: 'cmp_shared',
+            technicalName: 'StatusBadge',
+            name: 'Badge statut',
+            atomicLevel: FrontendAtomicLevel.atom,
+            states: const {ContractStage.design: ContractStatus.done},
+            props: const [
+              FrontendComponentProp(name: 'status', required: true),
+            ],
+          ),
+          FrontendUiComponentSpec(
+            id: 'cmp_web',
+            technicalName: 'OrderFilterBar',
+            name: 'Barre de filtres Web',
+            applicationId: 'app_web',
+            figmaRef: figmaDesign,
+            mockups: [
+              FrontendMockupSnapshot(
+                id: 'mock_1',
+                label: 'Vue nominale',
+                relativePath: 'domains/mockups/mock_1.png',
+                addedAt: DateTime.utc(2026, 11, 29, 18),
+              ),
+            ],
+          ),
+        ],
+        screens: [
+          FrontendScreenDesignSpec(
+            id: 'scr_orders',
+            code: 'SCR-001',
+            technicalName: 'OrdersListScreen',
+            name: 'Liste des commandes',
+            routePath: 'orders/list/',
+            applicationId: 'app_web',
+            slots: const [
+              FrontendScreenSlotSpec(
+                id: 'slot_filters',
+                zone: UxLayoutZoneName.north,
+                title: 'Filtres',
+                componentId: 'cmp_web',
+              ),
+            ],
+            formFields: const [
+              FrontendFormFieldSpec(
+                name: 'customerEmail',
+                label: 'Email client',
+                required: true,
+                linkedRuleCode: 'RG-001',
+                linkedValueObjectName: 'EmailAddress',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(spec.tokens.primaryHex, '#1A2B3C');
+      expect(spec.screens.single.routePath, '/orders/list');
+      expect(spec.componentsForApplication('app_web'), hasLength(2));
+      expect(spec.componentsForApplication('app_mobile'), hasLength(1));
+      expect(spec.componentById('cmp_web')?.name, 'Barre de filtres Web');
+      expect(spec.screenById('scr_orders')?.code, 'SCR-001');
+
+      final domainWithFront = emptyDomain.copyWith(frontendDesign: spec);
+      final encoded = domainWithFront.toJson();
+      expect(encoded.containsKey('frontendDesign'), isTrue);
+      final restored = FunctionalDomain.fromJson(encoded);
+      expect(restored, equals(domainWithFront));
+      expect(
+        restored.copyWith(clearFrontendDesign: true).frontendDesign,
+        isNull,
+      );
+
+      // Unicité insensible à la casse de technicalName par portée applicationId ?? '*'
+      expect(
+        () => spec
+            .copyWith(
+              components: [
+                ...spec.components,
+                FrontendUiComponentSpec(
+                  id: 'cmp_dup',
+                  technicalName: 'statusbadge',
+                  name: 'Doublon partagé',
+                ),
+              ],
+            )
+            .validate(),
+        throwsFormatException,
+      );
+    });
   });
 }

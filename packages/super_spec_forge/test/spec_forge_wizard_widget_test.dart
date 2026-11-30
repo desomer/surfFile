@@ -1155,8 +1155,29 @@ Facture:
       expect(find.widgetWithText(NavigationRail, 'Spec'), findsOneWidget);
       expect(find.text('Design'), findsOneWidget);
       expect(find.text('Build'), findsOneWidget);
+      expect(find.widgetWithText(NavigationRail, 'Run'), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(
+                of: find.byType(NavigationRail),
+                matching: find.text('Run'),
+              ),
+            )
+            .dy,
+        greaterThan(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: find.byType(NavigationRail),
+                  matching: find.text('Build'),
+                ),
+              )
+              .dy,
+        ),
+      );
 
-      // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise », « Projets » et « Spécification ».
+      // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise », « Projets » et « Spécifications ».
       expect(
         find.byKey(const ValueKey('spec-forge-spec-menu-view')),
         findsOneWidget,
@@ -1174,10 +1195,7 @@ Facture:
           matching: find.byType(SvgPicture),
         ),
       );
-      expect(
-        specIllustrationSvg.bytesLoader,
-        isA<SvgStringLoader>(),
-      );
+      expect(specIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
       expect(
         find.descendant(
           of: specIllustrationFinder,
@@ -1227,7 +1245,7 @@ Facture:
         find.byKey(const ValueKey('spec-section-header-spec_specification')),
         findsOneWidget,
       );
-      expect(find.text('Spécification'), findsOneWidget);
+      expect(find.text('Spécifications'), findsOneWidget);
       expect(
         tester
             .getTopLeft(
@@ -1245,11 +1263,23 @@ Facture:
         ),
       );
       expect(
+        find.byKey(const ValueKey('spec-section-separator-enterprise')),
+        findsNothing,
+      );
+      final specSeparatorFinder = find.byKey(
+        const ValueKey('spec-section-separator-spec_workspace'),
+      );
+      expect(specSeparatorFinder, findsOneWidget);
+      expect(
         tester
             .getTopLeft(
               find.byKey(const ValueKey('spec-section-header-spec_workspace')),
             )
             .dy,
+        lessThan(tester.getTopLeft(specSeparatorFinder).dy),
+      );
+      expect(
+        tester.getTopLeft(specSeparatorFinder).dy,
         lessThan(
           tester
               .getTopLeft(
@@ -1461,6 +1491,7 @@ Facture:
         find.byKey(const ValueKey('spec-forge-design-view')),
         findsOneWidget,
       );
+      expect(_appBarText('Design — DevisApp'), findsOneWidget);
       expect(find.text('Nouvelle forge à partir d’une idée'), findsNothing);
 
       // Bannière de citation de John Gall en tête de Design.
@@ -1477,10 +1508,7 @@ Facture:
           matching: find.byType(SvgPicture),
         ),
       );
-      expect(
-        designIllustrationSvg.bytesLoader,
-        isA<SvgStringLoader>(),
-      );
+      expect(designIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
       expect(
         find.descendant(
           of: designIllustrationFinder,
@@ -1491,9 +1519,9 @@ Facture:
       expect(
         designIllustrationSvg.colorFilter,
         ColorFilter.mode(
-          Theme.of(
-            tester.element(designIllustrationFinder),
-          ).colorScheme.primary,
+          Theme.of(tester.element(designIllustrationFinder))
+              .colorScheme
+              .primary,
           BlendMode.srcIn,
         ),
       );
@@ -1516,28 +1544,61 @@ Facture:
         ),
       );
 
-      // Vérifie les deux sections (urbaniste & architecte en premier) et les 9 liens de Design.
+      // Vérifie la section globale (urbaniste & architecte), le séparateur, puis les 3 sections avec le projet actif (backend -> frontend -> BFF).
       expect(find.text('Pour l’urbaniste & architecte'), findsOneWidget);
-      expect(find.text('Pour le concepteur backend'), findsOneWidget);
-      expect(find.text('Glossaire d’entreprise'), findsNothing);
       expect(
-        tester
-            .getTopLeft(
-              find.byKey(
-                const ValueKey('design-section-header-urban_planner_architect'),
-              ),
-            )
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(
-                  const ValueKey('design-section-header-backend_designer'),
-                ),
-              )
-              .dy,
-        ),
+        find.text('Pour l’urbaniste & architecte — DevisApp'),
+        findsNothing,
       );
+      expect(
+        find.byKey(
+          const ValueKey('design-section-separator-urban_planner_architect'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Pour le concepteur backend — DevisApp'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Pour le concepteur frontend — DevisApp'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Pour le concepteur BFF — DevisApp'),
+        findsOneWidget,
+      );
+      expect(find.text('Glossaire d’entreprise'), findsNothing);
+      final urbanHeaderDy = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey('design-section-header-urban_planner_architect'),
+            ),
+          )
+          .dy;
+      final backendHeaderDy = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey('design-section-header-backend_designer'),
+            ),
+          )
+          .dy;
+      final frontHeaderDy = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey('design-section-header-frontend_designer'),
+            ),
+          )
+          .dy;
+      final bffHeaderDy = tester
+          .getTopLeft(
+            find.byKey(const ValueKey('design-section-header-bff_designer')),
+          )
+          .dy;
+      expect(urbanHeaderDy, lessThan(backendHeaderDy));
+      expect(backendHeaderDy, lessThan(frontHeaderDy));
+      expect(frontHeaderDy, lessThan(bffHeaderDy));
+
       expect(find.text('Gestion des domaines'), findsOneWidget);
       expect(
         tester
@@ -1561,6 +1622,21 @@ Facture:
       expect(find.text('Adaptateurs d’infrastructure'), findsOneWidget);
       expect(find.text('Systèmes & Services'), findsOneWidget);
       expect(find.text('Cartes des flux système'), findsOneWidget);
+
+      // Cartes BFF et Frontend présentes dans l'arbre défilable.
+      expect(find.text('Contrats d’écran & ViewModels'), findsOneWidget);
+      expect(find.text('Agrégation & Orchestration BFF'), findsOneWidget);
+      expect(find.text('Clients Downstream & ACL'), findsOneWidget);
+      expect(find.text('Sécurité, Sessions & Cache BFF'), findsOneWidget);
+      expect(find.text('Design System & Composants UI'), findsOneWidget);
+      expect(find.text('Écrans, Vues & Formulaires'), findsOneWidget);
+      expect(find.text('Navigation, Shell & Guards'), findsOneWidget);
+      expect(find.text('Gestion d’état & Flux UI'), findsOneWidget);
+      expect(find.text('Contrats API, DTOs & Cache client'), findsOneWidget);
+      expect(
+        find.text('Capacités natives, Sécurité & Offline'),
+        findsOneWidget,
+      );
 
       // Gestion des domaines : ouvre le catalogue puis revient au menu Design.
       await tester.tap(
@@ -1657,10 +1733,7 @@ Facture:
           matching: find.byType(SvgPicture),
         ),
       );
-      expect(
-        buildIllustrationSvg.bytesLoader,
-        isA<SvgStringLoader>(),
-      );
+      expect(buildIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
       expect(
         find.descendant(
           of: buildIllustrationFinder,
@@ -1703,6 +1776,68 @@ Facture:
       expect(find.text('Items de design & avancement'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsOneWidget,
+      );
+
+      // Onglet Run du NavigationRail : affiche RunLinksView, citation et cartes « bientôt disponible ».
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationRail),
+          matching: find.text('Run'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_appBarText('Run'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-forge-run-menu-view')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('run-quote-banner')), findsOneWidget);
+      expect(find.text(RunLinksView.quoteText), findsOneWidget);
+      expect(find.text('— Werner Vogels'), findsOneWidget);
+      final runIllustrationFinder = find.byKey(
+        const ValueKey('run-quote-illustration'),
+      );
+      expect(runIllustrationFinder, findsOneWidget);
+      final runIllustrationSvg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: runIllustrationFinder,
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      expect(runIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
+      expect(
+        RunLinksView.quoteIllustrationSvg,
+        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        find.byKey(const ValueKey('run-link-run_recurring_tasks')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('run-link-run_environments')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('run-link-run_sandbox')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('run-link-run_observability')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('run-link-run_finops')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('run-link-run_environments')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${RunLinksView.environmentsDeployLabel} — bientôt disponible'),
         findsOneWidget,
       );
 
@@ -4903,6 +5038,228 @@ Facture:
       await tester.pumpAndSettle();
       expect(find.byType(SpecWizardStepper), findsOneWidget);
       expect(_appBarText('Objets métiers — ArtisanDevis'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Barres de saisie des chats IA : bouton Envoyer icône seule et icônes joindre/coller compactes',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      // 1. SpecChatComposer dans un volet étroit (280 px)
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 280,
+              child: SpecChatComposer(
+                sending: false,
+                hintText: 'Msg',
+                onSend: (_, _) {},
+                onStop: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final specSendFinder = find.byKey(const ValueKey('spec-chat-send'));
+      final specAttachFinder = find.byKey(const ValueKey('spec-chat-attach'));
+      final specPasteFinder = find.byKey(
+        const ValueKey('spec-chat-paste-attachment'),
+      );
+      final specInputFinder = find.byKey(const ValueKey('spec-chat-input'));
+
+      expect(specSendFinder, findsOneWidget);
+      expect(
+        find.descendant(of: specSendFinder, matching: find.text('Envoyer')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: specSendFinder,
+          matching: find.byIcon(Icons.send_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(specAttachFinder).width, lessThanOrEqualTo(30));
+      expect(tester.getSize(specPasteFinder).width, lessThanOrEqualTo(30));
+      final singleLineInputWidth = tester.getSize(specInputFinder).width;
+      expect(singleLineInputWidth, greaterThanOrEqualTo(160));
+
+      // Sur 1 ligne : icônes joindre/coller en ligne.
+      expect(
+        tester.getTopLeft(specAttachFinder).dy,
+        tester.getTopLeft(specPasteFinder).dy,
+      );
+      expect(
+        tester.getTopLeft(specAttachFinder).dx,
+        lessThan(tester.getTopLeft(specPasteFinder).dx),
+      );
+
+      // Sur plusieurs lignes : passage automatique en colonne + élargissement du champ.
+      await tester.enterText(specInputFinder, 'Ligne 1\nLigne 2');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(specAttachFinder).dx,
+        tester.getTopLeft(specPasteFinder).dx,
+      );
+      expect(
+        tester.getTopLeft(specAttachFinder).dy,
+        lessThan(tester.getTopLeft(specPasteFinder).dy),
+      );
+      expect(
+        tester.getSize(specInputFinder).width,
+        greaterThan(singleLineInputWidth),
+      );
+
+      // Texte proche de la limite de retour à la ligne : aucune oscillation.
+      await tester.enterText(specInputFinder, 'Mot ' * 9);
+      await tester.pumpAndSettle();
+
+      // Retour à une ligne (champ vidé) : retour en disposition en ligne.
+      await tester.enterText(specInputFinder, '');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(specAttachFinder).dy,
+        tester.getTopLeft(specPasteFinder).dy,
+      );
+      expect(
+        tester.getTopLeft(specAttachFinder).dx,
+        lessThan(tester.getTopLeft(specPasteFinder).dx),
+      );
+
+      // 2. GlobalQuestionChatPane dans un volet étroit (300 px)
+      final globalController = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(globalController.dispose);
+      await globalController.createProjectFromIdea(
+        idea: 'Suivi qualité industriel',
+        autoKickoff: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 300,
+              child: GlobalQuestionChatPane(controller: globalController),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final globalSendFinder = find.byKey(
+        const ValueKey('spec-global-chat-send'),
+      );
+      final globalAttachFinder = find.byKey(
+        const ValueKey('spec-global-chat-attach'),
+      );
+      final globalPasteFinder = find.byKey(
+        const ValueKey('spec-global-chat-paste'),
+      );
+      final globalInputFinder = find.byKey(
+        const ValueKey('spec-global-chat-input'),
+      );
+
+      expect(globalSendFinder, findsOneWidget);
+      expect(
+        find.descendant(of: globalSendFinder, matching: find.text('Envoyer')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: globalSendFinder,
+          matching: find.byIcon(Icons.send_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(globalAttachFinder).width, lessThanOrEqualTo(30));
+      expect(tester.getSize(globalPasteFinder).width, lessThanOrEqualTo(30));
+      expect(
+        tester.getSize(globalInputFinder).width,
+        greaterThanOrEqualTo(180),
+      );
+      expect(
+        tester.getTopLeft(globalAttachFinder).dy,
+        tester.getTopLeft(globalPasteFinder).dy,
+      );
+
+      await tester.enterText(globalInputFinder, 'Question 1\nQuestion 2');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(globalAttachFinder).dx,
+        tester.getTopLeft(globalPasteFinder).dx,
+      );
+      expect(
+        tester.getTopLeft(globalAttachFinder).dy,
+        lessThan(tester.getTopLeft(globalPasteFinder).dy),
+      );
+
+      // 3. Chat du glossaire d'entreprise (CompanyGlossaryView)
+      final glossaryController = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(glossaryController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CompanyGlossaryView(controller: glossaryController),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final glossarySendFinder = find.byKey(
+        const ValueKey('company-glossary-chat-send'),
+      );
+      final glossaryAttachFinder = find.byKey(
+        const ValueKey('company-glossary-chat-attach'),
+      );
+      final glossaryPasteFinder = find.byKey(
+        const ValueKey('company-glossary-chat-paste'),
+      );
+      final glossaryInputFinder = find.byKey(
+        const ValueKey('company-glossary-chat-input'),
+      );
+
+      expect(glossarySendFinder, findsOneWidget);
+      expect(
+        find.descendant(of: glossarySendFinder, matching: find.text('Envoyer')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: glossarySendFinder,
+          matching: find.byIcon(Icons.send_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.getSize(glossaryAttachFinder).width, lessThanOrEqualTo(30));
+      expect(tester.getSize(glossaryPasteFinder).width, lessThanOrEqualTo(30));
+      expect(
+        tester.getTopLeft(glossaryAttachFinder).dy,
+        tester.getTopLeft(glossaryPasteFinder).dy,
+      );
+
+      await tester.enterText(glossaryInputFinder, 'Terme A\nTerme B');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(glossaryAttachFinder).dx,
+        tester.getTopLeft(glossaryPasteFinder).dx,
+      );
+      expect(
+        tester.getTopLeft(glossaryAttachFinder).dy,
+        lessThan(tester.getTopLeft(glossaryPasteFinder).dy),
+      );
     },
   );
 }

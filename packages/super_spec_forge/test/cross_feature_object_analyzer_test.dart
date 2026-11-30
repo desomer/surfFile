@@ -17,6 +17,7 @@ import 'package:super_spec_forge/models/spec_vision.dart';
 import 'package:super_spec_forge/models/ux/ux_forge_spec.dart';
 import 'package:super_spec_forge/models/ux/ux_screen_spec.dart';
 import 'package:super_spec_forge/services/cross_feature_object_analyzer.dart';
+import 'package:super_spec_forge/services/feature_object_sync_engine.dart';
 import 'package:super_spec_forge/services/spec_coherence_analyzer.dart';
 
 void main() {
@@ -885,6 +886,99 @@ void main() {
               .divergence,
           CrossFeatureDivergenceKind.behindSibling,
         );
+      });
+
+      test('références et relations externes converties en ID scalaires lors de la synchro ne génèrent pas de fausse divergence cassante', () {
+        final fournisseur = BusinessObjectSpec(
+          id: 'obj_fournisseur',
+          name: 'Fournisseur leasing',
+          technicalName: 'FournisseurLeasing',
+          attributes: <BusinessAttribute>[
+            BusinessAttribute(
+              id: 'attr_four_id',
+              name: 'id',
+              type: BusinessAttributeType.integer,
+              required: true,
+              unique: true,
+            ),
+          ],
+        );
+        final agence = BusinessObjectSpec(
+          id: 'obj_agence',
+          name: 'Agence',
+          technicalName: 'Agence',
+          attributes: <BusinessAttribute>[
+            BusinessAttribute(
+              id: 'attr_ag_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+              unique: true,
+            ),
+          ],
+        );
+        final vehiculeSource = buildMvpVehiculeObject().copyWith(
+          attributes: <BusinessAttribute>[
+            ...buildMvpVehiculeObject().attributes,
+            BusinessAttribute(
+              id: 'attr_veh_agence',
+              name: 'agenceId',
+              type: BusinessAttributeType.reference,
+              referenceObjectId: 'obj_agence',
+              required: true,
+            ),
+          ],
+          relations: const <BusinessRelation>[
+            BusinessRelation(
+              id: 'rel_veh_four',
+              name: 'fournisseur',
+              targetObjectId: 'obj_fournisseur',
+              cardinality: BusinessRelationCardinality.oneToOne,
+              required: true,
+            ),
+          ],
+        );
+
+        final feat1 = buildValidatedMvpFeature().copyWith(
+          businessObjects: <BusinessObjectSpec>[
+            fournisseur,
+            agence,
+            vehiculeSource,
+          ],
+        );
+        final feat2Empty = buildLot2BaseFeature(
+          businessObjects: const <BusinessObjectSpec>[],
+          businessRules: <BusinessRuleSpec>[
+            BusinessRuleSpec(
+              id: 'rg_lot2_dummy',
+              code: 'RG-010',
+              title: 'Règle Lot 2',
+              condition: 'true',
+              effect: 'Notification',
+            ),
+          ],
+        );
+        final baseProject = buildProjectWithFeatures(
+          features: <SpecFeatureSpec>[feat1, feat2Empty],
+          activeFeatureId: feat2Empty.id,
+        );
+
+        // On synchronise uniquement Vehicule (sans Agence ni FournisseurLeasing).
+        final synced = FeatureObjectSyncEngine.executeSync(
+          project: baseProject,
+          choices: const <FeatureObjectSyncChoice>[
+            FeatureObjectSyncChoice(
+              sourceObjectKey: 'obj_vehicule',
+              sourceKind: ObjectSyncSourceKind.feature,
+              sourceFeatureId: 'feat_mvp',
+            ),
+          ],
+        ).updatedProject;
+
+        final report = CrossFeatureObjectAnalyzer.analyzeFeature(synced);
+        expect(report.warningObjectCount, 0);
+        final link = report.byObjectId['obj_vehicule']!.siblingLinks.single;
+        expect(link.divergence, isNot(CrossFeatureDivergenceKind.breaking));
       });
     },
   );

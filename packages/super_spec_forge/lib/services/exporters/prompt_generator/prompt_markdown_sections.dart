@@ -355,7 +355,7 @@ abstract final class PromptMarkdownSections {
         buf
           ..writeln()
           ..writeln(
-            '### Consignes spécifiques — ${section.label} (${subRole.label})',
+            '### Consignes spécifiques — ${section.labelFor(techStack.stackType)} (${subRole.label})',
           )
           ..writeln(roleExt);
       }
@@ -370,9 +370,12 @@ abstract final class PromptMarkdownSections {
   }
 
   /// Formate la section Markdown des ADR [AdrStatus.accepted] applicables
-  /// au domaine [domain] (transverses + propres au domaine), ou `''` si aucun.
+  /// à un prompt Build pour [domain], la couche hexagonale [section] et la
+  /// stack [techStackId], ou `''` si aucun.
   static String formatAcceptedAdrsMarkdown({
     required FunctionalDomain domain,
+    required BuildTechStackSection section,
+    String? techStackId,
     AdrCatalog? adrCatalog,
     DomainCatalog? catalog,
   }) {
@@ -380,6 +383,8 @@ abstract final class PromptMarkdownSections {
     final content = adrCatalog.formatPromptConstraintsSection(
       domainId: domain.id,
       catalog: catalog,
+      buildSection: section,
+      techStackId: techStackId,
       heading: '## Décisions d’Architecture Applicables (ADR Acceptés)',
     );
     if (content.isEmpty) return '';
@@ -389,20 +394,25 @@ abstract final class PromptMarkdownSections {
     );
   }
 
-  /// Injecte la section des ADR acceptés avant l'extension stack / documentation IA
-  /// d'un prompt généré, sans modifier l'en-tête YAML ni la fin `## Documentation IA`.
+  /// Injecte la section des ADR acceptés applicables à [section] et
+  /// [techStackId] avant l'extension stack / documentation IA d'un prompt
+  /// généré, sans modifier l'en-tête YAML ni la fin `## Documentation IA`.
   static String injectAcceptedAdrsIntoPrompt(
     String promptMarkdown, {
     required FunctionalDomain domain,
+    required BuildTechStackSection section,
+    String? techStackId,
     AdrCatalog? adrCatalog,
     DomainCatalog? catalog,
   }) {
-    final section = formatAcceptedAdrsMarkdown(
+    final adrSection = formatAcceptedAdrsMarkdown(
       domain: domain,
+      section: section,
+      techStackId: techStackId,
       adrCatalog: adrCatalog,
       catalog: catalog,
     );
-    if (section.isEmpty) return promptMarkdown;
+    if (adrSection.isEmpty) return promptMarkdown;
 
     const extMarker = '\n## Extension Stack Technique & Structure des Dossiers (';
     const docMarker = '\n## Documentation IA\n';
@@ -412,10 +422,85 @@ abstract final class PromptMarkdownSections {
 
     if (insertAt < 0) {
       final trimmed = promptMarkdown.trimRight();
-      return '$trimmed\n\n$section\n';
+      return '$trimmed\n\n$adrSection\n';
     }
     final before = promptMarkdown.substring(0, insertAt).trimRight();
     final after = promptMarkdown.substring(insertAt);
-    return '$before\n\n$section\n$after';
+    return '$before\n\n$adrSection\n$after';
+  }
+
+  /// Injecte le contexte de l'applicatif cible [targetService] dans l'en-tête
+  /// YAML (`tags`, `generation.application`, `generation.applicationKind`) et
+  /// dans un bloc Markdown `## Applicatif Cible` du prompt [promptMarkdown].
+  static String injectTargetApplicationIntoPrompt(
+    String promptMarkdown, {
+    required Microservice targetService,
+  }) {
+    final normalized = promptMarkdown.replaceAll('\r\n', '\n');
+    final enrichedHeader = _injectTargetApplicationIntoYamlHeader(
+      normalized,
+      targetService,
+    );
+
+    final buf = StringBuffer()
+      ..writeln('## Applicatif Cible')
+      ..writeln(
+        '- **Applicatif** : ${targetService.name} (`${targetService.serviceCode}`)',
+      )
+      ..writeln(
+        '- **Catégorie** : ${targetService.kind.label} (`${targetService.kind.name}`)',
+      );
+    if (targetService.description.trim().isNotEmpty) {
+      buf.writeln(
+        '- **Responsabilité** : ${targetService.description.trim()}',
+      );
+    }
+    final appSection = buf.toString().trimRight();
+
+    const adrMarker = '\n## Décisions d’Architecture Applicables (ADR Acceptés)';
+    const extMarker = '\n## Extension Stack Technique & Structure des Dossiers (';
+    const docMarker = '\n## Documentation IA\n';
+    final candidates = <int>[
+      enrichedHeader.indexOf(adrMarker),
+      enrichedHeader.indexOf(extMarker),
+      enrichedHeader.indexOf(docMarker),
+    ].where((idx) => idx >= 0).toList()..sort();
+
+    if (candidates.isEmpty) {
+      return '${enrichedHeader.trimRight()}\n\n$appSection\n';
+    }
+    final insertAt = candidates.first;
+    final before = enrichedHeader.substring(0, insertAt).trimRight();
+    final after = enrichedHeader.substring(insertAt);
+    return '$before\n\n$appSection\n$after';
+  }
+
+  static String _injectTargetApplicationIntoYamlHeader(
+    String markdown,
+    Microservice targetService,
+  ) {
+    if (!markdown.startsWith('```yaml\n')) return markdown;
+    final endIdx = markdown.indexOf('\n```', 8);
+    if (endIdx < 0) return markdown;
+
+    final yamlBlock = markdown.substring(8, endIdx);
+    final lines = yamlBlock.split('\n');
+    final serviceTag = '    - ${targetService.serviceCode}';
+    final hasTag = lines.any((line) => line.trimRight() == serviceTag);
+    final hasAppKey = lines.any((line) => line.startsWith('    application:'));
+
+    final out = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      out.add(line);
+      if (!hasTag && line.trimRight() == 'tags:') {
+        out.add(serviceTag);
+      } else if (!hasAppKey && line.trimRight() == 'generation:') {
+        out.add('    application: ${targetService.serviceCode}');
+        out.add('    applicationKind: ${targetService.kind.name}');
+      }
+    }
+
+    return '```yaml\n${out.join('\n')}${markdown.substring(endIdx)}';
   }
 }

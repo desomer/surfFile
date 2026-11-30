@@ -984,7 +984,8 @@ class _ImportSyncBusinessObjectsDialogState
             borderColor: colors.outlineVariant,
           ),
         );
-      } else if (preview.isIdentical) {
+      } else if (preview.isIdentical &&
+          preview.remainingBreakingDivergences.isEmpty) {
         statusPills.add(
           _SyncStatusPill(
             key: ValueKey('import-sync-status-${candidate.id}'),
@@ -997,6 +998,29 @@ class _ImportSyncBusinessObjectsDialogState
                 ? Colors.green.shade200
                 : Colors.green.shade800,
             borderColor: Colors.green.withValues(alpha: isDark ? 0.46 : 0.32),
+          ),
+        );
+      } else if (preview.isIdentical &&
+          preview.remainingBreakingDivergences.isNotEmpty) {
+        statusPills.add(
+          Tooltip(
+            message:
+                '${preview.remainingBreakingDivergences.join('\n')}\n\n'
+                'Des ajouts locaux obligatoires sans valeur par défaut maintiennent une divergence cassante. '
+                'Choisissez « Remplacer par la source » ou rendez ces attributs optionnels.',
+            child: _SyncStatusPill(
+              key: ValueKey('import-sync-remaining-breaking-${candidate.id}'),
+              label:
+                  '⚠ ${preview.remainingBreakingDivergences.length} divergence(s) cassante(s) restante(s)',
+              icon: Icons.warning_amber_rounded,
+              backgroundColor: Colors.red.withValues(
+                alpha: isDark ? 0.22 : 0.12,
+              ),
+              foregroundColor: isDark
+                  ? Colors.red.shade200
+                  : Colors.red.shade800,
+              borderColor: Colors.red.withValues(alpha: isDark ? 0.52 : 0.38),
+            ),
           ),
         );
       } else if (preview.choice.resolution ==
@@ -1031,6 +1055,32 @@ class _ImportSyncBusinessObjectsDialogState
                 ? Colors.lightBlue.shade200
                 : Colors.blue.shade800,
             borderColor: Colors.blue.withValues(alpha: isDark ? 0.48 : 0.34),
+          ),
+        );
+      }
+
+      if (!preview.isIdentical &&
+          !preview.willSkip &&
+          preview.remainingBreakingDivergences.isNotEmpty) {
+        statusPills.add(
+          Tooltip(
+            message:
+                '${preview.remainingBreakingDivergences.join('\n')}\n\n'
+                'Des ajouts locaux obligatoires sans valeur par défaut maintiennent une divergence cassante après fusion. '
+                'Choisissez « Remplacer par la source » ou rendez ces attributs optionnels.',
+            child: _SyncStatusPill(
+              key: ValueKey('import-sync-remaining-breaking-${candidate.id}'),
+              label:
+                  '⚠ ${preview.remainingBreakingDivergences.length} divergence(s) cassante(s) restante(s)',
+              icon: Icons.warning_amber_rounded,
+              backgroundColor: Colors.red.withValues(
+                alpha: isDark ? 0.22 : 0.12,
+              ),
+              foregroundColor: isDark
+                  ? Colors.red.shade200
+                  : Colors.red.shade800,
+              borderColor: Colors.red.withValues(alpha: isDark ? 0.52 : 0.38),
+            ),
           ),
         );
       }
@@ -1812,6 +1862,60 @@ class _ImportSyncMergePreviewDialog extends StatelessWidget {
                         ),
                       ),
                   ],
+                ),
+              if (preview.remainingBreakingDivergences.isNotEmpty)
+                Container(
+                  key: const ValueKey(
+                    'import-sync-preview-remaining-breaking',
+                  ),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: isDark ? 0.18 : 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: Colors.red.withValues(
+                        alpha: isDark ? 0.50 : 0.38,
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 6,
+                    children: [
+                      Row(
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 16,
+                            color: isDark
+                                ? Colors.red.shade200
+                                : Colors.red.shade800,
+                          ),
+                          Expanded(
+                            child: Text(
+                              'Divergences cassantes restantes après fusion (${preview.remainingBreakingDivergences.length})',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.red.shade200
+                                    : Colors.red.shade800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      for (final reason
+                          in preview.remainingBreakingDivergences)
+                        Text('• $reason', style: theme.textTheme.bodySmall),
+                      Text(
+                        'Utilisez « Remplacer par la source » ou rendez les ajouts locaux optionnels / avec valeur par défaut pour lever l’alerte.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               if (preview.localImpactedArtifactWarnings.isNotEmpty)
                 Container(

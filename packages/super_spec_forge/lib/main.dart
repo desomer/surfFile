@@ -67,6 +67,7 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Crée l'application avec un contrôleur optionnel (utile pour les tests).
   const SuperSpecForgeApp({
     this.controller,
+    this.gitService,
     this.restoreLastProject = true,
     this.pickAttachments,
     this.pasteAttachments,
@@ -76,11 +77,16 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.initialThemeMode,
     this.initialSeedColor,
     this.persistThemeSettings = true,
+    this.initialUiScale,
+    this.persistUiScale = true,
     super.key,
   });
 
   /// Contrôleur injectable pour les tests ou l'intégration hôte.
   final SpecForgeController? controller;
+
+  /// Service Git injectable pour l'onglet Git du rail.
+  final SpecGitService? gitService;
 
   /// Indique si le dernier projet actif doit être rechargé automatiquement.
   final bool restoreLastProject;
@@ -109,6 +115,12 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Persiste localement les préférences de thème via `SharedPreferences`.
   final bool persistThemeSettings;
 
+  /// Facteur d'échelle IHM initial optionnel (`1.0` par défaut).
+  final double? initialUiScale;
+
+  /// Persiste localement la taille de l'IHM via `SharedPreferences`.
+  final bool persistUiScale;
+
   @override
   State<SuperSpecForgeApp> createState() => _SuperSpecForgeAppState();
 }
@@ -117,6 +129,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final SpecForgeController _controller;
   late final bool _ownsController;
   late final AppThemeSettingsController _themeController;
+  late final SpecForgeUiScaleController _uiScaleController;
 
   @override
   void initState() {
@@ -130,6 +143,11 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
       persist: widget.persistThemeSettings,
     );
     unawaited(_themeController.load());
+    _uiScaleController = SpecForgeUiScaleController(
+      initialScale: widget.initialUiScale,
+      persist: widget.persistUiScale,
+    );
+    unawaited(_uiScaleController.load());
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? SpecForgeController();
     unawaited(
@@ -139,6 +157,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
 
   @override
   void dispose() {
+    _uiScaleController.dispose();
     _themeController.dispose();
     if (_ownsController) {
       _controller.dispose();
@@ -152,7 +171,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
       valueListenable: _themeController,
       builder: (context, themeSettings, _) {
         return MaterialApp(
-          title: 'SuperSpecForge',
+          title: 'SpecForge by Gauthier Desomer',
           debugShowCheckedModeBanner: false,
           theme: ThemeData(
             useMaterial3: true,
@@ -167,8 +186,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             appBarTheme: const AppBarTheme(toolbarHeight: 40),
           ),
           themeMode: themeSettings.themeMode,
+          builder: (context, child) {
+            if (child == null) return const SizedBox.shrink();
+            return SpecForgeUiScaleViewport(
+              controller: _uiScaleController,
+              child: child,
+            );
+          },
           home: SpecForgeShell(
             controller: _controller,
+            gitService: widget.gitService,
             pickAttachments: widget.pickAttachments,
             pasteAttachments: widget.pasteAttachments,
             hasClipboardMedia: widget.hasClipboardMedia,
@@ -177,6 +204,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             themeSettings: _themeController,
             defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
             onThemeSettingsChanged: _themeController.update,
+            uiScaleController: _uiScaleController,
           ),
         );
       },

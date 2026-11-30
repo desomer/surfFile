@@ -3131,39 +3131,36 @@ class _UxAppearanceBlueprintBuilder {
 
     final firstDynamicIdx = segments.indexWhere((s) => s.startsWith(':'));
     if (firstDynamicIdx >= 0) {
-      var prefixLiteral = segments.first;
+      final baseFirst = segments.first;
+      var prefixLiteral = baseFirst;
       var suffix = 2;
-      while (!seenDynamicPrefixes.add(prefixLiteral.toLowerCase()) ||
-          seenPaths.any(
-            (existing) =>
-                existing == '/$prefixLiteral' ||
-                existing.startsWith('/$prefixLiteral/'),
-          )) {
-        prefixLiteral = '${segments.first}-$suffix';
+      while (seenDynamicPrefixes.contains(prefixLiteral.toLowerCase()) ||
+          seenPaths.any((existing) {
+            final lowerPrefix = prefixLiteral.toLowerCase();
+            return existing == '/$lowerPrefix' ||
+                existing.startsWith('/$lowerPrefix/');
+          })) {
+        prefixLiteral = '$baseFirst-$suffix';
         suffix++;
       }
+      seenDynamicPrefixes.add(prefixLiteral.toLowerCase());
       segments[0] = prefixLiteral;
+      final candidate = '/${segments.join('/')}';
+      seenPaths.add(candidate.toLowerCase());
+      return (path: candidate, defaultParams: params);
     }
 
+    final baseFirst = segments.first;
+    var firstSeg = baseFirst;
     var candidate = '/${segments.join('/')}';
     var suffix = 2;
-    while (!seenPaths.add(candidate.toLowerCase()) ||
-        (firstDynamicIdx < 0 &&
-            seenDynamicPrefixes.contains(segments.first.toLowerCase()))) {
-      if (firstDynamicIdx >= 0) {
-        final updatedFirst = '${segments.first}-$suffix';
-        seenDynamicPrefixes.add(updatedFirst.toLowerCase());
-        candidate = '/${[updatedFirst, ...segments.skip(1)].join('/')}';
-      } else {
-        final updatedFirst = '${segments.first}-$suffix';
-        if (!seenDynamicPrefixes.contains(updatedFirst.toLowerCase())) {
-          candidate = '/${[updatedFirst, ...segments.skip(1)].join('/')}';
-        } else {
-          candidate = '/${segments.join('/')}-$suffix';
-        }
-      }
+    while (seenDynamicPrefixes.contains(firstSeg.toLowerCase()) ||
+        seenPaths.contains(candidate.toLowerCase())) {
+      firstSeg = '$baseFirst-$suffix';
+      candidate = '/${[firstSeg, ...segments.skip(1)].join('/')}';
       suffix++;
     }
+    seenPaths.add(candidate.toLowerCase());
     return (path: candidate, defaultParams: params);
   }
 

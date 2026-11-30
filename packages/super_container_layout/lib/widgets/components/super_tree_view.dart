@@ -92,6 +92,44 @@ class SuperTreeNodeItem {
   );
 }
 
+/// Contrôleur impératif d'expansion pour [SuperTreeView] (tout ouvrir, tout
+/// fermer et mode accordéon « un seul à la fois »).
+class SuperTreeViewController {
+  _SuperTreeViewState? _state;
+  bool _singleExpand = false;
+
+  /// Indique si le mode « un seul nœud ouvert à la fois » (accordéon) est actif.
+  bool get singleExpand => _singleExpand;
+
+  /// Active ou désactive le mode « un seul à la fois » (accordéon).
+  ///
+  /// Lors de l'activation, referme immédiatement les frères surnuméraires déjà
+  /// ouverts à chaque niveau de l'arbre.
+  void setSingleExpand(bool enabled) {
+    _singleExpand = enabled;
+    if (enabled) {
+      _state?._enforceSingleExpand();
+    }
+  }
+
+  /// Déplie tous les nœuds de l'arbre.
+  void expandAll() => _state?._setAllExpanded(true);
+
+  /// Replie tous les nœuds de l'arbre.
+  void collapseAll() => _state?._setAllExpanded(false);
+
+  void _attach(_SuperTreeViewState state) {
+    _state = state;
+    if (_singleExpand) {
+      state._enforceSingleExpand(notify: false);
+    }
+  }
+
+  void _detach(_SuperTreeViewState state) {
+    if (_state == state) _state = null;
+  }
+}
+
 /// Composant `SuperTreeView` avec 2 zones (`Header` et `Data`) lié à un repository.
 class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
   const SuperTreeView({
@@ -107,6 +145,7 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
     this.templateStyle = const ContainerStyle(),
     this.onNodeSelected,
     this.onConfigChanged,
+    this.treeController,
     this.scrollPhysics,
     this.showScrollbar = true,
     super.behaviours,
@@ -146,6 +185,9 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
 
   /// Appelé lorsque la configuration est modifiée.
   final ValueChanged<SuperTreeViewConfig>? onConfigChanged;
+
+  /// Contrôleur optionnel pilotant l'ouverture/fermeture des nœuds.
+  final SuperTreeViewController? treeController;
 
   /// Physique de défilement optionnelle transmise à [TreeView]
   /// (ex: [NeverScrollableScrollPhysics] lorsque l'arbre est intégré dans une [ListView]).
@@ -203,9 +245,82 @@ class _SuperTreeViewState extends State<SuperTreeView> {
 
   String? _selectedNodePath;
   final Map<String, bool> _expandedByPath = {};
+  bool? _defaultExpandedOverride;
   final Map<String, TreeNodeData<SuperTreeNodeItem>> _nodeByPath = {};
   List<TreeNodeData<SuperTreeNodeItem>> _cachedTreeNodes = const [];
   Object? _cachedTreeSign;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.treeController?._attach(this);
+  }
+
+  static String _parentPathOf(String nodePath) {
+    final lastDot = nodePath.lastIndexOf('.');
+    return lastDot < 0 ? '' : nodePath.substring(0, lastDot);
+  }
+
+  void _setAllExpanded(bool expanded) {
+    _defaultExpandedOverride = expanded;
+    _expandedByPath.clear();
+    for (final entry in _nodeByPath.entries) {
+      final node = entry.value;
+      node.toggleGeneration++;
+      node.isToogleRequested = false;
+      node.isInvisibleRequested = false;
+      node.isExpanded = expanded;
+      _expandedByPath[entry.key] = expanded;
+    }
+    if (mounted) {
+      setState(() => _renderRevision++);
+    }
+  }
+
+  void _collapseSiblingsOf(String keepPath) {
+    final parent = _parentPathOf(keepPath);
+    var changed = false;
+    for (final entry in _nodeByPath.entries) {
+      if (entry.key == keepPath) continue;
+      if (_parentPathOf(entry.key) != parent) continue;
+      final node = entry.value;
+      if (node.isExpanded || node.isToogleRequested) {
+        node.toggleGeneration++;
+        node.isToogleRequested = false;
+        node.isInvisibleRequested = false;
+        node.isExpanded = false;
+        _expandedByPath[entry.key] = false;
+        changed = true;
+      }
+    }
+    if (changed && mounted) {
+      setState(() => _renderRevision++);
+    }
+  }
+
+  void _enforceSingleExpand({bool notify = true}) {
+    final seenExpandedByParent = <String>{};
+    var changed = false;
+    for (final entry in _nodeByPath.entries) {
+      final node = entry.value;
+      final hasChildren = node.children != null && node.children!.isNotEmpty;
+      if (!hasChildren) continue;
+      final parent = _parentPathOf(entry.key);
+      if (node.isExpanded && !node.isToogleRequested) {
+        if (!seenExpandedByParent.add(parent)) {
+          node.toggleGeneration++;
+          node.isToogleRequested = false;
+          node.isInvisibleRequested = false;
+          node.isExpanded = false;
+          _expandedByPath[entry.key] = false;
+          changed = true;
+        }
+      }
+    }
+    if (changed && notify && mounted) {
+      setState(() => _renderRevision++);
+    }
+  }
 
   static const List<NativeRegion> _regions = [
     NativeRegion(
@@ -233,6 +348,10 @@ class _SuperTreeViewState extends State<SuperTreeView> {
   @override
   void didUpdateWidget(SuperTreeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.treeController != widget.treeController) {
+      oldWidget.treeController?._detach(this);
+      widget.treeController?._attach(this);
+    }
     if (oldWidget.id != widget.id || oldWidget.config != widget.config) {
       _localConfig.value = widget._initialConfig;
       _renderRevision++;
@@ -246,6 +365,7 @@ class _SuperTreeViewState extends State<SuperTreeView> {
 
   @override
   void dispose() {
+    widget.treeController?._detach(this);
     VibeDebugCapture.clearComponentDiagnostics(widget.id);
     _generation++;
     _store?.removeListener(_reload);
@@ -630,7 +750,10 @@ class _SuperTreeViewState extends State<SuperTreeView> {
         }
       }
 
-      final expanded = _expandedByPath[currentPath] ?? config.initiallyExpanded;
+      final expanded =
+          _expandedByPath[currentPath] ??
+          _defaultExpandedOverride ??
+          config.initiallyExpanded;
 
       return _obtainNode(
         nodePath: currentPath,
@@ -985,6 +1108,11 @@ class _SuperTreeViewState extends State<SuperTreeView> {
                             final expanded =
                                 !node.isToogleRequested && node.isExpanded;
                             _expandedByPath[node.data.nodePath] = expanded;
+                            if (expanded &&
+                                (widget.treeController?.singleExpand ??
+                                    false)) {
+                              _collapseSiblingsOf(node.data.nodePath);
+                            }
                             if (!editing) {
                               unawaited(
                                 BehaviorDispatcher.dispatch(

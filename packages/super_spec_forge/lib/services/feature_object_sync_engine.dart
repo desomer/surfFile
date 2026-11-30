@@ -16,6 +16,7 @@ import '../models/json_schema_constraints.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/value_object_spec.dart';
+import 'cross_feature_object_analyzer.dart';
 import 'spec_design_merge_engine.dart';
 
 /// Stratégie de résolution lorsqu'un objet métier existe déjà dans la Feature cible.
@@ -299,8 +300,12 @@ class FeatureObjectSyncPreview {
     this.mergeResult,
     this.unresolvedExternalRefCount = 0,
     List<String> localImpactedArtifactWarnings = const <String>[],
+    List<String> remainingBreakingDivergences = const <String>[],
   }) : localImpactedArtifactWarnings = List<String>.unmodifiable(
          localImpactedArtifactWarnings,
+       ),
+       remainingBreakingDivergences = List<String>.unmodifiable(
+         remainingBreakingDivergences,
        );
 
   /// Choix de synchronisation évalué.
@@ -323,6 +328,9 @@ class FeatureObjectSyncPreview {
 
   /// Avertissements signalant les règles de gestion, écrans UX ou tests QA locaux impactés par la suppression ou le retypage d'un attribut.
   final List<String> localImpactedArtifactWarnings;
+
+  /// Divergences cassantes qui subsisteraient face à la Feature source après application de ce choix (ex. ajout local obligatoire sans valeur par défaut).
+  final List<String> remainingBreakingDivergences;
 
   /// Vrai si l'objet n'existe pas encore dans la Feature cible.
   bool get isNewInTarget => existingTargetObject == null;
@@ -352,6 +360,10 @@ class FeatureObjectSyncPreview {
           listEquals(
             other.localImpactedArtifactWarnings,
             localImpactedArtifactWarnings,
+          ) &&
+          listEquals(
+            other.remainingBreakingDivergences,
+            remainingBreakingDivergences,
           );
 
   @override
@@ -363,6 +375,7 @@ class FeatureObjectSyncPreview {
     mergeResult,
     unresolvedExternalRefCount,
     Object.hashAll(localImpactedArtifactWarnings),
+    Object.hashAll(remainingBreakingDivergences),
   );
 }
 
@@ -977,16 +990,22 @@ abstract final class FeatureObjectSyncEngine {
       final ObjectMergeResult? mergeResult;
       if (existingTarget != null &&
           entry.choice.resolution == FeatureObjectSyncResolution.smartMerge) {
-        mergeResult = SpecDesignMergeEngine.merge(
+        final rawMerge = SpecDesignMergeEngine.merge(
           baseSpec: baseSnapshot,
           nextSpecResolved: rewired.object,
           currentDesign: existingTarget,
+        );
+        mergeResult = _reconcileBreakingDivergencesWithSource(
+          baseMergeResult: rawMerge,
+          sourceObject: rewired.object,
+          existingTarget: existingTarget,
         );
       } else {
         mergeResult = null;
       }
 
       final List<String> warnings;
+      final List<String> remainingBreaking;
       if (existingTarget != null &&
           entry.choice.resolution != FeatureObjectSyncResolution.skipExisting) {
         final effectiveAfter =
@@ -998,8 +1017,28 @@ abstract final class FeatureObjectSyncEngine {
           beforeObject: existingTarget,
           afterObject: effectiveAfter,
         );
+        if (entry.candidate.sourceKind == ObjectSyncSourceKind.feature) {
+          final srcFeature = project.featureById(
+            entry.candidate.sourceFeatureId,
+          );
+          if (srcFeature != null) {
+            remainingBreaking =
+                CrossFeatureObjectAnalyzer.breakingDivergenceSummaries(
+                  sourceFeature: srcFeature,
+                  sourceObj: entry.candidate.rawObject,
+                  targetFeature: targetFeature,
+                  targetObj: effectiveAfter,
+                  syncBaselineObject: rewired.object,
+                );
+          } else {
+            remainingBreaking = const <String>[];
+          }
+        } else {
+          remainingBreaking = const <String>[];
+        }
       } else {
         warnings = const <String>[];
+        remainingBreaking = const <String>[];
       }
 
       final preview = FeatureObjectSyncPreview(
@@ -1010,6 +1049,7 @@ abstract final class FeatureObjectSyncEngine {
         mergeResult: mergeResult,
         unresolvedExternalRefCount: rewired.unresolvedExternalRefCount,
         localImpactedArtifactWarnings: warnings,
+        remainingBreakingDivergences: remainingBreaking,
       );
 
       items.add((candidate: entry.candidate, preview: preview));
@@ -1990,5 +2030,362 @@ abstract final class FeatureObjectSyncEngine {
       return payload.keys.any((k) => k.trim().toLowerCase() == leafLower);
     }
     return false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Réalignement des divergences cassantes lors d'un smartMerge
+  // ---------------------------------------------------------------------------
+
+  static ObjectMergeResult _reconcileBreakingDivergencesWithSource({
+    required ObjectMergeResult baseMergeResult,
+    required BusinessObjectSpec sourceObject,
+    required BusinessObjectSpec existingTarget,
+  }) {
+    final merged = baseMergeResult.mergedObject;
+    final reconciledDecisions = List<AttributeMergeDecision>.from(
+      baseMergeResult.decisions,
+    );
+
+    final reconciledAggregateRoot = sourceObject.aggregateRoot;
+
+    final reconciledAttributes = _reconcileAttributeListWithSource(
+      mergedAttrs: merged.attributes,
+      sourceAttrs: sourceObject.attributes,
+      existingAttrs: existingTarget.attributes,
+      parentPath: '',
+      decisions: reconciledDecisions,
+    );
+
+    final reconciledStates = _reconcileLifecycleStatesWithSource(
+      mergedStates: merged.lifecycleStates,
+      sourceStates: sourceObject.lifecycleStates,
+    );
+
+    final reconciledObject = BusinessObjectSpec(
+      id: merged.id,
+      name: merged.name,
+      technicalName: merged.technicalName,
+      description: merged.description,
+      aggregateRoot: reconciledAggregateRoot,
+      attributes: reconciledAttributes,
+      relations: merged.relations,
+      lifecycleStates: reconciledStates,
+      lifecycleTransitions: merged.lifecycleTransitions,
+    );
+    reconciledObject.validate();
+
+    if (reconciledObject == merged) {
+      return baseMergeResult;
+    }
+
+    return ObjectMergeResult(
+      mergedObject: reconciledObject,
+      currentDesign: existingTarget,
+      decisions: reconciledDecisions,
+      preservedValueObjectIds: baseMergeResult.preservedValueObjectIds,
+      warnings: baseMergeResult.warnings,
+    );
+  }
+
+  static List<BusinessAttribute> _reconcileAttributeListWithSource({
+    required List<BusinessAttribute> mergedAttrs,
+    required List<BusinessAttribute> sourceAttrs,
+    required List<BusinessAttribute> existingAttrs,
+    required String parentPath,
+    required List<AttributeMergeDecision> decisions,
+  }) {
+    final matchedSourceIndices = <int>{};
+    final mergedToSource = <int, int>{};
+
+    for (var mi = 0; mi < mergedAttrs.length; mi++) {
+      for (var si = 0; si < sourceAttrs.length; si++) {
+        if (matchedSourceIndices.contains(si)) continue;
+        if (sourceAttrs[si].id == mergedAttrs[mi].id) {
+          mergedToSource[mi] = si;
+          matchedSourceIndices.add(si);
+          break;
+        }
+      }
+    }
+    for (var mi = 0; mi < mergedAttrs.length; mi++) {
+      if (mergedToSource.containsKey(mi)) continue;
+      final lower = mergedAttrs[mi].name.toLowerCase();
+      for (var si = 0; si < sourceAttrs.length; si++) {
+        if (matchedSourceIndices.contains(si)) continue;
+        if (sourceAttrs[si].name.toLowerCase() == lower) {
+          mergedToSource[mi] = si;
+          matchedSourceIndices.add(si);
+          break;
+        }
+      }
+    }
+
+    final out = <BusinessAttribute>[];
+
+    for (var mi = 0; mi < mergedAttrs.length; mi++) {
+      final mAttr = mergedAttrs[mi];
+      final si = mergedToSource[mi];
+      if (si == null) {
+        out.add(mAttr);
+        continue;
+      }
+
+      final sAttr = sourceAttrs[si];
+      final path = parentPath.isEmpty ? sAttr.name : '$parentPath.${sAttr.name}';
+
+      var nextName = mAttr.name;
+      if (mAttr.name.toLowerCase() != sAttr.name.toLowerCase()) {
+        final desiredLower = sAttr.name.toLowerCase();
+        final occupiedElsewhere =
+            out.any((a) => a.name.toLowerCase() == desiredLower) ||
+            mergedAttrs
+                .asMap()
+                .entries
+                .any(
+                  (e) => e.key > mi && e.value.name.toLowerCase() == desiredLower,
+                );
+        if (!occupiedElsewhere) {
+          nextName = sAttr.name;
+        }
+      }
+
+      final typeChanged = mAttr.type != sAttr.type;
+      final nextType = sAttr.type;
+      final nextRefId = nextType == BusinessAttributeType.reference
+          ? (mAttr.referenceObjectId.trim().toLowerCase() !=
+                    sAttr.referenceObjectId.trim().toLowerCase()
+                ? sAttr.referenceObjectId
+                : mAttr.referenceObjectId)
+          : '';
+      final nextVoId = nextType == BusinessAttributeType.valueObject
+          ? (mAttr.valueObjectId.trim().toLowerCase() !=
+                    sAttr.valueObjectId.trim().toLowerCase()
+                ? sAttr.valueObjectId
+                : mAttr.valueObjectId)
+          : '';
+
+      List<String> nextEnumValues;
+      if (nextType != BusinessAttributeType.enumeration) {
+        nextEnumValues = const <String>[];
+      } else if (typeChanged) {
+        nextEnumValues = sAttr.enumValues;
+      } else if (sAttr.enumValues.isNotEmpty) {
+        final mSet = mAttr.enumValues.toSet();
+        final missing = sAttr.enumValues.where((v) => !mSet.contains(v)).toList();
+        if (missing.isEmpty) {
+          nextEnumValues = mAttr.enumValues;
+        } else {
+          final sSet = sAttr.enumValues.toSet();
+          nextEnumValues = <String>[
+            ...sAttr.enumValues,
+            for (final v in mAttr.enumValues)
+              if (!sSet.contains(v)) v,
+          ];
+        }
+      } else {
+        nextEnumValues = mAttr.enumValues;
+      }
+
+      final nextIsArray = sAttr.isArray;
+      final nextMaxRows = !nextIsArray
+          ? null
+          : (mAttr.isArray != sAttr.isArray
+                ? sAttr.estimatedMaxRows
+                : mAttr.estimatedMaxRows);
+
+      final nextRequired = !sAttr.required && mAttr.required
+          ? false
+          : mAttr.required;
+      final nextNullable = sAttr.nullable && !mAttr.nullable
+          ? true
+          : mAttr.nullable;
+      final nextUnique = !sAttr.unique && mAttr.unique ? false : mAttr.unique;
+
+      final nextConstraints = _reconcileBreakingSchemaConstraints(
+        source: sAttr.schemaConstraints,
+        target: mAttr.schemaConstraints,
+      );
+
+      final matchingExisting =
+          existingAttrs.where((a) => a.id == mAttr.id).firstOrNull ??
+          existingAttrs
+              .where((a) => a.name.toLowerCase() == sAttr.name.toLowerCase())
+              .firstOrNull;
+
+      final List<BusinessAttribute> nextChildren;
+      if (nextType != BusinessAttributeType.object) {
+        nextChildren = const <BusinessAttribute>[];
+      } else if (typeChanged) {
+        nextChildren = sAttr.children;
+      } else {
+        nextChildren = _reconcileAttributeListWithSource(
+          mergedAttrs: mAttr.children,
+          sourceAttrs: sAttr.children,
+          existingAttrs:
+              matchingExisting?.children ?? const <BusinessAttribute>[],
+          parentPath: path,
+          decisions: decisions,
+        );
+      }
+
+      final reconciled = BusinessAttribute(
+        id: mAttr.id,
+        name: nextName,
+        type: nextType,
+        required: nextRequired,
+        nullable: nextNullable,
+        unique: nextUnique,
+        isArray: nextIsArray,
+        estimatedMaxRows: nextMaxRows,
+        defaultValue: mAttr.defaultValue,
+        enumValues: nextEnumValues,
+        referenceObjectId: nextRefId,
+        valueObjectId: nextVoId,
+        description: mAttr.description,
+        constraints: mAttr.constraints,
+        schemaConstraints: nextConstraints,
+        children: nextChildren,
+      );
+
+      if (reconciled != mAttr) {
+        final ownChanged =
+            reconciled.copyWith(children: const <BusinessAttribute>[]) !=
+            mAttr.copyWith(children: const <BusinessAttribute>[]);
+        if (ownChanged) {
+          decisions.removeWhere(
+            (d) =>
+                d.attributeId == reconciled.id &&
+                d.attributePath == path,
+          );
+          decisions.add(
+            AttributeMergeDecision(
+              attributeId: reconciled.id,
+              attributePath: path,
+              kind: AttributeMergeKind.updatedFromSpec,
+              summary:
+                  'Attribut « $path » réaligné sur la source pour résoudre une divergence cassante (${reconciled.type.dslKeyword}).',
+              beforeAttribute: matchingExisting ?? mAttr,
+              afterAttribute: reconciled,
+            ),
+          );
+        }
+      }
+
+      out.add(reconciled);
+    }
+
+    return out;
+  }
+
+  static JsonSchemaConstraints _reconcileBreakingSchemaConstraints({
+    required JsonSchemaConstraints source,
+    required JsonSchemaConstraints target,
+  }) {
+    if (source == target || target.isEmpty) return target;
+
+    final sMap = source.toSchemaMap();
+    final tMap = Map<String, Object?>.from(target.toSchemaMap());
+
+    void reconcileLower(String kw, {bool ignoreZeroAdd = false}) {
+      final sVal = sMap[kw];
+      final tVal = tMap[kw];
+      if (tVal is! num) return;
+      if (sVal == null) {
+        if (ignoreZeroAdd && tVal <= 0) return;
+        tMap.remove(kw);
+      } else if (sVal is num && tVal > sVal) {
+        tMap[kw] = sVal;
+      }
+    }
+
+    void reconcileUpper(String kw) {
+      final sVal = sMap[kw];
+      final tVal = tMap[kw];
+      if (tVal is! num) return;
+      if (sVal == null) {
+        tMap.remove(kw);
+      } else if (sVal is num && tVal < sVal) {
+        tMap[kw] = sVal;
+      }
+    }
+
+    reconcileLower('minimum');
+    reconcileUpper('maximum');
+    reconcileLower('exclusiveMinimum');
+    reconcileUpper('exclusiveMaximum');
+    reconcileLower('minLength', ignoreZeroAdd: true);
+    reconcileUpper('maxLength');
+    reconcileLower('minItems', ignoreZeroAdd: true);
+    reconcileUpper('maxItems');
+    reconcileLower('minProperties', ignoreZeroAdd: true);
+    reconcileUpper('maxProperties');
+    reconcileLower('minContains', ignoreZeroAdd: true);
+    reconcileUpper('maxContains');
+
+    String? cleanOpt(Object? v) =>
+        (v is String && v.trim().isNotEmpty) ? v.trim() : null;
+
+    if (cleanOpt(tMap['pattern']) != null &&
+        cleanOpt(sMap['pattern']) != cleanOpt(tMap['pattern'])) {
+      if (cleanOpt(sMap['pattern']) == null) {
+        tMap.remove('pattern');
+      } else {
+        tMap['pattern'] = sMap['pattern'];
+      }
+    }
+
+    if (cleanOpt(tMap['format']) != null &&
+        cleanOpt(sMap['format']) != cleanOpt(tMap['format'])) {
+      if (cleanOpt(sMap['format']) == null) {
+        tMap.remove('format');
+      } else {
+        tMap['format'] = sMap['format'];
+      }
+    }
+
+    if (tMap['multipleOf'] != null && sMap['multipleOf'] != tMap['multipleOf']) {
+      if (sMap['multipleOf'] == null) {
+        tMap.remove('multipleOf');
+      } else {
+        tMap['multipleOf'] = sMap['multipleOf'];
+      }
+    }
+
+    if (tMap['uniqueItems'] == true && sMap['uniqueItems'] != true) {
+      tMap.remove('uniqueItems');
+    }
+
+    if (tMap.containsKey('const') &&
+        (!sMap.containsKey('const') || sMap['const'] != tMap['const'])) {
+      if (!sMap.containsKey('const')) {
+        tMap.remove('const');
+      } else {
+        tMap['const'] = sMap['const'];
+      }
+    }
+
+    if (tMap.isEmpty) return JsonSchemaConstraints.empty;
+    return JsonSchemaConstraints.fromJson(tMap);
+  }
+
+  static List<LifecycleState> _reconcileLifecycleStatesWithSource({
+    required List<LifecycleState> mergedStates,
+    required List<LifecycleState> sourceStates,
+  }) {
+    final sourceInitial = sourceStates.where((s) => s.isInitial).firstOrNull;
+    if (sourceInitial == null) return mergedStates;
+    final targetInitialLower = sourceInitial.name.trim().toLowerCase();
+    var changed = false;
+    final out = <LifecycleState>[];
+    for (final state in mergedStates) {
+      final shouldBeInitial = state.name.trim().toLowerCase() == targetInitialLower;
+      if (state.isInitial != shouldBeInitial) {
+        changed = true;
+        out.add(state.copyWith(isInitial: shouldBeInitial));
+      } else {
+        out.add(state);
+      }
+    }
+    return changed ? out : mergedStates;
   }
 }

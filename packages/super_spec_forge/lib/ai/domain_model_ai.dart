@@ -235,6 +235,7 @@ Règles de fusion :
     final adrBlock = adrCatalog?.formatPromptConstraintsSection(
       domainId: domainId.trim().isEmpty ? null : domainId,
       catalog: domainCatalog,
+      forDesign: true,
     );
     if (adrBlock != null && adrBlock.isNotEmpty) {
       buf

@@ -111,6 +111,34 @@ class DomainTechStackSelector extends StatelessWidget {
               style: theme.textTheme.labelMedium?.copyWith(
                 color: colors.onSurface,
               ),
+              selectedItemBuilder: (context) => [
+                const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(Icons.layers_clear_outlined, size: 14),
+                    Text('Aucune stack'),
+                  ],
+                ),
+                for (final stack in techStacks)
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 185),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        Icon(iconForTechStackType(stack.stackType), size: 14),
+                        Flexible(
+                          child: Text(
+                            stack.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
               items: [
                 const DropdownMenuItem<String?>(
                   value: null,
@@ -130,8 +158,17 @@ class DomainTechStackSelector extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       spacing: 6,
                       children: [
-                        const Icon(Icons.layers_rounded, size: 14),
-                        Text(stack.name),
+                        Icon(
+                          iconForTechStackType(stack.stackType),
+                          size: 14,
+                        ),
+                        Flexible(
+                          child: Text(
+                            stack.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -158,6 +195,15 @@ class DomainTechStackSelector extends StatelessWidget {
     );
   }
 }
+
+/// Retourne l'icône représentative d'un [BuildTechStackType].
+IconData iconForTechStackType(BuildTechStackType type) => switch (type) {
+  BuildTechStackType.backendService => Icons.dns_outlined,
+  BuildTechStackType.monolith => Icons.apartment_rounded,
+  BuildTechStackType.bff => Icons.mediation_rounded,
+  BuildTechStackType.frontWeb => Icons.web_rounded,
+  BuildTechStackType.frontMobile => Icons.smartphone_rounded,
+};
 
 /// Éditeur complet des profils de stacks techniques ([BuildTechStacksView]),
 /// utilisable directement comme page dédiée dans Build ou dans la modale
@@ -189,7 +235,7 @@ class BuildTechStacksView extends StatefulWidget {
 }
 
 class _BuildTechStacksViewState extends State<BuildTechStacksView>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _codeCtrl = TextEditingController();
   final TextEditingController _nameCtrl = TextEditingController();
@@ -210,28 +256,73 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
         ),
   };
 
-  late final TabController _tabController;
+  late TabController _tabController;
+  BuildTechStackType _stackType = BuildTechStackType.backendService;
   String? _selectedId;
   bool _creatingNew = false;
   bool _isPreviewMode = true;
   bool _saving = false;
   String? _feedback;
 
+  List<BuildTechStackSection> get _visibleSections => _stackType.sections;
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(
-      length: 1 + BuildTechStackSection.values.length,
-      vsync: this,
-    );
     final stacks = widget.controller.domainCatalog.techStacks;
     final initial =
         stacks.where((s) => s.id == widget.initialStackId).firstOrNull ??
         stacks.firstOrNull;
+    _stackType = initial?.stackType ?? BuildTechStackType.backendService;
+    _tabController = TabController(
+      length: 1 + _visibleSections.length,
+      vsync: this,
+    );
     if (initial != null) {
       _loadIntoForm(initial);
     } else {
       _startNewStack();
+    }
+  }
+
+  void _rebuildTabControllerForType(BuildTechStackType nextType) {
+    final prevSections = _stackType.sections;
+    final nextSections = nextType.sections;
+    final prevIndex = _tabController.index;
+    var nextIndex = 0;
+    if (prevIndex > 0 && prevIndex - 1 < prevSections.length) {
+      final currentSection = prevSections[prevIndex - 1];
+      final foundIdx = nextSections.indexOf(currentSection);
+      if (foundIdx >= 0) {
+        nextIndex = 1 + foundIdx;
+      }
+    }
+    _stackType = nextType;
+    final oldController = _tabController;
+    _tabController = TabController(
+      length: 1 + nextSections.length,
+      initialIndex: nextIndex,
+      vsync: this,
+    );
+    oldController.dispose();
+  }
+
+  void _changeStackType(BuildTechStackType nextType) {
+    if (nextType == _stackType) return;
+    _rebuildTabControllerForType(nextType);
+    if (_creatingNew) {
+      for (final section in nextType.sections) {
+        for (final subRole in BuildTechStackSubRole.values) {
+          final foldersCtrl = _sectionControllers[(section, subRole)]!.folders;
+          if (foldersCtrl.text.trim().isEmpty) {
+            foldersCtrl.text = _defaultPlaceholderFolderFor(
+              section,
+              subRole,
+              nextType,
+            );
+          }
+        }
+      }
     }
   }
 
@@ -252,6 +343,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
   }
 
   void _loadIntoForm(BuildTechStackProfile profile) {
+    if (profile.stackType != _stackType) {
+      _rebuildTabControllerForType(profile.stackType);
+    }
     _selectedId = profile.id;
     _creatingNew = false;
     _feedback = null;
@@ -264,70 +358,15 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     for (final entry in _sectionControllers.entries) {
       final (section, subRole) = entry.key;
       final (folders: foldersCtrl, ext: extCtrl) = entry.value;
-      foldersCtrl.text = switch ((section, subRole)) {
-        (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
-          profile.domainImplementationFolderStructure,
-        (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
-          profile.domainUnitTestFolderStructure,
-        (
-          BuildTechStackSection.useCaseSaga,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.useCaseSagaImplementationFolderStructure,
-        (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.unitTest) =>
-          profile.useCaseSagaUnitTestFolderStructure,
-        (
-          BuildTechStackSection.outbound,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.outboundImplementationFolderStructure,
-        (BuildTechStackSection.outbound, BuildTechStackSubRole.unitTest) =>
-          profile.outboundUnitTestFolderStructure,
-        (BuildTechStackSection.inbound, BuildTechStackSubRole.implementation) =>
-          profile.inboundImplementationFolderStructure,
-        (BuildTechStackSection.inbound, BuildTechStackSubRole.unitTest) =>
-          profile.inboundUnitTestFolderStructure,
-        (
-          BuildTechStackSection.persistence,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.persistenceImplementationFolderStructure,
-        (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
-          profile.persistenceUnitTestFolderStructure,
-        (
-          BuildTechStackSection.boilerplate,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.boilerplateImplementationFolderStructure,
-        (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
-          profile.boilerplateUnitTestFolderStructure,
-        (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
-          profile.devToolsImplementationFolderStructure,
-        (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
-          profile.devToolsUnitTestFolderStructure,
-        (
-          BuildTechStackSection.checkIntegration,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.checkIntegrationImplementationFolderStructure,
-        (
-          BuildTechStackSection.checkIntegration,
-          BuildTechStackSubRole.unitTest,
-        ) =>
-          profile.checkIntegrationUnitTestFolderStructure,
-        (
-          BuildTechStackSection.playground,
-          BuildTechStackSubRole.implementation,
-        ) =>
-          profile.playgroundImplementationFolderStructure,
-        (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
-          profile.playgroundUnitTestFolderStructure,
-      };
+      foldersCtrl.text = profile.ownFolderStructureFor(section, subRole);
       extCtrl.text = profile.extensionFor(section, subRole);
     }
   }
 
-  void _startNewStack({BuildTechStackProfile? basedOn}) {
+  void _startNewStack({
+    BuildTechStackProfile? basedOn,
+    BuildTechStackType initialType = BuildTechStackType.backendService,
+  }) {
     if (basedOn != null) {
       _loadIntoForm(basedOn);
       _selectedId = null;
@@ -336,6 +375,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
       _codeCtrl.text = '${basedOn.code}-copy';
       _nameCtrl.text = '${basedOn.name} (copie)';
       return;
+    }
+    if (initialType != _stackType) {
+      _rebuildTabControllerForType(initialType);
     }
     _selectedId = null;
     _creatingNew = true;
@@ -350,7 +392,11 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     for (final entry in _sectionControllers.entries) {
       final (section, subRole) = entry.key;
       final (folders: foldersCtrl, ext: extCtrl) = entry.value;
-      foldersCtrl.text = _defaultPlaceholderFolderFor(section, subRole);
+      foldersCtrl.text = _defaultPlaceholderFolderFor(
+        section,
+        subRole,
+        _stackType,
+      );
       extCtrl.text = '';
     }
   }
@@ -358,62 +404,229 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
   static String _defaultPlaceholderFolderFor(
     BuildTechStackSection section,
     BuildTechStackSubRole subRole,
-  ) => switch ((section, subRole)) {
-    (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
-      'src/core/{{domain}}/domain/',
-    (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/domain/',
-    (
-      BuildTechStackSection.useCaseSaga,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      'src/application/{{domain}}/',
-    (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/application/',
-    (BuildTechStackSection.outbound, BuildTechStackSubRole.implementation) =>
-      'src/infrastructure/{{domain}}/outbound/',
-    (BuildTechStackSection.outbound, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/infrastructure/outbound/',
-    (BuildTechStackSection.inbound, BuildTechStackSubRole.implementation) =>
-      'src/infrastructure/{{domain}}/inbound/',
-    (BuildTechStackSection.inbound, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/infrastructure/inbound/',
-    (
-      BuildTechStackSection.persistence,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      'src/infrastructure/{{domain}}/outbound/persistence/',
-    (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/infrastructure/persistence/',
-    (
-      BuildTechStackSection.boilerplate,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      'src/shared/',
-    (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
-      'test/shared/',
-    (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
-      '.github/workflows/',
-    (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
-      'test/architecture/',
-    (
-      BuildTechStackSection.checkIntegration,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      'test/{{domain}}/integration/',
-    (BuildTechStackSection.checkIntegration, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/e2e/',
-    (
-      BuildTechStackSection.playground,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      'src/\n'
-      '└── infrastructure/\n'
-      '    └── {{domain}}/\n'
-      '        └── playground/',
-    (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
-      'test/{{domain}}/playground/',
-  };
+    BuildTechStackType stackType,
+  ) {
+    if (stackType == BuildTechStackType.frontMobile) {
+      return switch ((section, subRole)) {
+        (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
+          'lib/features/{{domain}}/domain/',
+        (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
+          'test/features/{{domain}}/domain/',
+        (
+          BuildTechStackSection.frontData,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/features/{{domain}}/data/',
+        (BuildTechStackSection.frontData, BuildTechStackSubRole.unitTest) =>
+          'test/features/{{domain}}/data/',
+        (
+          BuildTechStackSection.frontState,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/features/{{domain}}/presentation/providers/',
+        (BuildTechStackSection.frontState, BuildTechStackSubRole.unitTest) =>
+          'test/features/{{domain}}/presentation/providers/',
+        (
+          BuildTechStackSection.frontPresentation,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/features/{{domain}}/presentation/pages/',
+        (
+          BuildTechStackSection.frontPresentation,
+          BuildTechStackSubRole.unitTest,
+        ) =>
+          'test/features/{{domain}}/presentation/pages/',
+        (
+          BuildTechStackSection.frontNavigation,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/core/router/',
+        (
+          BuildTechStackSection.frontNavigation,
+          BuildTechStackSubRole.unitTest,
+        ) =>
+          'test/core/router/',
+        (
+          BuildTechStackSection.frontPlatform,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/core/platform/',
+        (
+          BuildTechStackSection.frontPlatform,
+          BuildTechStackSubRole.unitTest,
+        ) =>
+          'test/core/platform/',
+        (
+          BuildTechStackSection.boilerplate,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/core/',
+        (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
+          'test/core/',
+        (
+          BuildTechStackSection.devTools,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          '.github/workflows/',
+        (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
+          'test/architecture/',
+        (
+          BuildTechStackSection.checkIntegration,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'integration_test/',
+        (
+          BuildTechStackSection.checkIntegration,
+          BuildTechStackSubRole.unitTest,
+        ) =>
+          'test/features/{{domain}}/integration/',
+        (
+          BuildTechStackSection.playground,
+          BuildTechStackSubRole.implementation,
+        ) =>
+          'lib/playground/',
+        (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
+          'test/playground/',
+        _ => '',
+      };
+    }
+    return switch ((section, subRole)) {
+      (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
+        stackType == BuildTechStackType.frontWeb
+            ? 'src/features/{{domain}}/domain/'
+            : 'src/core/{{domain}}/domain/',
+      (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
+        stackType == BuildTechStackType.frontWeb
+            ? 'test/features/{{domain}}/domain/'
+            : 'test/{{domain}}/domain/',
+      (
+        BuildTechStackSection.useCaseSaga,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/application/{{domain}}/',
+      (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/application/',
+      (BuildTechStackSection.outbound, BuildTechStackSubRole.implementation) =>
+        'src/infrastructure/{{domain}}/outbound/',
+      (BuildTechStackSection.outbound, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/infrastructure/outbound/',
+      (BuildTechStackSection.inbound, BuildTechStackSubRole.implementation) =>
+        'src/infrastructure/{{domain}}/inbound/',
+      (BuildTechStackSection.inbound, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/infrastructure/inbound/',
+      (
+        BuildTechStackSection.persistence,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/infrastructure/{{domain}}/outbound/persistence/',
+      (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/infrastructure/persistence/',
+      (
+        BuildTechStackSection.bffContracts,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/modules/{{domain}}/inbound/rest/v1/',
+      (BuildTechStackSection.bffContracts, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/inbound/rest/v1/',
+      (
+        BuildTechStackSection.bffOrchestration,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/modules/{{domain}}/orchestration/',
+      (
+        BuildTechStackSection.bffOrchestration,
+        BuildTechStackSubRole.unitTest,
+      ) =>
+        'test/{{domain}}/orchestration/',
+      (
+        BuildTechStackSection.bffDownstream,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/modules/{{domain}}/downstream/',
+      (BuildTechStackSection.bffDownstream, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/downstream/',
+      (
+        BuildTechStackSection.bffAuthSession,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/shared/auth/',
+      (BuildTechStackSection.bffAuthSession, BuildTechStackSubRole.unitTest) =>
+        'test/shared/auth/',
+      (BuildTechStackSection.frontData, BuildTechStackSubRole.implementation) =>
+        'src/features/{{domain}}/data/',
+      (BuildTechStackSection.frontData, BuildTechStackSubRole.unitTest) =>
+        'test/features/{{domain}}/data/',
+      (
+        BuildTechStackSection.frontState,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/features/{{domain}}/state/',
+      (BuildTechStackSection.frontState, BuildTechStackSubRole.unitTest) =>
+        'test/features/{{domain}}/state/',
+      (
+        BuildTechStackSection.frontPresentation,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/features/{{domain}}/presentation/',
+      (
+        BuildTechStackSection.frontPresentation,
+        BuildTechStackSubRole.unitTest,
+      ) =>
+        'test/features/{{domain}}/presentation/',
+      (
+        BuildTechStackSection.frontNavigation,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/router/',
+      (
+        BuildTechStackSection.frontNavigation,
+        BuildTechStackSubRole.unitTest,
+      ) =>
+        'test/router/',
+      (
+        BuildTechStackSection.frontPlatform,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/platform/',
+      (BuildTechStackSection.frontPlatform, BuildTechStackSubRole.unitTest) =>
+        'test/platform/',
+      (
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'src/shared/',
+      (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
+        'test/shared/',
+      (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
+        '.github/workflows/',
+      (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
+        'test/architecture/',
+      (
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        'test/{{domain}}/integration/',
+      (
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSubRole.unitTest,
+      ) =>
+        'test/{{domain}}/e2e/',
+      (
+        BuildTechStackSection.playground,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        stackType == BuildTechStackType.bff
+            ? 'src/modules/{{domain}}/playground/'
+            : (stackType == BuildTechStackType.frontWeb
+                  ? 'src/playground/{{domain}}/'
+                  : 'src/\n'
+                        '└── infrastructure/\n'
+                        '    └── {{domain}}/\n'
+                        '        └── playground/'),
+      (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
+        'test/{{domain}}/playground/',
+    };
+  }
 
   String _foldersText(
     BuildTechStackSection section,
@@ -441,10 +654,27 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
       return;
     }
 
+    final extraFolders = <String, String>{};
+    final extraExtensions = <String, String>{};
+    for (final section in BuildTechStackSection.values) {
+      for (final subRole in BuildTechStackSubRole.values) {
+        final key = BuildTechStackProfile.sectionStorageKey(section, subRole);
+        final folders = _foldersText(section, subRole);
+        if (folders.isNotEmpty) {
+          extraFolders[key] = folders;
+        }
+        final ext = _extText(section, subRole);
+        if (ext.isNotEmpty) {
+          extraExtensions[key] = ext;
+        }
+      }
+    }
+
     final profile = BuildTechStackProfile(
       id: _selectedId ?? 'stack_${shortid.generate()}',
       code: trimmedCode,
       name: _nameCtrl.text.trim(),
+      stackType: _stackType,
       description: _descCtrl.text.trim(),
       technicalStack: _techStackCtrl.text.trim(),
       folderStructure: _foldersCtrl.text.trim(),
@@ -593,6 +823,8 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
         BuildTechStackSection.playground,
         BuildTechStackSubRole.unitTest,
       ),
+      sectionFolderStructures: Map<String, String>.unmodifiable(extraFolders),
+      sectionExtensions: Map<String, String>.unmodifiable(extraExtensions),
     );
 
     setState(() {
@@ -619,6 +851,51 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
       setState(() {
         _loadIntoForm(profile);
         _feedback = 'Stack « ${profile.name} » enregistrée.';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _feedback = error is FormatException ? error.message : '$error';
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _importMissingPresets(
+    List<BuildTechStackProfile> presetsToImport,
+  ) async {
+    if (_saving || presetsToImport.isEmpty) return;
+    final catalog = widget.controller.domainCatalog;
+    final existingIds = catalog.techStacks.map((s) => s.id).toSet();
+    final existingCodes = catalog.techStacks.map((s) => s.code).toSet();
+    final added = <BuildTechStackProfile>[
+      for (final preset in presetsToImport)
+        if (!existingIds.contains(preset.id) &&
+            !existingCodes.contains(preset.code))
+          preset,
+    ];
+    if (added.isEmpty) return;
+
+    setState(() {
+      _saving = true;
+      _feedback = null;
+    });
+    try {
+      await widget.controller.updateDomainCatalog(
+        catalog.copyWith(
+          techStacks: <BuildTechStackProfile>[...catalog.techStacks, ...added],
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _loadIntoForm(added.first);
+        _feedback = added.length == 1
+            ? 'Preset « ${added.first.name} » ajouté au catalogue.'
+            : '${added.length} presets intégrés ajoutés au catalogue.';
       });
     } on Object catch (error) {
       if (!mounted) return;
@@ -701,6 +978,13 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
         final currentProfile = stacks
             .where((s) => s.id == _selectedId)
             .firstOrNull;
+        final existingIds = stacks.map((s) => s.id).toSet();
+        final existingCodes = stacks.map((s) => s.code).toSet();
+        final missingPresets = BuildTechStackProfile.defaults
+            .where(
+              (p) => !existingIds.contains(p.id) && !existingCodes.contains(p.code),
+            )
+            .toList(growable: false);
 
         return Column(
           key: const ValueKey('build-tech-stacks-view'),
@@ -763,6 +1047,87 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                                     style: theme.textTheme.titleSmall,
                                   ),
                                 ),
+                                PopupMenuButton<BuildTechStackProfile>(
+                                  key: const ValueKey(
+                                    'tech-stack-presets-menu-btn',
+                                  ),
+                                  tooltip: 'Presets intégrés',
+                                  enabled: !_saving,
+                                  icon: const Icon(
+                                    Icons.auto_awesome_outlined,
+                                    size: 19,
+                                  ),
+                                  onSelected: (preset) {
+                                    final alreadyPresent = stacks
+                                        .where(
+                                          (s) =>
+                                              s.id == preset.id ||
+                                              s.code == preset.code,
+                                        )
+                                        .firstOrNull;
+                                    if (alreadyPresent != null) {
+                                      setState(
+                                        () => _loadIntoForm(alreadyPresent),
+                                      );
+                                    } else {
+                                      unawaited(
+                                        _importMissingPresets([preset]),
+                                      );
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    for (final preset
+                                        in BuildTechStackProfile.defaults)
+                                      PopupMenuItem<BuildTechStackProfile>(
+                                        key: ValueKey(
+                                          'tech-stack-preset-item-${preset.id}',
+                                        ),
+                                        value: preset,
+                                        child: Row(
+                                          spacing: 8,
+                                          children: [
+                                            Icon(
+                                              iconForTechStackType(
+                                                preset.stackType,
+                                              ),
+                                              size: 16,
+                                            ),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    preset.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  Text(
+                                                    preset.stackType.label,
+                                                    style: theme
+                                                        .textTheme
+                                                        .bodySmall
+                                                        ?.copyWith(
+                                                          color: colors
+                                                              .onSurfaceVariant,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (existingIds.contains(preset.id))
+                                              Icon(
+                                                Icons.check_rounded,
+                                                size: 15,
+                                                color: colors.primary,
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
                                 IconButton(
                                   key: const ValueKey('tech-stack-add-btn'),
                                   tooltip: 'Nouvelle stack',
@@ -790,6 +1155,27 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                               ],
                             ),
                           ),
+                          if (missingPresets.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                              child: FilledButton.tonalIcon(
+                                key: const ValueKey(
+                                  'tech-stack-import-missing-presets-btn',
+                                ),
+                                onPressed: _saving
+                                    ? null
+                                    : () => unawaited(
+                                        _importMissingPresets(missingPresets),
+                                      ),
+                                icon: const Icon(
+                                  Icons.auto_awesome_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  'Importer ${missingPresets.length} preset(s)',
+                                ),
+                              ),
+                            ),
                           if (currentProfile != null)
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
@@ -854,10 +1240,10 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
             borderRadius: BorderRadius.circular(10),
           ),
           onTap: () => setState(() => _loadIntoForm(stack)),
-          leading: const Icon(Icons.layers_rounded, size: 18),
+          leading: Icon(iconForTechStackType(stack.stackType), size: 18),
           title: Text(stack.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-            '${stack.code}${usedByCount > 0 ? ' · $usedByCount domaine(s)' : ''}',
+            '${stack.stackType.shortLabel} · ${stack.code}${usedByCount > 0 ? ' · $usedByCount dom.' : ''}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -871,6 +1257,11 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     ColorScheme colors, {
     required BuildTechStackProfile? currentProfile,
   }) {
+    final visibleSections = _visibleSections;
+    final matchingPreset = BuildTechStackProfile.defaultPresetById(
+      currentProfile?.id,
+    );
+
     return Form(
       key: _formKey,
       child: Column(
@@ -883,7 +1274,44 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
               spacing: 12,
               children: [
                 SizedBox(
-                  width: 210,
+                  width: 225,
+                  child: DropdownButtonFormField<BuildTechStackType>(
+                    key: const ValueKey('tech-stack-type-field'),
+                    initialValue: _stackType,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Type de stack *',
+                      helperText: 'Adapte les onglets de prompts',
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final type in BuildTechStackType.values)
+                        DropdownMenuItem<BuildTechStackType>(
+                          value: type,
+                          child: Row(
+                            spacing: 6,
+                            children: [
+                              Icon(iconForTechStackType(type), size: 15),
+                              Expanded(
+                                child: Text(
+                                  type.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (nextType) {
+                            if (nextType == null) return;
+                            setState(() => _changeStackType(nextType));
+                          },
+                  ),
+                ),
+                SizedBox(
+                  width: 190,
                   child: TextFormField(
                     key: const ValueKey('tech-stack-code-field'),
                     controller: _codeCtrl,
@@ -905,7 +1333,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                   ),
                 ),
                 SizedBox(
-                  width: 260,
+                  width: 240,
                   child: TextFormField(
                     key: const ValueKey('tech-stack-name-field'),
                     controller: _nameCtrl,
@@ -936,6 +1364,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
             children: [
               Expanded(
                 child: _ScrollableTechStackTabBar(
+                  key: ValueKey('tech-stack-tabbar-${_stackType.name}'),
                   controller: _tabController,
                   tabs: [
                     const Tab(
@@ -943,17 +1372,20 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                       icon: Icon(Icons.layers_rounded, size: 17),
                       text: 'Stack technique',
                     ),
-                    for (final section in BuildTechStackSection.values)
+                    for (final section in visibleSections)
                       Tab(
                         key: ValueKey('tech-stack-tab-${section.name}'),
                         icon: Icon(_iconForSection(section), size: 17),
-                        text: section.label,
+                        text: section.labelFor(_stackType),
                       ),
                   ],
                   tabItems: [
                     (icon: Icons.layers_rounded, label: 'Stack technique'),
-                    for (final section in BuildTechStackSection.values)
-                      (icon: _iconForSection(section), label: section.label),
+                    for (final section in visibleSections)
+                      (
+                        icon: _iconForSection(section),
+                        label: section.labelFor(_stackType),
+                      ),
                   ],
                 ),
               ),
@@ -987,10 +1419,11 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
           ),
           Expanded(
             child: TabBarView(
+              key: ValueKey('tech-stack-tabview-${_stackType.name}'),
               controller: _tabController,
               children: [
                 _buildGeneralTab(theme, colors),
-                for (final section in BuildTechStackSection.values)
+                for (final section in visibleSections)
                   _buildSectionTab(theme, colors, section),
               ],
             ),
@@ -1008,15 +1441,13 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
                     label: const Text('Supprimer'),
                   ),
-                if (currentProfile?.id == BuildTechStackProfile.defaultTsNestJsId)
+                if (matchingPreset != null)
                   TextButton.icon(
                     key: const ValueKey('tech-stack-reset-preset-btn'),
                     onPressed: _saving
                         ? null
                         : () => setState(() {
-                            _loadIntoForm(
-                              BuildTechStackProfile.tsNestJsPreset,
-                            );
+                            _loadIntoForm(matchingPreset);
                             _feedback =
                                 'Valeurs par défaut chargées (cliquez sur Enregistrer pour appliquer).';
                           }),
@@ -1063,6 +1494,15 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
         BuildTechStackSection.outbound => Icons.call_made_rounded,
         BuildTechStackSection.inbound => Icons.call_received_rounded,
         BuildTechStackSection.persistence => Icons.storage_rounded,
+        BuildTechStackSection.bffContracts => Icons.api_rounded,
+        BuildTechStackSection.bffOrchestration => Icons.hub_outlined,
+        BuildTechStackSection.bffDownstream => Icons.cloud_sync_outlined,
+        BuildTechStackSection.bffAuthSession => Icons.shield_outlined,
+        BuildTechStackSection.frontData => Icons.sync_alt_rounded,
+        BuildTechStackSection.frontState => Icons.memory_rounded,
+        BuildTechStackSection.frontPresentation => Icons.widgets_outlined,
+        BuildTechStackSection.frontNavigation => Icons.alt_route_rounded,
+        BuildTechStackSection.frontPlatform => Icons.phonelink_setup_rounded,
         BuildTechStackSection.boilerplate => Icons.foundation_rounded,
         BuildTechStackSection.devTools => Icons.build_circle_outlined,
         BuildTechStackSection.checkIntegration => Icons.fact_check_outlined,
@@ -1072,9 +1512,12 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
   static String _subtitleFor(
     BuildTechStackSection section,
     BuildTechStackSubRole subRole,
+    BuildTechStackType stackType,
   ) => switch ((section, subRole)) {
     (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
-      'Arborescence et consignes ajoutées en fin des prompts Domain — Implémentation (Agrégats, Entités, Value Objects, Services, Ports).',
+      stackType.isFrontend
+          ? 'Arborescence et consignes ajoutées en fin des prompts Domain — Implémentation (Entités, Value Objects, Failures, ports Repository & UseCases purs).'
+          : 'Arborescence et consignes ajoutées en fin des prompts Domain — Implémentation (Agrégats, Entités, Value Objects, Services, Ports).',
     (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Domain — Test unitaire.',
     (
@@ -1100,6 +1543,79 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Persistance — Test unitaire.',
     (
+      BuildTechStackSection.bffContracts,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      'Arborescence et consignes pour les endpoints BFF, schémas Zod d’entrée, ViewModels écran et traduction RFC 7807.',
+    (BuildTechStackSection.bffContracts, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires des contrôleurs BFF, schémas Zod et mappers ViewModel.',
+    (
+      BuildTechStackSection.bffOrchestration,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      'Arborescence et consignes pour les Use Cases BFF, l’agrégation fan-out/fan-in et la dégradation gracieuse.',
+    (
+      BuildTechStackSection.bffOrchestration,
+      BuildTechStackSubRole.unitTest,
+    ) =>
+      'Arborescence et consignes pour les tests unitaires d’orchestration BFF (fakes downstream, pannes partielles, cache).',
+    (
+      BuildTechStackSection.bffDownstream,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      'Arborescence et consignes pour les clients HTTP/gRPC downstream, Anti-Corruption Layer Zod et résilience (timeout/retry/circuit breaker).',
+    (BuildTechStackSection.bffDownstream, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires des clients downstream (MockAgent/MSW, ACL, timeout & retry).',
+    (
+      BuildTechStackSection.bffAuthSession,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      'Arborescence et consignes pour l’authentification BFF (cookies/JWT, CSRF, RBAC), le cache Redis et le rate-limiting.',
+    (BuildTechStackSection.bffAuthSession, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires des guards Auth/RBAC, CSRF, sessions et cache Redis.',
+    (BuildTechStackSection.frontData, BuildTechStackSubRole.implementation) =>
+      'Arborescence et consignes pour les DataSources remote/local, DTOs, mappers et implémentations de repositories front.',
+    (BuildTechStackSection.frontData, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires DTOs, mappers, DataSources et traduction d’erreurs réseau/cache.',
+    (BuildTechStackSection.frontState, BuildTechStackSubRole.implementation) =>
+      stackType == BuildTechStackType.frontMobile
+          ? 'Arborescence et consignes pour les Providers / Notifiers Riverpod, états immuables et gestion de l’annulation/invalidation.'
+          : 'Arborescence et consignes pour la gestion d’état front (Store, actions async, sélecteurs, invalidation).',
+    (BuildTechStackSection.frontState, BuildTechStackSubRole.unitTest) =>
+      stackType == BuildTechStackType.frontMobile
+          ? 'Arborescence et consignes pour les tests isolés des Providers/Notifiers (`ProviderContainer` + overrides).'
+          : 'Arborescence et consignes pour les tests unitaires du Store / state management front.',
+    (
+      BuildTechStackSection.frontPresentation,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      stackType == BuildTechStackType.frontMobile
+          ? 'Arborescence et consignes pour les écrans, widgets Material 3, formulaires, états (loading/error/empty/data) et accessibilité.'
+          : 'Arborescence et consignes pour les pages, composants Design System, formulaires, accessibilité WCAG et responsive.',
+    (
+      BuildTechStackSection.frontPresentation,
+      BuildTechStackSubRole.unitTest,
+    ) =>
+      stackType == BuildTechStackType.frontMobile
+          ? 'Arborescence et consignes pour les Widget tests et Golden tests des écrans et composants.'
+          : 'Arborescence et consignes pour les tests de composants UI et d’accessibilité.',
+    (
+      BuildTechStackSection.frontNavigation,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      stackType == BuildTechStackType.frontMobile
+          ? 'Arborescence et consignes pour GoRouter, routes typées, ShellRoute, guards auth et deep links.'
+          : 'Arborescence et consignes pour le routage web, layouts imbriqués, guards auth/RBAC et SEO/query params.',
+    (BuildTechStackSection.frontNavigation, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires des guards de navigation, redirections et routes.',
+    (
+      BuildTechStackSection.frontPlatform,
+      BuildTechStackSubRole.implementation,
+    ) =>
+      'Arborescence et consignes pour les services natifs mobile (stockage sécurisé, connectivité offline, permissions, push, lifecycle).',
+    (BuildTechStackSection.frontPlatform, BuildTechStackSubRole.unitTest) =>
+      'Arborescence et consignes pour les tests unitaires des adaptateurs natifs et de la synchronisation offline.',
+    (
       BuildTechStackSection.boilerplate,
       BuildTechStackSubRole.implementation,
     ) =>
@@ -1107,21 +1623,21 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Boilerplate — Test unitaire.',
     (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
-      'Arborescence et consignes ajoutées en fin des prompts Dev Tools — Implémentation (tsconfig, linter, runner de tests, scripts CI).',
+      'Arborescence et consignes ajoutées en fin des prompts Dev Tools — Implémentation (analyse statique, linter, runner de tests, scripts CI).',
     (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Dev Tools — Test unitaire (tests d’architecture & conformité tooling).',
     (
       BuildTechStackSection.checkIntegration,
       BuildTechStackSubRole.implementation,
     ) =>
-      'Arborescence et consignes ajoutées en fin des prompts Check Integration — Implémentation (câblage module DI, harnesses d’intégration).',
+      'Arborescence et consignes ajoutées en fin des prompts Check Integration — Implémentation (câblage DI, harnesses d’intégration).',
     (BuildTechStackSection.checkIntegration, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Check Integration — Test unitaire (vérification bout-en-bout & suite complète).',
     (
       BuildTechStackSection.playground,
       BuildTechStackSubRole.implementation,
     ) =>
-      'Arborescence et consignes ajoutées en fin des prompts Playground — Implémentation (bac à sable local, scripts de démonstration et essais manuels).',
+      'Arborescence et consignes ajoutées en fin des prompts Playground — Implémentation (bac à sable local, scripts/galerie de démonstration).',
     (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
       'Arborescence et consignes ajoutées en fin des prompts Playground — Test unitaire (tests de fumée et non-régression du playground).',
   };
@@ -1296,8 +1812,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                   _buildRoleTab(
                     theme: theme,
                     colors: colors,
-                    roleTitle: '${section.label} — ${subRole.label}',
-                    roleSubtitle: _subtitleFor(section, subRole),
+                    roleTitle:
+                        '${section.labelFor(_stackType)} — ${subRole.label}',
+                    roleSubtitle: _subtitleFor(section, subRole, _stackType),
                     foldersKey: ValueKey(
                       'tech-stack-folders-${section.name}-${subRole.name}-field',
                     ),
@@ -1397,6 +1914,7 @@ class _ScrollableTechStackTabBar extends StatefulWidget {
     required this.controller,
     required this.tabs,
     required this.tabItems,
+    super.key,
   });
 
   final TabController controller;

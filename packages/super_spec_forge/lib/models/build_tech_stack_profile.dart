@@ -4,7 +4,168 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+part 'build_tech_stack_presets/bff_ts_nestjs_preset.dart';
+part 'build_tech_stack_presets/front_flutter_clean_riverpod_preset.dart';
+part 'build_tech_stack_presets/front_ts_nuxt_preset.dart';
+
 final RegExp _stackCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
+
+/// Type applicatif d'une stack technique déterminant les onglets de prompts
+/// pertinents dans l'éditeur de stacks et la génération Build.
+enum BuildTechStackType {
+  /// Backend métier / (Micro)Service (Architecture Hexagonale DDD).
+  backendService(
+    label: 'Backend / (Micro)Service',
+    shortLabel: 'Backend',
+    slug: 'backend-service',
+  ),
+
+  /// Application monolithique modulaire (Architecture Hexagonale DDD).
+  monolith(
+    label: 'Monolithe modulaire',
+    shortLabel: 'Monolithe',
+    slug: 'monolith',
+  ),
+
+  /// Backend For Frontend dédié à un canal client (agrégation, façonnage, auth/session).
+  bff(
+    label: 'BFF (Backend For Frontend)',
+    shortLabel: 'BFF',
+    slug: 'bff',
+  ),
+
+  /// Application Front Web (SPA / SSR, Clean Architecture).
+  frontWeb(
+    label: 'Front Web',
+    shortLabel: 'Front Web',
+    slug: 'front-web',
+  ),
+
+  /// Application Front Mobile / Cross-Platform (Flutter, iOS, Android — Clean Architecture).
+  frontMobile(
+    label: 'Front Mobile',
+    shortLabel: 'Mobile',
+    slug: 'front-mobile',
+  );
+
+  const BuildTechStackType({
+    required this.label,
+    required this.shortLabel,
+    required this.slug,
+  });
+
+  /// Libellé complet affiché dans les formulaires et sélecteurs.
+  final String label;
+
+  /// Libellé compact affiché dans les badges et la barre latérale.
+  final String shortLabel;
+
+  /// Segment `kebab-case` utilisé dans les métadonnées YAML et sérialisations.
+  final String slug;
+
+  /// Indique s'il s'agit d'un backend métier en Architecture Hexagonale DDD.
+  bool get isBackendHexagonal =>
+      this == BuildTechStackType.backendService ||
+      this == BuildTechStackType.monolith;
+
+  /// Indique s'il s'agit d'un Backend For Frontend (BFF).
+  bool get isBff => this == BuildTechStackType.bff;
+
+  /// Indique s'il s'agit d'une application frontale (Web ou Mobile).
+  bool get isFrontend =>
+      this == BuildTechStackType.frontWeb ||
+      this == BuildTechStackType.frontMobile;
+
+  /// Onglets de prompts (sections architecturales) affichés pour ce type de stack.
+  List<BuildTechStackSection> get sections => switch (this) {
+    BuildTechStackType.backendService || BuildTechStackType.monolith =>
+      const <BuildTechStackSection>[
+        BuildTechStackSection.domain,
+        BuildTechStackSection.useCaseSaga,
+        BuildTechStackSection.outbound,
+        BuildTechStackSection.inbound,
+        BuildTechStackSection.persistence,
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSection.devTools,
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSection.playground,
+      ],
+    BuildTechStackType.bff => const <BuildTechStackSection>[
+      BuildTechStackSection.bffContracts,
+      BuildTechStackSection.bffOrchestration,
+      BuildTechStackSection.bffDownstream,
+      BuildTechStackSection.bffAuthSession,
+      BuildTechStackSection.boilerplate,
+      BuildTechStackSection.devTools,
+      BuildTechStackSection.checkIntegration,
+      BuildTechStackSection.playground,
+    ],
+    BuildTechStackType.frontWeb => const <BuildTechStackSection>[
+      BuildTechStackSection.domain,
+      BuildTechStackSection.frontData,
+      BuildTechStackSection.frontState,
+      BuildTechStackSection.frontPresentation,
+      BuildTechStackSection.frontNavigation,
+      BuildTechStackSection.boilerplate,
+      BuildTechStackSection.devTools,
+      BuildTechStackSection.checkIntegration,
+      BuildTechStackSection.playground,
+    ],
+    BuildTechStackType.frontMobile => const <BuildTechStackSection>[
+      BuildTechStackSection.domain,
+      BuildTechStackSection.frontData,
+      BuildTechStackSection.frontState,
+      BuildTechStackSection.frontPresentation,
+      BuildTechStackSection.frontNavigation,
+      BuildTechStackSection.frontPlatform,
+      BuildTechStackSection.boilerplate,
+      BuildTechStackSection.devTools,
+      BuildTechStackSection.checkIntegration,
+      BuildTechStackSection.playground,
+    ],
+  };
+
+  /// Désérialise un type de stack depuis JSON (`backendService` par défaut si absent).
+  static BuildTechStackType fromJson(Object? raw) {
+    if (raw == null) return BuildTechStackType.backendService;
+    if (raw is BuildTechStackType) return raw;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return BuildTechStackType.backendService;
+      for (final kind in values) {
+        if (trimmed == kind.name ||
+            trimmed.toLowerCase() == kind.slug.toLowerCase()) {
+          return kind;
+        }
+      }
+      final norm = trimmed.toLowerCase().replaceAll(RegExp(r'[\s-]+'), '_');
+      return switch (norm) {
+        'backend' ||
+        'backend_service' ||
+        'microservice' ||
+        'micro_service' ||
+        'service' => BuildTechStackType.backendService,
+        'monolith' ||
+        'monolithe' ||
+        'monolithic' => BuildTechStackType.monolith,
+        'bff' ||
+        'backend_for_frontend' => BuildTechStackType.bff,
+        'front_web' ||
+        'web_front' ||
+        'webfront' ||
+        'web' ||
+        'spa' => BuildTechStackType.frontWeb,
+        'front_mobile' ||
+        'mobile_app' ||
+        'mobileapp' ||
+        'mobile' ||
+        'flutter' => BuildTechStackType.frontMobile,
+        _ => BuildTechStackType.backendService,
+      };
+    }
+    return BuildTechStackType.backendService;
+  }
+}
 
 /// Partie architecturale configurable dans un profil de stack technique.
 enum BuildTechStackSection {
@@ -22,6 +183,33 @@ enum BuildTechStackSection {
 
   /// Persistance (schémas, mappers, repositories et read-models).
   persistence(label: 'Persistance', slug: 'persistence'),
+
+  /// Contrats exposés par un BFF (endpoints, DTO-in Zod, ViewModels écran, OpenAPI).
+  bffContracts(label: 'Contrats & API', slug: 'bff-contracts'),
+
+  /// Agrégation et orchestration multi-services d'un BFF (fan-out/fan-in, fallbacks).
+  bffOrchestration(label: 'Agrégation', slug: 'bff-orchestration'),
+
+  /// Clients downstream et Anti-Corruption Layer vers les microservices métier.
+  bffDownstream(label: 'Downstream', slug: 'bff-downstream'),
+
+  /// Authentification BFF, gestion de session, CSRF, cache Redis et rate-limiting.
+  bffAuthSession(label: 'Auth & Cache', slug: 'bff-auth-session'),
+
+  /// Couche Data & API d'un front (DataSources remote/local, DTOs, mappers, repositories).
+  frontData(label: 'Data & API', slug: 'front-data'),
+
+  /// Gestion d'état et injection de dépendances front (Riverpod Notifiers/Providers, Store).
+  frontState(label: 'State & Providers', slug: 'front-state'),
+
+  /// Couche Présentation front (écrans, composants UI, formulaires, accessibilité, thèmes).
+  frontPresentation(label: 'UI & Écrans', slug: 'front-presentation'),
+
+  /// Navigation, routing typé, guards d'authentification et deep links.
+  frontNavigation(label: 'Navigation', slug: 'front-navigation'),
+
+  /// Services natifs mobile, stockage sécurisé, permissions et mode offline-first.
+  frontPlatform(label: 'Natifs & Offline', slug: 'front-platform'),
 
   /// Socle applicatif, configuration initiale et squelette technique partagé.
   boilerplate(label: 'Boilerplate', slug: 'boilerplate'),
@@ -42,6 +230,20 @@ enum BuildTechStackSection {
 
   /// Segment `kebab-case` utilisé dans les métadonnées YAML.
   final String slug;
+
+  /// Libellé contextualisé selon [stackType] (ex. *State & Store* en Front Web
+  /// vs *State & Providers* en Front Mobile).
+  String labelFor(BuildTechStackType stackType) => switch ((this, stackType)) {
+    (BuildTechStackSection.frontState, BuildTechStackType.frontWeb) =>
+      'State & Store',
+    (BuildTechStackSection.frontPresentation, BuildTechStackType.frontWeb) =>
+      'UI & Composants',
+    (BuildTechStackSection.frontNavigation, BuildTechStackType.frontWeb) =>
+      'Routing & Guards',
+    (BuildTechStackSection.frontNavigation, BuildTechStackType.frontMobile) =>
+      'Navigation & Routing',
+    _ => label,
+  };
 }
 
 /// Sous-rôle de chaque partie architecturale dans un profil de stack technique.
@@ -71,6 +273,7 @@ class BuildTechStackProfile {
     required this.id,
     required this.code,
     required this.name,
+    this.stackType = BuildTechStackType.backendService,
     this.description = '',
     this.technicalStack = '',
     this.folderStructure = '',
@@ -111,10 +314,42 @@ class BuildTechStackProfile {
     this.checkIntegrationUnitTestExtension = '',
     this.playgroundImplementationExtension = '',
     this.playgroundUnitTestExtension = '',
+    this.sectionFolderStructures = const <String, String>{},
+    this.sectionExtensions = const <String, String>{},
   });
 
-  /// Identifiant stable du profil par défaut TypeScript / NestJS.
+  /// Identifiant stable du profil par défaut TypeScript / NestJS (Backend).
   static const String defaultTsNestJsId = 'stack_ts_nestjs';
+
+  /// Identifiant stable du profil par défaut BFF TypeScript / NestJS.
+  static const String defaultBffTsNestJsId = 'stack_bff_ts_nestjs';
+
+  /// Identifiant stable du profil par défaut Front Flutter (Clean + Riverpod).
+  static const String defaultFrontFlutterRiverpodId =
+      'stack_front_flutter_riverpod';
+
+  /// Identifiant stable du profil par défaut Front Web TypeScript / Nuxt.
+  static const String defaultFrontTsNuxtId = 'stack_front_ts_nuxt';
+
+  /// Clé de stockage interne pour les maps [sectionFolderStructures] et [sectionExtensions].
+  static String sectionStorageKey(
+    BuildTechStackSection section,
+    BuildTechStackSubRole subRole,
+  ) => '${section.name}:${subRole.name}';
+
+  /// Clé JSON plate de l'arborescence pour ([section], [subRole]).
+  static String sectionFolderJsonKey(
+    BuildTechStackSection section,
+    BuildTechStackSubRole subRole,
+  ) =>
+      '${section.name}${subRole == BuildTechStackSubRole.implementation ? 'Implementation' : 'UnitTest'}FolderStructure';
+
+  /// Clé JSON plate des consignes spécifiques pour ([section], [subRole]).
+  static String sectionExtensionJsonKey(
+    BuildTechStackSection section,
+    BuildTechStackSubRole subRole,
+  ) =>
+      '${section.name}${subRole == BuildTechStackSubRole.implementation ? 'Implementation' : 'UnitTest'}Extension';
 
   /// Profil prédéfini TypeScript / NestJS en Architecture Hexagonale.
   static const BuildTechStackProfile tsNestJsPreset = BuildTechStackProfile(
@@ -131,7 +366,13 @@ class BuildTechStackProfile {
         '- Tests unitaires : Vitest ou Jest (fakes en mémoire sans base de données ni container NestJS)',
     aiDocumentation:
         '## Mise à jour obligatoire de la documentation IA du projet\n'
-        'À chaque génération ou modification, tu DOIS créer (s’ils n’existent pas) ou mettre à jour à la racine du projet :\n'
+        'À chaque génération ou modification, créer si besoin ou mettre à jour à la racine du projet mais UNIQUEMENT le périmètre de ce prompt IA :\n'
+        '### Règle de périmètre par `kind` :\n'
+        '- Si `kind` est `boilerplate-*` ou `dev-tools-*` : \n'
+        '  -> Générer UNIQUEMENT `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md`.\n'
+        '  -> INTERDICTION de générer `docs/architecture.md` et `docs/business-rules.md`.\n'
+        '- Si `kind` est `domain-*` ou `model-*` :\n'
+        '  -> `docs/architecture.md` et `docs/business-rules.md` deviennent alors obligatoires.\n\n'
         '```text\n'
         '├── README.md\n'
         '├── CLAUDE.md\n'
@@ -145,7 +386,10 @@ class BuildTechStackProfile {
         '- `CLAUDE.md` & `AGENTS.md` : Instructions de contexte et garde-fous pour les agents IA (isolation stricte du Domaine en TypeScript pur, interdiction d’importer NestJS/Mongoose dans `core/`, commandes de build/test, pièges à éviter, pointeurs vers `docs/`).\n'
         '- `docs/architecture.md` : Cartographie des couches et du module `{{domain}}` (Aggregates, Entities, Value Objects, Domain Services, Domain Events, Use Cases, Ports Inbound/Outbound, Schémas MongoDB, Index, Repositories et Tokens).\n'
         '- `docs/conventions.md` : Conventions techniques appliquées (factories `create()` / `reconstitute()`, `Neverthrow`, immutabilité, Mongoose `.lean()`, verrouillage optimiste `__v`, traduction des codes d’erreur Mongo `11000`/`112`/`121`/`50`, en-têtes JSDoc IA en français).\n'
-        '- `docs/business-rules.md` : Catalogue exhaustif des règles et invariants métier, transitions d’état, contraintes d’unicité et erreurs domaine du module `{{domain}}`.',
+        '- `docs/business-rules.md` : Catalogue exhaustif des règles et invariants métier, transitions d’état, contraintes d’unicité et erreurs domaine du module `{{domain}}`.\n\n'
+        '## archivage de ce prompts IA :\n'
+        'Mets ce fichier dans le sous dossier [dossier de ce fichier]/archive à la fin de son exécution terminée sans erreur',
+
     domainImplementationFolderStructure:
         'src/\n'
         '└── core/                # Domaine pur (DDD)\n'
@@ -255,7 +499,12 @@ class BuildTechStackProfile {
     boilerplateImplementationFolderStructure:
         'src/\n'
         '├── main.ts                  # Bootstrap NestJS (Fastify + Pino + global Zod pipe)\n'
-        '└── app.module.ts            # Module racine assemblant la configuration, Pino et les domaines',
+        '└── app.module.ts            # Module racine assemblant la configuration, Pino et les domaines\n'
+        '└── shared/                                  # Socle technique partagé\n'
+        '    ├── config/                              # Configuration typée Zod (PORT, MONGODB_URI, etc.)\n'
+        '    ├── filters/                             # Filtre global d\'exceptions HTTP Fastify\n'
+        '    ├── logger/                              # Logger Pino, middleware x-correlation-id\n'
+        '    └── pipes/                               # Pipe global ZodValidationPipe',
     boilerplateUnitTestFolderStructure:
         'test/\n'
         '└── shared/                  # Tests unitaires configuration, helpers & bootstrap (*.spec.ts)',
@@ -881,8 +1130,7 @@ class BuildTechStackProfile {
         '- Ne pas dépendre implicitement de `emitDecoratorMetadata` pour l’injection en dev/watch.\n'
         '- Dans les contrôleurs, faire une injection explicite de service (ex. `constructor(@Inject(AppService) private readonly appService: AppService) {}`).\n'
         '- Conserver un pipe Zod global, mais pour les payloads critiques (`@Body`) appliquer aussi un schéma explicite sur la route (ex. `@Body(new ZodValidationPipe(EchoBodySchema))`) pour éviter les régressions de métadonnées selon le runner (`tsx`/`esbuild`).',
-    boilerplateUnitTestExtension:
-        '- Teste la validation des schémas de configuration au démarrage, les helpers `Neverthrow` partagés et l’adaptateur Logger (Pino) en mémoire.',
+    boilerplateUnitTestExtension: '- Teste la validation des schémas de configuration au démarrage, les helpers `Neverthrow` partagés et l’adaptateur Logger (Pino) en mémoire.',
     devToolsImplementationExtension:
         '\n'
         '## Environnement Docker local\n'
@@ -923,8 +1171,7 @@ class BuildTechStackProfile {
         '    environment:\n'
         '      - PUBSUB_EMULATOR_HOST=pubsub:8681\n'
         '```',
-    devToolsUnitTestExtension:
-        '- Ajoute et exécute les tests de frontières architecturales vérifiant l’absence de dépendances d’infrastructure/framework dans `src/core/{{domain}}/` et la couverture minimale.',
+    devToolsUnitTestExtension: '- Ajoute et exécute les tests de frontières architecturales vérifiant l’absence de dépendances d’infrastructure/framework dans `src/core/{{domain}}/` et la couverture minimale.',
     checkIntegrationImplementationExtension:
         'Tu es un expert TypeScript, NestJS.\n'
         'Intègre (ou mets à jour) les couches Infrastructure MongoDB, Application (usecase) et Interface HTTP du module `{{domain}}` dans l’application NestJS existante.\n'
@@ -978,14 +1225,36 @@ class BuildTechStackProfile {
         'Chaque fichier créé ou modifié DOIT commencer par un commentaire JSDoc en français contenant `@module`, `@layer`, `@role`, `@boundaries`, `@collaborators` et `@ai-modification-guide` :\n'
         '- **Modules NestJS (`app.module.ts`, `{{domain}}.module.ts`, modules d’interface/infrastructure)** : `@layer` Integration / Wiring NestJS · `@role` Câblage explicite des modules (Infrastructure, Application handlers/buses, Interface) et export/import des tokens de ports · `@boundaries` Configuration DI NestJS uniquement, compatible `emitDecoratorMetadata: false` (injections explicites via `@Inject(...)`) · `@ai-modification-guide` lors de l’ajout d’un Handler, Port ou Controller, vérifier que son token est fourni, exporté par l’infrastructure et vérifié par la sonde (`probe`) d’injection au démarrage.\n'
         '- **Probes / Contrôles d’injection (`*.probe.ts` ou bootstrap check)** : `@layer` Integration - Runtime DI Verification · `@role` Vérifie au démarrage du runtime NestJS que tous les tokens de ports, handlers, loggers et modèles Mongoose sont correctement résolus · `@ai-modification-guide` ajouter dans cette sonde tout nouveau token critique introduit dans le module.',
-    checkIntegrationUnitTestExtension:
-        '- Exécute la batterie de vérification complète (`typecheck`, `lint`, `build`, tests unitaires et tests d’intégration/contrats) et corrige toute erreur de câblage.',
+    checkIntegrationUnitTestExtension: '- Exécute la batterie de vérification complète (`typecheck`, `lint`, `build`, tests unitaires et tests d’intégration/contrats) et corrige toute erreur de câblage.',
   );
+
+  /// Profil prédéfini **BFF — TypeScript / NestJS** (Fastify, Zod, ACL, Redis).
+  static const BuildTechStackProfile bffTsNestJsPreset = _bffTsNestJsPreset;
+
+  /// Profil prédéfini **Front Flutter — Clean Architecture + Riverpod**.
+  static const BuildTechStackProfile frontFlutterRiverpodPreset =
+      _frontFlutterCleanRiverpodPreset;
+
+  /// Profil prédéfini **Front Web — TypeScript / Nuxt** (Vue 3, Pinia, Zod).
+  static const BuildTechStackProfile frontTsNuxtPreset = _frontTsNuxtPreset;
 
   /// Catalogue initial des stacks prédéfinies fournies par défaut.
   static const List<BuildTechStackProfile> defaults = <BuildTechStackProfile>[
     tsNestJsPreset,
+    bffTsNestJsPreset,
+    frontTsNuxtPreset,
+    frontFlutterRiverpodPreset,
   ];
+
+  /// Retourne le preset intégré correspondant à [id], ou `null` s'il s'agit
+  /// d'une stack personnalisée.
+  static BuildTechStackProfile? defaultPresetById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final preset in defaults) {
+      if (preset.id == id) return preset;
+    }
+    return null;
+  }
 
   /// Identifiant technique unique.
   final String id;
@@ -995,6 +1264,9 @@ class BuildTechStackProfile {
 
   /// Nom lisible de la stack (ex. `TypeScript / NestJS`).
   final String name;
+
+  /// Type applicatif de la stack déterminant les onglets de prompts affichés.
+  final BuildTechStackType stackType;
 
   /// Résumé court de la stack.
   final String description;
@@ -1116,6 +1388,17 @@ class BuildTechStackProfile {
   /// Consignes spécifiques à *Playground > Test unitaire*.
   final String playgroundUnitTestExtension;
 
+  /// Arborescences cibles par couple `'${section.name}:${subRole.name}'` pour
+  /// les sections spécialisées (BFF, Front Web, Front Mobile).
+  final Map<String, String> sectionFolderStructures;
+
+  /// Consignes spécifiques par couple `'${section.name}:${subRole.name}'` pour
+  /// les sections spécialisées (BFF, Front Web, Front Mobile).
+  final Map<String, String> sectionExtensions;
+
+  /// Onglets de prompts applicables à ce profil selon [stackType].
+  List<BuildTechStackSection> get sections => stackType.sections;
+
   /// Indique si ce profil contient au moins un bloc d'extension à injecter
   /// pour le couple ([section], [subRole]).
   bool hasExtensionContentFor(
@@ -1127,13 +1410,13 @@ class BuildTechStackProfile {
       extensionFor(section, subRole).isNotEmpty ||
       aiDocumentation.trim().isNotEmpty;
 
-  /// Retourne l'arborescence brute dédiée à ([section], [subRole]), ou
-  /// [folderStructure] en repli.
-  String rawFolderStructureFor(
+  /// Retourne l'arborescence propre dédiée à ([section], [subRole]) sans repli
+  /// sur [folderStructure].
+  String ownFolderStructureFor(
     BuildTechStackSection section,
     BuildTechStackSubRole subRole,
   ) {
-    final specific = switch ((section, subRole)) {
+    final dedicated = switch ((section, subRole)) {
       (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
         domainImplementationFolderStructure,
       (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
@@ -1188,58 +1471,93 @@ class BuildTechStackProfile {
         playgroundImplementationFolderStructure,
       (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
         playgroundUnitTestFolderStructure,
-    }.trim();
+      _ => '',
+    };
+    if (dedicated.isNotEmpty) return dedicated;
+    return sectionFolderStructures[sectionStorageKey(section, subRole)] ?? '';
+  }
+
+  /// Retourne l'arborescence brute dédiée à ([section], [subRole]), ou
+  /// [folderStructure] en repli.
+  String rawFolderStructureFor(
+    BuildTechStackSection section,
+    BuildTechStackSubRole subRole,
+  ) {
+    final specific = ownFolderStructureFor(section, subRole).trim();
     return specific.isNotEmpty ? specific : folderStructure.trim();
+  }
+
+  /// Retourne les consignes brutes dédiées à ([section], [subRole]) sans trim.
+  String ownExtensionFor(
+    BuildTechStackSection section,
+    BuildTechStackSubRole subRole,
+  ) {
+    final dedicated = switch ((section, subRole)) {
+      (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
+        domainImplementationExtension,
+      (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
+        domainUnitTestExtension,
+      (
+        BuildTechStackSection.useCaseSaga,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        useCaseSagaImplementationExtension,
+      (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.unitTest) =>
+        useCaseSagaUnitTestExtension,
+      (BuildTechStackSection.outbound, BuildTechStackSubRole.implementation) =>
+        outboundImplementationExtension,
+      (BuildTechStackSection.outbound, BuildTechStackSubRole.unitTest) =>
+        outboundUnitTestExtension,
+      (BuildTechStackSection.inbound, BuildTechStackSubRole.implementation) =>
+        inboundImplementationExtension,
+      (BuildTechStackSection.inbound, BuildTechStackSubRole.unitTest) =>
+        inboundUnitTestExtension,
+      (
+        BuildTechStackSection.persistence,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        persistenceImplementationExtension,
+      (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
+        persistenceUnitTestExtension,
+      (
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        boilerplateImplementationExtension,
+      (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
+        boilerplateUnitTestExtension,
+      (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
+        devToolsImplementationExtension,
+      (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
+        devToolsUnitTestExtension,
+      (
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        checkIntegrationImplementationExtension,
+      (
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSubRole.unitTest,
+      ) =>
+        checkIntegrationUnitTestExtension,
+      (
+        BuildTechStackSection.playground,
+        BuildTechStackSubRole.implementation,
+      ) =>
+        playgroundImplementationExtension,
+      (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
+        playgroundUnitTestExtension,
+      _ => '',
+    };
+    if (dedicated.isNotEmpty) return dedicated;
+    return sectionExtensions[sectionStorageKey(section, subRole)] ?? '';
   }
 
   /// Retourne les consignes spécifiques à ([section], [subRole]).
   String extensionFor(
     BuildTechStackSection section,
     BuildTechStackSubRole subRole,
-  ) => switch ((section, subRole)) {
-    (BuildTechStackSection.domain, BuildTechStackSubRole.implementation) =>
-      domainImplementationExtension,
-    (BuildTechStackSection.domain, BuildTechStackSubRole.unitTest) =>
-      domainUnitTestExtension,
-    (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.implementation) =>
-      useCaseSagaImplementationExtension,
-    (BuildTechStackSection.useCaseSaga, BuildTechStackSubRole.unitTest) =>
-      useCaseSagaUnitTestExtension,
-    (BuildTechStackSection.outbound, BuildTechStackSubRole.implementation) =>
-      outboundImplementationExtension,
-    (BuildTechStackSection.outbound, BuildTechStackSubRole.unitTest) =>
-      outboundUnitTestExtension,
-    (BuildTechStackSection.inbound, BuildTechStackSubRole.implementation) =>
-      inboundImplementationExtension,
-    (BuildTechStackSection.inbound, BuildTechStackSubRole.unitTest) =>
-      inboundUnitTestExtension,
-    (BuildTechStackSection.persistence, BuildTechStackSubRole.implementation) =>
-      persistenceImplementationExtension,
-    (BuildTechStackSection.persistence, BuildTechStackSubRole.unitTest) =>
-      persistenceUnitTestExtension,
-    (BuildTechStackSection.boilerplate, BuildTechStackSubRole.implementation) =>
-      boilerplateImplementationExtension,
-    (BuildTechStackSection.boilerplate, BuildTechStackSubRole.unitTest) =>
-      boilerplateUnitTestExtension,
-    (BuildTechStackSection.devTools, BuildTechStackSubRole.implementation) =>
-      devToolsImplementationExtension,
-    (BuildTechStackSection.devTools, BuildTechStackSubRole.unitTest) =>
-      devToolsUnitTestExtension,
-    (
-      BuildTechStackSection.checkIntegration,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      checkIntegrationImplementationExtension,
-    (BuildTechStackSection.checkIntegration, BuildTechStackSubRole.unitTest) =>
-      checkIntegrationUnitTestExtension,
-    (
-      BuildTechStackSection.playground,
-      BuildTechStackSubRole.implementation,
-    ) =>
-      playgroundImplementationExtension,
-    (BuildTechStackSection.playground, BuildTechStackSubRole.unitTest) =>
-      playgroundUnitTestExtension,
-  }.trim();
+  ) => ownExtensionFor(section, subRole).trim();
 
   /// Interpole les variables `{{domain}}` et `{{module}}` avec [domainCode].
   static String resolvePlaceholders(String raw, String domainCode) {
@@ -1324,6 +1642,8 @@ class BuildTechStackProfile {
       checkIntegrationUnitTestExtension,
       playgroundImplementationExtension,
       playgroundUnitTestExtension,
+      ...sectionFolderStructures.values,
+      ...sectionExtensions.values,
     ];
     for (final field in textFields) {
       if (field.length > 32000) {
@@ -1339,6 +1659,7 @@ class BuildTechStackProfile {
     String? id,
     String? code,
     String? name,
+    BuildTechStackType? stackType,
     String? description,
     String? technicalStack,
     String? folderStructure,
@@ -1379,10 +1700,13 @@ class BuildTechStackProfile {
     String? checkIntegrationUnitTestExtension,
     String? playgroundImplementationExtension,
     String? playgroundUnitTestExtension,
+    Map<String, String>? sectionFolderStructures,
+    Map<String, String>? sectionExtensions,
   }) => BuildTechStackProfile(
     id: id ?? this.id,
     code: code ?? this.code,
     name: name ?? this.name,
+    stackType: stackType ?? this.stackType,
     description: description ?? this.description,
     technicalStack: technicalStack ?? this.technicalStack,
     folderStructure: folderStructure ?? this.folderStructure,
@@ -1479,104 +1803,56 @@ class BuildTechStackProfile {
         this.playgroundImplementationExtension,
     playgroundUnitTestExtension:
         playgroundUnitTestExtension ?? this.playgroundUnitTestExtension,
+    sectionFolderStructures: sectionFolderStructures != null
+        ? Map<String, String>.unmodifiable(sectionFolderStructures)
+        : this.sectionFolderStructures,
+    sectionExtensions: sectionExtensions != null
+        ? Map<String, String>.unmodifiable(sectionExtensions)
+        : this.sectionExtensions,
   );
+
+  static const Set<BuildTechStackSection> _dedicatedFieldSections =
+      <BuildTechStackSection>{
+        BuildTechStackSection.domain,
+        BuildTechStackSection.useCaseSaga,
+        BuildTechStackSection.outbound,
+        BuildTechStackSection.inbound,
+        BuildTechStackSection.persistence,
+        BuildTechStackSection.boilerplate,
+        BuildTechStackSection.devTools,
+        BuildTechStackSection.checkIntegration,
+        BuildTechStackSection.playground,
+      };
 
   /// Sérialise le profil en JSON.
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'code': code,
     'name': name,
+    'stackType': stackType.name,
     if (description.isNotEmpty) 'description': description,
     if (technicalStack.isNotEmpty) 'technicalStack': technicalStack,
     if (folderStructure.isNotEmpty) 'folderStructure': folderStructure,
     if (aiDocumentation.isNotEmpty) 'aiDocumentation': aiDocumentation,
-    if (domainImplementationFolderStructure.isNotEmpty)
-      'domainImplementationFolderStructure':
-          domainImplementationFolderStructure,
-    if (domainUnitTestFolderStructure.isNotEmpty)
-      'domainUnitTestFolderStructure': domainUnitTestFolderStructure,
-    if (useCaseSagaImplementationFolderStructure.isNotEmpty)
-      'useCaseSagaImplementationFolderStructure':
-          useCaseSagaImplementationFolderStructure,
-    if (useCaseSagaUnitTestFolderStructure.isNotEmpty)
-      'useCaseSagaUnitTestFolderStructure': useCaseSagaUnitTestFolderStructure,
-    if (outboundImplementationFolderStructure.isNotEmpty)
-      'outboundImplementationFolderStructure':
-          outboundImplementationFolderStructure,
-    if (outboundUnitTestFolderStructure.isNotEmpty)
-      'outboundUnitTestFolderStructure': outboundUnitTestFolderStructure,
-    if (inboundImplementationFolderStructure.isNotEmpty)
-      'inboundImplementationFolderStructure':
-          inboundImplementationFolderStructure,
-    if (inboundUnitTestFolderStructure.isNotEmpty)
-      'inboundUnitTestFolderStructure': inboundUnitTestFolderStructure,
-    if (persistenceImplementationFolderStructure.isNotEmpty)
-      'persistenceImplementationFolderStructure':
-          persistenceImplementationFolderStructure,
-    if (persistenceUnitTestFolderStructure.isNotEmpty)
-      'persistenceUnitTestFolderStructure': persistenceUnitTestFolderStructure,
-    if (boilerplateImplementationFolderStructure.isNotEmpty)
-      'boilerplateImplementationFolderStructure':
-          boilerplateImplementationFolderStructure,
-    if (boilerplateUnitTestFolderStructure.isNotEmpty)
-      'boilerplateUnitTestFolderStructure': boilerplateUnitTestFolderStructure,
-    if (devToolsImplementationFolderStructure.isNotEmpty)
-      'devToolsImplementationFolderStructure':
-          devToolsImplementationFolderStructure,
-    if (devToolsUnitTestFolderStructure.isNotEmpty)
-      'devToolsUnitTestFolderStructure': devToolsUnitTestFolderStructure,
-    if (checkIntegrationImplementationFolderStructure.isNotEmpty)
-      'checkIntegrationImplementationFolderStructure':
-          checkIntegrationImplementationFolderStructure,
-    if (checkIntegrationUnitTestFolderStructure.isNotEmpty)
-      'checkIntegrationUnitTestFolderStructure':
-          checkIntegrationUnitTestFolderStructure,
-    if (playgroundImplementationFolderStructure.isNotEmpty)
-      'playgroundImplementationFolderStructure':
-          playgroundImplementationFolderStructure,
-    if (playgroundUnitTestFolderStructure.isNotEmpty)
-      'playgroundUnitTestFolderStructure': playgroundUnitTestFolderStructure,
-    if (domainImplementationExtension.isNotEmpty)
-      'domainImplementationExtension': domainImplementationExtension,
-    if (domainUnitTestExtension.isNotEmpty)
-      'domainUnitTestExtension': domainUnitTestExtension,
-    if (useCaseSagaImplementationExtension.isNotEmpty)
-      'useCaseSagaImplementationExtension': useCaseSagaImplementationExtension,
-    if (useCaseSagaUnitTestExtension.isNotEmpty)
-      'useCaseSagaUnitTestExtension': useCaseSagaUnitTestExtension,
-    if (outboundImplementationExtension.isNotEmpty)
-      'outboundImplementationExtension': outboundImplementationExtension,
-    if (outboundUnitTestExtension.isNotEmpty)
-      'outboundUnitTestExtension': outboundUnitTestExtension,
-    if (inboundImplementationExtension.isNotEmpty)
-      'inboundImplementationExtension': inboundImplementationExtension,
-    if (inboundUnitTestExtension.isNotEmpty)
-      'inboundUnitTestExtension': inboundUnitTestExtension,
-    if (persistenceImplementationExtension.isNotEmpty)
-      'persistenceImplementationExtension': persistenceImplementationExtension,
-    if (persistenceUnitTestExtension.isNotEmpty)
-      'persistenceUnitTestExtension': persistenceUnitTestExtension,
-    if (boilerplateImplementationExtension.isNotEmpty)
-      'boilerplateImplementationExtension': boilerplateImplementationExtension,
-    if (boilerplateUnitTestExtension.isNotEmpty)
-      'boilerplateUnitTestExtension': boilerplateUnitTestExtension,
-    if (devToolsImplementationExtension.isNotEmpty)
-      'devToolsImplementationExtension': devToolsImplementationExtension,
-    if (devToolsUnitTestExtension.isNotEmpty)
-      'devToolsUnitTestExtension': devToolsUnitTestExtension,
-    if (checkIntegrationImplementationExtension.isNotEmpty)
-      'checkIntegrationImplementationExtension':
-          checkIntegrationImplementationExtension,
-    if (checkIntegrationUnitTestExtension.isNotEmpty)
-      'checkIntegrationUnitTestExtension': checkIntegrationUnitTestExtension,
-    if (playgroundImplementationExtension.isNotEmpty)
-      'playgroundImplementationExtension': playgroundImplementationExtension,
-    if (playgroundUnitTestExtension.isNotEmpty)
-      'playgroundUnitTestExtension': playgroundUnitTestExtension,
+    for (final section in BuildTechStackSection.values)
+      for (final subRole in BuildTechStackSubRole.values)
+        if (ownFolderStructureFor(section, subRole).isNotEmpty)
+          sectionFolderJsonKey(section, subRole): ownFolderStructureFor(
+            section,
+            subRole,
+          ),
+    for (final section in BuildTechStackSection.values)
+      for (final subRole in BuildTechStackSubRole.values)
+        if (ownExtensionFor(section, subRole).isNotEmpty)
+          sectionExtensionJsonKey(section, subRole): ownExtensionFor(
+            section,
+            subRole,
+          ),
   };
 
   /// Désérialise un profil depuis JSON en assurant la rétrocompatibilité des
-  /// anciens champs (`implementation*`, `unitTest*`, `persistence*`).
+  /// anciens champs (`implementation*`, `unitTest*`, `persistence*`) et de
+  /// [stackType] (`backendService` par défaut).
   factory BuildTechStackProfile.fromJson(Object? raw) {
     if (raw is! Map) {
       throw const FormatException('Profil de stack technique invalide.');
@@ -1588,10 +1864,41 @@ class BuildTechStackProfile {
       return value ?? '';
     }
 
+    final rawFoldersMap = raw['sectionFolderStructures'] is Map
+        ? raw['sectionFolderStructures'] as Map
+        : const <Object?, Object?>{};
+    final rawExtensionsMap = raw['sectionExtensions'] is Map
+        ? raw['sectionExtensions'] as Map
+        : const <Object?, Object?>{};
+
+    final extraFolders = <String, String>{};
+    final extraExtensions = <String, String>{};
+    for (final section in BuildTechStackSection.values) {
+      if (_dedicatedFieldSections.contains(section)) continue;
+      for (final subRole in BuildTechStackSubRole.values) {
+        final storageKey = sectionStorageKey(section, subRole);
+        final folderVal =
+            (raw[sectionFolderJsonKey(section, subRole)] as String?) ??
+            (rawFoldersMap[storageKey] as String?) ??
+            '';
+        if (folderVal.isNotEmpty) {
+          extraFolders[storageKey] = folderVal;
+        }
+        final extVal =
+            (raw[sectionExtensionJsonKey(section, subRole)] as String?) ??
+            (rawExtensionsMap[storageKey] as String?) ??
+            '';
+        if (extVal.isNotEmpty) {
+          extraExtensions[storageKey] = extVal;
+        }
+      }
+    }
+
     final profile = BuildTechStackProfile(
       id: (raw['id'] as String?)?.trim() ?? '',
       code: (raw['code'] as String?)?.trim() ?? '',
       name: (raw['name'] as String?)?.trim() ?? '',
+      stackType: BuildTechStackType.fromJson(raw['stackType']),
       description: (raw['description'] as String?)?.trim() ?? '',
       technicalStack: (raw['technicalStack'] as String?) ?? '',
       folderStructure: (raw['folderStructure'] as String?) ?? '',
@@ -1696,9 +2003,19 @@ class BuildTechStackProfile {
         'playgroundImplementationExtension',
       ),
       playgroundUnitTestExtension: readFirst('playgroundUnitTestExtension'),
+      sectionFolderStructures: Map<String, String>.unmodifiable(extraFolders),
+      sectionExtensions: Map<String, String>.unmodifiable(extraExtensions),
     );
     profile.validate();
     return profile;
+  }
+
+  static int _hashStringMap(Map<String, String> map) {
+    if (map.isEmpty) return 0;
+    final keys = map.keys.toList()..sort();
+    return Object.hashAll([
+      for (final k in keys) Object.hash(k, map[k]),
+    ]);
   }
 
   @override
@@ -1708,6 +2025,7 @@ class BuildTechStackProfile {
           other.id == id &&
           other.code == code &&
           other.name == name &&
+          other.stackType == stackType &&
           other.description == description &&
           other.technicalStack == technicalStack &&
           other.folderStructure == folderStructure &&
@@ -1775,13 +2093,16 @@ class BuildTechStackProfile {
               checkIntegrationUnitTestExtension &&
           other.playgroundImplementationExtension ==
               playgroundImplementationExtension &&
-          other.playgroundUnitTestExtension == playgroundUnitTestExtension;
+          other.playgroundUnitTestExtension == playgroundUnitTestExtension &&
+          mapEquals(other.sectionFolderStructures, sectionFolderStructures) &&
+          mapEquals(other.sectionExtensions, sectionExtensions);
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
     id,
     code,
     name,
+    stackType,
     description,
     technicalStack,
     folderStructure,
@@ -1822,5 +2143,7 @@ class BuildTechStackProfile {
     checkIntegrationUnitTestExtension,
     playgroundImplementationExtension,
     playgroundUnitTestExtension,
+    _hashStringMap(sectionFolderStructures),
+    _hashStringMap(sectionExtensions),
   ]);
 }

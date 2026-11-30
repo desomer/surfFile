@@ -1,0 +1,536 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_schema_dsl/super_schema_dsl.dart';
+import 'package:super_spec_forge/super_spec_forge.dart';
+
+class _MemorySpecProjectStore extends SpecProjectStore {
+  _MemorySpecProjectStore() : super(Directory('memory_outbound_store'));
+
+  @override
+  Future<void> saveProject(SpecForgeProject project) async {}
+
+  @override
+  Future<SpecForgeProject?> loadProject(String projectId) async => null;
+
+  @override
+  Future<void> deleteProject(String projectId) async {}
+
+  @override
+  Future<List<SpecProjectSummary>> listProjects() async => const [];
+
+  @override
+  Future<String?> getLastActiveProjectId() async => null;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {}
+}
+
+class _MemoryDomainCatalogStore extends DomainCatalogStore {
+  _MemoryDomainCatalogStore(this._catalog)
+    : super(Directory('memory_outbound_store'));
+
+  DomainCatalog _catalog;
+
+  @override
+  Future<DomainCatalog> load() async => _catalog;
+
+  @override
+  Future<void> save(DomainCatalog catalog) async {
+    catalog.validate();
+    _catalog = catalog;
+  }
+}
+
+class _FakeOutboundAiService implements SpecAiService {
+  _FakeOutboundAiService(this.responseJson);
+
+  final String responseJson;
+  String? lastPrompt;
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    lastPrompt = prompt;
+    yield GeminiStreamEvent(
+      deltaText: responseJson,
+      accumulatedText: responseJson,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+}
+
+void main() {
+  group('DomainOutboundMappings — modèle, auto-mapping, ACL & prompts Build', () {
+    test(
+      'accepte REST + PUBLISH/SEND, rejette SUBSCRIBE/RECEIVE, persiste en JSON et auto-mappe camelCase ↔ snake_case',
+      () {
+        expect(
+          () => DomainOutboundMappings.parse(
+            'events:\n  SUBSCRIBE orders.created:\n',
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('non autorisée dans le Mapping sortant'),
+            ),
+          ),
+        );
+        expect(
+          () => DomainOutboundMappings.parse('RECEIVE payments.authorized:\n'),
+          throwsFormatException,
+        );
+
+        final doc = DomainOutboundMappings.parse('''
+stripe:
+  POST /v1/payment_intents:
+events:
+  PUBLISH pricing.{region:string}.updated:
+''');
+        expect(doc.calls, hasLength(2));
+        final stripeCall = doc.calls[0];
+        final pubCall = doc.calls[1];
+        expect(DomainOutboundMappings.isAsyncCall(stripeCall), isFalse);
+        expect(DomainOutboundMappings.isAsyncCall(pubCall), isTrue);
+        expect(
+          doc.detailsFor(pubCall.id).requestSource,
+          contains('parameters:\n  region: string!\n'),
+        );
+
+        final orderModel = BusinessObjectSpec(
+          id: 'obj_order',
+          name: 'Commande',
+          technicalName: 'Order',
+          attributes: [
+            BusinessAttribute(
+              id: 'a1',
+              name: 'customerEmail',
+              type: BusinessAttributeType.email,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'a2',
+              name: 'currency',
+              type: BusinessAttributeType.string,
+              required: true,
+            ),
+          ],
+        );
+
+        final extSections = Yaml2JsonSchemasParser().parse('''
+path:
+query:
+header:
+cookie:
+body:
+  customer_email: email!
+  currency: string!
+  amount_cents: int!
+''');
+
+        final autoMapped = DomainOutboundMappings.autoMatchFields(
+          domainObject: orderModel,
+          externalSections: extSections,
+          existingRules: const [],
+          isRequestDirection: true,
+        );
+        expect(autoMapped, hasLength(2));
+        expect(autoMapped[0].sourcePath, 'customerEmail');
+        expect(autoMapped[0].targetPath, 'body.customer_email');
+        expect(autoMapped[0].transformKind, OutboundTransformKind.rename);
+        expect(autoMapped[1].sourcePath, 'currency');
+        expect(autoMapped[1].targetPath, 'body.currency');
+        expect(autoMapped[1].transformKind, OutboundTransformKind.direct);
+
+        final enriched = doc.withDetails(
+          stripeCall.id,
+          OutboundCallDetails(
+            title: 'Créer un PaymentIntent Stripe',
+            outboundPortName: 'PaymentGatewayPort',
+            outboundPortMethod: 'createIntent',
+            requestMappings: autoMapped,
+            errorMappings: [
+              OutboundErrorMappingRule(
+                id: 'err_402',
+                externalStatusOrCode: '402',
+                domainErrorName: 'PaymentDeclinedError',
+                retryable: false,
+                fallbackStrategy: 'Refus immédiat',
+              ),
+            ],
+            resilience: OutboundResiliencePolicy(
+              authScheme: 'bearerAuth',
+              secretConfigKey: 'STRIPE_SECRET_KEY',
+              timeoutMs: 4000,
+              maxRetries: 3,
+            ),
+          ),
+        );
+
+        final restored = DomainOutboundMappings.fromJson(
+          jsonDecode(jsonEncode(enriched.toJson())),
+        );
+        expect(restored, enriched);
+        expect(restored.totalMappingsCount, 3);
+      },
+    );
+
+    test(
+      'injecte les mappings ACL, erreurs et résilience dans Build › Outbound',
+      () {
+        var contracts = DomainContracts.parse('models:\n  Order: model\n');
+        final orderEntry = contracts.groups.first.children.first;
+        contracts = contracts.withModel(
+          orderEntry.id,
+          object: BusinessObjectSpec(
+            id: orderEntry.id,
+            name: 'Order',
+            technicalName: 'Order',
+            attributes: [
+              BusinessAttribute(
+                id: 'a_amt',
+                name: 'totalAmount',
+                type: BusinessAttributeType.number,
+                required: true,
+              ),
+            ],
+          ),
+        );
+
+        var outbound = DomainOutboundMappings.parse(
+          'stripe:\n  POST /v1/payment_intents:\n',
+        );
+        final call = outbound.calls.single;
+        outbound = outbound.withDetails(
+          call.id,
+          OutboundCallDetails(
+            title: 'Paiement Stripe',
+            targetServiceId: 'svc_stripe',
+            outboundPortName: 'PaymentGatewayPort',
+            outboundPortMethod: 'charge',
+            requestDomainEntryId: orderEntry.id,
+            requestMappings: [
+              OutboundFieldMappingRule(
+                id: 'r1',
+                sourcePath: 'totalAmount',
+                targetPath: 'body.amount_cents',
+                transformKind: OutboundTransformKind.formula,
+                transformExpression: '(totalAmount * 100).round()',
+              ),
+            ],
+            errorMappings: [
+              OutboundErrorMappingRule(
+                id: 'e1',
+                externalStatusOrCode: '402',
+                domainErrorName: 'PaymentDeclinedError',
+              ),
+            ],
+            resilience: OutboundResiliencePolicy(
+              secretConfigKey: 'STRIPE_SECRET_KEY',
+              timeoutMs: 3500,
+            ),
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_pay',
+          domainCode: 'payments',
+          name: 'Paiements',
+          contracts: contracts,
+          outboundMappings: outbound,
+        );
+        final catalog = DomainCatalog(
+          domains: [domain],
+          microservices: const [
+            Microservice(
+              id: 'svc_stripe',
+              domainId: 'dom_pay',
+              serviceCode: 'stripe',
+              name: 'Stripe API',
+              kind: DomainSystemKind.externalApp,
+              vendor: 'Stripe',
+            ),
+          ],
+        );
+
+        final groups = BuildHexaPromptGenerator.generateGroups(
+          domain: domain,
+          selectedItems: const [],
+          catalog: catalog,
+          referenceDate: DateTime.utc(2026, 11, 30),
+        );
+        final outboundGroup = groups.firstWhere(
+          (g) => g.prompts.any((p) => p.section == BuildTechStackSection.outbound),
+        );
+        final implPrompt = outboundGroup.prompts.first.promptMarkdown;
+        final testPrompt = outboundGroup.prompts.last.promptMarkdown;
+
+        expect(implPrompt, contains('POST /v1/payment_intents'));
+        expect(implPrompt, contains('Stripe API'));
+        expect(implPrompt, contains('PaymentGatewayPort.charge'));
+        expect(implPrompt, contains('(totalAmount * 100).round()'));
+        expect(implPrompt, contains('402'));
+        expect(implPrompt, contains('PaymentDeclinedError'));
+        expect(implPrompt, contains('STRIPE_SECRET_KEY'));
+        expect(testPrompt, contains('402→PaymentDeclinedError'));
+      },
+    );
+  });
+
+  group('OutboundMappingView — Chat IA, Double Arbre Modèle ↔ API & Systèmes', () {
+    Future<({SpecForgeController controller, _FakeOutboundAiService ai})>
+    buildFixture() async {
+      var contracts = DomainContracts.parse(
+        'models:\n  Order: model\n  PaymentResult: xresponsedto\n',
+      );
+      final orderNode = contracts.groups.first.children[0];
+      contracts = contracts.withModel(
+        orderNode.id,
+        object: BusinessObjectSpec(
+          id: orderNode.id,
+          name: 'Commande',
+          technicalName: 'Order',
+          attributes: [
+            BusinessAttribute(
+              id: 'attr_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'attr_email',
+              name: 'customerEmail',
+              type: BusinessAttributeType.email,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'attr_total',
+              name: 'totalAmount',
+              type: BusinessAttributeType.number,
+              required: true,
+            ),
+          ],
+        ),
+      );
+
+      final ai = _FakeOutboundAiService(
+        jsonEncode({
+          'message': 'Appel Stripe et mapping ACL proposés.',
+          'askUser': null,
+          'specPatch': {
+            'calls': [
+              {
+                'group': 'stripe',
+                'method': 'POST',
+                'path': '/v1/payment_intents',
+                'title': 'Créer une intention de paiement',
+                'targetService': 'stripe',
+                'outboundPortName': 'PaymentGatewayPort',
+                'outboundPortMethod': 'createIntent',
+                'requestDomainModel': 'Order',
+                'responseDomainModel': 'PaymentResult',
+                'requestSource':
+                    'path:\nquery:\nheader:\n  Idempotency-Key: string!\ncookie:\nbody:\n  customer_email: email!\n  amount_cents: int!\n',
+                'responsesSource': '200:\n  id: string!\n  status: string!\n',
+                'requestMappings': [
+                  {
+                    'sourceKind': 'domainField',
+                    'sourcePath': 'totalAmount',
+                    'targetPath': 'body.amount_cents',
+                    'transformKind': 'formula',
+                    'transformExpression': '(totalAmount * 100).round()',
+                  },
+                ],
+                'errorMappings': [
+                  {
+                    'externalStatusOrCode': '402',
+                    'domainErrorName': 'PaymentDeclinedError',
+                    'retryable': false,
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      final catalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+            contracts: contracts,
+            useCaseOrchestration: UseCaseOrchestrationSpec(
+              useCases: [
+                ApplicationUseCaseSpec(
+                  id: 'uc_pay',
+                  code: 'UC-001',
+                  name: 'CheckoutOrder',
+                  title: 'Payer la commande',
+                  outboundPorts: const ['PaymentGatewayPort'],
+                  possibleErrors: const ['PaymentDeclinedError'],
+                ),
+              ],
+            ),
+          ),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_stripe',
+            domainId: 'dom_sales',
+            serviceCode: 'stripe',
+            name: 'Stripe',
+            kind: DomainSystemKind.externalApp,
+            vendor: 'Stripe Inc.',
+          ),
+        ],
+      );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        aiService: ai,
+      );
+      await controller.updateDomainCatalog(catalog);
+      return (controller: controller, ai: ai);
+    }
+
+    testWidgets(
+      'génère un appel externe via le chat IA puis édite le mapping dans le Double Arbre côte-à-côte',
+      (tester) async {
+        tester.view.physicalSize = const Size(1680, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final (:controller, :ai) = await buildFixture();
+        final nav = OutboundMappingNavigationController();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OutboundMappingView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+                navigationController: nav,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Vérifie que la carte DesignLinksView n'est plus grisée
+        final sections = DesignLinksView.buildDefaultSections(
+          domainCatalog: controller.domainCatalog,
+        );
+        final outboundLink = sections
+            .expand((s) => s.items)
+            .firstWhere((i) => i.id == 'outbound_mapping');
+        expect(outboundLink.isComingSoon, isFalse);
+
+        // Chat IA à gauche : envoie la 1re suggestion rapide
+        expect(
+          find.byKey(const ValueKey('outbound-mappings-chat-pane')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-mappings-chat-quick-0')),
+        );
+        await tester.pumpAndSettle();
+
+        // Le prompt contient bien Stripe, PaymentGatewayPort et Order
+        expect(ai.lastPrompt, contains('Stripe'));
+        expect(ai.lastPrompt, contains('PaymentGatewayPort'));
+        expect(ai.lastPrompt, contains('Order'));
+
+        // L'appel généré apparaît dans le TreeView avec le badge Stripe et 2 ACL
+        expect(find.text('/v1/payment_intents'), findsOneWidget);
+        expect(find.text('2 ACL'), findsOneWidget);
+
+        // Clic sur la route pour ouvrir la fiche Niveau 1 et son Double Arbre
+        await tester.tap(
+          find.byKey(
+            const ValueKey('open-outbound-stripe.POST /v1/payment_intents'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(nav.level, 1);
+
+        // Les 3 colonnes du Double Arbre sont présentes
+        expect(
+          find.byKey(const ValueKey('outbound-dual-domain-column')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('outbound-dual-rules-column')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('outbound-dual-external-column')),
+          findsOneWidget,
+        );
+
+        // Couverture initiale : 1/3 champs externes obligatoires mappés (amount_cents)
+        expect(find.text('1/3 requis mappé(s)'), findsOneWidget);
+
+        // Clique sur « Auto-mapper » -> customerEmail est automatiquement lié à body.customer_email
+        await tester.tap(find.byKey(const ValueKey('outbound-auto-map-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('2/3 requis mappé(s)'), findsOneWidget);
+
+        // Sélectionne `id` dans l'arbre Modèle à gauche et `header.Idempotency-Key` à droite puis « Lier la sélection »
+        await tester.tap(find.byKey(const ValueKey('domain-leaf-id')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('external-leaf-header.Idempotency-Key')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-link-selection-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // Couverture 100 % : 3/3 requis mappés !
+        expect(find.text('3/3 requis mappé(s)'), findsOneWidget);
+
+        // Bascule sur l'aperçu ACL & OpenAPI
+        await tester.tap(
+          find.byKey(const ValueKey('outbound-tab-acl-preview')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Anti-Corruption Layer — `POST /v1/payment_intents`'),
+          findsOneWidget,
+        );
+
+        nav.dispose();
+        controller.dispose();
+      },
+    );
+  });
+}

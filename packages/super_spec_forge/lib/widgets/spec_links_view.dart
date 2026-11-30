@@ -124,6 +124,7 @@ class SpecLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'spec_workspace',
         title: 'Projets',
+        showSeparatorAfter: true,
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'projects',
@@ -148,8 +149,8 @@ class SpecLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'spec_specification',
         title: project == null
-            ? 'Spécification'
-            : 'Spécification — ${project.name}',
+            ? 'Spécifications'
+            : 'Spécifications — ${project.name}',
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'initiatives',

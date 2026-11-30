@@ -701,66 +701,365 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
               ],
             ),
           ),
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            border: Border(top: BorderSide(color: colors.outlineVariant)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              IconButton(
-                key: ValueKey('$prefix-attach'),
-                tooltip: 'Joindre un fichier (image ou texte)',
-                visualDensity: VisualDensity.compact,
-                onPressed: widget.sending ? null : _attachFromPicker,
-                icon: const Icon(Icons.attach_file_rounded),
-              ),
-              IconButton(
-                key: ValueKey('$prefix-paste-attachment'),
-                tooltip: 'Coller une image, un fichier ou du texte du presse-papiers',
-                visualDensity: VisualDensity.compact,
-                onPressed: widget.sending ? null : _attachFromClipboard,
-                icon: const Icon(Icons.content_paste_rounded),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
+        SpecChatInputBar(
+          controller: _inputController,
+          sending: widget.sending,
+          hintText: widget.hintText,
+          onSend: _send,
+          onStop: widget.onStop,
+          onAttachFromPicker: _attachFromPicker,
+          onAttachFromClipboard: _attachFromClipboard,
+          onInputKeyEvent: _handleInputKeyEvent,
+          attachButtonKey: ValueKey('$prefix-attach'),
+          pasteButtonKey: ValueKey('$prefix-paste-attachment'),
+          inputKey: ValueKey('$prefix-input'),
+          sendButtonKey: ValueKey('$prefix-send'),
+          stopButtonKey: ValueKey('$prefix-stop'),
+          stopIndicatorKey: ValueKey('$prefix-stop-indicator'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Barre de saisie commune aux chats IA : bascule automatiquement les icônes
+/// « Joindre » et « Coller » en ligne (saisie 1 ligne) ou en colonne (saisie
+/// multi-lignes) selon la hauteur réelle de la zone de saisie.
+class SpecChatInputBar extends StatefulWidget {
+  /// Crée une barre de saisie adaptative pour chat IA.
+  const SpecChatInputBar({
+    required this.controller,
+    required this.sending,
+    required this.hintText,
+    required this.onSend,
+    required this.onStop,
+    required this.onAttachFromPicker,
+    required this.onAttachFromClipboard,
+    required this.onInputKeyEvent,
+    this.attachTooltip = 'Joindre un fichier (image ou texte)',
+    this.pasteTooltip =
+        'Coller une image, un fichier ou du texte du presse-papiers',
+    this.attachButtonKey,
+    this.pasteButtonKey,
+    this.inputKey,
+    this.sendButtonKey,
+    this.stopButtonKey,
+    this.stopIndicatorKey,
+    super.key,
+  });
+
+  /// Contrôleur du champ de saisie.
+  final TextEditingController controller;
+
+  /// Indique si une génération IA est en cours.
+  final bool sending;
+
+  /// Texte indicatif du champ de saisie.
+  final String hintText;
+
+  /// Callback déclenché lors de l'envoi.
+  final VoidCallback onSend;
+
+  /// Callback déclenché lors de l'arrêt de génération.
+  final VoidCallback onStop;
+
+  /// Callback du bouton « Joindre un fichier ».
+  final VoidCallback onAttachFromPicker;
+
+  /// Callback du bouton « Coller depuis le presse-papiers ».
+  final VoidCallback onAttachFromClipboard;
+
+  /// Gestionnaire clavier (Entrée, Ctrl+V média, etc.).
+  final KeyEventResult Function(FocusNode node, KeyEvent event) onInputKeyEvent;
+
+  /// Info-bulle du bouton « Joindre ».
+  final String attachTooltip;
+
+  /// Info-bulle du bouton « Coller ».
+  final String pasteTooltip;
+
+  /// Clé optionnelle du bouton « Joindre ».
+  final Key? attachButtonKey;
+
+  /// Clé optionnelle du bouton « Coller ».
+  final Key? pasteButtonKey;
+
+  /// Clé optionnelle du champ [TextField].
+  final Key? inputKey;
+
+  /// Clé optionnelle du bouton d'envoi.
+  final Key? sendButtonKey;
+
+  /// Clé optionnelle du bouton d'arrêt.
+  final Key? stopButtonKey;
+
+  /// Clé optionnelle de l'indicateur d'attente IA.
+  final Key? stopIndicatorKey;
+
+  @override
+  State<SpecChatInputBar> createState() => _SpecChatInputBarState();
+}
+
+class _SpecChatInputBarState extends State<SpecChatInputBar> {
+  static const double _enterColumnHeightThreshold = 56.0;
+  static const double _exitColumnHeightThreshold = 52.0;
+
+  final GlobalKey _inputBoxKey = GlobalKey();
+  bool _stackActionsVertically = false;
+  bool _heightCheckScheduled = false;
+  String? _rowWrapText;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_scheduleHeightCheck);
+    _scheduleHeightCheck();
+  }
+
+  @override
+  void didUpdateWidget(covariant SpecChatInputBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_scheduleHeightCheck);
+      widget.controller.addListener(_scheduleHeightCheck);
+    }
+    if (oldWidget.hintText != widget.hintText) {
+      _rowWrapText = null;
+    }
+    _scheduleHeightCheck();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_scheduleHeightCheck);
+    super.dispose();
+  }
+
+  void _scheduleHeightCheck() {
+    if (_heightCheckScheduled) return;
+    _heightCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _heightCheckScheduled = false;
+      if (!mounted) return;
+      _updateActionOrientationFromInputHeight();
+    });
+  }
+
+  void _updateActionOrientationFromInputHeight() {
+    final renderObject = _inputBoxKey.currentContext?.findRenderObject();
+    if (renderObject is! RenderBox || !renderObject.hasSize) return;
+    final inputHeight = renderObject.size.height;
+    final text = widget.controller.text;
+
+    if (!_stackActionsVertically) {
+      if (inputHeight >= _enterColumnHeightThreshold) {
+        setState(() {
+          _stackActionsVertically = true;
+          _rowWrapText = text;
+        });
+      }
+      return;
+    }
+
+    if (inputHeight >= _enterColumnHeightThreshold) {
+      _rowWrapText = null;
+      return;
+    }
+
+    if (inputHeight < _exitColumnHeightThreshold) {
+      final canExitColumn =
+          _rowWrapText == null ||
+          (text != _rowWrapText &&
+              ((text.isEmpty && _rowWrapText!.isNotEmpty) ||
+                  text.length <= _rowWrapText!.length - 10));
+      if (canExitColumn) {
+        setState(() {
+          _stackActionsVertically = false;
+          _rowWrapText = null;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final attachButton = SpecChatCompactIconButton(
+      buttonKey: widget.attachButtonKey,
+      tooltip: widget.attachTooltip,
+      height: _stackActionsVertically ? 26 : 32,
+      onPressed: widget.sending ? null : widget.onAttachFromPicker,
+      icon: Icons.attach_file_rounded,
+    );
+    final pasteButton = SpecChatCompactIconButton(
+      buttonKey: widget.pasteButtonKey,
+      tooltip: widget.pasteTooltip,
+      height: _stackActionsVertically ? 26 : 32,
+      onPressed: widget.sending ? null : widget.onAttachFromClipboard,
+      icon: Icons.content_paste_rounded,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (_stackActionsVertically)
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                attachButton,
+                const SizedBox(height: 2),
+                pasteButton,
+              ],
+            )
+          else
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [attachButton, pasteButton],
+            ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: NotificationListener<SizeChangedLayoutNotification>(
+              onNotification: (_) {
+                _scheduleHeightCheck();
+                return true;
+              },
+              child: SizeChangedLayoutNotifier(
+                key: _inputBoxKey,
                 child: Focus(
-                  onKeyEvent: _handleInputKeyEvent,
+                  onKeyEvent: widget.onInputKeyEvent,
                   skipTraversal: true,
                   child: TextField(
-                    key: ValueKey('$prefix-input'),
-                    controller: _inputController,
+                    key: widget.inputKey,
+                    controller: widget.controller,
                     enabled: !widget.sending,
                     minLines: 1,
                     maxLines: 4,
                     decoration: InputDecoration(
                       hintText: widget.hintText,
+                      hintMaxLines: 1,
                       border: const OutlineInputBorder(),
                       isDense: true,
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (widget.sending)
-                SpecStopAiButton(
-                  buttonKey: ValueKey('$prefix-stop'),
-                  indicatorKey: ValueKey('$prefix-stop-indicator'),
-                  onStop: widget.onStop,
-                )
-              else
-                FilledButton.icon(
-                  key: ValueKey('$prefix-send'),
-                  onPressed: _send,
-                  icon: const Icon(Icons.send_rounded, size: 18),
-                  label: const Text('Envoyer'),
-                ),
-            ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 6),
+          if (widget.sending)
+            SpecStopAiButton(
+              buttonKey: widget.stopButtonKey,
+              indicatorKey: widget.stopIndicatorKey,
+              onStop: widget.onStop,
+            )
+          else
+            SpecSendAiButton(
+              buttonKey: widget.sendButtonKey,
+              onPressed: widget.onSend,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bouton d'icône compact utilisé dans la barre de saisie des chats IA pour les
+/// actions secondaires (joindre un fichier, coller depuis le presse-papiers)
+/// afin de préserver la largeur du champ de saisie sur écrans étroits.
+class SpecChatCompactIconButton extends StatelessWidget {
+  /// Crée un bouton d'icône compact avec info-bulle.
+  const SpecChatCompactIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.buttonKey,
+    this.width = 28,
+    this.height = 32,
+    super.key,
+  });
+
+  /// Icône affichée.
+  final IconData icon;
+
+  /// Info-bulle affichée au survol.
+  final String tooltip;
+
+  /// Callback exécuté lors du clic (`null` pour désactiver le bouton).
+  final VoidCallback? onPressed;
+
+  /// Clé optionnelle appliquée au bouton.
+  final Key? buttonKey;
+
+  /// Largeur logique du bouton.
+  final double width;
+
+  /// Hauteur logique du bouton.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      key: buttonKey,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints.tightFor(width: width, height: height),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+        minimumSize: Size(width, height),
+        fixedSize: Size(width, height),
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+    );
+  }
+}
+
+/// Bouton d'envoi compact (icône uniquement) commun aux barres de saisie des
+/// chats IA.
+class SpecSendAiButton extends StatelessWidget {
+  /// Crée le bouton d'envoi sans libellé texte.
+  const SpecSendAiButton({
+    required this.onPressed,
+    this.buttonKey,
+    this.tooltip = 'Envoyer',
+    super.key,
+  });
+
+  /// Callback exécuté lors du clic sur le bouton d'envoi.
+  final VoidCallback? onPressed;
+
+  /// Clé optionnelle appliquée au bouton.
+  final Key? buttonKey;
+
+  /// Info-bulle affichée au survol.
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton.filled(
+      key: buttonKey,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      iconSize: 18,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(36, 36),
+        fixedSize: const Size(36, 36),
+      ),
+      onPressed: onPressed,
+      icon: const Icon(Icons.send_rounded),
     );
   }
 }

@@ -17,10 +17,14 @@ import '../ai/cost_prompt_builder.dart';
 import '../ai/cost_stage_agent.dart';
 import '../ai/domain_layer_ai.dart';
 import '../ai/domain_model_ai.dart';
+import '../ai/frontend_design_ai.dart';
+import '../ai/inbound_endpoints_ai.dart';
+import '../ai/outbound_mappings_ai.dart';
 import '../ai/portfolio_slicing_ai.dart';
 import '../ai/qa_patch_applier.dart';
 import '../ai/qa_prompt_builder.dart';
 import '../ai/qa_stage_agent.dart';
+import '../ai/run_recurring_tasks_ai.dart';
 import '../ai/spec_ai_service.dart';
 import '../ai/spec_app_tools.dart';
 import '../ai/spec_delta_recovery.dart';
@@ -43,12 +47,16 @@ import '../models/cost/cost_forge_spec.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
+import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_iteration_snapshot.dart';
+import '../models/domain_outbound_mappings.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
+import '../models/frontend_design_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/run/run_recurring_task.dart';
 import '../models/spec_ai_context_snapshot.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
@@ -77,11 +85,15 @@ import 'example_mapping_operations.dart';
 import 'exporters/adr_markdown_exporter.dart';
 import 'exporters/qa_tdd_prompt_exporter.dart';
 import 'feature_object_sync_engine.dart';
+import 'frontend_design_promoter.dart';
+import 'frontend_mockup_store.dart';
 import 'model_dictionary_store.dart';
 import 'qa_coherence_analyzer.dart';
+import 'run_catalog_store.dart';
 import 'spec_coherence_analyzer.dart';
 import 'spec_design_promoter.dart';
 import 'spec_project_store.dart';
+import 'spec_storage_slug.dart';
 import 'spec_workspace_store.dart';
 import 'ux_coherence_analyzer.dart';
 import 'value_object_primitive_detector.dart';
@@ -117,6 +129,7 @@ class SpecForgeController extends ChangeNotifier {
     DomainCatalogStore? domainCatalogStore,
     EnterpriseRateCardStore? enterpriseRateCardStore,
     AdrCatalogStore? adrCatalogStore,
+    RunCatalogStore? runCatalogStore,
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
@@ -129,7 +142,8 @@ class SpecForgeController extends ChangeNotifier {
            modelDictionaryStore != null ||
            domainCatalogStore != null ||
            enterpriseRateCardStore != null ||
-           adrCatalogStore != null,
+           adrCatalogStore != null ||
+           runCatalogStore != null,
        _workspaceStore =
            workspaceStore ??
            SpecWorkspaceStore(
@@ -139,7 +153,8 @@ class SpecForgeController extends ChangeNotifier {
                  modelDictionaryStore == null &&
                  domainCatalogStore == null &&
                  enterpriseRateCardStore == null &&
-                 adrCatalogStore == null,
+                 adrCatalogStore == null &&
+                 runCatalogStore == null,
            ),
        _store = store ?? SpecProjectStore(),
        _glossaryStore =
@@ -153,12 +168,13 @@ class SpecForgeController extends ChangeNotifier {
            DomainCatalogStore((store ?? SpecProjectStore()).rootDirectory),
        _enterpriseRateCardStore =
            enterpriseRateCardStore ??
-           EnterpriseRateCardStore(
-             (store ?? SpecProjectStore()).rootDirectory,
-           ),
+           EnterpriseRateCardStore((store ?? SpecProjectStore()).rootDirectory),
        _adrStore =
            adrCatalogStore ??
            AdrCatalogStore((store ?? SpecProjectStore()).rootDirectory),
+       _runCatalogStore =
+           runCatalogStore ??
+           RunCatalogStore((store ?? SpecProjectStore()).rootDirectory),
        _aiService = aiService ?? const GeminiSpecAiService(),
        _customToolRegistry = toolRegistry,
        _speedMode = initialSpeedMode,
@@ -172,6 +188,7 @@ class SpecForgeController extends ChangeNotifier {
   DomainCatalogStore _domainCatalogStore;
   EnterpriseRateCardStore _enterpriseRateCardStore;
   AdrCatalogStore _adrStore;
+  RunCatalogStore _runCatalogStore;
   final SpecAiService _aiService;
   final VibeAppToolRegistry? _customToolRegistry;
 
@@ -193,8 +210,11 @@ class SpecForgeController extends ChangeNotifier {
   EnterpriseRateCard _enterpriseRateCard = EnterpriseRateCard.defaults;
   DomainCatalog _domainCatalog = DomainCatalog.empty;
   AdrCatalog _adrCatalog = AdrCatalog.empty;
+  RunCatalog _runCatalog = RunCatalog.empty;
   List<SpecChatMessage> _adrChatMessages = const <SpecChatMessage>[];
+  List<SpecChatMessage> _runChatMessages = const <SpecChatMessage>[];
   String? _activeDesignDomainId;
+  String? _lastRunAiAffectedTaskId;
   final List<BusinessObjectModelPreferences> _modelPrefsUndoStack =
       <BusinessObjectModelPreferences>[];
   final List<BusinessObjectModelPreferences> _modelPrefsRedoStack =
@@ -210,6 +230,7 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingGlossary = false;
   bool _sendingPortfolio = false;
   bool _sendingAdr = false;
+  bool _sendingRun = false;
 
   /// `domaine/entrée` du modèle dont le tour IA est en cours.
   String? _sendingDomainModelKey;
@@ -238,6 +259,14 @@ class SpecForgeController extends ChangeNotifier {
   String? _focusedWbsItemId;
   String? _focusedRunItemId;
   String? _focusedRiskItemId;
+  String? _focusedAdrId;
+  AdrScope? _focusedAdrScope;
+  String? _focusedAdrDomainId;
+  AdrKind? _focusedAdrKind;
+  AdrStatus? _focusedAdrStatus;
+  AdrCategory? _focusedAdrCategory;
+  String _focusedAdrSearchQuery = '';
+  int _adrFocusRevision = 0;
 
   /// Sélection et filtre de l'arbre de chaque fiche, indexés par `domaine/entrée`.
   final Map<String, ({List<String> attributePath, String filter})>
@@ -252,6 +281,12 @@ class SpecForgeController extends ChangeNotifier {
   /// `domainId` dont le tour IA « Cas d’usage & orchestration » est en cours.
   String? _sendingUseCaseDomainId;
 
+  /// `domainId` dont le tour IA « Points d’entrée entrants » est en cours.
+  String? _sendingInboundDomainId;
+
+  /// `domainId` dont le tour IA « Mapping sortant » est en cours.
+  String? _sendingOutboundDomainId;
+
   /// Dernier contexte IA réellement envoyé, indexé par clé de scope de chat.
   final Map<String, SpecAiContextSnapshot> _lastSentAiContexts =
       <String, SpecAiContextSnapshot>{};
@@ -264,6 +299,9 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Clé de portée (`shared` ou `domain:<domainId>`) dont le tour IA Value Objects est en cours.
   String? _sendingValueObjectsKey;
+
+  /// Clé `<domainId>:<mode>` dont le tour IA Conception Frontend est en cours.
+  String? _sendingFrontendDesignKey;
 
   /// Filtre de catégorie actif sur la page « Systèmes & Services », indexé par `domainId`.
   final Map<String, DomainSystemKind?> _systemsServicesActiveFilter = {};
@@ -324,6 +362,21 @@ class SpecForgeController extends ChangeNotifier {
   /// Catalogue des Architecture Decision Records du workspace.
   AdrCatalog get adrCatalog => _adrCatalog;
 
+  /// Magasin disque des tâches récurrentes Run.
+  RunCatalogStore get runCatalogStore => _runCatalogStore;
+
+  /// Catalogue des tâches récurrentes Run du workspace.
+  RunCatalog get runCatalog => _runCatalog;
+
+  /// Historique des échanges IA dédiés aux tâches récurrentes Run.
+  List<SpecChatMessage> get runChatMessages => _runChatMessages;
+
+  /// Vrai lorsqu'un tour IA de l'assistant Run est en cours.
+  bool get isSendingRun => _isSending && _sendingRun;
+
+  /// Identifiant de la dernière tâche Run créée ou modifiée par l'assistant IA.
+  String? get lastRunAiAffectedTaskId => _lastRunAiAffectedTaskId;
+
   /// Historique des échanges IA Architecte ADR.
   List<SpecChatMessage> get adrChatMessages => _adrChatMessages;
 
@@ -377,6 +430,38 @@ class SpecForgeController extends ChangeNotifier {
   /// Vrai lorsqu'un tour IA « Cas d’usage & orchestration » est en cours pour [domainId].
   bool isSendingUseCaseOrchestration(String domainId) =>
       _isSending && _sendingUseCaseDomainId == domainId;
+
+  /// Document « Points d’entrée entrants » du domaine [domainId].
+  DomainInboundEndpoints inboundEndpointsOf(String domainId) =>
+      _domainCatalog.domains
+          .where((d) => d.id == domainId)
+          .firstOrNull
+          ?.inboundEndpoints ??
+      DomainInboundEndpoints.empty;
+
+  /// Historique du chat IA « Points d’entrée entrants » du domaine [domainId].
+  List<SpecChatMessage> inboundEndpointsChat(String domainId) =>
+      inboundEndpointsOf(domainId).chatMessages;
+
+  /// Vrai lorsqu'un tour IA « Points d’entrée entrants » est en cours pour [domainId].
+  bool isSendingInboundEndpoints(String domainId) =>
+      _isSending && _sendingInboundDomainId == domainId;
+
+  /// Document « Mapping sortant » du domaine [domainId].
+  DomainOutboundMappings outboundMappingsOf(String domainId) =>
+      _domainCatalog.domains
+          .where((d) => d.id == domainId)
+          .firstOrNull
+          ?.outboundMappings ??
+      DomainOutboundMappings.empty;
+
+  /// Historique du chat IA « Mapping sortant » du domaine [domainId].
+  List<SpecChatMessage> outboundMappingsChat(String domainId) =>
+      outboundMappingsOf(domainId).chatMessages;
+
+  /// Vrai lorsqu'un tour IA « Mapping sortant » est en cours pour [domainId].
+  bool isSendingOutboundMappings(String domainId) =>
+      _isSending && _sendingOutboundDomainId == domainId;
 
   /// Onglet actif consulté sur la page « Cas d’usage & orchestration » de [domainId].
   UseCaseOrchestrationTab useCaseOrchestrationActiveTab(String domainId) =>
@@ -695,6 +780,96 @@ class SpecForgeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Identifiant de la fiche ADR actuellement sélectionnée dans l'atelier ADR.
+  String? get focusedAdrId => _focusedAdrId;
+
+  /// Filtre de portée actif dans l'atelier ADR (`null` = tous les scopes).
+  AdrScope? get focusedAdrScope => _focusedAdrScope;
+
+  /// Identifiant du domaine ciblé dans le filtre de l'atelier ADR.
+  String? get focusedAdrDomainId => _focusedAdrDomainId;
+
+  /// Filtre de nature actif dans l'atelier ADR (`null` = toutes natures).
+  AdrKind? get focusedAdrKind => _focusedAdrKind;
+
+  /// Filtre de statut actif dans l'atelier ADR (`null` = tous statuts).
+  AdrStatus? get focusedAdrStatus => _focusedAdrStatus;
+
+  /// Filtre de catégorie actif dans l'atelier ADR (`null` = toutes catégories).
+  AdrCategory? get focusedAdrCategory => _focusedAdrCategory;
+
+  /// Recherche texte active dans l'atelier ADR.
+  String get focusedAdrSearchQuery => _focusedAdrSearchQuery;
+
+  /// Compteur incrémenté lorsqu'un outil IA (`focus_adr`) pilote la sélection UI ADR.
+  int get adrFocusRevision => _adrFocusRevision;
+
+  /// Instantané complet du scope de sélection actif dans l'atelier ADR.
+  AdrFocusSnapshot get adrFocusSnapshot => AdrFocusSnapshot(
+    focusedAdrId: _focusedAdrId,
+    activeScopeFilter: _focusedAdrScope,
+    focusedDomainId: _focusedAdrDomainId,
+    activeKindFilter: _focusedAdrKind,
+    activeStatusFilter: _focusedAdrStatus,
+    activeCategoryFilter: _focusedAdrCategory,
+    activeSearchQuery: _focusedAdrSearchQuery,
+  );
+
+  /// Met à jour la fiche ADR sélectionnée et/ou les filtres de scope de l'atelier ADR.
+  void focusAdr({
+    String? adrId,
+    bool updateAdrId = false,
+    AdrScope? scope,
+    bool updateScope = false,
+    String? domainId,
+    bool updateDomainId = false,
+    AdrKind? kind,
+    bool updateKind = false,
+    AdrStatus? status,
+    bool updateStatus = false,
+    AdrCategory? category,
+    bool updateCategory = false,
+    String? searchQuery,
+    bool updateSearchQuery = false,
+    bool fromAiTool = false,
+    bool notify = true,
+  }) {
+    final nextAdrId = updateAdrId ? adrId : (adrId ?? _focusedAdrId);
+    final nextScope = updateScope ? scope : _focusedAdrScope;
+    final nextDomainId = updateDomainId ? domainId : _focusedAdrDomainId;
+    final nextKind = updateKind ? kind : _focusedAdrKind;
+    final nextStatus = updateStatus ? status : _focusedAdrStatus;
+    final nextCategory = updateCategory ? category : _focusedAdrCategory;
+    final nextQuery = updateSearchQuery
+        ? (searchQuery ?? '')
+        : _focusedAdrSearchQuery;
+
+    final changed =
+        _focusedAdrId != nextAdrId ||
+        _focusedAdrScope != nextScope ||
+        _focusedAdrDomainId != nextDomainId ||
+        _focusedAdrKind != nextKind ||
+        _focusedAdrStatus != nextStatus ||
+        _focusedAdrCategory != nextCategory ||
+        _focusedAdrSearchQuery != nextQuery ||
+        fromAiTool;
+    if (!changed) return;
+
+    _focusedAdrId = nextAdrId;
+    _focusedAdrScope = nextScope;
+    _focusedAdrDomainId = nextDomainId;
+    _focusedAdrKind = nextKind;
+    _focusedAdrStatus = nextStatus;
+    _focusedAdrCategory = nextCategory;
+    _focusedAdrSearchQuery = nextQuery;
+    if (fromAiTool) {
+      _adrFocusRevision++;
+    }
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
   /// Met à jour l'objet métier focalisé dans l'atelier (en réinitialisant l'attribut).
   void focusBusinessObject(String? objectId) =>
       focusBusinessSelection(objectId: objectId);
@@ -860,6 +1035,130 @@ class SpecForgeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Recharge depuis le disque l'ensemble du workspace actif (projets, glossaire,
+  /// dictionnaire, domaines, grille tarifaire, ADR et métadonnées).
+  ///
+  /// À appeler après une opération Git modifiant les fichiers sur disque
+  /// (`pull`, changement de branche, annulation de modifications, etc.).
+  Future<void> reloadWorkspace({bool restoreLastProject = true}) async {
+    if (_isSending) {
+      throw StateError(
+        'Impossible de recharger le workspace pendant une génération IA en cours.',
+      );
+    }
+    if (_isSaving) {
+      throw StateError(
+        'Impossible de recharger le workspace pendant une sauvegarde en cours.',
+      );
+    }
+    final previousProjectId = _project?.id;
+    final dir = workspaceDirectory;
+    final metaFile = SpecWorkspaceStore.metadataFileFor(dir);
+    if (await metaFile.exists()) {
+      try {
+        final decoded = jsonDecode(await metaFile.readAsString());
+        _workspaceMetadata = SpecWorkspaceMetadata.fromJson(decoded);
+      } catch (_) {
+        // Conserve les métadonnées existantes si workspace.json est illisible.
+      }
+    }
+    _resetInMemoryState();
+    if (!_hasCustomStores) {
+      _bindStoresForDirectory(dir);
+    }
+    await _loadWorkspaceState(restoreLastProject: false);
+    if (previousProjectId != null) {
+      final reloaded = await _store.loadProject(previousProjectId);
+      if (reloaded != null) {
+        _project = reloaded;
+        notifyListeners();
+        return;
+      }
+    }
+    if (restoreLastProject) {
+      final lastId = await _store.getLastActiveProjectId();
+      if (lastId != null) {
+        final loaded = await _store.loadProject(lastId);
+        if (loaded != null) {
+          _project = loaded;
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  /// Génère une proposition de message de commit Git (format Conventional Commits)
+  /// à partir du résumé [statusSummary] (`git status --short`) et d'un extrait de diff [diffExcerpt].
+  Future<String> suggestGitCommitMessage({
+    required String statusSummary,
+    required String diffExcerpt,
+  }) async {
+    final trimmedStatus = statusSummary.trim();
+    final trimmedDiff = diffExcerpt.trim();
+    if (trimmedStatus.isEmpty && trimmedDiff.isEmpty) {
+      throw StateError(
+        'Aucune modification détectée pour générer un message de commit.',
+      );
+    }
+    final workspaceLabel =
+        _workspaceMetadata?.name ??
+        SpecStorageIo.fileNameOf(workspaceDirectory.path);
+    final prompt = StringBuffer()
+      ..writeln('Workspace SuperSpecForge : $workspaceLabel')
+      ..writeln()
+      ..writeln('Fichiers modifiés (`git status --short`) :')
+      ..writeln(trimmedStatus.isEmpty ? '(aucun)' : trimmedStatus)
+      ..writeln();
+    if (trimmedDiff.isNotEmpty) {
+      prompt
+        ..writeln('Détails du diff :')
+        ..writeln(trimmedDiff);
+    }
+
+    const systemInstruction =
+        'Tu es un assistant Git concis pour un workspace SuperSpecForge. '
+        'Propose UNIQUEMENT le message de commit final en français au format Conventional Commits '
+        '(ex. "feat(specs): ajouter le domaine facturation", "docs(adr): documenter le choix event-driven", "chore(workspace): mettre à jour le glossaire"). '
+        'Règles strictes : '
+        '1) Première ligne <= 72 caractères, impératif, claire et spécifique aux changements réels. '
+        '2) Corps optionnel de 2 à 4 puces courtes uniquement si plusieurs domaines/projets sont touchés. '
+        '3) Aucune balise Markdown (pas de ```), aucune phrase d’introduction ni d’explication autour.';
+
+    final stream = _aiService.streamTurn(
+      stage: SpecForgeStage.vision,
+      prompt: prompt.toString(),
+      speedMode: _speedMode == VibeAiSpeedMode.reasoning
+          ? VibeAiSpeedMode.fast
+          : _speedMode,
+      enforceJsonResponse: false,
+      systemInstructionOverride: systemInstruction,
+      staticGuideOverride: '',
+    );
+
+    var accumulated = '';
+    await for (final event in stream) {
+      if (event.accumulatedText.isNotEmpty) {
+        accumulated = event.accumulatedText;
+      } else if (event.deltaText.isNotEmpty) {
+        accumulated += event.deltaText;
+      }
+    }
+
+    var cleaned = accumulated.trim();
+    if (cleaned.startsWith('```')) {
+      cleaned = cleaned
+          .replaceFirst(RegExp(r'^```[a-zA-Z0-9_-]*\r?\n?'), '')
+          .replaceFirst(RegExp(r'\r?\n?```$'), '')
+          .trim();
+    }
+    if (cleaned.length >= 2 &&
+        ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+            (cleaned.startsWith('«') && cleaned.endsWith('»')))) {
+      cleaned = cleaned.substring(1, cleaned.length - 1).trim();
+    }
+    return cleaned;
+  }
+
   void _bindStoresForDirectory(Directory directory) {
     _store = SpecProjectStore(directory);
     _glossaryStore = CompanyGlossaryStore(directory);
@@ -867,6 +1166,7 @@ class SpecForgeController extends ChangeNotifier {
     _domainCatalogStore = DomainCatalogStore(directory);
     _enterpriseRateCardStore = EnterpriseRateCardStore(directory);
     _adrStore = AdrCatalogStore(directory);
+    _runCatalogStore = RunCatalogStore(directory);
   }
 
   void _clearProjectFocusState() {
@@ -912,7 +1212,18 @@ class SpecForgeController extends ChangeNotifier {
     _enterpriseRateCard = EnterpriseRateCard.defaults;
     _domainCatalog = DomainCatalog.empty;
     _adrCatalog = AdrCatalog.empty;
+    _runCatalog = RunCatalog.empty;
     _adrChatMessages = const <SpecChatMessage>[];
+    _runChatMessages = const <SpecChatMessage>[];
+    _lastRunAiAffectedTaskId = null;
+    _focusedAdrId = null;
+    _focusedAdrScope = null;
+    _focusedAdrDomainId = null;
+    _focusedAdrKind = null;
+    _focusedAdrStatus = null;
+    _focusedAdrCategory = null;
+    _focusedAdrSearchQuery = '';
+    _adrFocusRevision = 0;
     _activeDesignDomainId = null;
     _modelPrefsUndoStack.clear();
     _modelPrefsRedoStack.clear();
@@ -927,8 +1238,11 @@ class SpecForgeController extends ChangeNotifier {
     _sendingUseCaseDomainId = null;
     _systemsServicesActiveFilter.clear();
     _sendingSystemsServicesDomainId = null;
+    _sendingValueObjectsKey = null;
+    _sendingFrontendDesignKey = null;
     _sendingPortfolio = false;
     _sendingAdr = false;
+    _sendingRun = false;
     _lastError = null;
   }
 
@@ -980,6 +1294,16 @@ class SpecForgeController extends ChangeNotifier {
       _adrCatalog = AdrCatalog.empty;
       _adrChatMessages = const <SpecChatMessage>[];
     }
+    try {
+      _runCatalog = await _runCatalogStore.loadCatalog();
+      _runChatMessages = await _runCatalogStore.loadChatMessages();
+      if (!_runCatalog.isEmpty || _runChatMessages.isNotEmpty) {
+        notifyListeners();
+      }
+    } catch (_) {
+      _runCatalog = RunCatalog.empty;
+      _runChatMessages = const <SpecChatMessage>[];
+    }
   }
 
   /// Valide, persiste et publie le catalogue [updated].
@@ -1029,6 +1353,101 @@ class SpecForgeController extends ChangeNotifier {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
+  }
+
+  /// Met à jour le document des points d'entrée entrants d'un domaine.
+  Future<void> updateDomainInboundEndpoints(
+    String domainId,
+    DomainInboundEndpoints document,
+  ) {
+    if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
+      throw StateError('Le domaine sélectionné n’existe plus.');
+    }
+    return updateDomainCatalog(
+      _domainCatalog.copyWith(
+        domains: [
+          for (final domain in _domainCatalog.domains)
+            if (domain.id == domainId)
+              domain.copyWith(inboundEndpoints: document)
+            else
+              domain,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Met à jour le document de mapping sortant (ACL) d'un domaine.
+  Future<void> updateDomainOutboundMappings(
+    String domainId,
+    DomainOutboundMappings document,
+  ) {
+    if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
+      throw StateError('Le domaine sélectionné n’existe plus.');
+    }
+    return updateDomainCatalog(
+      _domainCatalog.copyWith(
+        domains: [
+          for (final domain in _domainCatalog.domains)
+            if (domain.id == domainId)
+              domain.copyWith(outboundMappings: document)
+            else
+              domain,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Crée rapidement un système ou une application externe dans « Systèmes & Services »
+  /// rattaché à [domainId] et consigne l'événement d'audit associé.
+  Future<Microservice> createDomainSystemService({
+    required String domainId,
+    required String serviceCode,
+    required String name,
+    DomainSystemKind kind = DomainSystemKind.externalApp,
+    String vendor = '',
+    String description = '',
+  }) async {
+    if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
+      throw StateError('Le domaine sélectionné n’existe plus.');
+    }
+    final trimmedCode = serviceCode.trim();
+    if (_domainCatalog.microservices.any(
+      (s) => s.domainId == domainId && s.serviceCode == trimmedCode,
+    )) {
+      throw const FormatException(
+        'Ce code de système existe déjà dans ce domaine.',
+      );
+    }
+    final service = Microservice(
+      id: 'service_${shortid.generate()}',
+      domainId: domainId,
+      serviceCode: trimmedCode,
+      name: name.trim(),
+      kind: kind,
+      vendor: vendor.trim(),
+      description: description.trim(),
+    );
+    service.validate();
+    final now = DateTime.now().toUtc();
+    final audit = AuditLogEntry(
+      id: 'audit_${shortid.generate()}',
+      recordedAt: now,
+      actorUsername: 'local-user',
+      domainId: domainId,
+      targetKey: service.serviceCode,
+      actionType: DomainAuditAction.create,
+      details: 'Système « ${service.name} » (${service.kind.shortLabel}) créé.',
+    );
+    await updateDomainCatalog(
+      _domainCatalog.copyWith(
+        microservices: [..._domainCatalog.microservices, service],
+        auditLog: [..._domainCatalog.auditLog, audit],
+        updatedAt: now,
+      ),
+    );
+    return service;
   }
 
   /// Crée et persiste un nouveau [FunctionalDomain] dans le catalogue actif.
@@ -1706,9 +2125,7 @@ class SpecForgeController extends ChangeNotifier {
     final added = QaAutoSeeder.seedFixturesFromSchema(current);
     if (added.isEmpty) return 0;
     await updateQaSpec(
-      current.qaSpec.copyWith(
-        fixtures: [...current.qaSpec.fixtures, ...added],
-      ),
+      current.qaSpec.copyWith(fixtures: [...current.qaSpec.fixtures, ...added]),
     );
     return added.length;
   }
@@ -1720,9 +2137,7 @@ class SpecForgeController extends ChangeNotifier {
     final added = QaAutoSeeder.seedFeaturesFromSpecAndUx(current);
     if (added.isEmpty) return 0;
     await updateQaSpec(
-      current.qaSpec.copyWith(
-        features: [...current.qaSpec.features, ...added],
-      ),
+      current.qaSpec.copyWith(features: [...current.qaSpec.features, ...added]),
     );
     return added.length;
   }
@@ -2070,8 +2485,7 @@ class SpecForgeController extends ChangeNotifier {
           current.isStageEnabled(SpecForgeStage.eventStorming)
               ? 'Modéliser les objets métiers à partir de l’Event Storming et du cahier des charges.'
               : 'Modéliser les objets métiers à partir du cahier des charges.',
-        SpecForgeStage.exampleMapping =>
-          'Lancer l’Example Mapping pour affiner les objets métiers par des exemples concrets.',
+        SpecForgeStage.exampleMapping => 'Lancer l’Example Mapping pour affiner les objets métiers par des exemples concrets.',
         SpecForgeStage.businessRules =>
           'Formaliser les règles de gestion sur les objets métiers.',
         SpecForgeStage.reviewExport =>
@@ -2705,14 +3119,11 @@ class SpecForgeController extends ChangeNotifier {
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: switch (stage) {
-        UxForgeStage.userJourneys =>
-          'Modéliser les parcours utilisateurs à partir des personas et du cahier des charges.',
-        UxForgeStage.iaNavigation =>
-          'Structurer l’architecture de navigation, les routes et le thème visuel.',
+        UxForgeStage.userJourneys => 'Modéliser les parcours utilisateurs à partir des personas et du cahier des charges.',
+        UxForgeStage.iaNavigation => 'Structurer l’architecture de navigation, les routes et le thème visuel.',
         UxForgeStage.screenBlueprints =>
           'Concevoir les schémas directeurs d’écrans, zones et interactions.',
-        UxForgeStage.uxReviewExport =>
-          'Lancer l’audit de cohérence Métier↔UX et préparer l’export SuperDesigner.',
+        UxForgeStage.uxReviewExport => 'Lancer l’audit de cohérence Métier↔UX et préparer l’export SuperDesigner.',
       },
       promptInput: kickoffPrompt,
       afterAskUserReply: false,
@@ -3235,14 +3646,10 @@ class SpecForgeController extends ChangeNotifier {
     await _runQaAgentTurn(
       stage: stage,
       userDisplayText: switch (stage) {
-        QaForgeStage.testFixtures =>
-          'Concevoir les jeux d’essais déterministes et cas aux bornes à partir du modèle métier.',
-        QaForgeStage.gherkinFeatures =>
-          'Structurer les fonctionnalités et scénarios Gherkin BDD exécutables (.feature).',
-        QaForgeStage.tddSuites =>
-          'Formaliser les suites unitaires TDD Arrange / Act / Assert en progression Red → Green → Refactor.',
-        QaForgeStage.qaReviewExport =>
-          'Lancer l’audit de couverture 360° Métier+UX↔QA et préparer l’export BDD/TDD.',
+        QaForgeStage.testFixtures => 'Concevoir les jeux d’essais déterministes et cas aux bornes à partir du modèle métier.',
+        QaForgeStage.gherkinFeatures => 'Structurer les fonctionnalités et scénarios Gherkin BDD exécutables (.feature).',
+        QaForgeStage.tddSuites => 'Formaliser les suites unitaires TDD Arrange / Act / Assert en progression Red → Green → Refactor.',
+        QaForgeStage.qaReviewExport => 'Lancer l’audit de couverture 360° Métier+UX↔QA et préparer l’export BDD/TDD.',
       },
       promptInput: kickoffPrompt,
       afterAskUserReply: false,
@@ -3766,14 +4173,10 @@ class SpecForgeController extends ChangeNotifier {
     await _runCostAgentTurn(
       stage: stage,
       userDisplayText: switch (stage) {
-        CostForgeStage.rateCardAssumptions =>
-          'Calibrer les hypothèses, la grille TJM, le mode de réalisation et les gains IA du projet.',
-        CostForgeStage.buildWbs =>
-          'Chiffrer la structure de découpage Build (WBS) en jours/homme PERT et par lot MoSCoW.',
-        CostForgeStage.runOpex =>
-          'Dimensionner les coûts récurrents Run, Cloud, APIs/LLM, licences et TMA/MCO.',
-        CostForgeStage.tcoReviewExport =>
-          'Auditer les risques financiers (EMV), la cohérence du chiffrage et la synthèse TCO à 1, 3 et 5 ans.',
+        CostForgeStage.rateCardAssumptions => 'Calibrer les hypothèses, la grille TJM, le mode de réalisation et les gains IA du projet.',
+        CostForgeStage.buildWbs => 'Chiffrer la structure de découpage Build (WBS) en jours/homme PERT et par lot MoSCoW.',
+        CostForgeStage.runOpex => 'Dimensionner les coûts récurrents Run, Cloud, APIs/LLM, licences et TMA/MCO.',
+        CostForgeStage.tcoReviewExport => 'Auditer les risques financiers (EMV), la cohérence du chiffrage et la synthèse TCO à 1, 3 et 5 ans.',
       },
       promptInput: kickoffPrompt,
       afterAskUserReply: false,
@@ -4581,10 +4984,8 @@ class SpecForgeController extends ChangeNotifier {
       onFocusEventStormFlow: focusEventStormFlow,
       onFocusExampleStory: focusExampleStory,
       onFilterBusinessObjects: setBusinessObjectFilter,
-      onRunUxCoherenceAudit: (p) => UxCoherenceAnalyzer.analyze(
-        p,
-        companyGlossary: _companyGlossary,
-      ),
+      onRunUxCoherenceAudit: (p) =>
+          UxCoherenceAnalyzer.analyze(p, companyGlossary: _companyGlossary),
       onFocusUxItem: ({stage, journeyId, routeId, screenId, zone}) {
         var stageChanged = false;
         final currentWorking = readWorkingProject();
@@ -4615,17 +5016,9 @@ class SpecForgeController extends ChangeNotifier {
           notifyListeners();
         }
       },
-      onRunQaCoherenceAudit: (p) => QaCoherenceAnalyzer.analyze(
-        p,
-        companyGlossary: _companyGlossary,
-      ),
-      onFocusQaItem: ({
-        stage,
-        fixtureId,
-        featureId,
-        scenarioId,
-        tddSuiteId,
-      }) {
+      onRunQaCoherenceAudit: (p) =>
+          QaCoherenceAnalyzer.analyze(p, companyGlossary: _companyGlossary),
+      onFocusQaItem: ({stage, fixtureId, featureId, scenarioId, tddSuiteId}) {
         var stageChanged = false;
         final currentWorking = readWorkingProject();
         if (stage != null) {
@@ -4656,13 +5049,7 @@ class SpecForgeController extends ChangeNotifier {
         }
       },
       onRunCostCoherenceAudit: CostCoherenceAnalyzer.analyze,
-      onFocusCostItem: ({
-        stage,
-        profileId,
-        wbsItemId,
-        runItemId,
-        riskItemId,
-      }) {
+      onFocusCostItem: ({stage, profileId, wbsItemId, runItemId, riskItemId}) {
         var stageChanged = false;
         final currentWorking = readWorkingProject();
         if (stage != null) {
@@ -4690,6 +5077,37 @@ class SpecForgeController extends ChangeNotifier {
           notifyListeners();
         }
       },
+      readAdrCatalog: () => _adrCatalog,
+      readAdrFocus: () => adrFocusSnapshot,
+      onFocusAdr:
+          ({
+            adrId,
+            scope,
+            updateScope = false,
+            domainId,
+            updateDomainId = false,
+            kind,
+            updateKind = false,
+            status,
+            updateStatus = false,
+            category,
+            updateCategory = false,
+          }) {
+            focusAdr(
+              adrId: adrId,
+              scope: scope,
+              updateScope: updateScope,
+              domainId: domainId,
+              updateDomainId: updateDomainId,
+              kind: kind,
+              updateKind: updateKind,
+              status: status,
+              updateStatus: updateStatus,
+              category: category,
+              updateCategory: updateCategory,
+              fromAiTool: true,
+            );
+          },
       toolNames: toolNames,
     );
   }
@@ -4705,7 +5123,8 @@ class SpecForgeController extends ChangeNotifier {
             (!SpecForgeToolRegistry.specToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.uxToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.qaToolNames.contains(decl.name) &&
-                !SpecForgeToolRegistry.costToolNames.contains(decl.name)))
+                !SpecForgeToolRegistry.costToolNames.contains(decl.name) &&
+                !SpecForgeToolRegistry.adrToolNames.contains(decl.name)))
           decl,
     ];
   }
@@ -5303,7 +5722,9 @@ class SpecForgeController extends ChangeNotifier {
   /// Efface l'historique du chat IA de découpage produit du projet actif.
   Future<void> clearPortfolioChat() async {
     final current = _project;
-    if (_isSending || current == null || current.portfolioChatMessages.isEmpty) {
+    if (_isSending ||
+        current == null ||
+        current.portfolioChatMessages.isEmpty) {
       return;
     }
     final next = current.copyWith(
@@ -6217,8 +6638,7 @@ class SpecForgeController extends ChangeNotifier {
       orElse: () => SpecChatMessage(
         id: '',
         isUser: true,
-        text:
-            'La tentative précédente a échoué. Corrige le format JSON et mets à jour la couche Domain.',
+        text: 'La tentative précédente a échoué. Corrige le format JSON et mets à jour la couche Domain.',
       ),
     );
     await _runDomainLayerTurn(
@@ -6559,9 +6979,9 @@ class SpecForgeController extends ChangeNotifier {
     bool askMore = false,
   }) async {
     if (_isSending) return;
-    final target = useCaseOrchestrationChat(
-      domainId,
-    ).where((m) => m.id == messageId).firstOrNull;
+    final target = useCaseOrchestrationChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final summary =
@@ -6588,9 +7008,9 @@ class SpecForgeController extends ChangeNotifier {
     String messageId,
   ) async {
     if (_isSending) return;
-    final target = useCaseOrchestrationChat(
-      domainId,
-    ).where((m) => m.id == messageId).firstOrNull;
+    final target = useCaseOrchestrationChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final defaults = askUser.defaultAnswers();
@@ -6616,8 +7036,7 @@ class SpecForgeController extends ChangeNotifier {
       orElse: () => SpecChatMessage(
         id: '',
         isUser: true,
-        text:
-            'La tentative précédente a échoué. Corrige le format JSON et complète les cas d’usage et Sagas.',
+        text: 'La tentative précédente a échoué. Corrige le format JSON et complète les cas d’usage et Sagas.',
       ),
     );
     await _runUseCaseOrchestrationTurn(
@@ -6684,10 +7103,7 @@ class SpecForgeController extends ChangeNotifier {
     final turnToolTraces = <VibeToolTrace>[];
     final priorCauses = <String>[];
     Future<bool> append(SpecChatMessage message) =>
-        _updateUseCaseOrchestrationChat(
-          domainId,
-          (chat) => [...chat, message],
-        );
+        _updateUseCaseOrchestrationChat(domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
     final registry =
@@ -6874,6 +7290,777 @@ class SpecForgeController extends ChangeNotifier {
     }
   }
 
+  Set<String> _inboundExternalTypesFor(FunctionalDomain domain) {
+    final types = <String>{};
+    final contracts = domain.contracts;
+    if (contracts != null) {
+      for (final group in contracts.groups) {
+        for (final entry in group.children) {
+          types.add(DomainContracts.technicalNameOf(entry));
+          types.add(entry.name);
+        }
+      }
+    }
+    for (final vo in _domainCatalog.resolvedValueObjectsForDomain(domain.id)) {
+      types.add(vo.spec.technicalName);
+    }
+    return types;
+  }
+
+  Future<bool> _updateInboundEndpointsChat(
+    String domainId,
+    List<SpecChatMessage> Function(List<SpecChatMessage> current) transform,
+  ) async {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return false;
+    final current = domain.inboundEndpoints ?? DomainInboundEndpoints.empty;
+    await updateDomainInboundEndpoints(
+      domainId,
+      current.withChatMessages(transform(current.chatMessages)),
+    );
+    return true;
+  }
+
+  /// Envoie un message à l'agent IA « Points d’entrée entrants » pour [domainId].
+  Future<void> sendInboundEndpointsMessage(
+    String domainId,
+    String text, {
+    String? focusedEndpointId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour affiner la conception des routes API.'
+              : 'Analyse les pièces jointes et propose ou complète les routes API.');
+    await _runInboundEndpointsTurn(
+      domainId,
+      focusedEndpointId: focusedEndpointId,
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat « Points d’entrée entrants ».
+  Future<void> submitInboundEndpointsAskUserAnswers(
+    String domainId,
+    String messageId,
+    Map<String, Object?> answers, {
+    String? focusedEndpointId,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = inboundEndpointsChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runInboundEndpointsTurn(
+      domainId,
+      focusedEndpointId: focusedEndpointId,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: summary,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat « Points d’entrée entrants » avec les valeurs par défaut.
+  Future<void> skipInboundEndpointsAskUser(
+    String domainId,
+    String messageId, {
+    String? focusedEndpointId,
+  }) async {
+    if (_isSending) return;
+    final target = inboundEndpointsChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runInboundEndpointsTurn(
+      domainId,
+      focusedEndpointId: focusedEndpointId,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat « Points d’entrée entrants ».
+  Future<void> retryLastInboundEndpointsTurn(
+    String domainId, {
+    String? focusedEndpointId,
+  }) async {
+    if (_isSending) return;
+    final lastUser = inboundEndpointsChat(domainId).lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et propose les routes API.',
+      ),
+    );
+    await _runInboundEndpointsTurn(
+      domainId,
+      focusedEndpointId: focusedEndpointId,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA « Points d’entrée entrants » d'un domaine.
+  Future<void> clearInboundEndpointsChat(String domainId) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_inboundContextKey(domainId));
+    await _updateInboundEndpointsChat(domainId, (_) => const []);
+  }
+
+  Future<void> _runInboundEndpointsTurn(
+    String domainId, {
+    String? focusedEndpointId,
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    final initialDomain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (initialDomain == null) return;
+
+    String buildPrompt(FunctionalDomain domain, {required bool afterReply}) =>
+        InboundEndpointsAiAgent.buildTurnPrompt(
+          domain: domain,
+          catalog: _domainCatalog,
+          history:
+              domain.inboundEndpoints?.chatMessages ??
+              const <SpecChatMessage>[],
+          userInput: promptInput,
+          modelPreferences: _modelPreferences,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          focusedEndpointId: focusedEndpointId,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+          adrCatalog: _adrCatalog,
+        );
+
+    var currentPrompt = buildPrompt(
+      initialDomain,
+      afterReply: afterAskUserReply,
+    );
+    final userMessage = SpecChatMessage(
+      id: 'inbmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<bool> append(SpecChatMessage message) =>
+        _updateInboundEndpointsChat(domainId, (chat) => [...chat, message]);
+
+    final activeProject = _project;
+    final registry =
+        _customToolRegistry ??
+        (activeProject != null
+            ? SpecForgeToolRegistry.build(
+                readProject: () => _project,
+                readCompanyGlossary: () => _companyGlossary,
+                readModelPreferences: () => _modelPreferences,
+                onUpdateProject: (_) async {},
+                onNavigateStage: (_) async {},
+                toolNames: InboundEndpointsAiAgent.toolNames,
+              )
+            : VibeAppToolRegistry(const []));
+
+    _isSending = true;
+    _sendingInboundDomainId = domainId;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus =
+        'Conception des routes API entrantes (${initialDomain.name})…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final started = await _updateInboundEndpointsChat(
+        domainId,
+        (chat) => [
+          for (final message in chat)
+            if (message.id == answered?.id) answered! else message,
+          userMessage,
+        ],
+      );
+      if (!started) return;
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour des routes API entrantes…',
+            systemInstructionOverride:
+                InboundEndpointsAiAgent.systemInstruction,
+            staticGuideOverride: InboundEndpointsAiAgent.staticGuide,
+            allowedToolNames: activeProject != null
+                ? InboundEndpointsAiAgent.toolNames
+                : const <String>{},
+            contextScopeKey: _inboundContextKey(domainId),
+            contextTitle: 'Architecte API · ${initialDomain.name}',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'inbmsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          final currentDomain = _domainCatalog.domains
+              .where((d) => d.id == domainId)
+              .firstOrNull;
+          if (currentDomain == null) return;
+          var nextDoc =
+              currentDomain.inboundEndpoints ?? DomainInboundEndpoints.empty;
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = InboundEndpointsAiAgent.applyPatch(
+              nextDoc,
+              patch,
+              externalTypes: _inboundExternalTypesFor(currentDomain),
+            );
+            nextDoc = applied.document;
+            patchSummary = applied.summary;
+          }
+          final assistantMessage = SpecChatMessage(
+            id: 'inbmsg_${shortid.generate()}',
+            isUser: false,
+            text: response.message,
+            toolTraces: traces,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+          );
+          await updateDomainInboundEndpoints(
+            domainId,
+            nextDoc.withChatMessages([
+              ...nextDoc.chatMessages,
+              assistantMessage,
+            ]),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Inbound Endpoints IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          final latestDomain = _domainCatalog.domains
+              .where((d) => d.id == domainId)
+              .firstOrNull;
+          if (attempt < maxRecoveryAttempts - 1 &&
+              isValidationError &&
+              latestDomain != null) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: latestDomain.name,
+                  name: latestDomain.name,
+                  id: 'inb_retry_$domainId',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(
+                latestDomain,
+                afterReply: afterAskUserReply,
+              ),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'inbmsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’assistant Points d’entrée entrants '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingInboundDomainId = null;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  Future<bool> _updateOutboundMappingsChat(
+    String domainId,
+    List<SpecChatMessage> Function(List<SpecChatMessage> current) transform,
+  ) async {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return false;
+    final current = domain.outboundMappings ?? DomainOutboundMappings.empty;
+    await updateDomainOutboundMappings(
+      domainId,
+      current.withChatMessages(transform(current.chatMessages)),
+    );
+    return true;
+  }
+
+  /// Envoie un message à l'agent IA « Mapping sortant » pour [domainId].
+  Future<void> sendOutboundMappingsMessage(
+    String domainId,
+    String text, {
+    String? focusedCallId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour affiner les appels externes et le mapping Modèle ↔ API.'
+              : 'Analyse les pièces jointes et propose les appels d’API externes et leur mapping ACL.');
+    await _runOutboundMappingsTurn(
+      domainId,
+      focusedCallId: focusedCallId,
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat « Mapping sortant ».
+  Future<void> submitOutboundMappingsAskUserAnswers(
+    String domainId,
+    String messageId,
+    Map<String, Object?> answers, {
+    String? focusedCallId,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = outboundMappingsChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runOutboundMappingsTurn(
+      domainId,
+      focusedCallId: focusedCallId,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: summary,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat « Mapping sortant » avec les valeurs par défaut.
+  Future<void> skipOutboundMappingsAskUser(
+    String domainId,
+    String messageId, {
+    String? focusedCallId,
+  }) async {
+    if (_isSending) return;
+    final target = outboundMappingsChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runOutboundMappingsTurn(
+      domainId,
+      focusedCallId: focusedCallId,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat « Mapping sortant ».
+  Future<void> retryLastOutboundMappingsTurn(
+    String domainId, {
+    String? focusedCallId,
+  }) async {
+    if (_isSending) return;
+    final lastUser = outboundMappingsChat(domainId).lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et propose les appels externes et leurs mappings.',
+      ),
+    );
+    await _runOutboundMappingsTurn(
+      domainId,
+      focusedCallId: focusedCallId,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA « Mapping sortant » d'un domaine.
+  Future<void> clearOutboundMappingsChat(String domainId) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_outboundContextKey(domainId));
+    await _updateOutboundMappingsChat(domainId, (_) => const []);
+  }
+
+  Future<void> _runOutboundMappingsTurn(
+    String domainId, {
+    String? focusedCallId,
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    final initialDomain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (initialDomain == null) return;
+
+    String buildPrompt(FunctionalDomain domain, {required bool afterReply}) =>
+        OutboundMappingsAiAgent.buildTurnPrompt(
+          domain: domain,
+          catalog: _domainCatalog,
+          history:
+              domain.outboundMappings?.chatMessages ??
+              const <SpecChatMessage>[],
+          userInput: promptInput,
+          modelPreferences: _modelPreferences,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          focusedCallId: focusedCallId,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+          adrCatalog: _adrCatalog,
+        );
+
+    var currentPrompt = buildPrompt(
+      initialDomain,
+      afterReply: afterAskUserReply,
+    );
+    final userMessage = SpecChatMessage(
+      id: 'outmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<bool> append(SpecChatMessage message) =>
+        _updateOutboundMappingsChat(domainId, (chat) => [...chat, message]);
+
+    final activeProject = _project;
+    final registry =
+        _customToolRegistry ??
+        (activeProject != null
+            ? SpecForgeToolRegistry.build(
+                readProject: () => _project,
+                readCompanyGlossary: () => _companyGlossary,
+                readModelPreferences: () => _modelPreferences,
+                onUpdateProject: (_) async {},
+                onNavigateStage: (_) async {},
+                toolNames: OutboundMappingsAiAgent.toolNames,
+              )
+            : VibeAppToolRegistry(const []));
+
+    _isSending = true;
+    _sendingOutboundDomainId = domainId;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus =
+        'Conception des mappings sortants & ACL (${initialDomain.name})…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final started = await _updateOutboundMappingsChat(
+        domainId,
+        (chat) => [
+          for (final message in chat)
+            if (message.id == answered?.id) answered! else message,
+          userMessage,
+        ],
+      );
+      if (!started) return;
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour des appels externes & mappings ACL…',
+            systemInstructionOverride:
+                OutboundMappingsAiAgent.systemInstruction,
+            staticGuideOverride: OutboundMappingsAiAgent.staticGuide,
+            allowedToolNames: activeProject != null
+                ? OutboundMappingsAiAgent.toolNames
+                : const <String>{},
+            contextScopeKey: _outboundContextKey(domainId),
+            contextTitle: 'Architecte Outbound & ACL · ${initialDomain.name}',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'outmsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          final currentDomain = _domainCatalog.domains
+              .where((d) => d.id == domainId)
+              .firstOrNull;
+          if (currentDomain == null) return;
+          var nextDoc =
+              currentDomain.outboundMappings ?? DomainOutboundMappings.empty;
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = OutboundMappingsAiAgent.applyPatch(
+              nextDoc,
+              patch,
+              domain: currentDomain,
+              catalog: _domainCatalog,
+              externalTypes: _inboundExternalTypesFor(currentDomain),
+            );
+            nextDoc = applied.document;
+            patchSummary = applied.summary;
+          }
+          final assistantMessage = SpecChatMessage(
+            id: 'outmsg_${shortid.generate()}',
+            isUser: false,
+            text: response.message,
+            toolTraces: traces,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+          );
+          await updateDomainOutboundMappings(
+            domainId,
+            nextDoc.withChatMessages([
+              ...nextDoc.chatMessages,
+              assistantMessage,
+            ]),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Outbound Mappings IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          final latestDomain = _domainCatalog.domains
+              .where((d) => d.id == domainId)
+              .firstOrNull;
+          if (attempt < maxRecoveryAttempts - 1 &&
+              isValidationError &&
+              latestDomain != null) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: latestDomain.name,
+                  name: latestDomain.name,
+                  id: 'out_retry_$domainId',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(
+                latestDomain,
+                afterReply: afterAskUserReply,
+              ),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'outmsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’assistant Mapping sortant '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingOutboundDomainId = null;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
   Future<bool> _updateSystemsServicesChat(
     String domainId,
     List<SpecChatMessage> Function(List<SpecChatMessage> chat) update,
@@ -6936,9 +8123,9 @@ class SpecForgeController extends ChangeNotifier {
     bool askMore = false,
   }) async {
     if (_isSending) return;
-    final target = systemsServicesChat(
-      domainId,
-    ).where((m) => m.id == messageId).firstOrNull;
+    final target = systemsServicesChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final summary =
@@ -6965,9 +8152,9 @@ class SpecForgeController extends ChangeNotifier {
     String messageId,
   ) async {
     if (_isSending) return;
-    final target = systemsServicesChat(
-      domainId,
-    ).where((m) => m.id == messageId).firstOrNull;
+    final target = systemsServicesChat(domainId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final defaults = askUser.defaultAnswers();
@@ -6993,8 +8180,7 @@ class SpecForgeController extends ChangeNotifier {
       orElse: () => SpecChatMessage(
         id: '',
         isUser: true,
-        text:
-            'La tentative précédente a échoué. Corrige le format JSON et complète la cartographie Systèmes & Services.',
+        text: 'La tentative précédente a échoué. Corrige le format JSON et complète la cartographie Systèmes & Services.',
       ),
     );
     await _runSystemsServicesTurn(
@@ -7291,7 +8477,9 @@ class SpecForgeController extends ChangeNotifier {
     vo.validate();
     final now = DateTime.now().toUtc();
     if (scope == ValueObjectScope.shared) {
-      final list = List<ValueObjectSpec>.from(_domainCatalog.sharedValueObjects);
+      final list = List<ValueObjectSpec>.from(
+        _domainCatalog.sharedValueObjects,
+      );
       final idx = list.indexWhere((item) => item.id == vo.id);
       if (idx >= 0) {
         list[idx] = vo;
@@ -7446,7 +8634,10 @@ class SpecForgeController extends ChangeNotifier {
     var nextDomains = List<FunctionalDomain>.from(_domainCatalog.domains);
 
     if (fromScope == ValueObjectScope.shared) {
-      nextShared = [for (final v in nextShared) if (v.id != voId) v];
+      nextShared = [
+        for (final v in nextShared)
+          if (v.id != voId) v,
+      ];
     } else {
       nextDomains = [
         for (final d in nextDomains)
@@ -7544,12 +8735,18 @@ class SpecForgeController extends ChangeNotifier {
       attributePath,
       valueObjectId: effectiveVoId,
     );
-    final updatedContracts = contracts.withModel(entryId, object: updatedObject);
+    final updatedContracts = contracts.withModel(
+      entryId,
+      object: updatedObject,
+    );
     await updateDomainCatalog(
       catalog.copyWith(
         domains: [
           for (final d in catalog.domains)
-            if (d.id == domainId) d.copyWith(contracts: updatedContracts) else d,
+            if (d.id == domainId)
+              d.copyWith(contracts: updatedContracts)
+            else
+              d,
         ],
         updatedAt: DateTime.now().toUtc(),
       ),
@@ -7956,7 +9153,8 @@ class SpecForgeController extends ChangeNotifier {
         if (contracts == null || node == null) {
           throw StateError('Entrée de contrat introuvable : $artifactId');
         }
-        final prevDetail = contracts.details[node.id] ?? ContractDetails.defaults;
+        final prevDetail =
+            contracts.details[node.id] ?? ContractDetails.defaults;
         if (prevDetail.version == cleanVersion) return;
         final nextDetail = prevDetail.copyWith(version: cleanVersion);
         final nextContracts = contracts.edit(node, node.type, nextDetail);
@@ -8213,8 +9411,7 @@ class SpecForgeController extends ChangeNotifier {
           orElse: () => SpecChatMessage(
             id: '',
             isUser: true,
-            text:
-                'La tentative précédente a échoué. Corrige le format JSON et mets à jour le catalogue des Value Objects.',
+            text: 'La tentative précédente a échoué. Corrige le format JSON et mets à jour le catalogue des Value Objects.',
           ),
         );
     await _runValueObjectsTurn(
@@ -8491,6 +9688,908 @@ class SpecForgeController extends ChangeNotifier {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Conception Frontend de domaine (Design System, Composants, Écrans, Maquettes & IA)
+  // ---------------------------------------------------------------------------
+
+  static String _frontendDesignScopeKey(
+    String domainId,
+    FrontendDesignWorkspaceMode mode,
+  ) => '$domainId:${mode.name}';
+
+  /// Magasin local de maquettes visuelles ancré sur le [workspaceDirectory] actif.
+  FrontendMockupStore get frontendMockupStore =>
+      FrontendMockupStore(workspaceDirectory);
+
+  /// Retourne la spécification Frontend du domaine [domainId] ([FrontendDesignSpec.empty] si absente).
+  FrontendDesignSpec frontendDesignForDomain(String domainId) =>
+      _domainCatalog.domains
+          .where((d) => d.id == domainId)
+          .firstOrNull
+          ?.frontendDesign ??
+      FrontendDesignSpec.empty;
+
+  /// Retourne l'historique du chat IA Frontend pour [domainId] et l'atelier [mode].
+  List<SpecChatMessage> frontendDesignChat({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+  }) {
+    final spec = frontendDesignForDomain(domainId);
+    return switch (mode) {
+      FrontendDesignWorkspaceMode.designSystem => spec.designSystemChat,
+      FrontendDesignWorkspaceMode.screensAndForms => spec.screensChat,
+      FrontendDesignWorkspaceMode.navigationAndGuards => spec.navigationChat,
+    };
+  }
+
+  /// Indique si un tour IA de conception Frontend est en cours pour [domainId] et [mode].
+  bool isSendingFrontendDesign({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+  }) =>
+      _isSending &&
+      _sendingFrontendDesignKey == _frontendDesignScopeKey(domainId, mode);
+
+  /// Valide et persiste la spécification Frontend [nextSpec] sur le domaine [domainId].
+  Future<void> updateFrontendDesign(
+    String domainId,
+    FrontendDesignSpec nextSpec,
+  ) async {
+    nextSpec.validate();
+    final existingDomain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (existingDomain == null) {
+      throw FormatException('Domaine introuvable : $domainId');
+    }
+    final previousMockups = <FrontendMockupSnapshot>[
+      if (existingDomain.frontendDesign != null) ...[
+        for (final c in existingDomain.frontendDesign!.components) ...c.mockups,
+        for (final s in existingDomain.frontendDesign!.screens) ...s.mockups,
+      ],
+    ];
+    final now = DateTime.now().toUtc();
+    await updateDomainCatalog(
+      _domainCatalog.copyWith(
+        domains: [
+          for (final d in _domainCatalog.domains)
+            if (d.id == domainId) d.copyWith(frontendDesign: nextSpec) else d,
+        ],
+        updatedAt: now,
+      ),
+    );
+    if (previousMockups.isNotEmpty) {
+      final store = frontendMockupStore;
+      for (final snapshot in previousMockups) {
+        await store.deleteSnapshotFileIfUnreferenced(snapshot, _domainCatalog);
+      }
+    }
+  }
+
+  /// Met à jour les tokens du Design System Frontend du domaine [domainId].
+  Future<void> updateFrontendTokens(
+    String domainId,
+    FrontendDesignTokensSpec tokens,
+  ) async {
+    tokens.validate();
+    final current = frontendDesignForDomain(domainId);
+    await updateFrontendDesign(domainId, current.copyWith(tokens: tokens));
+  }
+
+  /// Crée ou met à jour un composant UI [component] dans le Design System du domaine [domainId].
+  Future<void> upsertFrontendComponent(
+    String domainId,
+    FrontendUiComponentSpec component,
+  ) async {
+    component.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendUiComponentSpec>.from(current.components);
+    final idx = list.indexWhere((item) => item.id == component.id);
+    if (idx >= 0) {
+      list[idx] = component;
+    } else {
+      list.add(component);
+    }
+    await updateFrontendDesign(domainId, current.copyWith(components: list));
+  }
+
+  /// Supprime le composant UI [componentId] du domaine [domainId] et nettoie ses maquettes orphelines.
+  Future<void> deleteFrontendComponent(
+    String domainId,
+    String componentId,
+  ) async {
+    final current = frontendDesignForDomain(domainId);
+    final removed = current.componentById(componentId);
+    if (removed == null) return;
+    final nextComponents = <FrontendUiComponentSpec>[
+      for (final item in current.components)
+        if (item.id != componentId) item,
+    ];
+    final nextScreens = <FrontendScreenDesignSpec>[
+      for (final screen in current.screens)
+        if (screen.slots.any((slot) => slot.componentId == componentId))
+          screen.copyWith(
+            slots: [
+              for (final slot in screen.slots)
+                if (slot.componentId == componentId)
+                  slot.copyWith(clearComponentId: true)
+                else
+                  slot,
+            ],
+          )
+        else
+          screen,
+    ];
+    await updateFrontendDesign(
+      domainId,
+      current.copyWith(components: nextComponents, screens: nextScreens),
+    );
+    final store = frontendMockupStore;
+    for (final mockup in removed.mockups) {
+      await store.deleteSnapshotFileIfUnreferenced(mockup, _domainCatalog);
+    }
+  }
+
+  /// Crée ou met à jour un écran Frontend [screen] dans le domaine [domainId].
+  Future<void> upsertFrontendScreen(
+    String domainId,
+    FrontendScreenDesignSpec screen,
+  ) async {
+    screen.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendScreenDesignSpec>.from(current.screens);
+    final idx = list.indexWhere((item) => item.id == screen.id);
+    if (idx >= 0) {
+      list[idx] = screen;
+    } else {
+      list.add(screen);
+    }
+    await updateFrontendDesign(domainId, current.copyWith(screens: list));
+  }
+
+  /// Supprime l'écran Frontend [screenId] du domaine [domainId] et nettoie ses maquettes orphelines.
+  Future<void> deleteFrontendScreen(String domainId, String screenId) async {
+    final current = frontendDesignForDomain(domainId);
+    final removed = current.screenById(screenId);
+    if (removed == null) return;
+    final nextScreens = <FrontendScreenDesignSpec>[
+      for (final item in current.screens)
+        if (item.id != screenId) item,
+    ];
+    final nextRoutes = <FrontendRouteSpec>[
+      for (final route in current.navigation.routes)
+        if (route.linkedScreenId == screenId)
+          route.copyWith(clearLinkedScreenId: true)
+        else
+          route,
+    ];
+    await updateFrontendDesign(
+      domainId,
+      current.copyWith(
+        screens: nextScreens,
+        navigation: current.navigation.copyWith(routes: nextRoutes),
+      ),
+    );
+    final store = frontendMockupStore;
+    for (final mockup in removed.mockups) {
+      await store.deleteSnapshotFileIfUnreferenced(mockup, _domainCatalog);
+    }
+  }
+
+  /// Met à jour la spécification complète de navigation Frontend du domaine [domainId].
+  Future<void> updateFrontendNavigation(
+    String domainId,
+    FrontendNavigationSpec navigation,
+  ) async {
+    navigation.validate();
+    final current = frontendDesignForDomain(domainId);
+    await updateFrontendDesign(
+      domainId,
+      current.copyWith(navigation: navigation),
+    );
+  }
+
+  /// Crée ou met à jour un shell applicatif [shell] dans le domaine [domainId].
+  Future<void> upsertFrontendShell(
+    String domainId,
+    FrontendShellSpec shell,
+  ) async {
+    shell.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendShellSpec>.from(current.navigation.shells);
+    final idx = list.indexWhere((s) => s.id == shell.id);
+    if (idx >= 0) {
+      list[idx] = shell;
+    } else {
+      list.add(shell);
+    }
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(shells: list),
+    );
+  }
+
+  /// Supprime le shell [shellId] et détache ses références sur les routes du domaine.
+  Future<void> deleteFrontendShell(String domainId, String shellId) async {
+    final current = frontendDesignForDomain(domainId);
+    if (current.navigation.shellById(shellId) == null) return;
+    final nextShells = <FrontendShellSpec>[
+      for (final s in current.navigation.shells)
+        if (s.id != shellId) s,
+    ];
+    final nextRoutes = <FrontendRouteSpec>[
+      for (final r in current.navigation.routes)
+        if (r.shellId == shellId) r.copyWith(clearShellId: true) else r,
+    ];
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(shells: nextShells, routes: nextRoutes),
+    );
+  }
+
+  /// Crée ou met à jour une route Frontend [route] dans le domaine [domainId].
+  Future<void> upsertFrontendRoute(
+    String domainId,
+    FrontendRouteSpec route,
+  ) async {
+    route.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendRouteSpec>.from(current.navigation.routes);
+    final idx = list.indexWhere((r) => r.id == route.id);
+    if (idx >= 0) {
+      list[idx] = route;
+    } else {
+      list.add(route);
+    }
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(routes: list),
+    );
+  }
+
+  /// Supprime la route [routeId] et nettoie les références parentales, shells et politique d'erreur.
+  Future<void> deleteFrontendRoute(String domainId, String routeId) async {
+    final current = frontendDesignForDomain(domainId);
+    if (current.navigation.routeById(routeId) == null) return;
+    final nextRoutes = <FrontendRouteSpec>[
+      for (final r in current.navigation.routes)
+        if (r.id != routeId)
+          (r.parentRouteId == routeId ? r.copyWith(parentRouteId: '') : r),
+    ];
+    final nextShells = <FrontendShellSpec>[
+      for (final s in current.navigation.shells)
+        s.copyWith(
+          homeRouteId: s.homeRouteId == routeId ? '' : s.homeRouteId,
+          postLoginRouteId: s.postLoginRouteId == routeId
+              ? ''
+              : s.postLoginRouteId,
+        ),
+    ];
+    final nextGuards = <FrontendRouteGuardSpec>[
+      for (final g in current.navigation.guards)
+        g.redirectRouteId == routeId ? g.copyWith(redirectRouteId: '') : g,
+    ];
+    final policy = current.navigation.errorPolicy;
+    final nextPolicy = policy.copyWith(
+      notFoundRouteId: policy.notFoundRouteId == routeId
+          ? ''
+          : policy.notFoundRouteId,
+      forbiddenRouteId: policy.forbiddenRouteId == routeId
+          ? ''
+          : policy.forbiddenRouteId,
+      unauthorizedRedirectRouteId: policy.unauthorizedRedirectRouteId == routeId
+          ? ''
+          : policy.unauthorizedRedirectRouteId,
+    );
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(
+        shells: nextShells,
+        routes: nextRoutes,
+        guards: nextGuards,
+        errorPolicy: nextPolicy,
+      ),
+    );
+  }
+
+  /// Crée ou met à jour un guard de navigation [guard] dans le domaine [domainId].
+  Future<void> upsertFrontendGuard(
+    String domainId,
+    FrontendRouteGuardSpec guard,
+  ) async {
+    guard.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendRouteGuardSpec>.from(current.navigation.guards);
+    final idx = list.indexWhere((g) => g.id == guard.id);
+    if (idx >= 0) {
+      list[idx] = guard;
+    } else {
+      list.add(guard);
+    }
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(guards: list),
+    );
+  }
+
+  /// Supprime le guard [guardId] et le retire de toutes les routes du domaine.
+  Future<void> deleteFrontendGuard(String domainId, String guardId) async {
+    final current = frontendDesignForDomain(domainId);
+    if (current.navigation.guardById(guardId) == null) return;
+    final nextGuards = <FrontendRouteGuardSpec>[
+      for (final g in current.navigation.guards)
+        if (g.id != guardId) g,
+    ];
+    final nextRoutes = <FrontendRouteSpec>[
+      for (final r in current.navigation.routes)
+        if (r.guardIds.contains(guardId))
+          r.copyWith(
+            guardIds: [
+              for (final id in r.guardIds)
+                if (id != guardId) id,
+            ],
+          )
+        else
+          r,
+    ];
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(guards: nextGuards, routes: nextRoutes),
+    );
+  }
+
+  /// Active ou désactive le guard [guardId] sur la route [routeId] (matrice Routes × Guards).
+  Future<void> toggleFrontendRouteGuard(
+    String domainId, {
+    required String routeId,
+    required String guardId,
+  }) async {
+    final current = frontendDesignForDomain(domainId);
+    final route = current.navigation.routeById(routeId);
+    if (route == null) return;
+    final nextGuardIds = List<String>.from(route.guardIds);
+    if (nextGuardIds.contains(guardId)) {
+      nextGuardIds.remove(guardId);
+    } else {
+      nextGuardIds.add(guardId);
+    }
+    await upsertFrontendRoute(
+      domainId,
+      route.copyWith(guardIds: nextGuardIds),
+    );
+  }
+
+  /// Crée ou met à jour un deep link [deepLink] dans le domaine [domainId].
+  Future<void> upsertFrontendDeepLink(
+    String domainId,
+    FrontendDeepLinkSpec deepLink,
+  ) async {
+    deepLink.validate();
+    final current = frontendDesignForDomain(domainId);
+    final list = List<FrontendDeepLinkSpec>.from(current.navigation.deepLinks);
+    final idx = list.indexWhere((d) => d.id == deepLink.id);
+    if (idx >= 0) {
+      list[idx] = deepLink;
+    } else {
+      list.add(deepLink);
+    }
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(deepLinks: list),
+    );
+  }
+
+  /// Supprime le deep link [deepLinkId] du domaine [domainId].
+  Future<void> deleteFrontendDeepLink(
+    String domainId,
+    String deepLinkId,
+  ) async {
+    final current = frontendDesignForDomain(domainId);
+    final nextLinks = <FrontendDeepLinkSpec>[
+      for (final d in current.navigation.deepLinks)
+        if (d.id != deepLinkId) d,
+    ];
+    if (nextLinks.length == current.navigation.deepLinks.length) return;
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(deepLinks: nextLinks),
+    );
+  }
+
+  /// Met à jour la politique d'erreurs de navigation (404/403/401/500) du domaine [domainId].
+  Future<void> updateFrontendNavigationErrorPolicy(
+    String domainId,
+    FrontendNavigationErrorPolicy policy,
+  ) async {
+    policy.validate();
+    final current = frontendDesignForDomain(domainId);
+    await updateFrontendNavigation(
+      domainId,
+      current.navigation.copyWith(errorPolicy: policy),
+    );
+  }
+
+  /// Enregistre atomiquement des octets d'image [bytes] dans le magasin de maquettes du workspace.
+  Future<FrontendMockupSnapshot> attachFrontendMockupFromBytes({
+    required Uint8List bytes,
+    required String label,
+    String fileName = 'mockup.png',
+    String mimeType = 'image/png',
+  }) => frontendMockupStore.saveFromBytes(
+    bytes: bytes,
+    label: label,
+    fileName: fileName,
+    mimeType: mimeType,
+  );
+
+  /// Convertit et persiste une pièce jointe [attachment] en [FrontendMockupSnapshot] local.
+  Future<FrontendMockupSnapshot> attachFrontendMockupFromAttachment(
+    VibeChatAttachment attachment, {
+    String? label,
+  }) => frontendMockupStore.saveFromAttachment(attachment, label: label);
+
+  /// Promeut de manière non destructive la Spec UX du projet actif vers la conception Frontend de [domainId].
+  Future<FrontendPromotionResult?> promoteActiveUxToFrontendDesign({
+    required String domainId,
+    String? targetApplicationId,
+  }) async {
+    final currentProject = _project;
+    if (currentProject == null) return null;
+    if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
+      throw FormatException('Domaine introuvable : $domainId');
+    }
+    final currentSpec = frontendDesignForDomain(domainId);
+    final result = FrontendDesignPromoter.promoteFromProject(
+      project: currentProject,
+      current: currentSpec,
+      targetApplicationId: targetApplicationId,
+    );
+    if (result.updatedSpec != currentSpec) {
+      await updateFrontendDesign(domainId, result.updatedSpec);
+    }
+    return result;
+  }
+
+  Future<bool> _updateFrontendDesignChat(
+    String domainId,
+    FrontendDesignWorkspaceMode mode,
+    List<SpecChatMessage> Function(List<SpecChatMessage> chat) transform,
+  ) async {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return false;
+    final current = domain.frontendDesign ?? FrontendDesignSpec.empty;
+    final nextSpec = switch (mode) {
+      FrontendDesignWorkspaceMode.designSystem => current.copyWith(
+        designSystemChat: transform(current.designSystemChat),
+      ),
+      FrontendDesignWorkspaceMode.screensAndForms => current.copyWith(
+        screensChat: transform(current.screensChat),
+      ),
+      FrontendDesignWorkspaceMode.navigationAndGuards => current.copyWith(
+        navigationChat: transform(current.navigationChat),
+      ),
+    };
+    await updateFrontendDesign(domainId, nextSpec);
+    return true;
+  }
+
+  /// Envoie un message (et d'éventuelles maquettes jointes ou référencées) à l'Architecte Frontend IA.
+  Future<void> sendFrontendDesignMessage({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+    required String text,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    List<FrontendMockupSnapshot> referencedMockups =
+        const <FrontendMockupSnapshot>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final store = frontendMockupStore;
+    final mergedAttachments = <VibeChatAttachment>[...attachments];
+    final loadedMockupLabels = <String>[];
+    for (final snapshot in referencedMockups) {
+      final loaded = await store.toChatAttachment(snapshot);
+      if (loaded == null) continue;
+      final alreadyIncluded = mergedAttachments.any(
+        (existing) =>
+            (existing.path != null && existing.path == loaded.path) ||
+            (existing.name == loaded.name &&
+                listEquals(existing.bytes, loaded.bytes)),
+      );
+      if (!alreadyIncluded) {
+        mergedAttachments.add(loaded);
+      }
+      loadedMockupLabels.add('${snapshot.label} (${snapshot.id})');
+    }
+    if (_isSending) return;
+
+    final trimmed = text.trim();
+    if (trimmed.isEmpty &&
+        mergedAttachments.isEmpty &&
+        !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? switch (mode) {
+                  FrontendDesignWorkspaceMode.designSystem =>
+                    'Pose-moi des questions pour concevoir et affiner le Design System et les composants UI.',
+                  FrontendDesignWorkspaceMode.screensAndForms =>
+                    'Pose-moi des questions pour concevoir et affiner les écrans, vues et formulaires Frontend.',
+                  FrontendDesignWorkspaceMode.navigationAndGuards =>
+                    'Pose-moi des questions pour concevoir et affiner les shells, routes typées, guards et deep links.',
+                }
+              : 'Analyse visuellement les maquettes jointes et complète le Design System, les composants UI et/ou les écrans Frontend.');
+    final promptInput = loadedMockupLabels.isEmpty
+        ? effectiveText
+        : '$effectiveText\n\nMaquettes référencées jointes : ${loadedMockupLabels.join(', ')}';
+
+    await _runFrontendDesignTurn(
+      domainId: domainId,
+      mode: mode,
+      targetApplicationId: targetApplicationId,
+      userDisplayText: effectiveText,
+      promptInput: promptInput,
+      attachments: mergedAttachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat Conception Frontend.
+  Future<void> submitFrontendDesignAskUserAnswers({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+    required String messageId,
+    required Map<String, Object?> answers,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = frontendDesignChat(
+      domainId: domainId,
+      mode: mode,
+    ).where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runFrontendDesignTurn(
+      domainId: domainId,
+      mode: mode,
+      targetApplicationId: targetApplicationId,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: summary,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat Conception Frontend en appliquant ses valeurs par défaut.
+  Future<void> skipFrontendDesignAskUser({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+    required String messageId,
+  }) async {
+    if (_isSending) return;
+    final target = frontendDesignChat(
+      domainId: domainId,
+      mode: mode,
+    ).where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runFrontendDesignTurn(
+      domainId: domainId,
+      mode: mode,
+      targetApplicationId: targetApplicationId,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat Conception Frontend.
+  Future<void> retryLastFrontendDesignTurn({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+  }) async {
+    if (_isSending) return;
+    final lastUser = frontendDesignChat(domainId: domainId, mode: mode)
+        .lastWhere(
+          (m) => m.isUser,
+          orElse: () => SpecChatMessage(
+            id: '',
+            isUser: true,
+            text: 'La tentative précédente a échoué. Corrige le format JSON et mets à jour la conception Frontend.',
+          ),
+        );
+    await _runFrontendDesignTurn(
+      domainId: domainId,
+      mode: mode,
+      targetApplicationId: targetApplicationId,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat Conception Frontend pour [domainId] et [mode].
+  Future<void> clearFrontendDesignChat({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+  }) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_frontendDesignContextKey(domainId, mode));
+    await _updateFrontendDesignChat(domainId, mode, (_) => const []);
+  }
+
+  Future<void> _runFrontendDesignTurn({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    final initialDomain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (initialDomain == null) return;
+
+    String buildPrompt({required bool afterReply}) {
+      final currentDomain = _domainCatalog.domains
+          .where((d) => d.id == domainId)
+          .firstOrNull;
+      if (currentDomain == null) return '';
+      return FrontendDesignAiAgent.buildTurnPrompt(
+        catalog: _domainCatalog,
+        domain: currentDomain,
+        mode: mode,
+        targetApplicationId: targetApplicationId,
+        history: frontendDesignChat(domainId: domainId, mode: mode),
+        userInput: promptInput,
+        modelPreferences: _modelPreferences,
+        questioningLevel: _questioningLevel,
+        afterAskUserReply: afterReply,
+        forceFollowUpQuestions: forceFollowUpQuestions,
+        activeProject: _project,
+        companyGlossary: _companyGlossary,
+        adrCatalog: _adrCatalog,
+      );
+    }
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'femsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<bool> append(SpecChatMessage message) =>
+        _updateFrontendDesignChat(domainId, mode, (chat) => [...chat, message]);
+
+    final activeProject = _project;
+    final registry =
+        _customToolRegistry ??
+        (activeProject != null
+            ? SpecForgeToolRegistry.build(
+                readProject: () => _project,
+                readCompanyGlossary: () => _companyGlossary,
+                readDomainCatalog: () => _domainCatalog,
+                readModelPreferences: () => _modelPreferences,
+                readAdrCatalog: () => _adrCatalog,
+                onUpdateProject: (_) async {},
+                onNavigateStage: (_) async {},
+                toolNames: FrontendDesignAiAgent.toolNames,
+              )
+            : VibeAppToolRegistry(const []));
+
+    _isSending = true;
+    _sendingFrontendDesignKey = _frontendDesignScopeKey(domainId, mode);
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = switch (mode) {
+      FrontendDesignWorkspaceMode.designSystem =>
+        'Conception Design System & Composants (${initialDomain.name})…',
+      FrontendDesignWorkspaceMode.screensAndForms =>
+        'Conception Écrans & Formulaires (${initialDomain.name})…',
+      FrontendDesignWorkspaceMode.navigationAndGuards =>
+        'Conception Navigation, Shell & Guards (${initialDomain.name})…',
+    };
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final started = await _updateFrontendDesignChat(
+        domainId,
+        mode,
+        (chat) => [
+          for (final message in chat)
+            if (message.id == answered?.id) answered! else message,
+          userMessage,
+        ],
+      );
+      if (!started) return;
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour de la conception Frontend…',
+            systemInstructionOverride:
+                FrontendDesignAiAgent.systemInstructionFor(mode),
+            staticGuideOverride: FrontendDesignAiAgent.staticGuideFor(mode),
+            allowedToolNames: activeProject != null
+                ? FrontendDesignAiAgent.toolNames
+                : const <String>{},
+            contextScopeKey: _frontendDesignContextKey(domainId, mode),
+            contextTitle:
+                'Architecte Frontend (${mode.label}) · ${initialDomain.name}',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'femsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var nextSpec = frontendDesignForDomain(domainId);
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = FrontendDesignAiAgent.applyPatch(
+              current: nextSpec,
+              patch: patch,
+              defaultApplicationId: targetApplicationId,
+            );
+            nextSpec = applied.updatedSpec;
+            patchSummary = applied.summary;
+          }
+          final assistantMessage = SpecChatMessage(
+            id: 'femsg_${shortid.generate()}',
+            isUser: false,
+            text: response.message,
+            toolTraces: traces,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+          );
+          final finalSpec = switch (mode) {
+            FrontendDesignWorkspaceMode.designSystem => nextSpec.copyWith(
+              designSystemChat: [
+                ...nextSpec.designSystemChat,
+                assistantMessage,
+              ],
+            ),
+            FrontendDesignWorkspaceMode.screensAndForms => nextSpec.copyWith(
+              screensChat: [...nextSpec.screensChat, assistantMessage],
+            ),
+            FrontendDesignWorkspaceMode.navigationAndGuards => nextSpec.copyWith(
+              navigationChat: [...nextSpec.navigationChat, assistantMessage],
+            ),
+          };
+          await updateFrontendDesign(domainId, finalSpec);
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Frontend Design IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: initialDomain.name,
+                  name: initialDomain.name,
+                  id: 'fe_retry_$domainId',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'femsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’Architecte Frontend '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingFrontendDesignKey = null;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
   void _pushGlossaryUndo(CompanyGlossary snapshot) {
     _glossaryUndoStack.add(snapshot);
     if (_glossaryUndoStack.length > 40) {
@@ -8756,6 +10855,7 @@ class SpecForgeController extends ChangeNotifier {
   static const String _portfolioContextKey = 'portfolio';
   static const String _glossaryContextKey = 'glossary';
   static const String _adrContextKey = 'adr';
+  static const String _runContextKey = 'run';
 
   static String _specStageContextKey(SpecForgeStage stage) =>
       'spec:${stage.name}';
@@ -8768,12 +10868,18 @@ class SpecForgeController extends ChangeNotifier {
   static String _domainLayerContextKey(String domainId, String entryId) =>
       'domainLayer:$domainId/$entryId';
   static String _useCaseContextKey(String domainId) => 'useCase:$domainId';
+  static String _inboundContextKey(String domainId) => 'inbound:$domainId';
+  static String _outboundContextKey(String domainId) => 'outbound:$domainId';
   static String _systemsServicesContextKey(String domainId) =>
       'systemsServices:$domainId';
   String _valueObjectsContextKey({
     required ValueObjectScope scope,
     String? domainId,
   }) => 'valueObjects:${_valueObjectsScopeKey(scope, domainId)}';
+  static String _frontendDesignContextKey(
+    String domainId,
+    FrontendDesignWorkspaceMode mode,
+  ) => 'frontendDesign:${_frontendDesignScopeKey(domainId, mode)}';
 
   void _recordSentAiContext({
     required String scopeKey,
@@ -8825,6 +10931,8 @@ class SpecForgeController extends ChangeNotifier {
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readEnterpriseRateCard: () => _enterpriseRateCard,
+          readAdrCatalog: () => _adrCatalog,
+          readAdrFocus: () => adrFocusSnapshot,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: toolNames,
@@ -9198,6 +11306,88 @@ class SpecForgeController extends ChangeNotifier {
     );
   }
 
+  /// Inspecte le contexte IA complet du chat « Points d’entrée entrants » d'un domaine.
+  SpecAiContextInspection? inspectInboundEndpointsAiContext(
+    String domainId, {
+    String? focusedEndpointId,
+  }) {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return null;
+    final prompt = InboundEndpointsAiAgent.buildTurnPrompt(
+      domain: domain,
+      catalog: _domainCatalog,
+      history:
+          domain.inboundEndpoints?.chatMessages ?? const <SpecChatMessage>[],
+      userInput: _previewPlaceholderUserInput,
+      modelPreferences: _modelPreferences,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      focusedEndpointId: focusedEndpointId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: InboundEndpointsAiAgent.toolNames,
+      allowedToolNames: _project != null
+          ? InboundEndpointsAiAgent.toolNames
+          : const <String>{},
+      requireActiveProject: true,
+    );
+    return _buildInspection(
+      scopeKey: _inboundContextKey(domainId),
+      title: 'Architecte API · ${domain.name}',
+      systemInstruction: InboundEndpointsAiAgent.systemInstruction,
+      staticGuide: InboundEndpointsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat « Mapping sortant » d'un domaine.
+  SpecAiContextInspection? inspectOutboundMappingsAiContext(
+    String domainId, {
+    String? focusedCallId,
+  }) {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return null;
+    final prompt = OutboundMappingsAiAgent.buildTurnPrompt(
+      domain: domain,
+      catalog: _domainCatalog,
+      history:
+          domain.outboundMappings?.chatMessages ?? const <SpecChatMessage>[],
+      userInput: _previewPlaceholderUserInput,
+      modelPreferences: _modelPreferences,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      focusedCallId: focusedCallId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: OutboundMappingsAiAgent.toolNames,
+      allowedToolNames: _project != null
+          ? OutboundMappingsAiAgent.toolNames
+          : const <String>{},
+      requireActiveProject: true,
+    );
+    return _buildInspection(
+      scopeKey: _outboundContextKey(domainId),
+      title: 'Architecte Outbound & ACL · ${domain.name}',
+      systemInstruction: OutboundMappingsAiAgent.systemInstruction,
+      staticGuide: OutboundMappingsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
   /// Inspecte le contexte IA complet du chat « Systèmes & Services » d'un domaine.
   SpecAiContextInspection? inspectSystemsServicesAiContext(String domainId) {
     final domain = _domainCatalog.domains
@@ -9275,6 +11465,48 @@ class SpecForgeController extends ChangeNotifier {
     );
   }
 
+  /// Inspecte le contexte IA complet du chat « Conception Frontend » d'un domaine.
+  SpecAiContextInspection? inspectFrontendDesignAiContext({
+    required String domainId,
+    required FrontendDesignWorkspaceMode mode,
+    String? targetApplicationId,
+  }) {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return null;
+    final prompt = FrontendDesignAiAgent.buildTurnPrompt(
+      catalog: _domainCatalog,
+      domain: domain,
+      mode: mode,
+      targetApplicationId: targetApplicationId,
+      history: frontendDesignChat(domainId: domainId, mode: mode),
+      userInput: _previewPlaceholderUserInput,
+      modelPreferences: _modelPreferences,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: FrontendDesignAiAgent.toolNames,
+      allowedToolNames: _project != null
+          ? FrontendDesignAiAgent.toolNames
+          : const <String>{},
+      requireActiveProject: true,
+    );
+    return _buildInspection(
+      scopeKey: _frontendDesignContextKey(domainId, mode),
+      title: 'Architecte Frontend (${mode.label}) · ${domain.name}',
+      systemInstruction: FrontendDesignAiAgent.systemInstructionFor(mode),
+      staticGuide: FrontendDesignAiAgent.staticGuideFor(mode),
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Gouvernance des Architecture Decision Records (ADR)
   // ---------------------------------------------------------------------------
@@ -9309,7 +11541,9 @@ class SpecForgeController extends ChangeNotifier {
           ? (record.decidedAt ?? now)
           : record.decidedAt,
       createdAt: existingIdx >= 0
-          ? (_adrCatalog.records[existingIdx].createdAt ?? record.createdAt ?? now)
+          ? (_adrCatalog.records[existingIdx].createdAt ??
+                record.createdAt ??
+                now)
           : (record.createdAt ?? now),
       updatedAt: now,
     );
@@ -9336,15 +11570,16 @@ class SpecForgeController extends ChangeNotifier {
       }
     }
 
-    await updateAdrCatalog(
-      AdrCatalog(records: working, updatedAt: now),
-    );
+    await updateAdrCatalog(AdrCatalog(records: working, updatedAt: now));
     return normalized;
   }
 
   /// Supprime l'ADR [adrId] et nettoie les liens `supersededById`/`supersedesIds` orphelins.
   Future<void> deleteAdr(String adrId) async {
     final now = DateTime.now().toUtc();
+    if (_focusedAdrId == adrId) {
+      _focusedAdrId = null;
+    }
     final nextRecords = <ArchitectureDecisionRecord>[
       for (final r in _adrCatalog.records)
         if (r.id != adrId)
@@ -9364,8 +11599,10 @@ class SpecForgeController extends ChangeNotifier {
     String oldAdrId,
     ArchitectureDecisionRecord replacement,
   ) async {
-    final nextSupersedes = <String>{...replacement.supersedesIds, oldAdrId}
-        .toList();
+    final nextSupersedes = <String>{
+      ...replacement.supersedesIds,
+      oldAdrId,
+    }.toList();
     return upsertAdr(replacement.copyWith(supersedesIds: nextSupersedes));
   }
 
@@ -9395,6 +11632,15 @@ class SpecForgeController extends ChangeNotifier {
     String text, {
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool requestsMoreQuestions = false,
   }) async {
@@ -9413,6 +11659,15 @@ class SpecForgeController extends ChangeNotifier {
       promptInput: effectiveText,
       focusedDomainId: focusedDomainId,
       focusedAdrId: focusedAdrId,
+      activeScopeFilter: activeScopeFilter,
+      hasExplicitScopeFilter: hasExplicitScopeFilter,
+      activeKindFilter: activeKindFilter,
+      hasExplicitKindFilter: hasExplicitKindFilter,
+      activeStatusFilter: activeStatusFilter,
+      hasExplicitStatusFilter: hasExplicitStatusFilter,
+      activeCategoryFilter: activeCategoryFilter,
+      hasExplicitCategoryFilter: hasExplicitCategoryFilter,
+      activeSearchQuery: activeSearchQuery,
       attachments: attachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
@@ -9425,13 +11680,20 @@ class SpecForgeController extends ChangeNotifier {
     Map<String, Object?> answers, {
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
     bool usedDefaults = false,
     bool askMore = false,
   }) async {
     if (_isSending) return;
-    final target = _adrChatMessages
-        .where((m) => m.id == messageId)
-        .firstOrNull;
+    final target = _adrChatMessages.where((m) => m.id == messageId).firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final summary =
@@ -9443,6 +11705,15 @@ class SpecForgeController extends ChangeNotifier {
       promptInput: summary,
       focusedDomainId: focusedDomainId,
       focusedAdrId: focusedAdrId,
+      activeScopeFilter: activeScopeFilter,
+      hasExplicitScopeFilter: hasExplicitScopeFilter,
+      activeKindFilter: activeKindFilter,
+      hasExplicitKindFilter: hasExplicitKindFilter,
+      activeStatusFilter: activeStatusFilter,
+      hasExplicitStatusFilter: hasExplicitStatusFilter,
+      activeCategoryFilter: activeCategoryFilter,
+      hasExplicitCategoryFilter: hasExplicitCategoryFilter,
+      activeSearchQuery: activeSearchQuery,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -9458,11 +11729,18 @@ class SpecForgeController extends ChangeNotifier {
     String messageId, {
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
   }) async {
     if (_isSending) return;
-    final target = _adrChatMessages
-        .where((m) => m.id == messageId)
-        .firstOrNull;
+    final target = _adrChatMessages.where((m) => m.id == messageId).firstOrNull;
     final askUser = target?.askUser;
     if (target == null || askUser == null) return;
     final defaults = askUser.defaultAnswers();
@@ -9472,6 +11750,15 @@ class SpecForgeController extends ChangeNotifier {
           'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
       focusedDomainId: focusedDomainId,
       focusedAdrId: focusedAdrId,
+      activeScopeFilter: activeScopeFilter,
+      hasExplicitScopeFilter: hasExplicitScopeFilter,
+      activeKindFilter: activeKindFilter,
+      hasExplicitKindFilter: hasExplicitKindFilter,
+      activeStatusFilter: activeStatusFilter,
+      hasExplicitStatusFilter: hasExplicitStatusFilter,
+      activeCategoryFilter: activeCategoryFilter,
+      hasExplicitCategoryFilter: hasExplicitCategoryFilter,
+      activeSearchQuery: activeSearchQuery,
       afterAskUserReply: true,
       answered: target.copyWith(
         askUserAnswers: defaults,
@@ -9485,6 +11772,15 @@ class SpecForgeController extends ChangeNotifier {
   Future<void> retryLastAdrTurn({
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
   }) async {
     if (_isSending) return;
     final lastUser = _adrChatMessages.lastWhere(
@@ -9492,8 +11788,7 @@ class SpecForgeController extends ChangeNotifier {
       orElse: () => SpecChatMessage(
         id: '',
         isUser: true,
-        text:
-            'La tentative précédente a échoué. Corrige le format JSON et mets à jour les ADR.',
+        text: 'La tentative précédente a échoué. Corrige le format JSON et mets à jour les ADR.',
       ),
     );
     await _runAdrTurn(
@@ -9502,6 +11797,15 @@ class SpecForgeController extends ChangeNotifier {
           '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
       focusedDomainId: focusedDomainId,
       focusedAdrId: focusedAdrId,
+      activeScopeFilter: activeScopeFilter,
+      hasExplicitScopeFilter: hasExplicitScopeFilter,
+      activeKindFilter: activeKindFilter,
+      hasExplicitKindFilter: hasExplicitKindFilter,
+      activeStatusFilter: activeStatusFilter,
+      hasExplicitStatusFilter: hasExplicitStatusFilter,
+      activeCategoryFilter: activeCategoryFilter,
+      hasExplicitCategoryFilter: hasExplicitCategoryFilter,
+      activeSearchQuery: activeSearchQuery,
       attachments: lastUser.attachments,
       afterAskUserReply: false,
     );
@@ -9520,10 +11824,45 @@ class SpecForgeController extends ChangeNotifier {
     required bool afterAskUserReply,
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
     bool forceFollowUpQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     SpecChatMessage? answered,
   }) async {
+    if (focusedAdrId != null ||
+        focusedDomainId != null ||
+        hasExplicitScopeFilter ||
+        hasExplicitKindFilter ||
+        hasExplicitStatusFilter ||
+        hasExplicitCategoryFilter ||
+        activeSearchQuery != null) {
+      focusAdr(
+        adrId: focusedAdrId,
+        updateAdrId: focusedAdrId != null,
+        scope: activeScopeFilter,
+        updateScope: hasExplicitScopeFilter,
+        domainId: focusedDomainId,
+        updateDomainId: focusedDomainId != null || hasExplicitScopeFilter,
+        kind: activeKindFilter,
+        updateKind: hasExplicitKindFilter,
+        status: activeStatusFilter,
+        updateStatus: hasExplicitStatusFilter,
+        category: activeCategoryFilter,
+        updateCategory: hasExplicitCategoryFilter,
+        searchQuery: activeSearchQuery,
+        updateSearchQuery: activeSearchQuery != null,
+        notify: false,
+      );
+    }
+
     String buildPrompt({required bool afterReply}) =>
         AdrArchitectAiAgent.buildTurnPrompt(
           adrCatalog: _adrCatalog,
@@ -9532,8 +11871,21 @@ class SpecForgeController extends ChangeNotifier {
           userInput: promptInput,
           questioningLevel: _questioningLevel,
           afterAskUserReply: afterReply,
-          focusedDomainId: focusedDomainId,
-          focusedAdrId: focusedAdrId,
+          focusedDomainId: _focusedAdrDomainId ?? focusedDomainId,
+          focusedAdrId: _focusedAdrId ?? focusedAdrId,
+          activeScopeFilter: hasExplicitScopeFilter
+              ? _focusedAdrScope
+              : (activeScopeFilter ?? _focusedAdrScope),
+          activeKindFilter: hasExplicitKindFilter
+              ? _focusedAdrKind
+              : (activeKindFilter ?? _focusedAdrKind),
+          activeStatusFilter: hasExplicitStatusFilter
+              ? _focusedAdrStatus
+              : (activeStatusFilter ?? _focusedAdrStatus),
+          activeCategoryFilter: hasExplicitCategoryFilter
+              ? _focusedAdrCategory
+              : (activeCategoryFilter ?? _focusedAdrCategory),
+          activeSearchQuery: activeSearchQuery ?? _focusedAdrSearchQuery,
           forceFollowUpQuestions: forceFollowUpQuestions,
           activeProject: _project,
           companyGlossary: _companyGlossary,
@@ -9554,18 +11906,51 @@ class SpecForgeController extends ChangeNotifier {
         _setAdrChatMessages([..._adrChatMessages, message]);
 
     final activeProject = _project;
+    final effectiveAdrTools = activeProject != null
+        ? AdrArchitectAiAgent.toolNames
+        : AdrArchitectAiAgent.adrWorkspaceToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: AdrArchitectAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readAdrFocus: () => adrFocusSnapshot,
+          onFocusAdr:
+              ({
+                adrId,
+                scope,
+                updateScope = false,
+                domainId,
+                updateDomainId = false,
+                kind,
+                updateKind = false,
+                status,
+                updateStatus = false,
+                category,
+                updateCategory = false,
+              }) {
+                focusAdr(
+                  adrId: adrId,
+                  scope: scope,
+                  updateScope: updateScope,
+                  domainId: domainId,
+                  updateDomainId: updateDomainId,
+                  kind: kind,
+                  updateKind: updateKind,
+                  status: status,
+                  updateStatus: updateStatus,
+                  category: category,
+                  updateCategory: updateCategory,
+                  fromAiTool: true,
+                );
+              },
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: effectiveAdrTools,
+        );
 
     _isSending = true;
     _sendingAdr = true;
@@ -9605,9 +11990,7 @@ class SpecForgeController extends ChangeNotifier {
             patchStatus: 'Mise à jour du registre ADR…',
             systemInstructionOverride: AdrArchitectAiAgent.systemInstruction,
             staticGuideOverride: AdrArchitectAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? AdrArchitectAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: effectiveAdrTools,
             contextScopeKey: _adrContextKey,
             contextTitle: 'Architecte ADR',
           );
@@ -9719,7 +12102,19 @@ class SpecForgeController extends ChangeNotifier {
   SpecAiContextInspection inspectAdrAiContext({
     String? focusedDomainId,
     String? focusedAdrId,
+    AdrScope? activeScopeFilter,
+    bool hasExplicitScopeFilter = false,
+    AdrKind? activeKindFilter,
+    bool hasExplicitKindFilter = false,
+    AdrStatus? activeStatusFilter,
+    bool hasExplicitStatusFilter = false,
+    AdrCategory? activeCategoryFilter,
+    bool hasExplicitCategoryFilter = false,
+    String? activeSearchQuery,
   }) {
+    final effectiveAdrTools = _project != null
+        ? AdrArchitectAiAgent.toolNames
+        : AdrArchitectAiAgent.adrWorkspaceToolNames;
     final prompt = AdrArchitectAiAgent.buildTurnPrompt(
       adrCatalog: _adrCatalog,
       domainCatalog: _domainCatalog,
@@ -9727,24 +12122,705 @@ class SpecForgeController extends ChangeNotifier {
       userInput: _previewPlaceholderUserInput,
       questioningLevel: _questioningLevel,
       afterAskUserReply: false,
-      focusedDomainId: focusedDomainId,
-      focusedAdrId: focusedAdrId,
+      focusedDomainId: focusedDomainId ?? _focusedAdrDomainId,
+      focusedAdrId: focusedAdrId ?? _focusedAdrId,
+      activeScopeFilter: hasExplicitScopeFilter
+          ? activeScopeFilter
+          : (activeScopeFilter ?? _focusedAdrScope),
+      activeKindFilter: hasExplicitKindFilter
+          ? activeKindFilter
+          : (activeKindFilter ?? _focusedAdrKind),
+      activeStatusFilter: hasExplicitStatusFilter
+          ? activeStatusFilter
+          : (activeStatusFilter ?? _focusedAdrStatus),
+      activeCategoryFilter: hasExplicitCategoryFilter
+          ? activeCategoryFilter
+          : (activeCategoryFilter ?? _focusedAdrCategory),
+      activeSearchQuery: activeSearchQuery ?? _focusedAdrSearchQuery,
       forceFollowUpQuestions: false,
       activeProject: _project,
       companyGlossary: _companyGlossary,
     );
     final tools = _previewToolDeclarations(
-      toolNames: AdrArchitectAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? AdrArchitectAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: effectiveAdrTools,
+      allowedToolNames: effectiveAdrTools,
     );
     return _buildInspection(
       scopeKey: _adrContextKey,
       title: 'Architecte ADR',
       systemInstruction: AdrArchitectAiAgent.systemInstruction,
       staticGuide: AdrArchitectAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gestion des tâches récurrentes Run & diagrammes d'Ishikawa IT
+  // ---------------------------------------------------------------------------
+
+  /// Valide, persiste et publie le catalogue Run [updated].
+  Future<void> updateRunCatalog(RunCatalog updated) async {
+    updated.validate();
+    if (_runCatalog == updated) return;
+    await _runCatalogStore.saveCatalog(updated);
+    _runCatalog = updated;
+    notifyListeners();
+  }
+
+  /// Crée ou met à jour une tâche récurrente Run [task] et la persiste.
+  Future<RunRecurringTask> upsertRunTask(RunRecurringTask task) async {
+    final now = DateTime.now().toUtc();
+    final existing = _runCatalog.taskById(task.id);
+    final effectiveCode = task.code.trim().isNotEmpty
+        ? task.code.trim()
+        : (existing?.code.trim().isNotEmpty == true
+              ? existing!.code
+              : _runCatalog.nextCode());
+    final normalized = task.copyWith(
+      code: effectiveCode,
+      createdAt: existing?.createdAt ?? task.createdAt,
+      updatedAt: now,
+    );
+    normalized.validate();
+    await updateRunCatalog(_runCatalog.upsertTask(normalized));
+    return normalized;
+  }
+
+  /// Supprime la tâche récurrente identifiée par [taskId].
+  Future<void> deleteRunTask(String taskId) async {
+    if (_runCatalog.taskById(taskId) == null) return;
+    await updateRunCatalog(_runCatalog.deleteTask(taskId));
+  }
+
+  /// Active ou met en pause la tâche récurrente [taskId].
+  Future<RunRecurringTask?> toggleRunTaskEnabled(String taskId) async {
+    final existing = _runCatalog.taskById(taskId);
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      enabled: !existing.enabled,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await updateRunCatalog(_runCatalog.upsertTask(updated));
+    return updated;
+  }
+
+  /// Enregistre une exécution de la tâche [taskId] dans son suivi d'usage.
+  Future<RunRecurringTask?> recordRunTaskExecution(
+    String taskId, {
+    String? notes,
+  }) async {
+    final existing = _runCatalog.taskById(taskId);
+    if (existing == null) return null;
+    final now = DateTime.now().toUtc();
+    final nextUsage = existing.usage.copyWith(
+      executionCount: existing.usage.executionCount + 1,
+      lastExecutedAt: now,
+      lastExecutionNotes: notes?.trim() ?? existing.usage.lastExecutionNotes,
+    );
+    final updated = existing.copyWith(usage: nextUsage, updatedAt: now);
+    await updateRunCatalog(_runCatalog.upsertTask(updated));
+    return updated;
+  }
+
+  /// Amorçage de 3 tâches récurrentes SRE/IT de référence si elles sont absentes.
+  Future<int> seedDefaultRunTasks() async {
+    final existingCodes = {
+      for (final task in _runCatalog.tasks) task.code.trim().toUpperCase(),
+    };
+    final now = DateTime.now().toUtc();
+    final templates = <RunRecurringTask>[
+      RunRecurringTask(
+        id: 'run_task_tls_secrets',
+        code: 'RUN-001',
+        title: 'Contrôle des certificats TLS & expiration des secrets',
+        description:
+            'Vérifier la validité des certificats TLS Ingress/API, la rotation des clés JWT/API et l’état des renouvellements cert-manager.',
+        cadence: RunTaskCadence.weekly,
+        scheduleExpression: 'Tous les lundis 08:00 UTC',
+        priority: RunTaskPriority.critical,
+        usage: const RunTaskUsage(
+          kind: RunTaskUsageKind.securityCompliance,
+          purposeSummary:
+              'Éviter les coupures brutales HTTPS/API et l’expiration silencieuse des secrets inter-services.',
+          expectedOutcome:
+              'Aucun certificat à moins de 21 jours d’expiration et 100 % des secrets synchronisés.',
+          executionMode: RunTaskExecutionMode.semiAutomated,
+          estimatedDurationMinutes: 15,
+          ownerRole: 'SRE / Sécurité',
+        ),
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.environment,
+          environmentIds: [
+            for (final env in _domainCatalog.environments) env.id,
+          ],
+          itLayers: const [
+            ItScopeLayer.network,
+            ItScopeLayer.security,
+            ItScopeLayer.infrastructure,
+          ],
+          scopeNotes: 'Ingress TLS, passerelles API et coffres de secrets.',
+        ),
+        ishikawa: ItIshikawaDiagram(
+          problemEffect: 'Panne TLS / Erreurs 503 & rejet d’authentification',
+          nodes: const [
+            ItIshikawaActionNode(
+              id: 'ish_tls_1',
+              category: ItIshikawaCategory.infrastructure,
+              cause: 'Challenge ACME bloqué par pare-feu ou DNS',
+              actionTitle: 'Vérifier la résolution DNS & les ports 80/443',
+              actionKind: ItIshikawaActionKind.diagnostic,
+              risk: ItIshikawaActionRisk.safe,
+              commandOrProcedure:
+                  'kubectl describe certificate -A ; openssl s_client -connect api:443',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_tls_2',
+              category: ItIshikawaCategory.configuration,
+              cause: 'Secret TLS monté non rechargé par le proxy',
+              actionTitle: 'Forcer le rechargement du contrôleur Ingress',
+              actionKind: ItIshikawaActionKind.remediation,
+              risk: ItIshikawaActionRisk.moderate,
+              commandOrProcedure:
+                  'kubectl rollout restart deployment/ingress-nginx-controller',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_tls_3',
+              category: ItIshikawaCategory.dependenciesSecurity,
+              cause: 'Token API externe ou clé OAuth proche d’expiration',
+              actionTitle: 'Effectuer la rotation double-clé sans coupure',
+              actionKind: ItIshikawaActionKind.remediation,
+              risk: ItIshikawaActionRisk.high,
+              commandOrProcedure:
+                  'Générer clé secondaire -> déployer env -> révoquer ancienne clé',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_tls_4',
+              category: ItIshikawaCategory.operationsHuman,
+              cause: 'Alerte d’expiration absente ou routée vers un canal mort',
+              actionTitle: 'Configurer l’alerte Prometheus J-30 / J-14 / J-7',
+              actionKind: ItIshikawaActionKind.prevention,
+              risk: ItIshikawaActionRisk.safe,
+              automated: true,
+              commandOrProcedure:
+                  'probe_ssl_earliest_cert_expiry - time() < 86400 * 21',
+            ),
+          ],
+        ),
+        createdAt: now,
+        updatedAt: now,
+      ),
+      RunRecurringTask(
+        id: 'run_task_db_pool_health',
+        code: 'RUN-002',
+        title: 'Santé Base de données, requêtes lentes & pool de connexions',
+        description:
+            'Analyser les requêtes lentes, la fragmentation d’index, les verrous longs et la saturation du pool de connexions.',
+        cadence: RunTaskCadence.daily,
+        scheduleExpression: 'Tous les jours 07:30 UTC',
+        priority: RunTaskPriority.high,
+        usage: const RunTaskUsage(
+          kind: RunTaskUsageKind.incidentPrevention,
+          purposeSummary:
+              'Prévenir les timeouts API en cascade causés par l’épuisement des connexions SQL ou des verrous.',
+          expectedOutcome:
+              'Utilisation du pool < 75 %, 0 requête bloquante > 30s, latence p95 nominale.',
+          executionMode: RunTaskExecutionMode.semiAutomated,
+          estimatedDurationMinutes: 20,
+          ownerRole: 'DBA / Backend SRE',
+        ),
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.domain,
+          domainIds: [for (final d in _domainCatalog.domains) d.id],
+          itLayers: const [
+            ItScopeLayer.database,
+            ItScopeLayer.backend,
+            ItScopeLayer.observability,
+          ],
+          scopeNotes: 'Bases PostgreSQL principales et pools PgBouncer.',
+        ),
+        ishikawa: ItIshikawaDiagram(
+          problemEffect: 'Saturation pool SQL & timeouts HTTP 504',
+          nodes: const [
+            ItIshikawaActionNode(
+              id: 'ish_db_1',
+              category: ItIshikawaCategory.data,
+              cause: 'Verrous longs ou transactions idle in transaction',
+              actionTitle: 'Lister les sessions bloquantes (pg_stat_activity)',
+              actionKind: ItIshikawaActionKind.diagnostic,
+              risk: ItIshikawaActionRisk.safe,
+              commandOrProcedure:
+                  "SELECT pid, state, wait_event, query FROM pg_stat_activity WHERE state <> 'idle';",
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_db_2',
+              category: ItIshikawaCategory.software,
+              cause: 'Requête N+1 ou connexion non fermée après exception',
+              actionTitle: 'Activer le timeout de requête & inspecter les traces APM',
+              actionKind: ItIshikawaActionKind.remediation,
+              risk: ItIshikawaActionRisk.moderate,
+              commandOrProcedure: 'SET statement_timeout = \'15s\';',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_db_3',
+              category: ItIshikawaCategory.data,
+              cause: 'Index manquant ou statistiques périmées',
+              actionTitle: 'Lancer ANALYZE et créer l’index CONCURRENTLY',
+              actionKind: ItIshikawaActionKind.prevention,
+              risk: ItIshikawaActionRisk.moderate,
+              commandOrProcedure: 'VACUUM ANALYZE;',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_db_4',
+              category: ItIshikawaCategory.configuration,
+              cause: 'Taille max_connections sous-dimensionnée par pod',
+              actionTitle: 'Ajuster le ratio pool applicatif / replicas',
+              actionKind: ItIshikawaActionKind.prevention,
+              risk: ItIshikawaActionRisk.safe,
+            ),
+          ],
+        ),
+        createdAt: now,
+        updatedAt: now,
+      ),
+      RunRecurringTask(
+        id: 'run_task_disk_dlq_hygiene',
+        code: 'RUN-003',
+        title: 'Hygiène stockage, rétention logs & files Dead-Letter (DLQ)',
+        description:
+            'Surveiller la croissance des volumes persistants, purger les artefacts expirés et rejouer ou analyser les messages en DLQ.',
+        cadence: RunTaskCadence.weekly,
+        scheduleExpression: 'Vendredi 14:00 UTC',
+        priority: RunTaskPriority.medium,
+        usage: const RunTaskUsage(
+          kind: RunTaskUsageKind.maintenance,
+          purposeSummary:
+              'Empêcher la saturation disque des nœuds/brokers et éviter la perte silencieuse d’événements métier en DLQ.',
+          expectedOutcome:
+              'Disques < 70 % d’occupation et 0 message non traité en DLQ > 24h.',
+          executionMode: RunTaskExecutionMode.automated,
+          estimatedDurationMinutes: 25,
+          ownerRole: 'Plateforme / Ops',
+        ),
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const [
+            ItScopeLayer.infrastructure,
+            ItScopeLayer.messaging,
+            ItScopeLayer.observability,
+          ],
+          scopeNotes: 'Clusters Kubernetes, brokers Kafka/RabbitMQ et stockage objet.',
+        ),
+        ishikawa: ItIshikawaDiagram(
+          problemEffect: 'Disque plein (DiskPressure) & backlog messages bloqués',
+          nodes: const [
+            ItIshikawaActionNode(
+              id: 'ish_dlq_1',
+              category: ItIshikawaCategory.infrastructure,
+              cause: 'Logs verbeux DEBUG oubliés en production',
+              actionTitle: 'Vérifier l’occupation des PVC et top répertoires',
+              actionKind: ItIshikawaActionKind.diagnostic,
+              risk: ItIshikawaActionRisk.safe,
+              commandOrProcedure: 'df -h ; du -sh /var/log/* | sort -h',
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_dlq_2',
+              category: ItIshikawaCategory.data,
+              cause: 'Messages empoisonnés (poison pill) en boucle',
+              actionTitle: 'Isoler les payloads en DLQ et corriger le schéma',
+              actionKind: ItIshikawaActionKind.remediation,
+              risk: ItIshikawaActionRisk.moderate,
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_dlq_3',
+              category: ItIshikawaCategory.dependenciesSecurity,
+              cause: 'Service consommateur rejetant les appels (429 / 503)',
+              actionTitle: 'Activer backoff exponentiel & circuit-breaker',
+              actionKind: ItIshikawaActionKind.prevention,
+              risk: ItIshikawaActionRisk.safe,
+            ),
+            ItIshikawaActionNode(
+              id: 'ish_dlq_4',
+              category: ItIshikawaCategory.operationsHuman,
+              cause: 'Absence de politique de rétention automatique (ILM/TTL)',
+              actionTitle: 'Appliquer la politique de rétention 30j sur les index',
+              actionKind: ItIshikawaActionKind.prevention,
+              risk: ItIshikawaActionRisk.safe,
+              automated: true,
+            ),
+          ],
+        ),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+
+    var nextCatalog = _runCatalog;
+    var added = 0;
+    for (final template in templates) {
+      if (nextCatalog.taskById(template.id) != null) {
+        continue;
+      }
+      final codeConflict = existingCodes.contains(template.code.toUpperCase());
+      final effective = codeConflict
+          ? template.copyWith(code: nextCatalog.nextCode())
+          : template;
+      existingCodes.add(effective.code.toUpperCase());
+      nextCatalog = nextCatalog.upsertTask(effective);
+      added++;
+    }
+    if (added > 0) {
+      await updateRunCatalog(nextCatalog);
+    }
+    return added;
+  }
+
+  Future<void> _setRunChatMessages(List<SpecChatMessage> next) async {
+    _runChatMessages = List<SpecChatMessage>.unmodifiable(next);
+    await _runCatalogStore.saveChatMessages(_runChatMessages);
+    notifyListeners();
+  }
+
+  /// Envoie un message à l'Assistant SRE & Run pour créer ou modifier des tâches récurrentes.
+  Future<void> sendRunMessage(
+    String text, {
+    String? focusedTaskId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour cadrer la tâche récurrente Run et son diagramme d’Ishikawa IT.'
+              : 'Analyse les pièces jointes et propose ou mets à jour les tâches récurrentes Run correspondantes.');
+    await _runRunTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      focusedTaskId: focusedTaskId,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat Run.
+  Future<void> submitRunAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    String? focusedTaskId,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = _runChatMessages.where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runRunTurn(
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: summary,
+      focusedTaskId: focusedTaskId,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat Run avec les valeurs par défaut.
+  Future<void> skipRunAskUser(
+    String messageId, {
+    String? focusedTaskId,
+  }) async {
+    if (_isSending) return;
+    final target = _runChatMessages.where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runRunTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      focusedTaskId: focusedTaskId,
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat Run.
+  Future<void> retryLastRunTurn({String? focusedTaskId}) async {
+    if (_isSending) return;
+    final lastUser = _runChatMessages.lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et mets à jour les tâches récurrentes Run.',
+      ),
+    );
+    await _runRunTurn(
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      focusedTaskId: focusedTaskId,
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA Run.
+  Future<void> clearRunChat() async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_runContextKey);
+    await _setRunChatMessages(const <SpecChatMessage>[]);
+  }
+
+  Future<void> _runRunTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    String? focusedTaskId,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    String buildPrompt({required bool afterReply}) =>
+        RunRecurringTasksAiAgent.buildTurnPrompt(
+          runCatalog: _runCatalog,
+          domainCatalog: _domainCatalog,
+          history: _runChatMessages,
+          userInput: promptInput,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          focusedTaskId: focusedTaskId,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+        );
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'runmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<void> append(SpecChatMessage message) =>
+        _setRunChatMessages([..._runChatMessages, message]);
+
+    final activeProject = _project;
+    final allowedTools = activeProject != null
+        ? RunRecurringTasksAiAgent.projectToolNames
+        : const <String>{};
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: allowedTools,
+        );
+
+    _isSending = true;
+    _sendingRun = true;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Conception tâche Run & Ishikawa IT…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _setRunChatMessages([
+        for (final message in _runChatMessages)
+          if (message.id == answered?.id) answered! else message,
+        userMessage,
+      ]);
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour des tâches récurrentes Run…',
+            systemInstructionOverride:
+                RunRecurringTasksAiAgent.systemInstruction,
+            staticGuideOverride: RunRecurringTasksAiAgent.staticGuide,
+            allowedToolNames: allowedTools,
+            contextScopeKey: _runContextKey,
+            contextTitle: 'Assistant SRE & Run',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'runmsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = RunRecurringTasksAiAgent.applyPatch(
+              _runCatalog,
+              domainCatalog: _domainCatalog,
+              patch: patch,
+            );
+            if (applied.lastAffectedTaskId != null) {
+              _lastRunAiAffectedTaskId = applied.lastAffectedTaskId;
+            }
+            await updateRunCatalog(applied.catalog);
+            patchSummary = applied.summary;
+          }
+          await append(
+            SpecChatMessage(
+              id: 'runmsg_${shortid.generate()}',
+              isUser: false,
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+              appliedPatchSummary: patchSummary,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Run IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: 'Run SRE',
+                  name: 'Run',
+                  id: 'run_retry',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'runmsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’Assistant Run '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingRun = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat « Assistant SRE & Run ».
+  SpecAiContextInspection inspectRunAiContext({String? focusedTaskId}) {
+    final allowedTools = _project != null
+        ? RunRecurringTasksAiAgent.projectToolNames
+        : const <String>{};
+    final prompt = RunRecurringTasksAiAgent.buildTurnPrompt(
+      runCatalog: _runCatalog,
+      domainCatalog: _domainCatalog,
+      history: _runChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      focusedTaskId: focusedTaskId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: allowedTools,
+      allowedToolNames: allowedTools,
+    );
+    return _buildInspection(
+      scopeKey: _runContextKey,
+      title: 'Assistant SRE & Run',
+      systemInstruction: RunRecurringTasksAiAgent.systemInstruction,
+      staticGuide: RunRecurringTasksAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

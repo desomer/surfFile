@@ -8,6 +8,7 @@ import '../../../models/business_object_model_preferences.dart';
 import '../../../models/company_glossary.dart';
 import '../../../models/domain_catalog.dart';
 import '../../spec_storage_slug.dart';
+import 'frontend_design_prompt_builders.dart';
 import 'prompt_generator_models.dart';
 import 'prompt_markdown_sections.dart';
 import 'prompt_yaml_header_builder.dart';
@@ -17,6 +18,7 @@ BuildHexaPromptSpec buildDomainBoilerplateImplementationPrompt({
   required FunctionalDomain domain,
   required PromptMetadataDates dates,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
 }) {
@@ -167,6 +169,12 @@ String _formatImplementationBody({
     ..writeln(
       '2. Implémente la validation de configuration, les briques de journalisation et les helpers partagés réutilisés par les couches applicatives et d’infrastructure.',
     );
+
+  FrontendDesignPromptSections.writeFrontendBoilerplateTokensSection(
+    buf,
+    domain: domain,
+    techStack: techStack,
+  );
 
   PromptMarkdownSections.writeTechStackExtensionSection(
     buf,

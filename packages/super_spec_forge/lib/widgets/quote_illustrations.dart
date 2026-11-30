@@ -1,6 +1,6 @@
 /// Illustrations vectorielles SVG minimalistes et monochromes affichées à côté
-/// des citations des 3 onglets principaux du `NavigationRail` (`Spec`, `Design`,
-/// `Build`).
+/// des citations des 4 onglets principaux du `NavigationRail` (`Spec`, `Design`,
+/// `Build`, `Run`).
 ///
 /// Chaque SVG est défini sur une teinte neutre (`#000000`) avec différents
 /// niveaux d'opacité afin d'être recoloré dynamiquement par
@@ -8,7 +8,7 @@
 /// seed et le thème (clair/sombre) actifs.
 library;
 
-/// Catalogue des 3 illustrations SVG inline pour les bannières de citation.
+/// Catalogue des 4 illustrations SVG inline pour les bannières de citation.
 abstract final class QuoteIllustrations {
   /// Illustration de l'onglet **Spec** (découverte métier, Event Storming &
   /// clarté — citation d'Alberto Brandolini).
@@ -69,6 +69,20 @@ abstract final class QuoteIllustrations {
   <path d="M74 49 L67 56" stroke="#000000" stroke-opacity="0.65" stroke-width="1.8" stroke-linecap="round"/>
   <path d="M67 51 L67 56 L72 56" stroke="#000000" stroke-opacity="0.65" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M99 56 L100.6 59.8 L104.4 61.4 L100.6 63 L99 66.8 L97.4 63 L93.6 61.4 L97.4 59.8 Z" fill="#000000" fill-opacity="0.6"/>
+</svg>
+''';
+
+  /// Illustration de l'onglet **Run** (exploitation, exécution & observabilité —
+  /// citation de Werner Vogels).
+  static const String run = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <circle cx="60" cy="60" r="44" fill="#000000" fill-opacity="0.07"/>
+  <circle cx="60" cy="54" r="24" fill="#000000" fill-opacity="0.10" stroke="#000000" stroke-opacity="0.7" stroke-width="2"/>
+  <circle cx="60" cy="54" r="32" stroke="#000000" stroke-opacity="0.24" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <polygon points="53,42 53,66 73,54" fill="#000000" fill-opacity="0.22" stroke="#000000" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M22 92 H36 L43 82 L51 100 L60 85 L68 95 L75 92 H98" stroke="#000000" stroke-opacity="0.75" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="94" cy="28" r="3.2" fill="#000000" fill-opacity="0.55"/>
+  <circle cx="26" cy="30" r="2.4" fill="#000000" fill-opacity="0.35"/>
 </svg>
 ''';
 }

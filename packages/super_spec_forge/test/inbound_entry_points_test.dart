@@ -1,0 +1,905 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_schema_dsl/super_schema_dsl.dart';
+import 'package:super_spec_forge/super_spec_forge.dart';
+
+class _FakeInboundAiService implements SpecAiService {
+  _FakeInboundAiService(this.responseJson);
+
+  final String responseJson;
+  String? lastPrompt;
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    lastPrompt = prompt;
+    yield GeminiStreamEvent(
+      deltaText: responseJson,
+      accumulatedText: responseJson,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+}
+
+class _MemorySpecProjectStore extends SpecProjectStore {
+  _MemorySpecProjectStore() : super(Directory('memory_store'));
+
+  @override
+  Future<void> saveProject(SpecForgeProject project) async {}
+
+  @override
+  Future<SpecForgeProject?> loadProject(String projectId) async => null;
+
+  @override
+  Future<void> deleteProject(String projectId) async {}
+
+  @override
+  Future<List<SpecProjectSummary>> listProjects() async => const [];
+
+  @override
+  Future<String?> getLastActiveProjectId() async => null;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {}
+}
+
+class _MemoryDomainCatalogStore extends DomainCatalogStore {
+  _MemoryDomainCatalogStore(this._catalog) : super(Directory('memory_store'));
+
+  DomainCatalog _catalog;
+
+  @override
+  Future<DomainCatalog> load() async => _catalog;
+
+  @override
+  Future<void> save(DomainCatalog catalog) async {
+    catalog.validate();
+    _catalog = catalog;
+  }
+}
+
+void main() {
+  group('DomainInboundEndpoints — modèle DSL, IDs stables & JSON', () {
+    test('parse routes regroupées et racines, conserve les IDs lors des patches', () {
+      final doc = DomainInboundEndpoints.parse('''
+prices:
+  GET /root/price:
+  POST /root/price:
+DELETE /legacy/price:
+''');
+      expect(doc.endpoints, hasLength(3));
+      final getPrice = doc.endpoints[0];
+      expect(DomainInboundEndpoints.methodOf(getPrice), 'GET');
+      expect(DomainInboundEndpoints.pathOf(getPrice), '/root/price');
+
+      final withMeta = doc.withDetails(
+        getPrice.id,
+        EndpointDetails(
+          title: 'Consulter le prix',
+          version: '1.2.0',
+          security: 'bearerAuth',
+          requestSource: '''
+path:
+query:
+  currency: enum(EUR, USD) = EUR
+header:
+cookie:
+body:
+''',
+          responsesSource: '''
+200:
+  price: decimal!
+  currency: string!
+404:
+  message: string!
+''',
+        ),
+      );
+
+      // Changement de méthode via edit() : préserve l'ID et les métadonnées.
+      final edited = withMeta.edit(getPrice, method: 'PUT');
+      final updated = edited.endpointById(getPrice.id);
+      expect(updated, isNotNull);
+      expect(DomainInboundEndpoints.methodOf(updated!), 'PUT');
+      expect(DomainInboundEndpoints.pathOf(updated), '/root/price');
+      expect(edited.detailsFor(getPrice.id).title, 'Consulter le prix');
+      expect(edited.detailsFor(getPrice.id).version, '1.2.0');
+
+      // Round-trip JSON complet
+      final encoded = jsonDecode(jsonEncode(edited.toJson()));
+      final restored = DomainInboundEndpoints.fromJson(encoded);
+      expect(restored.endpoints, hasLength(3));
+      expect(restored.endpointById(getPrice.id)?.properties['method'], 'PUT');
+      expect(restored.detailsFor(getPrice.id).security, 'bearerAuth');
+      expect(restored.detailsFor(getPrice.id).title, 'Consulter le prix');
+    });
+
+    test('EndpointOpenApiExporter génère un document OpenAPI 3.0.3 valide en YAML et JSON', () {
+      final doc = DomainInboundEndpoints.parse('''
+pricing:
+  GET /root/price/{sku}:
+''');
+      final ep = doc.endpoints.single;
+      final detail = EndpointDetails(
+        title: 'Tarif produit',
+        description: 'Retourne le tarif actif pour un SKU.',
+        operationId: 'getRootPrice',
+        version: '1.0.0',
+        security: 'bearerAuth',
+        requestSource: '''
+path:
+  sku: string!
+query:
+  currency: enum(EUR, USD) = EUR
+header:
+  X-Tenant-Id: uuid!
+cookie:
+body:
+''',
+        responsesSource: '''
+200:
+  amount: decimal!
+  currency: string!
+404:
+  error: string!
+''',
+        requestPropertyMeta: const {
+          'path.sku': EndpointPropertyMeta(
+            description: 'Code article',
+            example: 'SKU-42',
+          ),
+        },
+      );
+
+      final parser = Yaml2JsonSchemasParser();
+      final reqSections = parser.parse(detail.requestSource);
+      final resSections = parser.parse(detail.responsesSource);
+      const env = LogicalEnvironment(
+        id: 'env_prod',
+        domainId: 'dom_pricing',
+        environmentCode: 'prod',
+        name: 'Prod',
+      );
+      const domain = FunctionalDomain(
+        id: 'dom_pricing',
+        domainCode: 'pricing',
+        name: 'Tarification',
+      );
+
+      final openApi = EndpointOpenApiExporter.buildDocument(
+        endpoint: ep,
+        details: detail,
+        requestSections: reqSections,
+        responseSections: resSections,
+        domain: domain,
+        environment: env,
+      );
+      expect(openApi['openapi'], '3.0.3');
+      final paths = openApi['paths']! as Map<String, Object?>;
+      final pathItem = paths['/root/price/{sku}']! as Map<String, Object?>;
+      final getOp = pathItem['get']! as Map<String, Object?>;
+      expect(getOp['summary'], 'Tarif produit');
+      expect(getOp['operationId'], 'getRootPrice');
+      expect(getOp['parameters'], hasLength(3));
+
+      final yamlText = EndpointOpenApiExporter.toYaml(openApi);
+      expect(yamlText, contains("openapi: 3.0.3"));
+      expect(yamlText, contains('/root/price/{sku}'));
+      expect(yamlText, contains('bearerAuth'));
+
+      final jsonText = EndpointOpenApiExporter.toPrettyJson(openApi);
+      expect(jsonDecode(jsonText), isA<Map<String, Object?>>());
+    });
+
+    test('synchronise automatiquement les paramètres path et query depuis l’URL OpenAPI 3.0.3 typée', () {
+      final doc = DomainInboundEndpoints.parse('''
+pricing:
+  GET /root/price/{sku:uuid}/tier/{tier}?currency:string!&limit:int=20&active=false:
+''');
+      final ep = doc.endpoints.single;
+      expect(DomainInboundEndpoints.openApiPathOf(ep), '/root/price/{sku}/tier/{tier}');
+
+      final reqSource = doc.detailsFor(ep.id).requestSource;
+      expect(reqSource, contains('path:\n  sku: uuid!\n  tier: string!\n'));
+      expect(
+        reqSource,
+        contains('query:\n  currency: string!\n  limit: int = 20\n  active: bool = false\n'),
+      );
+
+      // L'utilisateur affine le type de `tier` manuellement dans Request : il est préservé
+      // tant que `{tier}` reste sans type explicite dans l'URL.
+      final refined = doc.withDetails(
+        ep.id,
+        doc.detailsFor(ep.id).copyWith(
+          requestSource: reqSource.replaceFirst('tier: string!', 'tier: int!'),
+        ),
+      );
+      final patched = refined.patch('''
+pricing:
+  GET /root/price/{sku:string}/tier/{tier}?currency:string!:
+''');
+      final patchedEp = patched.endpointById(ep.id)!;
+      final patchedReq = patched.detailsFor(patchedEp.id).requestSource;
+      // `sku` a changé de type explicite dans l'URL -> mis à jour
+      expect(patchedReq, contains('  sku: string!'));
+      // `tier` affiné manuellement -> préservé
+      expect(patchedReq, contains('  tier: int!'));
+      // `limit` et `active` retirés de l'URL -> supprimés de query:
+      expect(patchedReq, isNot(contains('limit:')));
+      expect(patchedReq, isNot(contains('active:')));
+      expect(patchedReq, contains('  currency: string!'));
+
+      // Vérifie que l'export OpenAPI normalise le chemin et garde les bons types
+      final parser = Yaml2JsonSchemasParser();
+      final openApi = EndpointOpenApiExporter.buildDocument(
+        endpoint: patchedEp,
+        details: patched.detailsFor(patchedEp.id),
+        requestSections: parser.parse(patchedReq),
+        responseSections: parser.parse(patched.detailsFor(patchedEp.id).responsesSource),
+      );
+      final paths = openApi['paths']! as Map<String, Object?>;
+      expect(paths.keys, ['/root/price/{sku}/tier/{tier}']);
+    });
+
+    test('supporte les canaux AsyncAPI 3.0.0 entrants (SUBSCRIBE/RECEIVE), rejette PUBLISH/SEND et exporte AsyncAPI 3.0.0', () {
+      expect(
+        () => DomainInboundEndpoints.parse('events:\n  PUBLISH pricing.price.updated:\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            contains('non autorisée dans les points d’entrée entrants'),
+          ),
+        ),
+      );
+      expect(
+        () => DomainInboundEndpoints.parse('SEND invoices.issued:\n'),
+        throwsFormatException,
+      );
+      expect(
+        () => InboundEndpointsAiAgent.applyPatch(
+          DomainInboundEndpoints.empty,
+          {
+            'endpoints': [
+              {'group': 'events', 'method': 'PUBLISH', 'path': 'orders.created'},
+            ],
+          },
+        ),
+        throwsFormatException,
+      );
+
+      final doc = DomainInboundEndpoints.parse('''
+events:
+  SUBSCRIBE orders.{orderId:uuid}.created:
+  RECEIVE payments.authorized:
+''');
+      expect(doc.endpoints, hasLength(2));
+      final sub = doc.endpoints[0];
+      expect(DomainInboundEndpoints.isAsyncEndpoint(sub), isTrue);
+      expect(DomainInboundEndpoints.methodOf(sub), 'SUBSCRIBE');
+      expect(DomainInboundEndpoints.openApiPathOf(sub), 'orders.{orderId}.created');
+
+      final subDetail = doc.detailsFor(sub.id);
+      expect(subDetail.asyncProtocol, 'kafka');
+      expect(subDetail.requestSource, contains('parameters:\n  orderId: uuid!\n'));
+      expect(subDetail.requestSource, contains('headers:\n'));
+      expect(subDetail.requestSource, contains('payload:\n'));
+
+      final enrichedDetail = subDetail.copyWith(
+        title: 'Réception commande créée',
+        messageName: 'OrderCreatedEvent',
+        correlationId: r'$message.header#/correlationId',
+        requestSource: '''
+parameters:
+  orderId: uuid!
+headers:
+  correlationId: uuid!
+payload:
+  orderId: uuid!
+  totalAmount: decimal!
+''',
+        responsesSource: '''
+reply:
+  accepted: bool!
+dlq:
+  reason: string!
+''',
+      );
+
+      final parser = Yaml2JsonSchemasParser();
+      final asyncDoc = EndpointAsyncApiExporter.buildDocument(
+        endpoint: sub,
+        details: enrichedDetail,
+        messageSections: parser.parse(enrichedDetail.requestSource),
+        replySections: parser.parse(enrichedDetail.responsesSource),
+        domain: const FunctionalDomain(
+          id: 'dom_orders',
+          domainCode: 'orders',
+          name: 'Commandes',
+        ),
+        environment: const LogicalEnvironment(
+          id: 'env_prod',
+          domainId: 'dom_orders',
+          environmentCode: 'prod',
+          name: 'Prod',
+        ),
+      );
+
+      expect(asyncDoc['asyncapi'], '3.0.0');
+      final channels = asyncDoc['channels']! as Map<String, Object?>;
+      expect(channels.keys, containsAll(['ordersCreated', 'ordersCreatedReply', 'ordersCreatedDlq']));
+      final operations = asyncDoc['operations']! as Map<String, Object?>;
+      final op = operations.values.first! as Map<String, Object?>;
+      expect(op['action'], 'receive');
+
+      final yaml = EndpointAsyncApiExporter.toYaml(asyncDoc);
+      expect(yaml, contains('asyncapi: 3.0.0'));
+      expect(yaml, contains('protocol: kafka'));
+      expect(yaml, contains('orders.{orderId}.created'));
+      expect(yaml, contains('OrderCreatedEvent'));
+      expect(jsonDecode(EndpointAsyncApiExporter.toPrettyJson(asyncDoc)), isA<Map<String, Object?>>());
+    });
+  });
+
+  group('InboundEntryPointsView — liste DSL+TreeView et fiche détaillée', () {
+    Future<SpecForgeController> createController() async {
+      final initialEndpoints = DomainInboundEndpoints.parse('''
+pricing:
+  GET /root/price:
+  POST /root/price:
+''');
+      final getPriceId = initialEndpoints.endpoints.first.id;
+      final enriched = initialEndpoints.withDetails(
+        getPriceId,
+        EndpointDetails(
+          title: 'Prix courant',
+          version: '0.1.0',
+          requestSource: '''
+path:
+query:
+  currency: string!
+header:
+cookie:
+body:
+''',
+          responsesSource: '''
+200:
+  price: decimal!
+404:
+  message: string!
+''',
+        ),
+      );
+      final catalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_pricing',
+            domainCode: 'pricing',
+            name: 'Tarification',
+            inboundEndpoints: enriched,
+          ),
+        ],
+        environments: const [
+          LogicalEnvironment(
+            id: 'env_prod',
+            domainId: 'dom_pricing',
+            environmentCode: 'prod',
+            name: 'Prod',
+          ),
+          LogicalEnvironment(
+            id: 'env_staging',
+            domainId: 'dom_pricing',
+            environmentCode: 'staging',
+            name: 'Staging',
+          ),
+        ],
+      );
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+      );
+      await controller.updateDomainCatalog(catalog);
+      return controller;
+    }
+
+    testWidgets(
+      'affiche le DSL + TreeView puis ouvre la fiche endpoint au clic sur la route',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final controller = await createController();
+        final navController = InboundEntryPointsNavigationController();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEntryPointsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+                navigationController: navController,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Volet gauche DSL et volet droit TreeView présents
+        expect(find.byKey(const ValueKey('domain-inbound-code-pane')), findsOneWidget);
+        expect(find.text('pricing'), findsOneWidget);
+
+        // Icône d'aide DSL présente et fonctionnelle
+        final helpBtn = find.byKey(const ValueKey('inbound-list-dsl-help-btn'));
+        expect(helpBtn, findsOneWidget);
+        await tester.tap(helpBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Aide syntaxe DSL — Endpoints & paramètres URL'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Fermer'));
+        await tester.pumpAndSettle();
+
+        // Route cliquable visible dans le TreeView
+        final openPriceFinder = find.byKey(
+          const ValueKey('open-endpoint-pricing.GET /root/price'),
+        );
+        expect(openPriceFinder, findsOneWidget);
+
+        // Clic sur le nom de la route -> ouverture de la fiche détaillée
+        await tester.tap(openPriceFinder);
+        await tester.pumpAndSettle();
+
+        expect(navController.level, 1);
+
+        // Vérification des 4 onglets principaux (fidèles à la capture)
+        expect(find.byKey(const ValueKey('inbound-tab-definition')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-tab-documentation')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-tab-parameters-book')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-tab-swagger-preview')), findsOneWidget);
+
+        // Bandeau METHOD + route + environnement Prod
+        expect(find.byKey(const ValueKey('inbound-detail-route-path')), findsOneWidget);
+        expect(find.text('/root/price'), findsWidgets);
+        expect(find.text('Prod'), findsOneWidget);
+
+        // Sous-onglets Definition : Request, Responses, Version
+        expect(find.byKey(const ValueKey('inbound-subtab-request')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-subtab-responses')), findsOneWidget);
+        expect(find.byKey(const ValueKey('inbound-subtab-version')), findsOneWidget);
+
+        // En-têtes Request : panneau DSL + compteur de propriétés
+        expect(find.text('Parameters query, header, cookie...'), findsOneWidget);
+        expect(find.text('1 properties'), findsOneWidget);
+
+        // Passage sur l'onglet Responses
+        await tester.tap(find.byKey(const ValueKey('inbound-subtab-responses')));
+        await tester.pumpAndSettle();
+        expect(find.text('2 status · 2 properties'), findsOneWidget);
+
+        // Passage sur l'onglet Version et incrément Patch
+        await tester.tap(find.byKey(const ValueKey('inbound-subtab-version')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('inbound-bump-patch-btn')));
+        await tester.pumpAndSettle();
+        final epId = controller
+            .domainCatalog
+            .domains
+            .first
+            .inboundEndpoints!
+            .endpoints
+            .first
+            .id;
+        expect(
+          controller.domainCatalog.domains.first.inboundEndpoints!
+              .detailsFor(epId)
+              .version,
+          '0.1.1',
+        );
+
+        // Passage sur Parameters book
+        await tester.tap(find.byKey(const ValueKey('inbound-tab-parameters-book')));
+        await tester.pumpAndSettle();
+        expect(find.text('currency'), findsWidgets);
+
+        // Passage sur Swagger spec preview + bascule JSON
+        await tester.tap(find.byKey(const ValueKey('inbound-tab-swagger-preview')));
+        await tester.pumpAndSettle();
+        expect(find.text('OpenAPI 3.0.3'), findsOneWidget);
+
+        // Retour à la liste via le contrôleur de navigation
+        navController.goBack();
+        await tester.pumpAndSettle();
+        expect(navController.level, 0);
+        expect(find.byKey(const ValueKey('domain-inbound-code-pane')), findsOneWidget);
+
+        navController.dispose();
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'DesignLinksView affiche le compteur dynamique des endpoints entrants',
+      (tester) async {
+        final controller = await createController();
+        final sections = DesignLinksView.buildDefaultSections(
+          domainCatalog: controller.domainCatalog,
+        );
+        final backendSection = sections.firstWhere(
+          (s) => s.id == 'backend_designer',
+        );
+        final inboundItem = backendSection.items.firstWhere(
+          (i) => i.id == 'inbound_entry_points',
+        );
+        expect(inboundItem.subtitle, '2 endpoint(s) défini(s)');
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'chat IA à gauche injecte Cas d’usage & orchestration et propose des routes API',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final fakeAi = _FakeInboundAiService(
+          jsonEncode({
+            'message':
+                'Voici la route proposée pour le Use Case UC-001 (UpdateProductPrice).',
+            'askUser': null,
+            'specPatch': {
+              'endpoints': [
+                {
+                  'group': 'products',
+                  'method': 'PATCH',
+                  'path': '/products/{productId:uuid}/price?currency:string!',
+                  'title': 'Mettre à jour le prix d’un produit',
+                  'operationId': 'updateProductPrice',
+                  'security': 'bearerAuth',
+                  'requestSource':
+                      'path:\n  productId: uuid!\nquery:\n  currency: string!\nheader:\ncookie:\nbody:\n  newPrice: decimal!\n',
+                  'responsesSource':
+                      '200:\n  productId: uuid!\n  newPrice: decimal!\n404:\n  message: string!\n',
+                },
+              ],
+            },
+          }),
+        );
+
+        final orchestration = UseCaseOrchestrationSpec(
+          useCases: [
+            ApplicationUseCaseSpec(
+              id: 'uc_1',
+              code: 'UC-001',
+              name: 'UpdateProductPrice',
+              title: 'Mise à jour du prix d’un produit',
+              boundedContext: 'Tarification',
+              cqrsType: UseCaseCqrsType.command,
+              targetAggregate: 'Product',
+              businessGoal: 'Mettre à jour le tarif actif d’un produit.',
+              inboundPort: 'UpdateProductPriceUseCase',
+              triggerInputs: const [
+                UseCaseFieldSpec(
+                  name: 'productId',
+                  type: 'uuid',
+                  required: true,
+                ),
+                UseCaseFieldSpec(
+                  name: 'newPrice',
+                  type: 'decimal',
+                  required: true,
+                ),
+              ],
+              outputs: const [
+                UseCaseFieldSpec(name: 'productId', type: 'uuid'),
+                UseCaseFieldSpec(name: 'newPrice', type: 'decimal'),
+              ],
+              possibleErrors: const ['ProductNotFound', 'InvalidPrice'],
+            ),
+          ],
+        );
+
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_pricing',
+              domainCode: 'pricing',
+              name: 'Tarification',
+              useCaseOrchestration: orchestration,
+            ),
+          ],
+        );
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+          aiService: fakeAi,
+        );
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEntryPointsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Chat IA affiché à gauche du DSL
+        final chatFinder = find.byKey(
+          const ValueKey('inbound-endpoints-chat-pane'),
+        );
+        final codeFinder = find.byKey(
+          const ValueKey('domain-inbound-code-pane'),
+        );
+        expect(chatFinder, findsOneWidget);
+        expect(codeFinder, findsOneWidget);
+        expect(
+          tester.getTopRight(chatFinder).dx,
+          lessThanOrEqualTo(tester.getTopLeft(codeFinder).dx + 16),
+        );
+        expect(find.textContaining('1 Use Case(s)'), findsWidgets);
+
+        // Repli et dépli du chat IA
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-endpoints-chat-collapse')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('inbound-endpoints-chat-collapsed')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-endpoints-chat-expand')),
+        );
+        await tester.pumpAndSettle();
+        expect(chatFinder, findsOneWidget);
+
+        // Envoi d'une suggestion rapide : l'IA reçoit les Use Cases et applique la route
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-endpoints-chat-quick-0')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(fakeAi.lastPrompt, contains('UpdateProductPrice'));
+        expect(fakeAi.lastPrompt, contains('ProductNotFound'));
+
+        final updatedDoc = controller.inboundEndpointsOf('dom_pricing');
+        expect(updatedDoc.endpoints, hasLength(1));
+        final ep = updatedDoc.endpoints.single;
+        expect(DomainInboundEndpoints.methodOf(ep), 'PATCH');
+        expect(
+          DomainInboundEndpoints.openApiPathOf(ep),
+          '/products/{productId}/price',
+        );
+        expect(
+          updatedDoc.detailsFor(ep.id).title,
+          'Mettre à jour le prix d’un produit',
+        );
+        expect(find.text('/products/{productId}/price'), findsOneWidget);
+
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'ouvre la fiche AsyncAPI (Message, Reply / DLQ, sélecteur broker et AsyncAPI spec preview)',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final asyncDoc = DomainInboundEndpoints.parse('''
+events:
+  SUBSCRIBE orders.{orderId:uuid}.created:
+''');
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_orders',
+              domainCode: 'orders',
+              name: 'Commandes',
+              inboundEndpoints: asyncDoc,
+            ),
+          ],
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEntryPointsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('SUBSCRIBE'), findsOneWidget);
+        expect(find.text('KAFKA'), findsOneWidget);
+
+        // Ouvre la fiche AsyncAPI par clic sur l'adresse du canal
+        await tester.tap(
+          find.byKey(
+            const ValueKey(
+              'open-endpoint-events.SUBSCRIBE orders.{orderId:uuid}.created',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Message'), findsOneWidget);
+        expect(find.text('Reply / DLQ'), findsOneWidget);
+        expect(find.text('AsyncAPI spec preview'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('inbound-detail-broker-picker')),
+          findsOneWidget,
+        );
+
+        // Bascule sur l'aperçu AsyncAPI 3.0.0
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tab-swagger-preview')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('AsyncAPI 3.0.0'), findsOneWidget);
+
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'barre au-dessus du TreeView : filtres (recherche, REST/AsyncAPI, méthode), tout ouvrir/fermer et un seul à la fois',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final mixedDoc = DomainInboundEndpoints.parse('''
+pricing:
+  GET /root/price:
+  POST /root/price:
+events:
+  SUBSCRIBE orders.created:
+''');
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_mixed',
+              domainCode: 'mixed',
+              name: 'Mixte',
+              inboundEndpoints: mixedDoc,
+            ),
+          ],
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEntryPointsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tous visibles au départ
+        expect(find.text('/root/price'), findsNWidgets(2));
+        expect(find.text('orders.created'), findsOneWidget);
+
+        // Filtre AsyncAPI uniquement
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-filter-protocol-asyncapi')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/root/price'), findsNothing);
+        expect(find.text('orders.created'), findsOneWidget);
+
+        // Retour à Tous + filtre texte "orders"
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-filter-protocol-all')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('inbound-tree-search')),
+          'orders',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/root/price'), findsNothing);
+        expect(find.text('orders.created'), findsOneWidget);
+
+        // Réinitialisation des filtres
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tree-reset-filters')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/root/price'), findsNWidgets(2));
+        expect(find.text('orders.created'), findsOneWidget);
+
+        // Tout fermer : les routes enfants des groupes ont une hauteur nulle (non visibles)
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tree-collapse-all')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('pricing').hitTestable(), findsOneWidget);
+        expect(find.text('events').hitTestable(), findsOneWidget);
+        expect(find.text('/root/price').hitTestable(), findsNothing);
+        expect(find.text('orders.created').hitTestable(), findsNothing);
+
+        // Tout ouvrir : toutes les routes redeviennent visibles
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tree-expand-all')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
+        expect(find.text('orders.created').hitTestable(), findsOneWidget);
+
+        // Un seul à la fois (accordéon) : seul le 1er groupe (pricing) reste ouvert,
+        // le 2e groupe frère (events) est automatiquement refermé
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-tree-single-expand')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
+        expect(find.text('orders.created').hitTestable(), findsNothing);
+
+        controller.dispose();
+      },
+    );
+  });
+}

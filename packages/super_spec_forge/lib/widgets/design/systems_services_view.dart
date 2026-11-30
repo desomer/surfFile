@@ -935,7 +935,8 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
               adr.status == AdrStatus.accepted ||
               adr.status == AdrStatus.proposed,
         )
-        .toList();
+        .toList()
+      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
     final hasBreakingImpact = impactingAdrs.any(
       (adr) => adr.systemImpacts.any(
         (imp) => imp.systemId == service.id && imp.breakingChange,

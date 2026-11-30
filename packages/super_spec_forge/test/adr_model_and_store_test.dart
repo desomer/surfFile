@@ -384,5 +384,299 @@ void main() {
       expect(stackIdx, greaterThan(adrIdx));
       expect(docIdx, greaterThan(stackIdx));
     });
+
+    test(
+      'filtrage fin par nature (Fonctionnel vs Build), stack technique et couches hexagonales',
+      () {
+        const stackNest = BuildTechStackProfile(
+          id: 'stack_nest',
+          code: 'ts-nestjs',
+          name: 'TypeScript / NestJS',
+        );
+        const stackSpring = BuildTechStackProfile(
+          id: 'stack_spring',
+          code: 'java-spring',
+          name: 'Java / Spring',
+        );
+        final contracts = DomainContracts.parse('models:\n  Order: model\n');
+        final orderModelId = contracts.groups.first.children.first.id;
+        final domain = FunctionalDomain(
+          id: 'dom_orders',
+          domainCode: 'orders',
+          name: 'Commandes',
+          techStackId: stackNest.id,
+          contracts: contracts,
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: [
+              ApplicationUseCaseSpec(
+                id: 'uc_1',
+                code: 'UC-001',
+                name: 'CreateOrder',
+                title: 'Créer une commande',
+              ),
+            ],
+          ),
+        );
+        final domainCatalog = DomainCatalog(
+          domains: [domain],
+          techStacks: const [stackNest, stackSpring],
+        );
+
+        final functionalAdr = ArchitectureDecisionRecord(
+          id: 'adr_func',
+          number: 1,
+          title: 'Règles de numérotation comptable',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          kind: AdrKind.functional,
+          decision: 'Les agrégats respectent une numérotation continue.',
+        );
+        final buildNestPersistenceOutbound = ArchitectureDecisionRecord(
+          id: 'adr_build_nest_po',
+          number: 2,
+          title: 'Utiliser Prisma et BullMQ pour Persistance & Outbound',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          kind: AdrKind.build,
+          techStackId: stackNest.id,
+          buildLayers: const [
+            BuildTechStackSection.outbound,
+            BuildTechStackSection.persistence,
+          ],
+          decision: 'Persistance via Prisma, messaging via BullMQ.',
+        );
+        final buildOtherStack = ArchitectureDecisionRecord(
+          id: 'adr_build_spring',
+          number: 3,
+          title: 'Utiliser Hibernate 6 en Persistance Spring',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          kind: AdrKind.build,
+          techStackId: stackSpring.id,
+          buildLayers: const [BuildTechStackSection.persistence],
+          decision: 'JPA / Hibernate 6.',
+        );
+        final buildWithoutStack = ArchitectureDecisionRecord(
+          id: 'adr_build_no_stack',
+          number: 4,
+          title: 'ADR Build sans stack renseignée',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          kind: AdrKind.build,
+          buildLayers: const [BuildTechStackSection.outbound],
+          decision: 'Aucune stack associée -> ne doit pas être injecté.',
+        );
+        final buildWithoutLayers = ArchitectureDecisionRecord(
+          id: 'adr_build_no_layers',
+          number: 5,
+          title: 'ADR Build sans couche renseignée',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          kind: AdrKind.build,
+          techStackId: stackNest.id,
+          decision: 'Aucune couche associée -> ne doit pas être injecté.',
+        );
+
+        // Vérifie la normalisation de l'ordre des couches et le round-trip JSON
+        expect(buildNestPersistenceOutbound.buildLayers, const [
+          BuildTechStackSection.outbound,
+          BuildTechStackSection.persistence,
+        ]);
+        final roundTrip = ArchitectureDecisionRecord.fromJson(
+          buildNestPersistenceOutbound.toJson(),
+        );
+        expect(roundTrip, equals(buildNestPersistenceOutbound));
+
+        // Basculer en Fonctionnel efface stack et couches Build
+        final switchedToFunctional = buildNestPersistenceOutbound.copyWith(
+          kind: AdrKind.functional,
+        );
+        expect(switchedToFunctional.techStackId, isNull);
+        expect(switchedToFunctional.buildLayers, isEmpty);
+
+        // Export MADR expose Nature, Stack Build et Couches Build
+        final md = AdrMarkdownExporter.formatAdrMarkdown(
+          buildNestPersistenceOutbound,
+          domainCatalog: domainCatalog,
+        );
+        expect(md, contains('| **Nature** | Build (`build`) |'));
+        expect(md, contains('| **Stack Build** | TypeScript / NestJS (`ts-nestjs`) |'));
+        expect(md, contains('| **Couches Build** | Outbound, Persistance |'));
+
+        final adrCatalog = AdrCatalog(
+          records: [
+            functionalAdr,
+            buildNestPersistenceOutbound,
+            buildOtherStack,
+            buildWithoutStack,
+            buildWithoutLayers,
+          ],
+        );
+
+        // Design IA : uniquement les ADR Fonctionnels (exclut tous les ADR Build)
+        expect(
+          adrCatalog.acceptedForDesign(domain.id).map((r) => r.id).toList(),
+          ['adr_func'],
+        );
+
+        // Génération Build pour un Modèle (Domain + Persistance), un UC (UseCase/Saga) et les adaptateurs
+        final items = <BuildDesignItem>[
+          BuildDesignItem(
+            domainId: domain.id,
+            id: orderModelId,
+            kind: BuildDesignItemKind.model,
+            name: 'Order',
+            subtitle: 'Modèle Commande',
+            primaryBadge: 'MODEL',
+            version: '1.0.0',
+            states: ContractDetails.defaults.states,
+          ),
+          BuildDesignItem(
+            domainId: domain.id,
+            id: 'uc_1',
+            kind: BuildDesignItemKind.useCase,
+            name: 'CreateOrder',
+            subtitle: 'Créer une commande',
+            primaryBadge: 'UC-001',
+            version: '1.0.0',
+            states: ContractDetails.defaults.states,
+          ),
+        ];
+
+        final groups = BuildHexaPromptGenerator.generateGroups(
+          domain: domain,
+          selectedItems: items,
+          catalog: domainCatalog,
+          adrCatalog: adrCatalog,
+        );
+        final allPrompts = [for (final g in groups) ...g.prompts];
+        String promptFor(BuildTechStackSection section) => allPrompts
+            .firstWhere(
+              (p) =>
+                  p.section == section &&
+                  p.role == BuildHexaPromptRole.implementation,
+            )
+            .promptMarkdown;
+
+        // Couches métier : ADR Fonctionnel uniquement
+        final domainPrompt = promptFor(BuildTechStackSection.domain);
+        expect(domainPrompt, contains('ADR-0001'));
+        expect(domainPrompt, isNot(contains('ADR-0002')));
+        expect(domainPrompt, isNot(contains('ADR-0003')));
+        expect(domainPrompt, isNot(contains('ADR-0004')));
+        expect(domainPrompt, isNot(contains('ADR-0005')));
+
+        final ucPrompt = promptFor(BuildTechStackSection.useCaseSaga);
+        expect(ucPrompt, contains('ADR-0001'));
+        expect(ucPrompt, isNot(contains('ADR-0002')));
+
+        // Persistance & Outbound : ADR Build NestJS ciblant ces couches uniquement
+        for (final section in const [
+          BuildTechStackSection.persistence,
+          BuildTechStackSection.outbound,
+        ]) {
+          final p = promptFor(section);
+          expect(p, isNot(contains('ADR-0001')));
+          expect(p, contains('ADR-0002'));
+          expect(p, isNot(contains('ADR-0003')));
+          expect(p, isNot(contains('ADR-0004')));
+          expect(p, isNot(contains('ADR-0005')));
+        }
+
+        // Inbound / Boilerplate : ni Fonctionnel ni Build non ciblé
+        for (final section in const [
+          BuildTechStackSection.inbound,
+          BuildTechStackSection.boilerplate,
+        ]) {
+          final p = promptFor(section);
+          expect(
+            p,
+            isNot(contains('## Décisions d’Architecture Applicables (ADR Acceptés)')),
+          );
+        }
+
+        // Avec l'autre stack (Spring), c'est ADR-0003 qui est injecté en Persistance et non ADR-0002
+        final springGroups = BuildHexaPromptGenerator.generateGroups(
+          domain: domain.copyWith(techStackId: stackSpring.id),
+          selectedItems: items,
+          catalog: domainCatalog,
+          adrCatalog: adrCatalog,
+        );
+        final springPersistence = springGroups
+            .expand((g) => g.prompts)
+            .firstWhere(
+              (p) =>
+                  p.section == BuildTechStackSection.persistence &&
+                  p.role == BuildHexaPromptRole.implementation,
+            )
+            .promptMarkdown;
+        expect(springPersistence, contains('ADR-0003'));
+        expect(springPersistence, isNot(contains('ADR-0002')));
+      },
+    );
+
+    test(
+      'tri des ADR du plus récent au plus ancien (dates et repli numéro) et autres critères AdrSortOrder',
+      () {
+        final adr1 = ArchitectureDecisionRecord(
+          id: 'adr_1',
+          number: 1,
+          title: 'Zeta Legacy',
+          createdAt: DateTime.utc(2026, 1, 10),
+          updatedAt: DateTime.utc(2026, 5, 1),
+        );
+        final adr2 = ArchitectureDecisionRecord(
+          id: 'adr_2',
+          number: 2,
+          title: 'Alpha Bus',
+          createdAt: DateTime.utc(2026, 3, 15),
+          updatedAt: DateTime.utc(2026, 3, 15),
+        );
+        final adr3SameDateHigherNumber = ArchitectureDecisionRecord(
+          id: 'adr_3',
+          number: 3,
+          title: 'Beta Cache',
+          createdAt: DateTime.utc(2026, 3, 15),
+          updatedAt: DateTime.utc(2026, 3, 15),
+        );
+
+        final catalog = AdrCatalog(
+          records: [adr1, adr2, adr3SameDateHigherNumber],
+        );
+
+        expect(
+          catalog.recordsNewestFirst.map((r) => r.id).toList(),
+          ['adr_3', 'adr_2', 'adr_1'],
+        );
+        expect(
+          catalog.sortedRecords(AdrSortOrder.oldestFirst).map((r) => r.id).toList(),
+          ['adr_1', 'adr_2', 'adr_3'],
+        );
+        expect(
+          catalog
+              .sortedRecords(AdrSortOrder.recentlyUpdated)
+              .map((r) => r.id)
+              .toList(),
+          ['adr_1', 'adr_3', 'adr_2'],
+        );
+        expect(
+          catalog.sortedRecords(AdrSortOrder.titleAsc).map((r) => r.id).toList(),
+          ['adr_2', 'adr_3', 'adr_1'],
+        );
+
+        // Repli déterministe sur le numéro décroissant en l'absence d'horodatage
+        final undatedCatalog = AdrCatalog(
+          records: [
+            ArchitectureDecisionRecord(id: 'u1', number: 1, title: 'Premier'),
+            ArchitectureDecisionRecord(id: 'u2', number: 2, title: 'Deuxième'),
+            ArchitectureDecisionRecord(id: 'u3', number: 3, title: 'Troisième'),
+          ],
+        );
+        expect(
+          undatedCatalog.recordsNewestFirst.map((r) => r.id).toList(),
+          ['u3', 'u2', 'u1'],
+        );
+      },
+    );
   });
 }

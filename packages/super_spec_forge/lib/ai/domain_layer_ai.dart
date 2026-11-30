@@ -374,6 +374,7 @@ Chaque item des 7 sections comporte : "title" (FR), "description" (FR), "rules" 
     final adrBlock = adrCatalog?.formatPromptConstraintsSection(
       domainId: domainId.trim().isEmpty ? null : domainId,
       catalog: domainCatalog,
+      forDesign: true,
     );
     if (adrBlock != null && adrBlock.isNotEmpty) {
       buf
