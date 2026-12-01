@@ -5262,6 +5262,149 @@ Facture:
       );
     },
   );
+
+  testWidgets(
+    'Revue & Export : bouton dédié de clôture / réouverture et icône Check dans SpecWizardStepper même actif',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Facturation SaaS B2B',
+        autoKickoff: false,
+      );
+      await controller.goToStage(SpecForgeStage.reviewExport);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final project = controller.project!;
+                return Column(
+                  children: [
+                    SpecWizardStepper(
+                      project: project,
+                      onSelectStage: (stage) => controller.goToStage(
+                        stage,
+                        validateCurrent:
+                            stage.index > project.currentStage.index,
+                      ),
+                    ),
+                    Expanded(
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 440,
+                            child: StageAiChatPane(controller: controller),
+                          ),
+                          Expanded(
+                            child: ReviewExportView(controller: controller),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final reviewTile = find.byKey(
+        const ValueKey('spec-step-tile-reviewExport'),
+      );
+      final reviewCard = find.byKey(
+        const ValueKey('spec-step-card-reviewExport'),
+      );
+      final reviewCloseBtn = find.byKey(
+        const ValueKey('spec-review-close-stage-btn'),
+      );
+      final chatCloseBtn = find.byKey(
+        const ValueKey('spec-chat-close-stage-btn'),
+      );
+
+      expect(reviewTile, findsOneWidget);
+      expect(reviewCard, findsOneWidget);
+      expect(reviewCloseBtn, findsOneWidget);
+      expect(chatCloseBtn, findsOneWidget);
+      expect(
+        controller.project!.stageStateFor(SpecForgeStage.reviewExport).status,
+        SpecStageStatus.inProgress,
+      );
+      expect(
+        find.descendant(
+          of: reviewTile,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: reviewTile, matching: find.text('8')),
+        findsOneWidget,
+      );
+
+      // Clôture via le bouton dédié de ReviewExportView : l'étape reste active,
+      // affiche l'icône Check et sa bordure de carte passe en vert.
+      await tester.tap(reviewCloseBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.project!.stageStateFor(SpecForgeStage.reviewExport).status,
+        SpecStageStatus.validated,
+      );
+      expect(
+        find.descendant(
+          of: reviewTile,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+      final validatedCardDecoration =
+          tester.widget<Container>(reviewCard).decoration! as BoxDecoration;
+      expect(
+        validatedCardDecoration.border,
+        Border.all(color: Colors.green.shade600, width: 2.0),
+      );
+      expect(
+        find.descendant(of: reviewTile, matching: find.text('8')),
+        findsNothing,
+      );
+      expect(find.text('Étape clôturée'), findsNWidgets(2));
+
+      // Réouverture via le bouton dédié du chat IA.
+      await tester.tap(chatCloseBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.project!.stageStateFor(SpecForgeStage.reviewExport).status,
+        SpecStageStatus.inProgress,
+      );
+      final reopenedCardDecoration =
+          tester.widget<Container>(reviewCard).decoration! as BoxDecoration;
+      expect(
+        (reopenedCardDecoration.border! as Border).top.color,
+        isNot(Colors.green.shade600),
+      );
+      expect(
+        find.descendant(
+          of: reviewTile,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+      expect(find.text('Clôturer l’étape'), findsNWidgets(2));
+    },
+  );
 }
 
 class _ObjectScopeAndFilterAiService implements SpecAiService {

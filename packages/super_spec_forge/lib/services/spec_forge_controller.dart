@@ -21,6 +21,7 @@ import '../ai/frontend_design_ai.dart';
 import '../ai/inbound_endpoints_ai.dart';
 import '../ai/outbound_mappings_ai.dart';
 import '../ai/portfolio_slicing_ai.dart';
+import '../ai/project_audit_ai.dart';
 import '../ai/qa_patch_applier.dart';
 import '../ai/qa_prompt_builder.dart';
 import '../ai/qa_stage_agent.dart';
@@ -53,6 +54,7 @@ import '../models/domain_outbound_mappings.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/frontend_design_spec.dart';
+import '../models/project_audit_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
@@ -88,6 +90,7 @@ import 'feature_object_sync_engine.dart';
 import 'frontend_design_promoter.dart';
 import 'frontend_mockup_store.dart';
 import 'model_dictionary_store.dart';
+import 'project_audit_analyzer.dart';
 import 'qa_coherence_analyzer.dart';
 import 'run_catalog_store.dart';
 import 'spec_coherence_analyzer.dart';
@@ -229,6 +232,7 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingGlobalQuestion = false;
   bool _sendingGlossary = false;
   bool _sendingPortfolio = false;
+  bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
   bool _sendingRun = false;
 
@@ -635,6 +639,9 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Vrai lorsqu'un tour IA de découpage produit (Initiatives & Features) est en cours.
   bool get isSendingPortfolio => _isSending && _sendingPortfolio;
+
+  /// Vrai lorsqu'un tour IA de l'étape « Revue & Audit projet » est en cours.
+  bool get isSendingProjectAudit => _isSending && _sendingProjectAudit;
 
   /// Étape en cours de génération IA.
   SpecForgeStage? get sendingStage => _sendingStage;
@@ -1241,6 +1248,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingValueObjectsKey = null;
     _sendingFrontendDesignKey = null;
     _sendingPortfolio = false;
+    _sendingProjectAudit = false;
     _sendingAdr = false;
     _sendingRun = false;
     _lastError = null;
@@ -1511,10 +1519,61 @@ class SpecForgeController extends ChangeNotifier {
       choices: choices,
       modelPreferences: _modelPreferences,
     );
-    if (result.updatedCatalog != _domainCatalog) {
-      await updateDomainCatalog(result.updatedCatalog);
+    var nextCatalog = result.updatedCatalog;
+    final changedDomainIds = {
+      for (final s in result.domainSummaries)
+        if (s.hasChanges) s.domainId,
+    };
+    if (changedDomainIds.isNotEmpty &&
+        nextCatalog.domains.any(
+          (d) =>
+              changedDomainIds.contains(d.id) &&
+              d.acknowledgedSpecDriftSignature != null,
+        )) {
+      nextCatalog = nextCatalog.copyWith(
+        domains: [
+          for (final d in nextCatalog.domains)
+            changedDomainIds.contains(d.id) &&
+                    d.acknowledgedSpecDriftSignature != null
+                ? d.copyWith(clearAcknowledgedSpecDriftSignature: true)
+                : d,
+        ],
+      );
+    }
+    if (nextCatalog != _domainCatalog) {
+      await updateDomainCatalog(nextCatalog);
     }
     return result;
+  }
+
+  /// Mémorise (ou efface si [signature] est nul/vide) de manière persistante
+  /// l'acquittement de la dérive Spec ↔ Design sur le domaine [domainId].
+  Future<void> acknowledgeDomainSpecDrift(
+    String domainId,
+    String? signature,
+  ) async {
+    final normalized = signature?.trim();
+    final nextValue = (normalized == null || normalized.isEmpty)
+        ? null
+        : normalized;
+    var changed = false;
+    final nextDomains = <FunctionalDomain>[
+      for (final domain in _domainCatalog.domains)
+        if (domain.id == domainId)
+          (() {
+            if (domain.acknowledgedSpecDriftSignature == nextValue) {
+              return domain;
+            }
+            changed = true;
+            return nextValue == null
+                ? domain.copyWith(clearAcknowledgedSpecDriftSignature: true)
+                : domain.copyWith(acknowledgedSpecDriftSignature: nextValue);
+          })()
+        else
+          domain,
+    ];
+    if (!changed) return;
+    await updateDomainCatalog(_domainCatalog.copyWith(domains: nextDomains));
   }
 
   /// Simule sans effet de bord la synchronisation d'une sélection d'objets métiers
@@ -2458,6 +2517,22 @@ class SpecForgeController extends ChangeNotifier {
         moved.stageStateFor(targetStage).messages.isEmpty) {
       await kickoffStageIfEmpty(targetStage);
     }
+  }
+
+  /// Met à jour explicitement le statut d'avancement de [stage] dans le wizard de spécification
+  /// (permet notamment de clôturer ou rouvrir la dernière étape [SpecForgeStage.reviewExport]).
+  Future<void> setSpecStageStatus(
+    SpecForgeStage stage,
+    SpecStageStatus status,
+  ) async {
+    final current = _project;
+    if (current == null || !current.isStageEnabled(stage)) return;
+    final state = current.stageStateFor(stage);
+    if (state.status == status) return;
+    await updateProject(
+      current.withStageState(state.copyWith(status: status)),
+      recordUndo: false,
+    );
   }
 
   /// Déclenche le message initial de l'agent spécialisé si l'étape n'a aucun échange.
@@ -5943,6 +6018,435 @@ class SpecForgeController extends ChangeNotifier {
       _stopRequested = false;
       _isSending = false;
       _sendingPortfolio = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Calcule le rapport d'audit consolidé 360° du projet actif (ou `null` si aucun projet).
+  ProjectAuditReport? computeProjectAuditReport() {
+    final current = _project;
+    if (current == null) return null;
+    return ProjectAuditAnalyzer.analyze(
+      current,
+      companyGlossary: _companyGlossary,
+      modelPreferences: _modelPreferences,
+      domainCatalog: _domainCatalog,
+    );
+  }
+
+  /// Enregistre la décision de jalon Go / Go sous réserve / No-Go de la revue projet.
+  Future<void> updateProjectAuditDecision({
+    required ProjectAuditDecision decision,
+    String? summary,
+    String? reviewerName,
+  }) async {
+    final current = _project;
+    if (current == null) return;
+    final nextAudit = current.projectAudit.copyWith(
+      decision: decision,
+      decisionSummary: summary?.trim(),
+      reviewerName: reviewerName?.trim(),
+      reviewedAt: DateTime.now().toUtc(),
+    );
+    nextAudit.validate();
+    await updateProject(current.copyWith(projectAudit: nextAudit));
+  }
+
+  /// Bascule l'état d'acquittement d'un constat d'audit projet (déterministe ou IA).
+  Future<void> toggleProjectAuditFindingAcknowledged(String findingId) async {
+    final current = _project;
+    final id = findingId.trim();
+    if (current == null || id.isEmpty) return;
+    final nextAck = Set<String>.from(current.projectAudit.acknowledgedFindingIds);
+    if (!nextAck.remove(id)) {
+      nextAck.add(id);
+    }
+    final nextAudit = current.projectAudit.copyWith(
+      acknowledgedFindingIds: nextAck,
+    );
+    await updateProject(current.copyWith(projectAudit: nextAudit));
+  }
+
+  /// Supprime un constat persisté par l'agent Auditeur Projet IA.
+  Future<void> removeProjectAuditAiFinding(String findingId) async {
+    final current = _project;
+    final id = findingId.trim();
+    if (current == null || id.isEmpty) return;
+    final nextFindings = current.projectAudit.aiFindings
+        .where((f) => f.id != id)
+        .toList();
+    if (nextFindings.length == current.projectAudit.aiFindings.length) return;
+    final nextAck = Set<String>.from(current.projectAudit.acknowledgedFindingIds)
+      ..remove(id);
+    final nextAudit = current.projectAudit.copyWith(
+      aiFindings: nextFindings,
+      acknowledgedFindingIds: nextAck,
+    );
+    await updateProject(current.copyWith(projectAudit: nextAudit));
+  }
+
+  /// Envoie un message utilisateur à l'agent IA « Auditeur Projet ».
+  Future<void> sendProjectAuditMessage(
+    String text, {
+    bool requestsMoreQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+  }) async {
+    if (_isSending || _project == null) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose des questions ciblées pour lever les zones d’ombre et risques avant chiffrage.'
+              : 'Analyse les pièces jointes et réalise un audit transversal complet du projet.');
+    await _runProjectAuditTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire `VibeAskUserCard` dans le chat Revue & Audit projet.
+  Future<void> submitProjectAuditAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    bool usedDefaults = false,
+  }) async {
+    final current = _project;
+    if (_isSending || current == null) return;
+    final messages = current.projectAudit.chatMessages;
+    final idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) return;
+    final targetMsg = messages[idx];
+    final askUser = targetMsg.askUser;
+    if (askUser == null) return;
+
+    final updatedMessages = List<SpecChatMessage>.from(messages)
+      ..[idx] = targetMsg.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+      );
+    _project = current.copyWith(
+      projectAudit: current.projectAudit.copyWith(
+        chatMessages: updatedMessages,
+      ),
+    );
+    notifyListeners();
+
+    final summary =
+        'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runProjectAuditTurn(
+      userDisplayText: summary,
+      promptInput: summary,
+      afterAskUserReply: true,
+    );
+  }
+
+  /// Ignore un questionnaire dans le chat Revue & Audit projet en appliquant les valeurs par défaut.
+  Future<void> skipProjectAuditAskUser(String messageId) async {
+    final current = _project;
+    if (_isSending || current == null) return;
+    final messages = current.projectAudit.chatMessages;
+    final idx = messages.indexWhere((m) => m.id == messageId);
+    if (idx < 0) return;
+    final targetMsg = messages[idx];
+    final askUser = targetMsg.askUser;
+    if (askUser == null) return;
+
+    final defaults = askUser.defaultAnswers();
+    final updatedMessages = List<SpecChatMessage>.from(messages)
+      ..[idx] = targetMsg.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      );
+    _project = current.copyWith(
+      projectAudit: current.projectAudit.copyWith(
+        chatMessages: updatedMessages,
+      ),
+    );
+    notifyListeners();
+
+    final summary =
+        'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
+    await _runProjectAuditTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput: summary,
+      afterAskUserReply: true,
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat Revue & Audit projet.
+  Future<void> retryLastProjectAuditTurn() async {
+    final current = _project;
+    if (_isSending || current == null) return;
+    var retryText =
+        'Réalise un audit transversal complet du projet et renvoie un JSON valide.';
+    var lastAttachments = const <VibeChatAttachment>[];
+    final messages = current.projectAudit.chatMessages;
+    for (var i = messages.length - 1; i >= 0; i--) {
+      final msg = messages[i];
+      if (msg.isUser) {
+        retryText = (msg.promptText ?? msg.text).trim();
+        lastAttachments = msg.attachments;
+        break;
+      }
+    }
+    await _runProjectAuditTurn(
+      userDisplayText: 'Reprise de l’audit IA suite à erreur…',
+      promptInput:
+          '$retryText\n\nNOTE DE REPRISE : renvoie strictement un JSON valide.',
+      attachments: lastAttachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA Revue & Audit projet (conserve la décision et les constats).
+  Future<void> clearProjectAuditChat() async {
+    final current = _project;
+    if (_isSending ||
+        current == null ||
+        current.projectAudit.chatMessages.isEmpty) {
+      return;
+    }
+    final next = current.copyWith(
+      projectAudit: current.projectAudit.copyWith(
+        chatMessages: const <SpecChatMessage>[],
+      ),
+    );
+    _lastSentAiContexts.remove(_projectAuditContextKey);
+    _project = next;
+    notifyListeners();
+    await _persistProject(next);
+  }
+
+  Future<void> _runProjectAuditTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+  }) async {
+    final initialProject = _project;
+    if (initialProject == null) return;
+
+    final userMessage = SpecChatMessage(
+      id: 'audmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+    );
+    final withUserMsg = initialProject.copyWith(
+      projectAudit: initialProject.projectAudit.copyWith(
+        chatMessages: <SpecChatMessage>[
+          ...initialProject.projectAudit.chatMessages,
+          userMessage,
+        ],
+      ),
+    );
+    _project = withUserMsg;
+    _isSending = true;
+    _sendingProjectAudit = true;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Audit transversal 360° du projet…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    final report = ProjectAuditAnalyzer.analyze(
+      withUserMsg,
+      companyGlossary: _companyGlossary,
+      modelPreferences: _modelPreferences,
+      domainCatalog: _domainCatalog,
+    );
+
+    var currentPrompt = ProjectAuditAiAgent.buildTurnPrompt(
+      project: withUserMsg,
+      report: report,
+      history: withUserMsg.projectAudit.chatMessages,
+      userInput: promptInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: afterAskUserReply,
+      forceFollowUpQuestions: forceFollowUpQuestions,
+    );
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (_stopRequested) break;
+        final parser = SpecStreamParser();
+        try {
+          _recordSentAiContext(
+            scopeKey: _projectAuditContextKey,
+            title: 'Auditeur Projet IA',
+            systemInstruction: ProjectAuditAiAgent.systemInstruction,
+            staticGuide: ProjectAuditAiAgent.patchSchemaGuide,
+            prompt: currentPrompt,
+            attachments: attachments,
+            enforceJsonResponse: true,
+          );
+          final completer = Completer<void>();
+          _activeStreamCompleter = completer;
+          _activeStreamSubscription = _aiService
+              .streamTurn(
+                stage: SpecForgeStage.reviewExport,
+                prompt: currentPrompt,
+                attachments: attachments,
+                speedMode: _speedMode,
+                systemInstructionOverride:
+                    ProjectAuditAiAgent.systemInstruction,
+                staticGuideOverride: ProjectAuditAiAgent.patchSchemaGuide,
+              )
+              .listen(
+                (event) {
+                  if (_stopRequested) return;
+                  if (event.deltaText.isNotEmpty) {
+                    final snap = parser.addChunk(event.deltaText);
+                    _streamingMessage = snap.message;
+                    if (snap.hasAskUser) {
+                      _streamingStatus = 'Préparation des questions d’audit…';
+                    } else if (snap.hasSpecPatch) {
+                      _streamingStatus =
+                          'Consolidation des constats d’audit projet…';
+                    } else if (snap.message != null) {
+                      _streamingStatus = 'Rédaction du diagnostic…';
+                    }
+                    notifyListeners();
+                  }
+                },
+                onError: (Object error, StackTrace stack) {
+                  _activeStreamSubscription = null;
+                  if (!completer.isCompleted) {
+                    completer.completeError(error, stack);
+                  }
+                },
+                onDone: () {
+                  _activeStreamSubscription = null;
+                  if (!completer.isCompleted) {
+                    completer.complete();
+                  }
+                },
+                cancelOnError: true,
+              );
+
+          await completer.future;
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+
+          final baseProject = _project;
+          if (baseProject == null) return;
+
+          if (_stopRequested) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            final stoppedMsg = SpecChatMessage(
+              id: 'audmsg_${shortid.generate()}',
+              isUser: false,
+              text: partial.isNotEmpty
+                  ? '$partial\n\n[Audit IA interrompu par l’utilisateur.]'
+                  : 'Audit IA interrompu par l’utilisateur.',
+            );
+            final stoppedProject = baseProject.copyWith(
+              projectAudit: baseProject.projectAudit.copyWith(
+                chatMessages: <SpecChatMessage>[
+                  ...baseProject.projectAudit.chatMessages,
+                  stoppedMsg,
+                ],
+              ),
+            );
+            _project = stoppedProject;
+            await _persistProject(stoppedProject);
+            return;
+          }
+
+          final response = SpecAgentResponse.parse(parser.rawText);
+          var workingProject = baseProject;
+          var patchSummary = '';
+          if (response.specPatch != null && response.specPatch!.isNotEmpty) {
+            final applied = ProjectAuditAiAgent.applyPatch(
+              baseProject,
+              response.specPatch!,
+            );
+            if (applied.project != baseProject) {
+              _pushUndo(initialProject);
+              workingProject = applied.project;
+              patchSummary = applied.summary;
+            }
+          }
+
+          final assistantMsg = SpecChatMessage(
+            id: 'audmsg_${shortid.generate()}',
+            isUser: false,
+            text: response.message,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+          );
+          final finalProject = workingProject.copyWith(
+            projectAudit: workingProject.projectAudit.copyWith(
+              chatMessages: <SpecChatMessage>[
+                ...workingProject.projectAudit.chatMessages,
+                assistantMsg,
+              ],
+            ),
+          );
+          _project = finalProject;
+          await _persistProject(finalProject);
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          saveError(
+            '[SpecForge ProjectAudit IA] Tentative ${attempt + 1} : $cause',
+            stack,
+          );
+          if (attempt == 0 &&
+              (error is FormatException ||
+                  error is ArgumentError ||
+                  error is StateError)) {
+            currentPrompt =
+                '$currentPrompt\n\nErreur JSON précédente ($cause). Renvoie uniquement un objet JSON valide.';
+            continue;
+          }
+          final baseProject = _project;
+          if (baseProject != null) {
+            final errMsg = SpecChatMessage(
+              id: 'audmsg_${shortid.generate()}',
+              isUser: false,
+              text: 'Échec de l’audit IA : $cause',
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            );
+            final erroredProject = baseProject.copyWith(
+              projectAudit: baseProject.projectAudit.copyWith(
+                chatMessages: <SpecChatMessage>[
+                  ...baseProject.projectAudit.chatMessages,
+                  errMsg,
+                ],
+              ),
+            );
+            _project = erroredProject;
+            await _persistProject(erroredProject);
+          }
+          _lastError = cause;
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingProjectAudit = false;
       _sendingStage = null;
       _streamingMessage = null;
       _streamingStatus = '';
@@ -10853,6 +11357,7 @@ class SpecForgeController extends ChangeNotifier {
       '<Votre prochain message utilisateur>';
   static const String _globalContextKey = 'global';
   static const String _portfolioContextKey = 'portfolio';
+  static const String _projectAuditContextKey = 'project_audit';
   static const String _glossaryContextKey = 'glossary';
   static const String _adrContextKey = 'adr';
   static const String _runContextKey = 'run';
@@ -11153,6 +11658,35 @@ class SpecForgeController extends ChangeNotifier {
       title: 'Découpage Produit IA',
       systemInstruction: PortfolioSlicingAiAgent.systemInstruction,
       staticGuide: PortfolioSlicingAiAgent.patchSchemaGuide,
+      prompt: prompt,
+      enforceJsonResponse: true,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat « Revue & Audit projet ».
+  SpecAiContextInspection? inspectProjectAuditAiContext() {
+    final current = _project;
+    if (current == null) return null;
+    final report = ProjectAuditAnalyzer.analyze(
+      current,
+      companyGlossary: _companyGlossary,
+      modelPreferences: _modelPreferences,
+      domainCatalog: _domainCatalog,
+    );
+    final prompt = ProjectAuditAiAgent.buildTurnPrompt(
+      project: current,
+      report: report,
+      history: current.projectAudit.chatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: false,
+    );
+    return _buildInspection(
+      scopeKey: _projectAuditContextKey,
+      title: 'Auditeur Projet IA',
+      systemInstruction: ProjectAuditAiAgent.systemInstruction,
+      staticGuide: ProjectAuditAiAgent.patchSchemaGuide,
       prompt: prompt,
       enforceJsonResponse: true,
     );

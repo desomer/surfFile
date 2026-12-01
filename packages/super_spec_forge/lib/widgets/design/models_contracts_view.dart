@@ -11,6 +11,7 @@ import '../../models/domain_contracts.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../workspace/markdown_viewer_dialog.dart';
+import '../workspace/promote_business_objects_dialog.dart';
 import 'contract_domain_layer_view.dart';
 import 'contract_entry_view.dart';
 import 'design_domain_breadcrumb.dart';
@@ -134,7 +135,6 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
   /// 0 = liste des modèles et contrats, 1 = fiche de [_openId], 2 = couche Domain.
   int _level = 0;
   double _codeFraction = DomainContractsEditor.defaultCodeFraction;
-  final Set<String> _dismissedSpecDriftDomainIds = <String>{};
   final _pages = PageController();
 
   @override
@@ -235,9 +235,9 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
         selected != null &&
         _level == 0 &&
         specDriftReport != null &&
-        (specDriftReport.driftedContractsCount > 0 ||
-            specDriftReport.linkedSpecRefDrifts.isNotEmpty) &&
-        !_dismissedSpecDriftDomainIds.contains(selected.id);
+        specDriftReport.hasAnyDrift &&
+        selected.acknowledgedSpecDriftSignature !=
+            specDriftReport.driftSignature;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -319,12 +319,44 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
           _SpecDriftInfoBanner(
             key: ValueKey('models-spec-drift-banner-${selected.id}'),
             report: specDriftReport,
-            onShowDetails: () => _showSpecDriftDetailsDialog(
-              context,
-              report: specDriftReport,
-            ),
-            onDismiss: () => setState(
-              () => _dismissedSpecDriftDomainIds.add(selected.id),
+            onShowDetails: () {
+              final activeObjIds = activeProject == null
+                  ? const <String>{}
+                  : {for (final o in activeProject.businessObjects) o.id};
+              final resyncObjectIds = {
+                for (final c in specDriftReport.driftedContracts)
+                  if (c.currentSpecObject != null &&
+                      activeObjIds.contains(c.currentSpecObject!.id))
+                    c.currentSpecObject!.id,
+              };
+              unawaited(
+                _showSpecDriftDetailsDialog(
+                  context,
+                  report: specDriftReport,
+                  onAcknowledge: () => unawaited(
+                    widget.controller.acknowledgeDomainSpecDrift(
+                      selected.id,
+                      specDriftReport.driftSignature,
+                    ),
+                  ),
+                  onResyncFromSpec: resyncObjectIds.isEmpty
+                      ? null
+                      : () => unawaited(
+                          PromoteBusinessObjectsDialog.show(
+                            context,
+                            controller: widget.controller,
+                            initialDomainId: selected.id,
+                            initialCheckedObjectIds: resyncObjectIds,
+                          ),
+                        ),
+                ),
+              );
+            },
+            onDismiss: () => unawaited(
+              widget.controller.acknowledgeDomainSpecDrift(
+                selected.id,
+                specDriftReport.driftSignature,
+              ),
             ),
           ),
         Expanded(
@@ -499,7 +531,8 @@ class _SpecDriftInfoBanner extends StatelessWidget {
           IconButton(
             key: const ValueKey('models-spec-drift-dismiss-btn'),
             visualDensity: VisualDensity.compact,
-            tooltip: 'Masquer cet avertissement',
+            tooltip:
+                'Acquitter et masquer durablement jusqu’à une prochaine évolution Spec',
             icon: Icon(Icons.close_rounded, size: 16, color: fg),
             onPressed: onDismiss,
           ),
@@ -512,6 +545,8 @@ class _SpecDriftInfoBanner extends StatelessWidget {
 Future<void> _showSpecDriftDetailsDialog(
   BuildContext context, {
   required DomainSpecDriftReport report,
+  VoidCallback? onAcknowledge,
+  VoidCallback? onResyncFromSpec,
 }) => showDialog<void>(
   context: context,
   builder: (dialogCtx) {
@@ -682,6 +717,26 @@ Future<void> _showSpecDriftDetailsDialog(
         ),
       ),
       actions: [
+        if (onAcknowledge != null)
+          TextButton.icon(
+            key: const ValueKey('models-spec-drift-dialog-ack-btn'),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              onAcknowledge();
+            },
+            icon: const Icon(Icons.notifications_off_outlined, size: 16),
+            label: const Text('Acquitter l’alerte'),
+          ),
+        if (onResyncFromSpec != null)
+          FilledButton.tonalIcon(
+            key: const ValueKey('models-spec-drift-dialog-resync-btn'),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              onResyncFromSpec();
+            },
+            icon: const Icon(Icons.sync_rounded, size: 16),
+            label: const Text('Resynchroniser depuis la Spec…'),
+          ),
         TextButton(
           key: const ValueKey('models-spec-drift-dialog-close-btn'),
           onPressed: () => Navigator.pop(dialogCtx),

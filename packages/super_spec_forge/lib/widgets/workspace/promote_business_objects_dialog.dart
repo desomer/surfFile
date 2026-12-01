@@ -21,19 +21,33 @@ class PromoteBusinessObjectsDialog extends StatefulWidget {
   /// Crée la modale de promotion connectée au [controller].
   const PromoteBusinessObjectsDialog({
     required this.controller,
+    this.initialDomainId,
+    this.initialCheckedObjectIds = const <String>{},
     super.key,
   });
 
   /// Contrôleur portant le projet courant et le catalogue de domaines.
   final SpecForgeController controller;
 
+  /// Identifiant de domaine présélectionné à l'ouverture (ex. depuis Design).
+  final String? initialDomainId;
+
+  /// Identifiants d'objets métier Spec pré-cochés à l'ouverture.
+  final Set<String> initialCheckedObjectIds;
+
   /// Affiche la modale et retourne le [PromotionExecutionResult] en cas de succès.
   static Future<PromotionExecutionResult?> show(
     BuildContext context, {
     required SpecForgeController controller,
+    String? initialDomainId,
+    Set<String> initialCheckedObjectIds = const <String>{},
   }) => showDialog<PromotionExecutionResult>(
     context: context,
-    builder: (_) => PromoteBusinessObjectsDialog(controller: controller),
+    builder: (_) => PromoteBusinessObjectsDialog(
+      controller: controller,
+      initialDomainId: initialDomainId,
+      initialCheckedObjectIds: initialCheckedObjectIds,
+    ),
   );
 
   @override
@@ -74,31 +88,47 @@ class _PromoteBusinessObjectsDialogState
     super.initState();
     final project = _project;
     final domains = _domains;
-    _batchDomainId = domains.length == 1 ? domains.first.id : null;
+    final preferredDomain = widget.initialDomainId != null
+        ? domains.where((d) => d.id == widget.initialDomainId).firstOrNull
+        : null;
+    _batchDomainId =
+        preferredDomain?.id ?? (domains.length == 1 ? domains.first.id : null);
     _drafts = <String, _RowDraft>{};
     if (project != null) {
       for (final obj in project.businessObjects) {
-        final existingDomain = domains
-            .where(
-              (d) =>
-                  SpecDesignPromoter.findEntryForSpecObject(
-                    d.contracts,
-                    obj,
-                    projectId: project.id,
-                  ) !=
-                  null,
-            )
-            .firstOrNull;
-        final existingEntry = existingDomain == null
+        final preferredHit = preferredDomain == null
             ? null
             : SpecDesignPromoter.findEntryForSpecObject(
-                existingDomain.contracts,
+                preferredDomain.contracts,
                 obj,
                 projectId: project.id,
               );
+        final existingDomain = preferredHit != null
+            ? preferredDomain
+            : domains
+                  .where(
+                    (d) =>
+                        SpecDesignPromoter.findEntryForSpecObject(
+                          d.contracts,
+                          obj,
+                          projectId: project.id,
+                        ) !=
+                        null,
+                  )
+                  .firstOrNull;
+        final existingEntry = preferredHit ??
+            (existingDomain == null
+                ? null
+                : SpecDesignPromoter.findEntryForSpecObject(
+                    existingDomain.contracts,
+                    obj,
+                    projectId: project.id,
+                  ));
+        final preChecked = widget.initialCheckedObjectIds.contains(obj.id);
         _drafts[obj.id] = _RowDraft(
-          checked: false,
-          domainId: existingDomain?.id,
+          checked: preChecked,
+          domainId:
+              existingDomain?.id ?? (preChecked ? preferredDomain?.id : null),
           contractType:
               existingEntry?.type ??
               SpecDesignPromoter.defaultContractTypeFor(obj),

@@ -137,6 +137,14 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                   nextStage,
                   validateCurrent: true,
                 ),
+          onToggleCloseStage: (widget.isStandaloneProjectView || nextStage != null)
+              ? null
+              : () => widget.controller.setSpecStageStatus(
+                  stage,
+                  stageState.status == SpecStageStatus.validated
+                      ? SpecStageStatus.inProgress
+                      : SpecStageStatus.validated,
+                ),
         ),
         Expanded(
           child: messages.isEmpty && !isSendingThisStage
@@ -229,6 +237,52 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                 ),
               ],
             ),
+          )
+        else if (stageState.readyToAdvance &&
+            nextStage == null &&
+            !widget.isStandaloneProjectView &&
+            stageState.status != SpecStageStatus.validated)
+          Container(
+            color: colors.tertiaryContainer.withValues(alpha: 0.45),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 18,
+                      color: colors.onTertiaryContainer,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        '${stage.agentTitle} indique que cette étape est prête à être clôturée.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onTertiaryContainer,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : () => widget.controller.setSpecStageStatus(
+                          stage,
+                          SpecStageStatus.validated,
+                        ),
+                  icon: const Icon(Icons.check_rounded, size: 16),
+                  label: const Text('Clôturer l’étape'),
+                ),
+              ],
+            ),
           ),
         SpecChatQuickActionsBar(
           barKey: ValueKey('spec-chat-${stage.name}-quick-actions'),
@@ -280,6 +334,7 @@ class _AgentHeader extends StatelessWidget {
     required this.onShowContext,
     required this.onAskMore,
     required this.onAdvanceStage,
+    required this.onToggleCloseStage,
   });
 
   final SpecForgeStage stage;
@@ -294,6 +349,7 @@ class _AgentHeader extends StatelessWidget {
   final VoidCallback onShowContext;
   final VoidCallback onAskMore;
   final VoidCallback? onAdvanceStage;
+  final VoidCallback? onToggleCloseStage;
 
   @override
   Widget build(BuildContext context) {
@@ -401,6 +457,30 @@ class _AgentHeader extends StatelessWidget {
                   icon: const Icon(Icons.navigate_next_rounded, size: 17),
                   label: const Text('Valider & Suivant'),
                 ),
+              if (onToggleCloseStage != null)
+                stageState.status == SpecStageStatus.validated
+                    ? OutlinedButton.icon(
+                        key: const ValueKey('spec-chat-close-stage-btn'),
+                        onPressed: isSending ? null : onToggleCloseStage,
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        ),
+                        label: const Text('Étape clôturée'),
+                      )
+                    : FilledButton.tonalIcon(
+                        key: const ValueKey('spec-chat-close-stage-btn'),
+                        onPressed: isSending ? null : onToggleCloseStage,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Clôturer l’étape'),
+                      ),
             ],
           ),
         ],

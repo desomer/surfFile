@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/architecture_decision_record.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_inbound_endpoints.dart';
+import '../models/feature_object_sync_baseline.dart';
+import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_spec.dart';
 import 'quote_illustrations.dart';
 
@@ -272,16 +274,110 @@ class DesignLinksView extends StatefulWidget {
     ),
   ];
 
+  /// Résout les identifiants de domaines du [catalog] impactés par [project]
+  /// en croisant :
+  /// 1. les promotions de contrats (`ContractDetails.specOrigin.projectId`),
+  /// 2. les synchronisations Design (`FeatureObjectSyncBaseline` de source `designDomain`),
+  /// 3. les documents Event Storming (`meta.domain` / `meta.boundedContext`),
+  /// 4. les promotions UX Frontend (`sourceUxScreenId` / `sourceUxRouteId`).
+  static Set<String> resolveProjectImpactedDomainIds(
+    SpecForgeProject project,
+    DomainCatalog catalog,
+  ) {
+    if (catalog.domains.isEmpty) return const <String>{};
+    final validDomainIds = <String>{for (final d in catalog.domains) d.id};
+    final impacted = <String>{};
+    final projectId = project.id.trim();
+
+    final projectUxScreenIds = <String>{};
+    final projectUxRouteIds = <String>{};
+    for (final feature in project.allFeatures) {
+      for (final baseline in feature.objectSyncBaselines.values) {
+        if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
+            baseline.sourceDomainId.trim().isNotEmpty) {
+          final id = baseline.sourceDomainId.trim();
+          if (validDomainIds.contains(id)) impacted.add(id);
+        }
+      }
+      for (final doc in feature.eventStorming.documents) {
+        final docDomain = doc.meta.domain.trim().toLowerCase();
+        final docCtx = doc.meta.boundedContext.trim().toLowerCase();
+        for (final domain in catalog.domains) {
+          final nameNorm = domain.name.trim().toLowerCase();
+          final codeNorm = domain.domainCode.trim().toLowerCase();
+          if ((docDomain.isNotEmpty &&
+                  (docDomain == nameNorm || docDomain == codeNorm)) ||
+              (docCtx.isNotEmpty &&
+                  (docCtx == nameNorm || docCtx == codeNorm))) {
+            impacted.add(domain.id);
+          }
+        }
+      }
+      for (final screen in feature.uxSpec.screens) {
+        final id = screen.id.trim();
+        if (id.isNotEmpty) projectUxScreenIds.add(id);
+      }
+      for (final route in feature.uxSpec.navigation.routes) {
+        final id = route.id.trim();
+        if (id.isNotEmpty) projectUxRouteIds.add(id);
+      }
+    }
+
+    for (final domain in catalog.domains) {
+      final contracts = domain.contracts;
+      if (contracts != null && projectId.isNotEmpty) {
+        for (final detail in contracts.details.values) {
+          if (detail.specOrigin?.projectId.trim() == projectId) {
+            impacted.add(domain.id);
+            break;
+          }
+        }
+      }
+      final frontend = domain.frontendDesign;
+      if (frontend != null &&
+          (projectUxScreenIds.isNotEmpty || projectUxRouteIds.isNotEmpty)) {
+        final matchesScreen = frontend.screens.any(
+          (s) =>
+              s.sourceUxScreenId.trim().isNotEmpty &&
+              projectUxScreenIds.contains(s.sourceUxScreenId.trim()),
+        );
+        final matchesRoute = frontend.navigation.routes.any(
+          (r) =>
+              r.sourceUxRouteId.trim().isNotEmpty &&
+              projectUxRouteIds.contains(r.sourceUxRouteId.trim()),
+        );
+        if (matchesScreen || matchesRoute) {
+          impacted.add(domain.id);
+        }
+      }
+    }
+    return impacted;
+  }
+
   /// Construit les sections Design enrichies avec les compteurs courants du
-  /// workspace ([domainCatalog], [adrCatalog]), de la spécification UX
+  /// workspace ([domainCatalog], [adrCatalog]), du projet actif
+  /// ([activeProject], [activeDesignDomainId]), de la spécification UX
   /// ([uxSpec]) et du nom du projet actif ([activeProjectName]).
+  ///
+  /// - La section globale « Pour l’urbaniste & architecte » reflète toujours
+  ///   l'ensemble du workspace.
+  /// - Lorsque [activeProject] est fourni, les 3 sections concepteurs
+  ///   (Backend, Frontend, BFF) filtrent les métriques du [domainCatalog] sur
+  ///   les domaines impactés par [activeProject], avec repli sur
+  ///   [activeDesignDomainId] si aucun domaine n'est encore lié au projet, et
+  ///   affichent explicitement les compteurs à `0`.
   static List<DesignLinkSection> buildDefaultSections({
     DomainCatalog? domainCatalog,
     AdrCatalog? adrCatalog,
+    SpecForgeProject? activeProject,
+    String? activeDesignDomainId,
     UxForgeSpec? uxSpec,
     String? activeProjectName,
   }) {
-    final trimmedProjectName = activeProjectName?.trim() ?? '';
+    final trimmedProjectName = (activeProjectName ?? activeProject?.name ?? '')
+        .trim();
+    final hasActiveProject = activeProject != null;
+    final effectiveUxSpec = uxSpec ?? activeProject?.uxSpec;
     String withProject(String baseTitle) => trimmedProjectName.isEmpty
         ? baseTitle
         : '$baseTitle — $trimmedProjectName';
@@ -292,38 +388,67 @@ class DesignLinksView extends StatefulWidget {
     final appsCount = catalog?.microservices.length ?? 0;
     final extAppsCount =
         catalog?.microservices.where((s) => s.kind.isOffTheShelf).length ?? 0;
-    final bffCount =
-        catalog?.microservices
-            .where((s) => s.kind == DomainSystemKind.bff)
-            .length ??
-        0;
-    final downstreamCount =
-        catalog?.microservices
-            .where(
-              (s) =>
-                  s.kind == DomainSystemKind.microservice ||
-                  s.kind == DomainSystemKind.monolith ||
-                  s.kind.isExternal,
-            )
-            .length ??
-        0;
+
+    final List<FunctionalDomain> scopedDomains;
+    final List<Microservice> scopedMicroservices;
+    if (catalog == null) {
+      scopedDomains = const <FunctionalDomain>[];
+      scopedMicroservices = const <Microservice>[];
+    } else if (activeProject != null) {
+      final impactedIds = resolveProjectImpactedDomainIds(
+        activeProject,
+        catalog,
+      );
+      final Set<String> scopedIds;
+      if (impactedIds.isNotEmpty) {
+        scopedIds = impactedIds;
+      } else {
+        final normalizedActiveDomainId = activeDesignDomainId?.trim();
+        if (normalizedActiveDomainId != null &&
+            normalizedActiveDomainId.isNotEmpty &&
+            catalog.domains.any((d) => d.id == normalizedActiveDomainId)) {
+          scopedIds = <String>{normalizedActiveDomainId};
+        } else {
+          scopedIds = const <String>{};
+        }
+      }
+      scopedDomains = <FunctionalDomain>[
+        for (final domain in catalog.domains)
+          if (scopedIds.contains(domain.id)) domain,
+      ];
+      scopedMicroservices = <Microservice>[
+        for (final service in catalog.microservices)
+          if (scopedIds.contains(service.domainId)) service,
+      ];
+    } else {
+      scopedDomains = catalog.domains;
+      scopedMicroservices = catalog.microservices;
+    }
+
+    final bffCount = scopedMicroservices
+        .where((s) => s.kind == DomainSystemKind.bff)
+        .length;
+    final downstreamCount = scopedMicroservices
+        .where(
+          (s) =>
+              s.kind == DomainSystemKind.microservice ||
+              s.kind == DomainSystemKind.monolith ||
+              s.kind.isExternal,
+        )
+        .length;
     final bffStacksCount =
         catalog?.techStacks.where((s) => s.stackType.isBff).length ?? 0;
-    final webFrontCount =
-        catalog?.microservices
-            .where((s) => s.kind == DomainSystemKind.webFront)
-            .length ??
-        0;
-    final mobileAppCount =
-        catalog?.microservices
-            .where((s) => s.kind == DomainSystemKind.mobileApp)
-            .length ??
-        0;
+    final webFrontCount = scopedMicroservices
+        .where((s) => s.kind == DomainSystemKind.webFront)
+        .length;
+    final mobileAppCount = scopedMicroservices
+        .where((s) => s.kind == DomainSystemKind.mobileApp)
+        .length;
     final frontAppsCount = webFrontCount + mobileAppCount;
 
-    final uxScreensCount = uxSpec?.screens.length ?? 0;
-    final uxRoutesCount = uxSpec?.navigation.routes.length ?? 0;
-    final hasUxNavigation = uxSpec?.navigation.hasContent ?? false;
+    final uxScreensCount = effectiveUxSpec?.screens.length ?? 0;
+    final uxRoutesCount = effectiveUxSpec?.navigation.routes.length ?? 0;
+    final hasUxNavigation = effectiveUxSpec?.navigation.hasContent ?? false;
 
     final totalAdrs = adrCatalog?.records.length ?? 0;
     final acceptedAdrs =
@@ -353,47 +478,44 @@ class DesignLinksView extends StatefulWidget {
     var designedGuardsCount = 0;
     var designedShellsCount = 0;
     var hasDesignedTokens = false;
-    if (catalog != null) {
-      for (final domain in catalog.domains) {
-        final count =
-            domain.contracts?.groups.fold<int>(
-              0,
-              (sum, group) => sum + group.children.length,
-            ) ??
-            0;
-        if (count > 0) {
-          contractsCount += count;
-          domainsWithContracts++;
-        }
-        final eps = domain.inboundEndpoints?.endpoints ?? const [];
-        if (eps.isNotEmpty) {
-          inboundEndpointsCount += eps.length;
-          inboundAsyncCount += eps
-              .where(DomainInboundEndpoints.isAsyncEndpoint)
-              .length;
-          domainsWithInboundEndpoints++;
-        }
-        final outCalls = domain.outboundMappings?.calls.length ?? 0;
-        if (outCalls > 0) {
-          outboundCallsCount += outCalls;
-          outboundMappingsRulesCount +=
-              domain.outboundMappings?.totalMappingsCount ?? 0;
-        }
-        domainVosCount += domain.valueObjects.length;
-        useCasesCount += domain.useCaseOrchestration?.useCases.length ?? 0;
-        sagasCount += domain.useCaseOrchestration?.sagas.length ?? 0;
-        designedComponentsCount +=
-            domain.frontendDesign?.components.length ?? 0;
-        designedScreensCount += domain.frontendDesign?.screens.length ?? 0;
-        designedRoutesCount +=
-            domain.frontendDesign?.navigation.routes.length ?? 0;
-        designedGuardsCount +=
-            domain.frontendDesign?.navigation.guards.length ?? 0;
-        designedShellsCount +=
-            domain.frontendDesign?.navigation.shells.length ?? 0;
-        if (domain.frontendDesign?.tokens.hasContent == true) {
-          hasDesignedTokens = true;
-        }
+    for (final domain in scopedDomains) {
+      final count =
+          domain.contracts?.groups.fold<int>(
+            0,
+            (sum, group) => sum + group.children.length,
+          ) ??
+          0;
+      if (count > 0) {
+        contractsCount += count;
+        domainsWithContracts++;
+      }
+      final eps = domain.inboundEndpoints?.endpoints ?? const [];
+      if (eps.isNotEmpty) {
+        inboundEndpointsCount += eps.length;
+        inboundAsyncCount += eps
+            .where(DomainInboundEndpoints.isAsyncEndpoint)
+            .length;
+        domainsWithInboundEndpoints++;
+      }
+      final outCalls = domain.outboundMappings?.calls.length ?? 0;
+      if (outCalls > 0) {
+        outboundCallsCount += outCalls;
+        outboundMappingsRulesCount +=
+            domain.outboundMappings?.totalMappingsCount ?? 0;
+      }
+      domainVosCount += domain.valueObjects.length;
+      useCasesCount += domain.useCaseOrchestration?.useCases.length ?? 0;
+      sagasCount += domain.useCaseOrchestration?.sagas.length ?? 0;
+      designedComponentsCount += domain.frontendDesign?.components.length ?? 0;
+      designedScreensCount += domain.frontendDesign?.screens.length ?? 0;
+      designedRoutesCount +=
+          domain.frontendDesign?.navigation.routes.length ?? 0;
+      designedGuardsCount +=
+          domain.frontendDesign?.navigation.guards.length ?? 0;
+      designedShellsCount +=
+          domain.frontendDesign?.navigation.shells.length ?? 0;
+      if (domain.frontendDesign?.tokens.hasContent == true) {
+        hasDesignedTokens = true;
       }
     }
     final sharedVosCount = catalog?.sharedValueObjects.length ?? 0;
@@ -420,27 +542,37 @@ class DesignLinksView extends StatefulWidget {
         ? (domainsWithContracts > 1
               ? '$contractsCount contrat(s) · $domainsWithContracts domaines'
               : '$contractsCount modèle(s) & contrat(s)')
-        : 'Modèles métier, DTO, messages & DSL';
+        : (hasActiveProject
+              ? '0 modèle(s) & contrat(s)'
+              : 'Modèles métier, DTO, messages & DSL');
 
     final voSubtitle = (domainVosCount + sharedVosCount) > 0
         ? (domainVosCount > 0 && sharedVosCount > 0
               ? '$domainVosCount domaine · $sharedVosCount partagé(s)'
               : (sharedVosCount > 0
-                    ? '$sharedVosCount partagé(s) (Shared Kernel)'
+                    ? (hasActiveProject
+                          ? '0 domaine · $sharedVosCount partagé(s)'
+                          : '$sharedVosCount partagé(s) (Shared Kernel)')
                     : '$domainVosCount Value Object(s)'))
-        : 'Shared Kernel & Value Objects métier';
+        : (hasActiveProject
+              ? '0 Value Object(s)'
+              : 'Shared Kernel & Value Objects métier');
 
     final outboundSubtitle = outboundCallsCount > 0
         ? (outboundMappingsRulesCount > 0
               ? '$outboundCallsCount appel(s) · $outboundMappingsRulesCount mapping(s) ACL'
               : '$outboundCallsCount appel(s) sortant(s)')
-        : 'Traduction vers les ports sortants';
+        : (hasActiveProject
+              ? '0 appel(s) sortant(s)'
+              : 'Traduction vers les ports sortants');
 
     final useCasesSubtitle = (useCasesCount + sagasCount) > 0
         ? (sagasCount > 0
               ? '$useCasesCount cas d’usage · $sagasCount saga(s)'
               : '$useCasesCount cas d’usage défini(s)')
-        : 'Use cases, commandes, queries & sagas';
+        : (hasActiveProject
+              ? '0 cas d’usage · 0 saga(s)'
+              : 'Use cases, commandes, queries & sagas');
 
     final inboundRestCount = inboundEndpointsCount - inboundAsyncCount;
     final inboundSubtitle = inboundEndpointsCount > 0
@@ -451,35 +583,47 @@ class DesignLinksView extends StatefulWidget {
                     : (domainsWithInboundEndpoints > 1
                           ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines'
                           : '$inboundEndpointsCount endpoint(s) défini(s)')))
-        : 'API REST, AsyncAPI & contrôleurs';
+        : (hasActiveProject
+              ? '0 endpoint(s) défini(s)'
+              : 'API REST, AsyncAPI & contrôleurs');
 
     final bffContractsSubtitle = bffCount > 0
         ? (uxScreensCount > 0
               ? '$bffCount BFF · $uxScreensCount écran(s) cibles'
               : '$bffCount BFF · ViewModels & RFC 7807')
-        : 'Endpoints UI, ViewModels & RFC 7807';
+        : (hasActiveProject
+              ? '0 BFF · $uxScreensCount écran(s) cibles'
+              : 'Endpoints UI, ViewModels & RFC 7807');
 
     final bffOrchestrationSubtitle = bffCount > 0
         ? '$bffCount BFF · Fan-out/fan-in & fallbacks'
-        : 'Fan-out/fan-in, fallbacks & assemblage';
+        : (hasActiveProject
+              ? '0 BFF · Fan-out/fan-in & fallbacks'
+              : 'Fan-out/fan-in, fallbacks & assemblage');
 
     final bffDownstreamSubtitle = (bffCount > 0 && downstreamCount > 0)
         ? '$downstreamCount cible(s) · ACL & résilience'
-        : 'Ports downstream, ACL & résilience';
+        : (hasActiveProject
+              ? '$downstreamCount cible(s) · ACL & résilience'
+              : 'Ports downstream, ACL & résilience');
 
     final bffAuthSessionSubtitle = bffCount > 0
         ? (bffStacksCount > 0
               ? '$bffCount BFF · Sessions, Redis & quotas'
               : '$bffCount BFF · CSRF, RBAC & Redis')
-        : 'Sessions, CSRF, RBAC, Redis & quotas';
+        : (hasActiveProject
+              ? '0 BFF · Sessions, CSRF & Redis'
+              : 'Sessions, CSRF, RBAC, Redis & quotas');
 
     final frontDesignSystemSubtitle = designedComponentsCount > 0
         ? '$designedComponentsCount composant(s) UI · Tokens'
         : (hasDesignedTokens
               ? 'Tokens configurés · WCAG'
-              : (hasUxNavigation && uxSpec != null
-                    ? 'Thème ${uxSpec.navigation.visualTheme.accentHex} · ${uxSpec.navigation.visualTheme.density.label}'
-                    : 'Tokens thème, atomes/molécules & WCAG'));
+              : (hasUxNavigation && effectiveUxSpec != null
+                    ? 'Thème ${effectiveUxSpec.navigation.visualTheme.accentHex} · ${effectiveUxSpec.navigation.visualTheme.density.label}'
+                    : (hasActiveProject
+                          ? '0 composant(s) UI · Tokens'
+                          : 'Tokens thème, atomes/molécules & WCAG')));
 
     final frontPresentationSubtitle = designedScreensCount > 0
         ? '$designedScreensCount écran(s) conçu(s) · 4 états'
@@ -487,26 +631,34 @@ class DesignLinksView extends StatefulWidget {
               ? '$uxScreensCount écran(s) UX · Formulaires & 4 états'
               : (frontAppsCount > 0
                     ? '$frontAppsCount front(s) · Pages & 4 états'
-                    : 'Pages, formulaires & 4 états visuels'));
+                    : (hasActiveProject
+                          ? '0 écran(s) conçu(s) · 0 UX'
+                          : 'Pages, formulaires & 4 états visuels')));
 
     final frontNavigationSubtitle =
         (designedRoutesCount > 0 ||
             designedGuardsCount > 0 ||
             designedShellsCount > 0)
         ? '$designedRoutesCount route(s) · $designedGuardsCount guard(s) · $designedShellsCount shell(s)'
-        : (uxRoutesCount > 0 && uxSpec != null
-              ? '$uxRoutesCount route(s) · ${uxSpec.navigation.shellPattern.label}'
-              : 'Routes typées, guards & deep links');
+        : (uxRoutesCount > 0 && effectiveUxSpec != null
+              ? '$uxRoutesCount route(s) · ${effectiveUxSpec.navigation.shellPattern.label}'
+              : (hasActiveProject
+                    ? '0 route(s) · 0 guard(s)'
+                    : 'Routes typées, guards & deep links'));
 
     final frontStateSubtitle = frontAppsCount > 0
         ? '$frontAppsCount front(s) · États & invalidation'
-        : 'Providers/Store, états & invalidation';
+        : (hasActiveProject
+              ? '0 front(s) · États & invalidation'
+              : 'Providers/Store, états & invalidation');
 
     final frontDataSubtitle = bffCount > 0
         ? '$bffCount BFF cible(s) · DTOs & mappers'
         : (frontAppsCount > 0
               ? '$frontAppsCount front(s) · DataSources & DTOs'
-              : 'DataSources, mappers DTO & cache TTL');
+              : (hasActiveProject
+                    ? '0 BFF · 0 front(s) · DTOs'
+                    : 'DataSources, mappers DTO & cache TTL'));
 
     final frontPlatformSubtitle = (mobileAppCount > 0 && webFrontCount > 0)
         ? '$mobileAppCount mobile · $webFrontCount web · Offline-first'
@@ -514,7 +666,9 @@ class DesignLinksView extends StatefulWidget {
               ? '$mobileAppCount mobile · Coffre & offline-first'
               : (webFrontCount > 0
                     ? '$webFrontCount front(s) web · Stockage & PWA'
-                    : 'Coffre tokens, offline-first & OS'));
+                    : (hasActiveProject
+                          ? '0 mobile · 0 web · Offline'
+                          : 'Coffre tokens, offline-first & OS')));
 
     return <DesignLinkSection>[
       DesignLinkSection(

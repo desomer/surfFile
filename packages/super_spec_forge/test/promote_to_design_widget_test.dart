@@ -438,6 +438,19 @@ void main() {
             .description,
         'Description à préserver',
       );
+
+      // Le SnackBar dispose d'un bouton de fermeture permettant de le fermer sans ouvrir Design
+      final snackFinder = find.byType(SnackBar);
+      expect(snackFinder, findsOneWidget);
+      final closeSnackBtn = find.descendant(
+        of: snackFinder,
+        matching: find.byIcon(Icons.close),
+      );
+      expect(closeSnackBtn, findsOneWidget);
+      await tester.tap(closeSnackBtn);
+      await tester.pumpAndSettle();
+      expect(snackFinder, findsNothing);
+      expect(find.byKey(const ValueKey('contracts-list-crumb')), findsNothing);
     },
   );
 
@@ -873,6 +886,214 @@ void main() {
           '1.0.0',
         ),
         greaterThan(0),
+      );
+    },
+  );
+
+  testWidgets(
+    'Bannière dérive Spec ↔ Design : acquittement persistant au retour sur Design, réapparition si nouvelle dérive, et resynchronisation depuis la modale',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 8, 1);
+      final initialProject = SpecForgeProject(
+        id: 'proj_drift_ack',
+        name: 'Notes App',
+        initialIdea: 'Prise de notes',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_note',
+            name: 'Note',
+            technicalName: 'Note',
+            description: 'Note texte',
+            aggregateRoot: true,
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_id',
+                name: 'id',
+                type: BusinessAttributeType.uuid,
+                required: true,
+                unique: true,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final projectStore = _MemorySpecProjectStore()..seed(initialProject);
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_notes',
+              domainCode: 'notes',
+              name: 'Notes',
+              useCaseOrchestration: UseCaseOrchestrationSpec(
+                useCases: [
+                  ApplicationUseCaseSpec(
+                    id: 'uc_1',
+                    code: 'UC-001',
+                    name: 'CreateNote',
+                    title: 'Créer une note',
+                    linkedSpecRefs: const ['EXF-404'],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: projectStore,
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _NoopSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: true);
+
+      await controller.promoteBusinessObjectsToDesign(const [
+        ObjectPromotionChoice(
+          objectId: 'obj_note',
+          domainId: 'dom_notes',
+          contractType: 'model',
+        ),
+      ]);
+
+      // Évolution Spec : ajout de l'attribut `contenu`
+      await controller.updateProject(
+        controller.project!.copyWith(
+          businessObjects: [
+            initialProject.businessObjects.single.copyWith(
+              attributes: [
+                ...initialProject.businessObjects.single.attributes,
+                BusinessAttribute(
+                  id: 'attr_body',
+                  name: 'contenu',
+                  type: BusinessAttributeType.string,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      // 1. Affichage initial du bandeau puis clic sur la croix (acquittement durable)
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelsContractsView(
+              key: const ValueKey('design-visit-1'),
+              controller: controller,
+              initialDomainId: 'dom_notes',
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('models-spec-drift-dismiss-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
+        findsNothing,
+      );
+      expect(
+        controller.domainCatalog.domains.single.acknowledgedSpecDriftSignature,
+        isNotNull,
+      );
+
+      // 2. Retour sur la page Design (nouveau State) : le bandeau reste masqué
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelsContractsView(
+              key: const ValueKey('design-visit-2'),
+              controller: controller,
+              initialDomainId: 'dom_notes',
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
+        findsNothing,
+      );
+
+      // 3. Nouvelle évolution Spec : un nouvel attribut `titre` -> le bandeau réapparaît
+      await controller.updateProject(
+        controller.project!.copyWith(
+          businessObjects: [
+            controller.project!.businessObjects.single.copyWith(
+              attributes: [
+                ...controller.project!.businessObjects.single.attributes,
+                BusinessAttribute(
+                  id: 'attr_title',
+                  name: 'titre',
+                  type: BusinessAttributeType.string,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
+        findsOneWidget,
+      );
+
+      // 4. Ouvre la modale détail -> Resynchroniser depuis la Spec… (objet pré-coché)
+      await tester.tap(
+        find.byKey(const ValueKey('models-spec-drift-details-btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('models-spec-drift-dialog-resync-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('promote-business-objects-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('Promouvoir (1)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('promote-dialog-submit-btn')));
+      await tester.pumpAndSettle();
+
+      // Note est resynchronisé (3 attributs). Seule EXF-404 reste en dérive -> acquittement via la modale
+      final contractsAfterSync =
+          controller.domainCatalog.domains.single.contracts!;
+      final noteEntry = contractsAfterSync.groups.first.children.single;
+      expect(contractsAfterSync.objectFor(noteEntry).attributes, hasLength(3));
+
+      await tester.tap(
+        find.byKey(const ValueKey('models-spec-drift-details-btn')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('models-spec-drift-dialog-ack-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
+        findsNothing,
       );
     },
   );

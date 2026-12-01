@@ -14,6 +14,7 @@ import '../services/spec_forge_controller.dart';
 import '../services/spec_git_service.dart';
 import '../services/spec_project_store.dart';
 import '../services/ui_scale_controller.dart';
+import 'audit/project_audit_view.dart';
 import 'build/build_design_items_view.dart';
 import 'build/build_links_view.dart';
 import 'build/build_tech_stacks_dialog.dart';
@@ -269,6 +270,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             'wizard' => 'Retour au Wizard de spécification',
             'ux_wizard' => 'Retour au Wizard UX & Parcours',
             'qa_wizard' => 'Retour au Wizard BDD / Gherkin & TDD',
+            'project_audit' => 'Retour à la Revue & Audit projet',
             'cost_wizard' => 'Retour à l’Estimation de coût IT',
             _ => 'Retour',
           };
@@ -282,7 +284,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             onMainMenu: goToSpecMenu,
           );
         }
-        if (_isWizardSpecLink(_activeSpecLinkId) &&
+        if ((_isWizardSpecLink(_activeSpecLinkId) ||
+                _activeSpecLinkId == 'project_audit') &&
             _wizardOpenedFromInitiatives &&
             widget.controller.project != null) {
           return (
@@ -408,6 +411,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             'UX · ${project.uxSpec.currentStage.title} — $wizardSuffix',
           'qa_wizard' when project != null =>
             'BDD/TDD · ${project.qaSpec.currentStage.title} — $wizardSuffix',
+          'project_audit' when project != null =>
+            'Spec › ${project.name} › ${SpecLinksView.projectAuditLabel}',
+          'project_audit' => 'Spec › ${SpecLinksView.projectAuditLabel}',
           'cost_wizard' when project != null =>
             'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
           _ => 'Spec',
@@ -497,7 +503,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _gitChangesCount = 0;
       if ((_isWizardSpecLink(_activeSpecLinkId) ||
               _activeSpecLinkId == 'initiatives' ||
-              _activeSpecLinkId == 'project_lexicon') &&
+              _activeSpecLinkId == 'project_lexicon' ||
+              _activeSpecLinkId == 'project_audit') &&
           widget.controller.project == null) {
         _activeSpecLinkId = 'projects';
         _wizardOpenedFromInitiatives = false;
@@ -518,13 +525,23 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       ]),
       builder: (context, _) {
         final project = widget.controller.project;
-        final colors = Theme.of(context).colorScheme;
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
         final workspaceLabel =
             widget.controller.workspaceMetadata?.name ??
             widget.controller.workspaceDirectory.path;
         final backAction = _resolveBackAction();
+        final effectiveTheme = theme.snackBarTheme.showCloseIcon == null
+            ? theme.copyWith(
+                snackBarTheme: theme.snackBarTheme.copyWith(
+                  showCloseIcon: true,
+                ),
+              )
+            : theme;
 
-        return Scaffold(
+        return Theme(
+          data: effectiveTheme,
+          child: Scaffold(
           appBar: AppBar(
             toolbarHeight: Theme.of(context).appBarTheme.toolbarHeight ?? 40,
             automaticallyImplyLeading: false,
@@ -803,6 +820,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ),
             ],
           ),
+        ),
         );
       },
     );
@@ -1075,6 +1093,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       sections: DesignLinksView.buildDefaultSections(
         domainCatalog: widget.controller.domainCatalog,
         adrCatalog: widget.controller.adrCatalog,
+        activeProject: activeProject,
+        activeDesignDomainId: widget.controller.activeDesignDomainId,
         uxSpec: activeProject?.uxSpec,
         activeProjectName: activeProject?.name,
       ),
@@ -1176,6 +1196,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         controller: widget.controller,
         onOpenSharedLexicon: () =>
             _openProjectLexicon(returnToLinkId: 'initiatives'),
+        onOpenProjectAudit: () => setState(() {
+          _wizardOpenedFromInitiatives = true;
+          _lexiconReturnSpecLinkId = null;
+          _activeSpecLinkId = 'project_audit';
+        }),
         onOpenWizard: (target) {
           setState(() {
             _wizardOpenedFromInitiatives = true;
@@ -1206,12 +1231,32 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     if (_activeSpecLinkId == 'qa_wizard' && project != null) {
       return _buildQaWizard(project, colors);
     }
+    if (_activeSpecLinkId == 'project_audit' && project != null) {
+      return ProjectAuditView(
+        controller: widget.controller,
+        onContinueToCostWizard: widget.controller.isSending
+            ? null
+            : () => setState(() {
+                _wizardOpenedFromInitiatives = false;
+                _lexiconReturnSpecLinkId = null;
+                _activeSpecLinkId = 'cost_wizard';
+              }),
+        onJumpToTarget: _handleProjectAuditJump,
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
     if (_activeSpecLinkId == 'cost_wizard' && project != null) {
       return _buildCostWizard(project, colors);
     }
     return SpecLinksView(
       key: const ValueKey('spec-forge-spec-menu-view'),
       activeProject: project,
+      companyGlossary: widget.controller.companyGlossary,
+      modelPreferences: widget.controller.modelPreferences,
+      domainCatalog: widget.controller.domainCatalog,
       recentProjectsCount: widget.controller.recentProjects.length,
       companyGlossaryTermsCount: widget.controller.companyGlossary.terms.length,
       enterpriseRateCardProfilesCount:
@@ -1234,6 +1279,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'wizard' ||
             item.id == 'ux_wizard' ||
             item.id == 'qa_wizard' ||
+            item.id == 'project_audit' ||
             item.id == 'cost_wizard') {
           if (project != null) {
             setState(() {
@@ -1257,6 +1303,87 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         }
       },
     );
+  }
+
+  Future<void> _handleProjectAuditJump({
+    String? featureId,
+    required String targetWizard,
+    String? targetStageName,
+    String? targetDomainId,
+    String? focusObjectId,
+  }) async {
+    final project = widget.controller.project;
+    if (project == null || widget.controller.isSending) return;
+
+    if (targetWizard == 'design') {
+      if (targetDomainId != null && targetDomainId.isNotEmpty) {
+        widget.controller.setActiveDesignDomainId(targetDomainId);
+      }
+      setState(() {
+        _selectedRailIndex = _railDesign;
+        _activeDesignLinkId = 'models_contracts';
+        _initialModelsDomainId = targetDomainId;
+        _designDetail = null;
+        _modelsNavController.reset();
+      });
+      return;
+    }
+
+    if (targetWizard == 'lexicon') {
+      _openProjectLexicon(returnToLinkId: 'project_audit');
+      return;
+    }
+
+    if (targetWizard == 'initiatives') {
+      setState(() {
+        _activeSpecLinkId = 'initiatives';
+        _wizardOpenedFromInitiatives = false;
+        _lexiconReturnSpecLinkId = null;
+      });
+      return;
+    }
+
+    if (featureId != null &&
+        featureId.isNotEmpty &&
+        project.activeFeatureId != featureId &&
+        project.featureById(featureId) != null) {
+      await widget.controller.selectActiveFeature(featureId);
+    }
+    if (!mounted) return;
+
+    switch (targetWizard) {
+      case 'spec':
+        if (targetStageName != null && targetStageName.isNotEmpty) {
+          final stage = SpecForgeStage.fromJson(targetStageName);
+          if (widget.controller.project?.isStageEnabled(stage) ?? false) {
+            await widget.controller.goToStage(stage);
+          }
+        }
+        if (focusObjectId != null && focusObjectId.isNotEmpty) {
+          widget.controller.focusBusinessObject(focusObjectId);
+        }
+        if (mounted) {
+          setState(() => _activeSpecLinkId = 'wizard');
+        }
+      case 'ux':
+        if (targetStageName != null && targetStageName.isNotEmpty) {
+          final stage = UxForgeStage.fromJson(targetStageName);
+          await widget.controller.goToUxStage(stage);
+        }
+        if (mounted) {
+          setState(() => _activeSpecLinkId = 'ux_wizard');
+        }
+      case 'qa':
+        if (targetStageName != null && targetStageName.isNotEmpty) {
+          final stage = QaForgeStage.fromJson(targetStageName);
+          await widget.controller.goToQaStage(stage);
+        }
+        if (mounted) {
+          setState(() => _activeSpecLinkId = 'qa_wizard');
+        }
+      case 'cost':
+        setState(() => _activeSpecLinkId = 'cost_wizard');
+    }
   }
 
   Widget _buildProjectLexiconWorkspace(
@@ -2027,6 +2154,25 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
     QaForgeStage.qaReviewExport => QaReviewExportView(
       controller: widget.controller,
+      onContinueToProjectAudit: widget.controller.isSending
+          ? null
+          : () {
+              final current = widget.controller.project;
+              if (current != null) {
+                final state = current.qaSpec.stageStateFor(
+                  QaForgeStage.qaReviewExport,
+                );
+                if (state.status != SpecStageStatus.validated) {
+                  widget.controller.updateQaSpec(
+                    current.qaSpec.withStageState(
+                      state.copyWith(status: SpecStageStatus.validated),
+                    ),
+                    recordUndo: false,
+                  );
+                }
+              }
+              setState(() => _activeSpecLinkId = 'project_audit');
+            },
       onContinueToCostWizard: widget.controller.isSending
           ? null
           : () {

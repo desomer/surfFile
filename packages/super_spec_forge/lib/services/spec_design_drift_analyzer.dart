@@ -319,6 +319,45 @@ class DomainSpecDriftReport {
   bool get hasAnyDrift =>
       driftedContractsCount > 0 || linkedSpecRefDrifts.isNotEmpty;
 
+  /// Empreinte déterministe identifiant l'ensemble exact des dérives relevées
+  /// (vide lorsqu'aucune dérive n'est présente).
+  ///
+  /// Permet de mémoriser l'acquittement utilisateur pour cette dérive précise tout
+  /// en réaffichant l'alerte dès qu'une nouvelle évolution Spec apparaît.
+  String get driftSignature {
+    if (!hasAnyDrift) return '';
+    final parts = <String>[
+      'proj:$projectId',
+      'dom:$domainId',
+      ...([
+        for (final c in driftedContracts)
+          'c:${c.entryId}|${c.status.name}|${c.metadataChanged}|'
+              '${([...c.addedAttributeNames]..sort()).join(',')}|'
+              '${([...c.updatedAttributeNames]..sort()).join(',')}|'
+              '${([...c.removedAttributeNames]..sort()).join(',')}|'
+              '${c.summary}',
+      ]..sort()),
+      ...([
+        for (final r in linkedSpecRefDrifts)
+          'r:${r.ownerKind}|${r.ownerId}|${r.refCode}|${r.status.name}|${r.summary}',
+      ]..sort()),
+    ];
+    return _fnv1aHex64(parts.join('\n'));
+  }
+
+  static String _fnv1aHex64(String input) {
+    var h1 = 0x811c9dc5;
+    var h2 = 0x9e3779b9;
+    for (final unit in input.codeUnits) {
+      h1 ^= unit;
+      h1 = (h1 * 0x01000193) & 0xffffffff;
+      h2 ^= (unit + 31);
+      h2 = (h2 * 0x85ebca6b) & 0xffffffff;
+    }
+    return '${h1.toRadixString(16).padLeft(8, '0')}'
+        '${h2.toRadixString(16).padLeft(8, '0')}';
+  }
+
   /// Vrai si la Spec contient des objets métiers non encore promus en Design.
   bool get hasUnpromotedSpecObjects => unpromotedSpecObjects.isNotEmpty;
 

@@ -8,11 +8,14 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/cost/cost_forge_stage.dart';
 import '../../models/enterprise_rate_card.dart';
+import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
+import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
@@ -42,6 +45,7 @@ class ProjectInitiativesView extends StatefulWidget {
     required this.controller,
     required this.onOpenWizard,
     this.onOpenSharedLexicon,
+    this.onOpenProjectAudit,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -57,6 +61,9 @@ class ProjectInitiativesView extends StatefulWidget {
 
   /// Callback optionnel ouvrant directement le référentiel transverse « Lexique du projet » (hors stepper feature).
   final VoidCallback? onOpenSharedLexicon;
+
+  /// Callback optionnel ouvrant directement l'étape transversale « Revue & Audit projet ».
+  final VoidCallback? onOpenProjectAudit;
 
   /// Sélecteur optionnel de pièces jointes transmis au chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -623,6 +630,19 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       ? null
                       : widget.onOpenSharedLexicon,
                 ),
+              if (widget.onOpenProjectAudit != null)
+                ActionChip(
+                  key: const ValueKey('portfolio-project-audit-chip'),
+                  avatar: const Icon(Icons.fact_check_outlined, size: 16),
+                  tooltip:
+                      'Ouvrir la Revue & Audit projet 360° avant chiffrage IT',
+                  label: Text(
+                    'Revue & Audit (${project.projectAudit.decision.shortLabel})',
+                  ),
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : widget.onOpenProjectAudit,
+                ),
               OutlinedButton.icon(
                 key: const ValueKey('portfolio-add-initiative-btn'),
                 onPressed: widget.controller.isSending
@@ -748,6 +768,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                     !hasFilter && _collapsedInitiativeIds.contains(init.id);
                 final isInitiativeInspected =
                     inspectedInitiative?.id == init.id;
+                final isInitValidated =
+                    init.effectiveStatus == SpecPortfolioStatus.validated;
+                final isDark = theme.brightness == Brightness.dark;
+                final validatedGreen = isDark
+                    ? Colors.green.shade400
+                    : Colors.green.shade600;
 
                 return Card(
                   key: ValueKey('portfolio-initiative-card-${init.id}'),
@@ -756,10 +782,14 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                      color: isInitiativeInspected
-                          ? colors.primary
-                          : colors.outlineVariant,
-                      width: isInitiativeInspected ? 1.5 : 1,
+                      color: isInitValidated
+                          ? validatedGreen
+                          : (isInitiativeInspected
+                                ? colors.primary
+                                : colors.outlineVariant),
+                      width: isInitValidated
+                          ? (isInitiativeInspected ? 1.8 : 1.5)
+                          : (isInitiativeInspected ? 1.5 : 1),
                     ),
                   ),
                   child: Column(
@@ -910,6 +940,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       (i) => i.id == initiative.id,
     );
     final initCost = _computeMacroCost(initiative.features);
+    final isDark = theme.brightness == Brightness.dark;
+    final validatedGreen = isDark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
+    final isInitValidated =
+        initiative.effectiveStatus == SpecPortfolioStatus.validated;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -920,7 +956,10 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
+              side: BorderSide(
+                color: isInitValidated ? validatedGreen : colors.outlineVariant,
+                width: isInitValidated ? 1.5 : 1,
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -1102,7 +1141,14 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
               margin: const EdgeInsets.only(bottom: 10),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.outlineVariant),
+                side: BorderSide(
+                  color: feat.effectiveStatus == SpecPortfolioStatus.validated
+                      ? validatedGreen
+                      : colors.outlineVariant,
+                  width: feat.effectiveStatus == SpecPortfolioStatus.validated
+                      ? 1.5
+                      : 1,
+                ),
               ),
               child: ListTile(
                 contentPadding: const EdgeInsets.symmetric(
@@ -1154,6 +1200,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       (f) => f.id == feature.id,
     );
     final costSubtitle = _featureCostSummary(feature);
+    final isDark = theme.brightness == Brightness.dark;
+    final validatedGreen = isDark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
+    final isFeatureValidated =
+        feature.effectiveStatus == SpecPortfolioStatus.validated;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -1161,10 +1213,16 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Card(
+            key: const ValueKey('portfolio-feature-header-card'),
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
+              side: BorderSide(
+                color: isFeatureValidated
+                    ? validatedGreen
+                    : colors.outlineVariant,
+                width: isFeatureValidated ? 1.5 : 1,
+              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -1350,6 +1408,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
           ],
           const SizedBox(height: 16),
           _FeatureSpecStagesCard(
+            project: project,
             feature: feature,
             disabled: widget.controller.isSending,
             onToggleOptionalStage: (stage, enabled) =>
@@ -1388,6 +1447,26 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
               final enabledStagesSummary = feature.enabledSpecStages
                   .map((s) => s.shortLabel)
                   .join(', ');
+              final isSpecWizardValidated =
+                  feature
+                      .stageStateFor(SpecForgeStage.reviewExport)
+                      .status ==
+                  SpecStageStatus.validated;
+              final isUxWizardValidated =
+                  feature.uxSpec
+                      .stageStateFor(UxForgeStage.uxReviewExport)
+                      .status ==
+                  SpecStageStatus.validated;
+              final isQaWizardValidated =
+                  feature.qaSpec
+                      .stageStateFor(QaForgeStage.qaReviewExport)
+                      .status ==
+                  SpecStageStatus.validated;
+              final isCostWizardValidated =
+                  feature.costSpec
+                      .stageStateFor(CostForgeStage.tcoReviewExport)
+                      .status ==
+                  SpecStageStatus.validated;
               final cards = <Widget>[
                 _WizardLaunchCard(
                   cardKey: const ValueKey('portfolio-open-wizard-spec'),
@@ -1403,6 +1482,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   description: '$enabledStagesSummary.',
                   buttonLabel: 'Ouvrir le Wizard Spec',
                   isPrimary: true,
+                  isValidated: isSpecWizardValidated,
                   onOpen: widget.controller.isSending
                       ? null
                       : () =>
@@ -1420,6 +1500,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   description:
                       'Parcours utilisateurs bout-en-bout, architecture de navigation et blueprints d’écrans.',
                   buttonLabel: 'Ouvrir le Wizard UX',
+                  isValidated: isUxWizardValidated,
                   onOpen: widget.controller.isSending
                       ? null
                       : () => widget.onOpenWizard(SpecPortfolioWizardTarget.ux),
@@ -1436,6 +1517,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   description:
                       'Jeux d’essais déterministes, scénarios Gherkin exécutables et suites de tests TDD.',
                   buttonLabel: 'Ouvrir le Wizard BDD / TDD',
+                  isValidated: isQaWizardValidated,
                   onOpen: widget.controller.isSending
                       ? null
                       : () => widget.onOpenWizard(SpecPortfolioWizardTarget.qa),
@@ -1449,6 +1531,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   description:
                       'Chiffrage PERT (j/h), lots Build WBS, coûts récurrents Run/OPEX, gains IA et risques.',
                   buttonLabel: 'Ouvrir le Chiffrage',
+                  isValidated: isCostWizardValidated,
                   onOpen: widget.controller.isSending
                       ? null
                       : () =>
@@ -2033,19 +2116,35 @@ class _SharedObjectSummaryChip extends StatelessWidget {
 
 class _FeatureSpecStagesCard extends StatelessWidget {
   const _FeatureSpecStagesCard({
+    required this.project,
     required this.feature,
     required this.disabled,
     required this.onToggleOptionalStage,
   });
 
+  final SpecForgeProject project;
   final SpecFeatureSpec feature;
   final bool disabled;
   final void Function(SpecForgeStage stage, bool enabled) onToggleOptionalStage;
+
+  bool _isStageValidated(SpecForgeStage stage) {
+    final status = stage == SpecForgeStage.lexicon
+        ? project.stageStateFor(SpecForgeStage.lexicon).status
+        : feature.stageStateFor(stage).status;
+    return status == SpecStageStatus.validated;
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final validatedGreen = isDark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
+    final validatedText = isDark
+        ? Colors.green.shade200
+        : Colors.green.shade800;
     final enabledCount = feature.enabledSpecStages.length;
     final hasPreservedDisabledData =
         (!feature.isStageEnabled(SpecForgeStage.eventStorming) &&
@@ -2094,69 +2193,99 @@ class _FeatureSpecStagesCard extends StatelessWidget {
               children: [
                 for (final stage in SpecForgeStage.values)
                   if (stage.isOptional)
-                    Tooltip(
-                      message: feature.isStageEnabled(stage)
-                          ? 'Étape optionnelle active — cliquer pour la désactiver sur cette feature'
-                          : 'Étape optionnelle désactivée — cliquer pour l’activer sur cette feature',
-                      child: FilterChip(
-                        key: ValueKey(
-                          'portfolio-feature-stage-toggle-${stage.name}',
+                    () {
+                      final enabled = feature.isStageEnabled(stage);
+                      final validated = enabled && _isStageValidated(stage);
+                      return Tooltip(
+                        message: enabled
+                            ? 'Étape optionnelle active — cliquer pour la désactiver sur cette feature'
+                            : 'Étape optionnelle désactivée — cliquer pour l’activer sur cette feature',
+                        child: FilterChip(
+                          key: ValueKey(
+                            'portfolio-feature-stage-toggle-${stage.name}',
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          selected: enabled,
+                          showCheckmark: !validated,
+                          side: validated
+                              ? BorderSide(color: validatedGreen, width: 1.5)
+                              : null,
+                          avatar: validated
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 15,
+                                  color: validatedGreen,
+                                )
+                              : (enabled
+                                    ? null
+                                    : Icon(
+                                        stage.icon,
+                                        size: 15,
+                                        color: colors.onSurfaceVariant,
+                                      )),
+                          label: Text(
+                            enabled
+                                ? '${feature.stepNumberFor(stage)}. ${stage.shortLabel} (optionnel)'
+                                : '${stage.shortLabel} (désactivée)',
+                          ),
+                          onSelected: disabled
+                              ? null
+                              : (selected) =>
+                                    onToggleOptionalStage(stage, selected),
                         ),
-                        visualDensity: VisualDensity.compact,
-                        selected: feature.isStageEnabled(stage),
-                        avatar: feature.isStageEnabled(stage)
-                            ? null
-                            : Icon(
-                                stage.icon,
-                                size: 15,
-                                color: colors.onSurfaceVariant,
-                              ),
-                        label: Text(
-                          feature.isStageEnabled(stage)
-                              ? '${feature.stepNumberFor(stage)}. ${stage.shortLabel} (optionnel)'
-                              : '${stage.shortLabel} (désactivée)',
-                        ),
-                        onSelected: disabled
-                            ? null
-                            : (selected) =>
-                                  onToggleOptionalStage(stage, selected),
-                      ),
-                    )
+                      );
+                    }()
                   else
-                    Container(
-                      key: ValueKey(
-                        'portfolio-feature-stage-required-${stage.name}',
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: colors.outlineVariant.withValues(alpha: 0.7),
+                    () {
+                      final validated = _isStageValidated(stage);
+                      return Container(
+                        key: ValueKey(
+                          'portfolio-feature-stage-required-${stage.name}',
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            stage.icon,
-                            size: 14,
-                            color: colors.onSurfaceVariant,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: validated
+                              ? Colors.green.withValues(
+                                  alpha: isDark ? 0.14 : 0.08,
+                                )
+                              : colors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: validated
+                                ? validatedGreen
+                                : colors.outlineVariant.withValues(alpha: 0.7),
+                            width: validated ? 1.5 : 1,
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${feature.stepNumberFor(stage)}. ${stage.shortLabel}',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              validated ? Icons.check_rounded : stage.icon,
+                              size: 14,
+                              color: validated
+                                  ? validatedGreen
+                                  : colors.onSurfaceVariant,
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${feature.stepNumberFor(stage)}. ${stage.shortLabel}',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: validated
+                                    ? validatedText
+                                    : colors.onSurfaceVariant,
+                                fontWeight: validated
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }(),
               ],
             ),
             if (hasPreservedDisabledData) ...[
@@ -2198,6 +2327,7 @@ class _WizardLaunchCard extends StatelessWidget {
     required this.buttonLabel,
     required this.onOpen,
     this.isPrimary = false,
+    this.isValidated = false,
   });
 
   final Key cardKey;
@@ -2209,11 +2339,16 @@ class _WizardLaunchCard extends StatelessWidget {
   final String buttonLabel;
   final VoidCallback? onOpen;
   final bool isPrimary;
+  final bool isValidated;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final validatedGreen = isDark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
 
     return Card(
       key: cardKey,
@@ -2221,10 +2356,12 @@ class _WizardLaunchCard extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: isPrimary
-              ? colors.primary.withValues(alpha: 0.6)
-              : colors.outlineVariant,
-          width: isPrimary ? 1.4 : 1,
+          color: isValidated
+              ? validatedGreen
+              : (isPrimary
+                    ? colors.primary.withValues(alpha: 0.6)
+                    : colors.outlineVariant),
+          width: isValidated ? 1.6 : (isPrimary ? 1.4 : 1),
         ),
       ),
       child: InkWell(
@@ -2271,13 +2408,26 @@ class _WizardLaunchCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.primary,
+                            color: isValidated
+                                ? validatedGreen
+                                : colors.primary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
                     ),
                   ),
+                  if (isValidated) ...[
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'Étape Revue & Export clôturée',
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 20,
+                        color: validatedGreen,
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
@@ -2335,22 +2485,27 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final (Color bg, Color fg) = switch (status) {
+    final isDark = theme.brightness == Brightness.dark;
+    final (Color bg, Color fg, Color? borderColor) = switch (status) {
       SpecPortfolioStatus.validated => (
-        colors.secondaryContainer,
-        colors.onSecondaryContainer,
+        Colors.green.withValues(alpha: isDark ? 0.22 : 0.12),
+        isDark ? Colors.green.shade200 : Colors.green.shade800,
+        Colors.green.withValues(alpha: isDark ? 0.48 : 0.34),
       ),
       SpecPortfolioStatus.inProgress => (
         colors.primaryContainer,
         colors.onPrimaryContainer,
+        null,
       ),
       SpecPortfolioStatus.archived => (
         colors.surfaceContainerHighest,
         colors.onSurfaceVariant,
+        null,
       ),
       SpecPortfolioStatus.draft => (
         colors.surfaceContainerHigh,
         colors.onSurfaceVariant,
+        null,
       ),
     };
     return Container(
@@ -2361,6 +2516,7 @@ class _StatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(6),
+        border: borderColor == null ? null : Border.all(color: borderColor),
       ),
       child: Text(
         status.label,

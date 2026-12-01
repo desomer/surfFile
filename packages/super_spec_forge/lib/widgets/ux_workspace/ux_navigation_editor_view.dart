@@ -1,5 +1,4 @@
-/// Atelier structuré de l'étape UX 2 : Shell applicatif, identité visuelle
-/// avec aperçu live Material 3 & typographie, arborescence des routes et matrice
+/// Atelier structuré de l'étape UX 2 : Arborescence des routes et matrice
 /// d'accès ([UxNavigationEditorView]).
 library;
 
@@ -14,116 +13,14 @@ import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
 
-/// Vue d'édition de [UxNavigationSpec] combinant configuration du shell,
-/// graine de thème visuel Material 3 avec aperçu temps réel, et catalogue
-/// hiérarchique des routes ([UxRouteNode]).
-class UxNavigationEditorView extends StatefulWidget {
+/// Vue d'édition de [UxNavigationSpec] dédiée au catalogue hiérarchique des
+/// routes ([UxRouteNode]) et à leur matrice d'accès.
+class UxNavigationEditorView extends StatelessWidget {
   /// Crée l'atelier d'architecture et navigation connecté au [controller].
   const UxNavigationEditorView({required this.controller, super.key});
 
   /// Contrôleur principal orchestrant l'état du projet et l'historique Undo/Redo.
   final SpecForgeController controller;
-
-  @override
-  State<UxNavigationEditorView> createState() => _UxNavigationEditorViewState();
-}
-
-class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
-  static const List<String> _presetFonts = <String>[
-    'Inter',
-    'Plus Jakarta Sans',
-    'Geist',
-    'Rubik',
-    'Nunito',
-    'JetBrains Mono',
-  ];
-
-  static const List<({String hex, String label})> _presetAccents = <({
-    String hex,
-    String label,
-  })>[
-    (hex: '#3F51B5', label: 'Indigo'),
-    (hex: '#2563EB', label: 'Bleu'),
-    (hex: '#0D9488', label: 'Teal'),
-    (hex: '#059669', label: 'Émeraude'),
-    (hex: '#7C3AED', label: 'Violet'),
-    (hex: '#D97706', label: 'Ambre'),
-    (hex: '#E11D48', label: 'Rubis'),
-    (hex: '#475569', label: 'Ardoise'),
-  ];
-
-  late final TextEditingController _accentHexCtrl;
-  late final TextEditingController _voiceGuidelinesCtrl;
-  late final FocusNode _accentFocusNode;
-  late final FocusNode _voiceFocusNode;
-  Brightness? _previewBrightnessOverride;
-
-  @override
-  void initState() {
-    super.initState();
-    final initialVisual =
-        widget.controller.project?.uxSpec.navigation.visualTheme ??
-        UxVisualThemeSeed.defaults;
-    _accentHexCtrl = TextEditingController(text: initialVisual.accentHex);
-    _voiceGuidelinesCtrl = TextEditingController(
-      text: initialVisual.uxVoiceGuidelines,
-    );
-    _accentFocusNode = FocusNode()..addListener(_onAccentFocusChanged);
-    _voiceFocusNode = FocusNode();
-    widget.controller.addListener(_syncControllersFromModel);
-  }
-
-  @override
-  void didUpdateWidget(covariant UxNavigationEditorView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_syncControllersFromModel);
-      widget.controller.addListener(_syncControllersFromModel);
-      _syncControllersFromModel(force: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_syncControllersFromModel);
-    _accentFocusNode
-      ..removeListener(_onAccentFocusChanged)
-      ..dispose();
-    _voiceFocusNode.dispose();
-    _accentHexCtrl.dispose();
-    _voiceGuidelinesCtrl.dispose();
-    super.dispose();
-  }
-
-  void _onAccentFocusChanged() {
-    if (_accentFocusNode.hasFocus) return;
-    final project = widget.controller.project;
-    if (project == null) return;
-    final currentVisual = project.uxSpec.navigation.visualTheme;
-    final normalized = UxVisualThemeSeed.normalizeAccentHex(
-      _accentHexCtrl.text,
-      fallback: currentVisual.accentHex,
-    );
-    if (_accentHexCtrl.text != normalized) {
-      _accentHexCtrl.text = normalized;
-    }
-    if (normalized != currentVisual.accentHex) {
-      _updateVisualTheme(project, currentVisual.copyWith(accentHex: normalized));
-    }
-  }
-
-  void _syncControllersFromModel({bool force = false}) {
-    final visual = widget.controller.project?.uxSpec.navigation.visualTheme;
-    if (visual == null) return;
-    if ((force || !_accentFocusNode.hasFocus) &&
-        _accentHexCtrl.text != visual.accentHex) {
-      _accentHexCtrl.text = visual.accentHex;
-    }
-    if ((force || !_voiceFocusNode.hasFocus) &&
-        _voiceGuidelinesCtrl.text != visual.uxVoiceGuidelines) {
-      _voiceGuidelinesCtrl.text = visual.uxVoiceGuidelines;
-    }
-  }
 
   String _generateShortId(String prefix) {
     final raw = shortid.generate().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
@@ -148,35 +45,11 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
     return lower.isEmpty ? 'page' : lower;
   }
 
-  static Color _parseHexColor(String rawHex) {
-    final normalized = UxVisualThemeSeed.normalizeAccentHex(rawHex);
-    final rgb = int.tryParse(normalized.substring(1), radix: 16) ?? 0x3F51B5;
-    return Color(0xFF000000 | rgb);
-  }
-
-  static String _colorToHex(Color color) {
-    final r = (color.r * 255.0).round().clamp(0, 255);
-    final g = (color.g * 255.0).round().clamp(0, 255);
-    final b = (color.b * 255.0).round().clamp(0, 255);
-    return '#${r.toRadixString(16).padLeft(2, '0')}'
-            '${g.toRadixString(16).padLeft(2, '0')}'
-            '${b.toRadixString(16).padLeft(2, '0')}'
-        .toUpperCase();
-  }
-
   Future<void> _updateNavigation(
     SpecForgeProject project,
     UxNavigationSpec nextNav,
-  ) => widget.controller.updateUxSpec(
+  ) => controller.updateUxSpec(
     project.uxSpec.copyWith(navigation: nextNav),
-  );
-
-  Future<void> _updateVisualTheme(
-    SpecForgeProject project,
-    UxVisualThemeSeed nextTheme,
-  ) => _updateNavigation(
-    project,
-    project.uxSpec.navigation.copyWith(visualTheme: nextTheme),
   );
 
   Future<void> _seedRoutesFromModules(SpecForgeProject project) async {
@@ -256,7 +129,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
       nav.copyWith(routes: nextRoutes, homeRouteId: homeRouteId),
     );
     if (firstCreatedId != null) {
-      widget.controller.focusUxItem(routeId: firstCreatedId);
+      controller.focusUxItem(routeId: firstCreatedId);
     }
   }
 
@@ -274,7 +147,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
       ),
     );
     if (result == null) return;
-    final freshProject = widget.controller.project ?? project;
+    final freshProject = controller.project ?? project;
     final nav = freshProject.uxSpec.navigation;
     final nextRoutes = List<UxRouteNode>.from(nav.routes);
     final idx = nextRoutes.indexWhere((r) => r.id == result.id);
@@ -294,7 +167,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
       nav.copyWith(routes: nextRoutes, homeRouteId: nextHomeId),
     );
     if (existing == null) {
-      widget.controller.focusUxItem(routeId: result.id);
+      controller.focusUxItem(routeId: result.id);
     }
   }
 
@@ -317,8 +190,8 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
       project,
       nav.copyWith(routes: nextRoutes, homeRouteId: nextHomeId),
     );
-    if (widget.controller.focusedRouteId == route.id) {
-      widget.controller.focusUxItem(routeId: nextRoutes.firstOrNull?.id);
+    if (controller.focusedRouteId == route.id) {
+      controller.focusUxItem(routeId: nextRoutes.firstOrNull?.id);
     }
   }
 
@@ -375,9 +248,9 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       key: const ValueKey('ux-navigation-editor-view'),
-      listenable: widget.controller,
+      listenable: controller,
       builder: (context, _) {
-        final project = widget.controller.project;
+        final project = controller.project;
         if (project == null) return const SizedBox.shrink();
 
         final nav = project.uxSpec.navigation;
@@ -408,753 +281,11 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
                 ],
               ),
               const SizedBox(height: 14),
-              _buildShellAndThemeSection(context, project: project, nav: nav),
-              const SizedBox(height: 16),
               _buildRoutesSection(context, project: project, nav: nav),
             ],
           ),
         );
       },
-    );
-  }
-
-  Widget _buildShellAndThemeSection(
-    BuildContext context, {
-    required SpecForgeProject project,
-    required UxNavigationSpec nav,
-  }) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.palette_outlined, size: 19, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Shell applicatif & Identité visuelle',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final controls = _buildShellAndThemeControls(
-                  context,
-                  project: project,
-                  nav: nav,
-                );
-                final livePreview = _buildLiveThemePreviewCard(
-                  context,
-                  visualTheme: nav.visualTheme,
-                );
-
-                if (constraints.maxWidth >= 760) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 6, child: controls),
-                      const SizedBox(width: 16),
-                      Expanded(flex: 5, child: livePreview),
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    controls,
-                    const SizedBox(height: 16),
-                    livePreview,
-                  ],
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildShellAndThemeControls(
-    BuildContext context, {
-    required SpecForgeProject project,
-    required UxNavigationSpec nav,
-  }) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final visual = nav.visualTheme;
-    final effectiveHomeRouteId = nav.routes.any((r) => r.id == nav.homeRouteId)
-        ? nav.homeRouteId
-        : '';
-    final fontChoices = _presetFonts.contains(visual.fontFamily)
-        ? _presetFonts
-        : <String>[visual.fontFamily, ..._presetFonts];
-    final sliderRadius = visual.cardRadius.clamp(4.0, 24.0);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            SizedBox(
-              width: 220,
-              child: DropdownButtonFormField<UxShellPattern>(
-                key: ValueKey('shell_${nav.shellPattern.name}'),
-                initialValue: nav.shellPattern,
-                isExpanded: true,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: 'Pattern de Shell',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final pattern in UxShellPattern.values)
-                    DropdownMenuItem(
-                      value: pattern,
-                      child: Text(
-                        pattern.label,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    _updateNavigation(project, nav.copyWith(shellPattern: val));
-                  }
-                },
-              ),
-            ),
-            SizedBox(
-              width: 240,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey(
-                  'home_${effectiveHomeRouteId}_${nav.routes.length}',
-                ),
-                initialValue: effectiveHomeRouteId,
-                isExpanded: true,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: 'Route d’accueil',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem(
-                    value: '',
-                    child: Text(
-                      'Automatique',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  for (final route in nav.routes)
-                    DropdownMenuItem(
-                      value: route.id,
-                      child: Text(
-                        '${route.path} — ${route.title}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) => _updateNavigation(
-                  project,
-                  nav.copyWith(homeRouteId: val ?? ''),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            FilterChip(
-              key: const ValueKey('ux-nav-has-appbar-chip'),
-              label: const Text('Barre supérieure (AppBar)'),
-              selected: nav.hasAppBar,
-              visualDensity: VisualDensity.compact,
-              onSelected: (v) =>
-                  _updateNavigation(project, nav.copyWith(hasAppBar: v)),
-            ),
-            FilterChip(
-              key: const ValueKey('ux-nav-has-breadcrumbs-chip'),
-              label: const Text('Fil d’Ariane'),
-              selected: nav.hasBreadcrumbs,
-              visualDensity: VisualDensity.compact,
-              onSelected: (v) =>
-                  _updateNavigation(project, nav.copyWith(hasBreadcrumbs: v)),
-            ),
-            FilterChip(
-              key: const ValueKey('ux-nav-has-global-search-chip'),
-              label: const Text('Recherche globale'),
-              selected: nav.hasGlobalSearch,
-              visualDensity: VisualDensity.compact,
-              onSelected: (v) =>
-                  _updateNavigation(project, nav.copyWith(hasGlobalSearch: v)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Divider(height: 1),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            for (final preset in _presetAccents)
-              _AccentSwatchButton(
-                key: ValueKey('ux-accent-swatch-${preset.hex}'),
-                hex: preset.hex,
-                tooltip: '${preset.label} (${preset.hex})',
-                color: _parseHexColor(preset.hex),
-                selected:
-                    visual.accentHex.toUpperCase() == preset.hex.toUpperCase(),
-                onTap: () {
-                  _accentHexCtrl.text = preset.hex;
-                  _updateVisualTheme(
-                    project,
-                    visual.copyWith(accentHex: preset.hex),
-                  );
-                },
-              ),
-            SizedBox(
-              width: 132,
-              child: TextField(
-                key: const ValueKey('ux-accent-hex-input'),
-                controller: _accentHexCtrl,
-                focusNode: _accentFocusNode,
-                decoration: InputDecoration(
-                  labelText: 'Accent Hex',
-                  hintText: '#3F51B5',
-                  isDense: true,
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: _parseHexColor(visual.accentHex),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: colors.outlineVariant),
-                      ),
-                    ),
-                  ),
-                  border: const OutlineInputBorder(),
-                ),
-                onChanged: (raw) {
-                  final stripped = raw.trim().startsWith('#')
-                      ? raw.trim().substring(1)
-                      : raw.trim();
-                  if (RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(stripped)) {
-                    final normalized = '#${stripped.toUpperCase()}';
-                    _updateVisualTheme(
-                      project,
-                      visual.copyWith(accentHex: normalized),
-                    );
-                  }
-                },
-                onSubmitted: (raw) {
-                  final normalized = UxVisualThemeSeed.normalizeAccentHex(
-                    raw,
-                    fallback: visual.accentHex,
-                  );
-                  _accentHexCtrl.text = normalized;
-                  _updateVisualTheme(
-                    project,
-                    visual.copyWith(accentHex: normalized),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SegmentedButton<String>(
-              key: const ValueKey('ux-theme-mode-segmented'),
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(
-                  value: 'system',
-                  icon: Icon(Icons.brightness_auto_outlined, size: 16),
-                  label: Text('Système'),
-                ),
-                ButtonSegment(
-                  value: 'light',
-                  icon: Icon(Icons.light_mode_outlined, size: 16),
-                  label: Text('Clair'),
-                ),
-                ButtonSegment(
-                  value: 'dark',
-                  icon: Icon(Icons.dark_mode_outlined, size: 16),
-                  label: Text('Sombre'),
-                ),
-              ],
-              selected: <String>{visual.themeMode},
-              onSelectionChanged: (selection) {
-                final nextMode = UxVisualThemeSeed.normalizeThemeMode(
-                  selection.first,
-                );
-                _updateVisualTheme(
-                  project,
-                  visual.copyWith(themeMode: nextMode),
-                );
-              },
-            ),
-            SizedBox(
-              width: 180,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey('surface_${visual.surfaceSystem}'),
-                initialValue: visual.surfaceSystem,
-                isExpanded: true,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: 'Système de surface',
-                  border: OutlineInputBorder(),
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'material',
-                    child: Text(
-                      'Material 3',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'liquidGlass',
-                    child: Text(
-                      'Liquid Glass',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  DropdownMenuItem(
-                    value: 'neumorphism',
-                    child: Text(
-                      'Neumorphism',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    _updateVisualTheme(
-                      project,
-                      visual.copyWith(surfaceSystem: val),
-                    );
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            SizedBox(
-              width: 210,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey('font_${visual.fontFamily}'),
-                initialValue: visual.fontFamily,
-                isExpanded: true,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: 'Police typographique',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final font in fontChoices)
-                    DropdownMenuItem(
-                      value: font,
-                      child: Text(font, overflow: TextOverflow.ellipsis),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null && val.trim().isNotEmpty) {
-                    _updateVisualTheme(
-                      project,
-                      visual.copyWith(fontFamily: val),
-                    );
-                  }
-                },
-              ),
-            ),
-            SizedBox(
-              width: 210,
-              child: DropdownButtonFormField<UxDensityProfile>(
-                key: ValueKey('density_${visual.density.name}'),
-                initialValue: visual.density,
-                isExpanded: true,
-                isDense: true,
-                decoration: const InputDecoration(
-                  labelText: 'Densité spatiale',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final profile in UxDensityProfile.values)
-                    DropdownMenuItem(
-                      value: profile,
-                      child: Text(
-                        profile.label,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    _updateVisualTheme(project, visual.copyWith(density: val));
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                'Rayon des cartes : ${visual.cardRadius.round()} px',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Slider(
-                key: const ValueKey('ux-card-radius-slider'),
-                value: sliderRadius,
-                min: 4,
-                max: 24,
-                divisions: 20,
-                label: '${sliderRadius.round()} px',
-                onChanged: (val) => _updateVisualTheme(
-                  project,
-                  visual.copyWith(cardRadius: val.roundToDouble()),
-                ),
-              ),
-            ),
-          ],
-        ),
-        TextField(
-          key: const ValueKey('ux-voice-guidelines-input'),
-          controller: _voiceGuidelinesCtrl,
-          focusNode: _voiceFocusNode,
-          maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'Ton éditorial, micro-copie & accessibilité UX',
-            hintText:
-                'Ex. Verbes d’action directs à l’infinitif, messages d’erreur explicites orientés solution',
-            isDense: true,
-            border: OutlineInputBorder(),
-          ),
-          onChanged: (val) => _updateVisualTheme(
-            project,
-            visual.copyWith(uxVoiceGuidelines: val.trim()),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildLiveThemePreviewCard(
-    BuildContext context, {
-    required UxVisualThemeSeed visualTheme,
-  }) {
-    final hostTheme = Theme.of(context);
-    final defaultBrightness = switch (visualTheme.themeMode) {
-      'dark' => Brightness.dark,
-      'light' => Brightness.light,
-      _ => hostTheme.brightness,
-    };
-    final previewBrightness = _previewBrightnessOverride ?? defaultBrightness;
-    final parsedAccentColor = _parseHexColor(visualTheme.accentHex);
-    final previewScheme = ColorScheme.fromSeed(
-      seedColor: parsedAccentColor,
-      brightness: previewBrightness,
-    );
-
-    final (double cardPadding, double lineSpacing) = switch (visualTheme.density) {
-      UxDensityProfile.compact => (12.0, 5.0),
-      UxDensityProfile.comfortable => (16.0, 8.0),
-      UxDensityProfile.spacious => (20.0, 12.0),
-    };
-
-    final swatches = <({String name, Color bg, Color fg})>[
-      (
-        name: 'primary',
-        bg: previewScheme.primary,
-        fg: previewScheme.onPrimary,
-      ),
-      (
-        name: 'primaryContainer',
-        bg: previewScheme.primaryContainer,
-        fg: previewScheme.onPrimaryContainer,
-      ),
-      (
-        name: 'secondaryContainer',
-        bg: previewScheme.secondaryContainer,
-        fg: previewScheme.onSecondaryContainer,
-      ),
-      (
-        name: 'surface',
-        bg: previewScheme.surface,
-        fg: previewScheme.onSurface,
-      ),
-      (
-        name: 'surfaceContainerLow',
-        bg: previewScheme.surfaceContainerLow,
-        fg: previewScheme.onSurface,
-      ),
-      (
-        name: 'errorContainer',
-        bg: previewScheme.errorContainer,
-        fg: previewScheme.onErrorContainer,
-      ),
-    ];
-
-    return Container(
-      key: const ValueKey('ux-live-theme-preview-card'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: previewScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: previewScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Aperçu Live M3 & Typographie',
-                style: hostTheme.textTheme.labelLarge?.copyWith(
-                  color: previewScheme.onSurface,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              SegmentedButton<Brightness>(
-                key: const ValueKey('ux-preview-brightness-toggle'),
-                showSelectedIcon: false,
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: const [
-                  ButtonSegment(
-                    value: Brightness.light,
-                    icon: Icon(Icons.light_mode_outlined, size: 14),
-                    label: Text('Clair'),
-                  ),
-                  ButtonSegment(
-                    value: Brightness.dark,
-                    icon: Icon(Icons.dark_mode_outlined, size: 14),
-                    label: Text('Sombre'),
-                  ),
-                ],
-                selected: <Brightness>{previewBrightness},
-                onSelectionChanged: (sel) => setState(
-                  () => _previewBrightnessOverride = sel.first,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final swatch in swatches)
-                Container(
-                  width: 118,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: swatch.bg,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: previewScheme.outlineVariant.withValues(
-                        alpha: 0.65,
-                      ),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        swatch.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: visualTheme.fontFamily,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: swatch.fg,
-                        ),
-                      ),
-                      Text(
-                        _colorToHex(swatch.bg),
-                        style: TextStyle(
-                          fontFamily: 'JetBrains Mono',
-                          fontSize: 10,
-                          color: swatch.fg.withValues(alpha: 0.88),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: EdgeInsets.all(cardPadding),
-            decoration: BoxDecoration(
-              color: visualTheme.surfaceSystem == 'liquidGlass'
-                  ? previewScheme.surface.withValues(alpha: 0.82)
-                  : previewScheme.surface,
-              borderRadius: BorderRadius.circular(visualTheme.cardRadius),
-              border: Border.all(
-                color: visualTheme.surfaceSystem == 'liquidGlass'
-                    ? previewScheme.primary.withValues(alpha: 0.35)
-                    : previewScheme.outlineVariant,
-              ),
-              boxShadow: visualTheme.surfaceSystem == 'neumorphism'
-                  ? [
-                      BoxShadow(
-                        color: previewScheme.shadow.withValues(alpha: 0.14),
-                        blurRadius: 10,
-                        offset: const Offset(3, 3),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Titre d’écran (24px)',
-                  style: TextStyle(
-                    fontFamily: visualTheme.fontFamily,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w600,
-                    color: previewScheme.onSurface,
-                    height: 1.2,
-                  ),
-                ),
-                SizedBox(height: lineSpacing),
-                Text(
-                  'Titre de Carte (17px)',
-                  style: TextStyle(
-                    fontFamily: visualTheme.fontFamily,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: previewScheme.onSurface,
-                    height: 1.25,
-                  ),
-                ),
-                SizedBox(height: lineSpacing),
-                Text(
-                  'Corps métier (13.5px) — Aperçu réaliste de la hiérarchie Desktop en police ${visualTheme.fontFamily}.',
-                  style: TextStyle(
-                    fontFamily: visualTheme.fontFamily,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w400,
-                    color: previewScheme.onSurface,
-                    height: 1.4,
-                  ),
-                ),
-                SizedBox(height: lineSpacing),
-                Text(
-                  'Métadonnée (11.5px) · Rayon ${visualTheme.cardRadius.round()}px · ${visualTheme.density.label}',
-                  style: TextStyle(
-                    fontFamily: visualTheme.fontFamily,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: previewScheme.onSurfaceVariant,
-                  ),
-                ),
-                SizedBox(height: lineSpacing + 4),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: previewScheme.primary,
-                        borderRadius: BorderRadius.circular(
-                          (visualTheme.cardRadius * 0.6).clamp(6.0, 14.0),
-                        ),
-                      ),
-                      child: Text(
-                        'Action primaire',
-                        style: TextStyle(
-                          fontFamily: visualTheme.fontFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: previewScheme.onPrimary,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: previewScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(
-                          (visualTheme.cardRadius * 0.6).clamp(6.0, 14.0),
-                        ),
-                      ),
-                      child: Text(
-                        visualTheme.surfaceSystem,
-                        style: TextStyle(
-                          fontFamily: visualTheme.fontFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: previewScheme.onSecondaryContainer,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1166,7 +297,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final orderedTree = _buildOrderedRouteTree(nav.routes);
-    final focusedRouteId = widget.controller.focusedRouteId;
+    final focusedRouteId = controller.focusedRouteId;
     final selectedRouteId = nav.routes.any((r) => r.id == focusedRouteId)
         ? focusedRouteId
         : orderedTree.firstOrNull?.route.id;
@@ -1272,7 +403,7 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
                         entry.route.moduleId,
                       )?.name,
                       personas: project.vision.personas,
-                      onSelect: () => widget.controller.focusUxItem(
+                      onSelect: () => controller.focusUxItem(
                         routeId: entry.route.id,
                       ),
                       onSetHome: entry.route.pageType.isModal
@@ -1291,50 +422,6 @@ class _UxNavigationEditorViewState extends State<UxNavigationEditorView> {
                 ],
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AccentSwatchButton extends StatelessWidget {
-  const _AccentSwatchButton({
-    super.key,
-    required this.hex,
-    required this.tooltip,
-    required this.color,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String hex;
-  final String tooltip;
-  final Color color;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: selected ? colors.onSurface : colors.outlineVariant,
-              width: selected ? 2.5 : 1,
-            ),
-          ),
-          child: selected
-              ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
-              : null,
         ),
       ),
     );
@@ -1792,7 +879,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                         }
                         if (!_pathManuallyEdited && val.trim().isNotEmpty) {
                           _pathCtrl.text =
-                              '/${_UxNavigationEditorViewState._slugify(val)}';
+                              '/${UxNavigationEditorView._slugify(val)}';
                         }
                       },
                     ),

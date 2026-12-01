@@ -11,6 +11,7 @@ import 'cost/cost_forge_spec.dart';
 import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
+import 'project_audit_spec.dart';
 import 'qa/qa_forge_spec.dart';
 import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
@@ -49,6 +50,7 @@ class SpecForgeProject {
     List<SpecCoherenceIssue> coherenceIssues = const <SpecCoherenceIssue>[],
     List<SpecChatMessage> globalChatMessages = const <SpecChatMessage>[],
     List<SpecChatMessage> portfolioChatMessages = const <SpecChatMessage>[],
+    ProjectAuditSpec? projectAudit,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
@@ -74,6 +76,7 @@ class SpecForgeProject {
          portfolioChatMessages: List<SpecChatMessage>.unmodifiable(
            portfolioChatMessages,
          ),
+         projectAudit: projectAudit ?? ProjectAuditSpec.empty,
          resolvedPortfolio: _resolvePortfolio(
            initiatives: initiatives,
            activeFeatureId: activeFeatureId,
@@ -105,6 +108,7 @@ class SpecForgeProject {
     required this.businessObjectModelPreferences,
     required this.globalChatMessages,
     required this.portfolioChatMessages,
+    required this.projectAudit,
     required ({
       List<SpecInitiative> initiatives,
       String activeFeatureId,
@@ -197,6 +201,9 @@ class SpecForgeProject {
 
   /// Historique des échanges du chat global de questions sur le projet.
   final List<SpecChatMessage> globalChatMessages;
+
+  /// État persistant de l'étape « Revue & Audit projet » (jalon Go/No-Go, constats IA et chat).
+  final ProjectAuditSpec projectAudit;
 
   final SpecInitiative _activeInitiative;
   final SpecFeatureSpec _activeFeature;
@@ -464,6 +471,7 @@ class SpecForgeProject {
       );
     }
     businessObjectModelPreferences.validate();
+    projectAudit.validate();
     if (initiatives.isEmpty) {
       throw const FormatException(
         'SpecForgeProject doit contenir au moins une initiative.',
@@ -715,6 +723,7 @@ class SpecForgeProject {
     List<SpecCoherenceIssue>? coherenceIssues,
     List<SpecChatMessage>? globalChatMessages,
     List<SpecChatMessage>? portfolioChatMessages,
+    ProjectAuditSpec? projectAudit,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
@@ -789,6 +798,7 @@ class SpecForgeProject {
       globalChatMessages: globalChatMessages ?? this.globalChatMessages,
       portfolioChatMessages:
           portfolioChatMessages ?? this.portfolioChatMessages,
+      projectAudit: projectAudit ?? this.projectAudit,
       initiatives: nextInitiatives,
       activeFeatureId: targetFeatureId,
     );
@@ -832,6 +842,7 @@ class SpecForgeProject {
       'portfolioChatMessages': [
         for (final m in portfolioChatMessages) m.toJson(),
       ],
+    if (projectAudit.hasContent) 'projectAudit': projectAudit.toJson(),
     if (uxSpec.hasContent) 'uxSpec': uxSpec.toJson(),
     if (qaSpec.hasContent) 'qaSpec': qaSpec.toJson(),
     if (costSpec.hasContent) 'costSpec': costSpec.toJson(),
@@ -928,6 +939,7 @@ class SpecForgeProject {
           for (final item in raw['portfolioChatMessages'] as List)
             SpecChatMessage.fromJson(item),
       ],
+      projectAudit: ProjectAuditSpec.fromJson(raw['projectAudit']),
       uxSpec: UxForgeSpec.fromJson(raw['uxSpec']),
       qaSpec: QaForgeSpec.fromJson(raw['qaSpec']),
       costSpec: CostForgeSpec.fromJson(raw['costSpec']),
@@ -1071,7 +1083,8 @@ class SpecForgeProject {
           other.activeFeatureId == activeFeatureId &&
           listEquals(other.initiatives, initiatives) &&
           listEquals(other.globalChatMessages, globalChatMessages) &&
-          listEquals(other.portfolioChatMessages, portfolioChatMessages);
+          listEquals(other.portfolioChatMessages, portfolioChatMessages) &&
+          other.projectAudit == projectAudit;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -1087,5 +1100,6 @@ class SpecForgeProject {
     Object.hashAll(initiatives),
     Object.hashAll(globalChatMessages),
     Object.hashAll(portfolioChatMessages),
+    projectAudit,
   ]);
 }

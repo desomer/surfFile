@@ -1105,4 +1105,120 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'ProjectInitiativesView : bordure verte et icône Check lorsque Revue & Export / la feature sont clôturées',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final now = DateTime.utc(2026, 9, 1);
+      final featValidated = SpecFeatureSpec(
+        id: 'feat_done',
+        code: 'FEAT-01',
+        name: 'Facturation automatisée',
+        status: SpecPortfolioStatus.validated,
+        stageStates: <SpecForgeStage, SpecStageState>{
+          SpecForgeStage.reviewExport: SpecStageState(
+            stage: SpecForgeStage.reviewExport,
+            status: SpecStageStatus.validated,
+          ),
+        },
+      );
+      final project = SpecForgeProject(
+        id: 'proj_green',
+        name: 'GreenSpec',
+        initialIdea: 'Test bordure verte',
+        createdAt: now,
+        updatedAt: now,
+        activeFeatureId: featValidated.id,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_1',
+            code: 'INIT-01',
+            name: 'Socle Finance',
+            features: [featValidated],
+          ),
+        ],
+      );
+
+      final store = _MemorySpecProjectStore();
+      await store.saveProject(project);
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProjectInitiativesView(
+              controller: controller,
+              onOpenWizard: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Carte d'initiative dans l'arbre -> bordure verte
+      final initCard = tester.widget<Card>(
+        find.byKey(const ValueKey('portfolio-initiative-card-init_1')),
+      );
+      final initShape = initCard.shape! as RoundedRectangleBorder;
+      expect(initShape.side.color, Colors.green.shade600);
+
+      // 2. Carte d'en-tête de la feature validée -> bordure verte
+      final featHeaderCard = tester.widget<Card>(
+        find.byKey(const ValueKey('portfolio-feature-header-card')),
+      );
+      final featHeaderShape = featHeaderCard.shape! as RoundedRectangleBorder;
+      expect(featHeaderShape.side.color, Colors.green.shade600);
+
+      // 3. Pastille de l'étape Revue & Export -> bordure verte + icône Check
+      final reviewStageFinder = find.byKey(
+        const ValueKey('portfolio-feature-stage-required-reviewExport'),
+      );
+      expect(reviewStageFinder, findsOneWidget);
+      final reviewStageDeco =
+          tester.widget<Container>(reviewStageFinder).decoration!
+              as BoxDecoration;
+      expect(
+        reviewStageDeco.border,
+        Border.all(color: Colors.green.shade600, width: 1.5),
+      );
+      expect(
+        find.descendant(
+          of: reviewStageFinder,
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      // 4. Carte de lancement du Wizard Spec -> bordure verte + icône check_circle_rounded
+      final specCardFinder = find.byKey(
+        const ValueKey('portfolio-open-wizard-spec'),
+      );
+      final specCard = tester.widget<Card>(specCardFinder);
+      final specShape = specCard.shape! as RoundedRectangleBorder;
+      expect(specShape.side.color, Colors.green.shade600);
+      expect(specShape.side.width, 1.6);
+      expect(
+        find.descendant(
+          of: specCardFinder,
+          matching: find.byIcon(Icons.check_circle_rounded),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

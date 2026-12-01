@@ -178,12 +178,14 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             colorSchemeSeed: themeSettings.seedColor,
             brightness: Brightness.light,
             appBarTheme: const AppBarTheme(toolbarHeight: 40),
+            snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
           ),
           darkTheme: ThemeData(
             useMaterial3: true,
             colorSchemeSeed: themeSettings.seedColor,
             brightness: Brightness.dark,
             appBarTheme: const AppBarTheme(toolbarHeight: 40),
+            snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
           ),
           themeMode: themeSettings.themeMode,
           builder: (context, child) {

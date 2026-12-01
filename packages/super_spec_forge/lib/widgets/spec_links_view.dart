@@ -3,8 +3,13 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/business_object_model_preferences.dart';
+import '../models/company_glossary.dart';
+import '../models/domain_catalog.dart';
+import '../models/project_audit_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_calculator.dart';
+import '../services/project_audit_analyzer.dart';
 import 'design_links_view.dart';
 import 'quote_illustrations.dart';
 
@@ -15,6 +20,9 @@ class SpecLinksView extends StatelessWidget {
   /// Crée la page de liens Spec.
   const SpecLinksView({
     this.activeProject,
+    this.companyGlossary,
+    this.modelPreferences,
+    this.domainCatalog,
     this.recentProjectsCount = 0,
     this.companyGlossaryTermsCount = 0,
     this.enterpriseRateCardProfilesCount = 0,
@@ -24,6 +32,15 @@ class SpecLinksView extends StatelessWidget {
 
   /// Projet actuellement ouvert en mémoire, le cas échéant.
   final SpecForgeProject? activeProject;
+
+  /// Glossaire d'entreprise optionnel utilisé pour le résumé de l'audit projet.
+  final CompanyGlossary? companyGlossary;
+
+  /// Préférences de modélisation optionnelles utilisées pour le résumé de l'audit projet.
+  final BusinessObjectModelPreferences? modelPreferences;
+
+  /// Catalogue de domaines Design optionnel utilisé pour le contrôle de dérive dans l'audit projet.
+  final DomainCatalog? domainCatalog;
 
   /// Libellés partagés par les cartes et le titre de la page ouverte.
   static const projectsLabel = 'Nouveau projet';
@@ -35,6 +52,7 @@ class SpecLinksView extends StatelessWidget {
   static const enterpriseRatesLabel = 'Grille TJM & Abaques IT';
   static const uxWizardLabel = 'Wizard UX & Parcours';
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
+  static const projectAuditLabel = 'Revue & Audit projet';
   static const costWizardLabel = 'Estimation de coût IT';
 
   /// Citation affichée en tête de la page Spec.
@@ -58,6 +76,31 @@ class SpecLinksView extends StatelessWidget {
 
   /// Callback déclenché lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
+
+  static String _buildProjectAuditSubtitle(
+    SpecForgeProject? project, {
+    CompanyGlossary? companyGlossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    DomainCatalog? domainCatalog,
+  }) {
+    if (project == null) {
+      return 'Audit 360°, inter-features & Go / No-Go';
+    }
+    final report = ProjectAuditAnalyzer.analyze(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+      domainCatalog: domainCatalog,
+    );
+    final decision = project.projectAudit.decision;
+    final verdict = decision == ProjectAuditDecision.pending
+        ? 'Score ${report.readinessScore}/100'
+        : '${decision.shortLabel} · ${report.readinessScore}/100';
+    if (report.errorsCount > 0 || report.warningsCount > 0) {
+      return '$verdict · ${report.errorsCount} err. · ${report.warningsCount} att.';
+    }
+    return '$verdict · Prêt pour chiffrage';
+  }
 
   static String _buildCostSubtitle(SpecForgeProject? project) {
     if (project == null) {
@@ -207,6 +250,20 @@ class SpecLinksView extends StatelessWidget {
                 : '${project.qaSpec.features.length} feature(s) · ${project.qaSpec.totalTddCaseCount} cas TDD',
             tooltip: project != null
                 ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet dans Projets',
+          ),
+          DesignLinkItem(
+            id: 'project_audit',
+            label: projectAuditLabel,
+            icon: Icons.fact_check_rounded,
+            subtitle: _buildProjectAuditSubtitle(
+              project,
+              companyGlossary: companyGlossary,
+              modelPreferences: modelPreferences,
+              domainCatalog: domainCatalog,
+            ),
+            tooltip: project != null
+                ? 'Auditer la cohérence 360° (Spec, UX, BDD/TDD, inter-features, dérive Design) et statuer Go/No-Go avant chiffrage sur « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
           ),
           DesignLinkItem(

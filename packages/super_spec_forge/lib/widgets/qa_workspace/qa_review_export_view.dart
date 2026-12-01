@@ -27,6 +27,7 @@ class QaReviewExportView extends StatelessWidget {
   /// Crée la vue d'audit et d'export QA connectée au [controller].
   const QaReviewExportView({
     required this.controller,
+    this.onContinueToProjectAudit,
     this.onContinueToCostWizard,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
@@ -35,6 +36,9 @@ class QaReviewExportView extends StatelessWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Callback optionnel permettant d'enchaîner directement vers la Revue & Audit projet.
+  final VoidCallback? onContinueToProjectAudit;
 
   /// Callback optionnel permettant d'enchaîner directement vers l'Estimation de coût IT.
   final VoidCallback? onContinueToCostWizard;
@@ -101,6 +105,15 @@ class QaReviewExportView extends StatelessWidget {
                   runSpacing: 8,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (onContinueToProjectAudit != null)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey(
+                          'qa-continue-to-project-audit-btn',
+                        ),
+                        onPressed: onContinueToProjectAudit,
+                        icon: const Icon(Icons.fact_check_rounded, size: 16),
+                        label: const Text('Revue & Audit projet'),
+                      ),
                     if (onContinueToCostWizard != null)
                       OutlinedButton.icon(
                         key: const ValueKey('qa-continue-to-cost-wizard-btn'),

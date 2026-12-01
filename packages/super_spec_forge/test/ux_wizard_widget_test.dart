@@ -395,11 +395,10 @@ void main() {
       expect(find.byKey(const ValueKey('ux-wizard-stepper')), findsOneWidget);
 
       // Retour au menu Spec via l'AppBar puis ouverture de l'étape 6 du Wizard Métier.
-      expect(
-        find.byKey(const ValueKey('ux-subview-back-btn')),
-        findsNothing,
+      expect(find.byKey(const ValueKey('ux-subview-back-btn')), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
       );
-      await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('spec-forge-spec-menu-view')),
@@ -459,7 +458,7 @@ void main() {
   );
 
   testWidgets(
-    '2. Étape 1 (UxJourneysEditorView) & Étape 2 (UxNavigationEditorView) : parcours, filtres personas, aperçu M3 live et routes depuis modules',
+    '2. Étape 1 (UxJourneysEditorView) & Étape 2 (UxNavigationEditorView) : parcours, filtres personas et routes depuis modules',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);
 
@@ -581,43 +580,13 @@ void main() {
         findsOneWidget,
       );
 
-      // 2c. Aperçu live Material 3 & bascule de luminosité Clair / Sombre.
-      final previewCardFinder = find.byKey(
-        const ValueKey('ux-live-theme-preview-card'),
+      // 2c. Seule la carte d'arborescence des routes est affichée (pas de carte Shell applicatif & Identité visuelle).
+      expect(find.text('Shell applicatif & Identité visuelle'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('ux-live-theme-preview-card')),
+        findsNothing,
       );
-      final brightnessToggleFinder = find.byKey(
-        const ValueKey('ux-preview-brightness-toggle'),
-      );
-      expect(previewCardFinder, findsOneWidget);
-      expect(brightnessToggleFinder, findsOneWidget);
-
-      final initialToggle = tester.widget<SegmentedButton<Brightness>>(
-        brightnessToggleFinder,
-      );
-      expect(initialToggle.selected, equals(<Brightness>{Brightness.light}));
-      final lightPreviewDecoration =
-          tester.widget<Container>(previewCardFinder).decoration!
-              as BoxDecoration;
-      final lightBgColor = lightPreviewDecoration.color;
-
-      await tester.ensureVisible(brightnessToggleFinder);
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: brightnessToggleFinder,
-          matching: find.text('Sombre'),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final updatedToggle = tester.widget<SegmentedButton<Brightness>>(
-        brightnessToggleFinder,
-      );
-      expect(updatedToggle.selected, equals(<Brightness>{Brightness.dark}));
-      final darkPreviewDecoration =
-          tester.widget<Container>(previewCardFinder).decoration!
-              as BoxDecoration;
-      expect(darkPreviewDecoration.color, isNot(equals(lightBgColor)));
+      expect(find.textContaining('Arborescence des routes'), findsOneWidget);
 
       // 2d. Génération automatique des routes depuis les modules du cahier des charges.
       expect(controller.project!.uxSpec.navigation.routes, isEmpty);

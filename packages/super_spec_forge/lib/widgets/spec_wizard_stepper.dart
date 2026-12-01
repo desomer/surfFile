@@ -197,23 +197,31 @@ class _StageStepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isValidated = status == SpecStageStatus.validated;
+    final isDark = theme.brightness == Brightness.dark;
+    final validatedBorderColor = isDark
+        ? Colors.green.shade400
+        : Colors.green.shade600;
 
     final Color bgColor;
     final Color borderColor;
     final Color fgColor;
     if (isActive) {
       bgColor = colors.primaryContainer;
-      borderColor = colors.primary;
+      borderColor = isValidated ? validatedBorderColor : colors.primary;
       fgColor = colors.onPrimaryContainer;
-    } else if (status == SpecStageStatus.validated) {
+    } else if (isValidated) {
       bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
-      borderColor = colors.secondary.withValues(alpha: 0.5);
+      borderColor = validatedBorderColor;
       fgColor = colors.onSecondaryContainer;
     } else {
       bgColor = colors.surface;
       borderColor = colors.outlineVariant;
       fgColor = colors.onSurfaceVariant;
     }
+    final borderWidth = isValidated
+        ? (isActive ? 2.0 : 1.5)
+        : (isActive ? 1.5 : 1.0);
 
     return WizardStepBadge(
       badgeKey: ValueKey('spec-step-badge-${stage.name}'),
@@ -221,14 +229,16 @@ class _StageStepTile extends StatelessWidget {
       isActive: isActive,
       isAlert: isAlertCount,
       child: InkWell(
+        key: ValueKey('spec-step-tile-${stage.name}'),
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
         child: Container(
+          key: ValueKey('spec-step-card-${stage.name}'),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           decoration: BoxDecoration(
             color: bgColor,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: borderColor, width: isActive ? 1.5 : 1),
+            border: Border.all(color: borderColor, width: borderWidth),
           ),
           child: Row(
             children: [
@@ -239,11 +249,13 @@ class _StageStepTile extends StatelessWidget {
                     : (status == SpecStageStatus.validated
                           ? colors.secondary
                           : colors.surfaceContainerHighest),
-                child: status == SpecStageStatus.validated && !isActive
+                child: status == SpecStageStatus.validated
                     ? Icon(
                         Icons.check_rounded,
                         size: 14,
-                        color: colors.onSecondary,
+                        color: isActive
+                            ? colors.onPrimary
+                            : colors.onSecondary,
                       )
                     : Text(
                         '$stepNumber',

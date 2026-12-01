@@ -220,6 +220,7 @@ class FunctionalDomain {
     this.valueObjectsChat = const <SpecChatMessage>[],
     this.iterationSnapshots = const <DomainIterationSnapshot>[],
     this.activeBaselineSnapshotId,
+    this.acknowledgedSpecDriftSignature,
   });
 
   /// Identifiant technique.
@@ -274,6 +275,9 @@ class FunctionalDomain {
 
   /// Identifiant optionnel du snapshot servant de baseline active pour la détection de dérive.
   final String? activeBaselineSnapshotId;
+
+  /// Signature persistée de la dernière dérive Spec ↔ Design acquittée par l'utilisateur.
+  final String? acknowledgedSpecDriftSignature;
 
   /// Retourne le snapshot d'itération servant de baseline active, ou `null` si
   /// aucune baseline n'est activée.
@@ -352,6 +356,8 @@ class FunctionalDomain {
     List<DomainIterationSnapshot>? iterationSnapshots,
     String? activeBaselineSnapshotId,
     bool clearActiveBaselineSnapshotId = false,
+    String? acknowledgedSpecDriftSignature,
+    bool clearAcknowledgedSpecDriftSignature = false,
   }) => FunctionalDomain(
     id: id ?? this.id,
     domainCode: domainCode ?? this.domainCode,
@@ -384,6 +390,10 @@ class FunctionalDomain {
     activeBaselineSnapshotId: clearActiveBaselineSnapshotId
         ? null
         : (activeBaselineSnapshotId ?? this.activeBaselineSnapshotId),
+    acknowledgedSpecDriftSignature: clearAcknowledgedSpecDriftSignature
+        ? null
+        : (acknowledgedSpecDriftSignature ??
+              this.acknowledgedSpecDriftSignature),
   );
 
   /// Sérialise le domaine.
@@ -424,6 +434,9 @@ class FunctionalDomain {
     if (activeBaselineSnapshotId != null &&
         activeBaselineSnapshotId!.trim().isNotEmpty)
       'activeBaselineSnapshotId': activeBaselineSnapshotId,
+    if (acknowledgedSpecDriftSignature != null &&
+        acknowledgedSpecDriftSignature!.trim().isNotEmpty)
+      'acknowledgedSpecDriftSignature': acknowledgedSpecDriftSignature,
   };
 
   /// Désérialise un domaine.
@@ -441,6 +454,8 @@ class FunctionalDomain {
       );
     }
     final rawBaselineId = (raw['activeBaselineSnapshotId'] as String?)?.trim();
+    final rawAckSpecDriftSig =
+        (raw['acknowledgedSpecDriftSignature'] as String?)?.trim();
     final item = FunctionalDomain(
       id: raw['id'] as String? ?? '',
       domainCode: raw['domainCode'] as String? ?? '',
@@ -495,6 +510,10 @@ class FunctionalDomain {
           (rawBaselineId == null || rawBaselineId.isEmpty)
           ? null
           : rawBaselineId,
+      acknowledgedSpecDriftSignature:
+          (rawAckSpecDriftSig == null || rawAckSpecDriftSig.isEmpty)
+          ? null
+          : rawAckSpecDriftSig,
     );
     item.validate();
     return item;
@@ -546,7 +565,9 @@ class FunctionalDomain {
           listEquals(other.valueObjects, valueObjects) &&
           listEquals(other.valueObjectsChat, valueObjectsChat) &&
           listEquals(other.iterationSnapshots, iterationSnapshots) &&
-          other.activeBaselineSnapshotId == activeBaselineSnapshotId;
+          other.activeBaselineSnapshotId == activeBaselineSnapshotId &&
+          other.acknowledgedSpecDriftSignature ==
+              acknowledgedSpecDriftSignature;
 
   @override
   int get hashCode => Object.hash(
@@ -567,6 +588,7 @@ class FunctionalDomain {
     Object.hashAll(valueObjectsChat),
     Object.hashAll(iterationSnapshots),
     activeBaselineSnapshotId,
+    acknowledgedSpecDriftSignature,
   );
 }
 

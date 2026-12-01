@@ -95,6 +95,9 @@ class ReviewExportView extends StatelessWidget {
     final showEventStormingTab = project.isStageEnabled(
       SpecForgeStage.eventStorming,
     );
+    final isStageValidated =
+        project.stageStateFor(SpecForgeStage.reviewExport).status ==
+        SpecStageStatus.validated;
 
     return DefaultTabController(
       key: ValueKey('review-export-tabs-$showEventStormingTab'),
@@ -168,6 +171,42 @@ class ReviewExportView extends StatelessWidget {
                       ),
                       icon: const Icon(Icons.save_alt_rounded, size: 16),
                       label: const Text('Exporter sur disque'),
+                    ),
+                    Tooltip(
+                      message: isStageValidated
+                          ? 'Étape Revue & Export clôturée — cliquer pour repasser en cours'
+                          : 'Clôturer et valider l’étape Revue & Export sans changer de wizard',
+                      child: isStageValidated
+                          ? OutlinedButton.icon(
+                              key: const ValueKey(
+                                'spec-review-close-stage-btn',
+                              ),
+                              onPressed: controller.isSending
+                                  ? null
+                                  : () => controller.setSpecStageStatus(
+                                      SpecForgeStage.reviewExport,
+                                      SpecStageStatus.inProgress,
+                                    ),
+                              icon: Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: colors.primary,
+                              ),
+                              label: const Text('Étape clôturée'),
+                            )
+                          : FilledButton.tonalIcon(
+                              key: const ValueKey(
+                                'spec-review-close-stage-btn',
+                              ),
+                              onPressed: controller.isSending
+                                  ? null
+                                  : () => controller.setSpecStageStatus(
+                                      SpecForgeStage.reviewExport,
+                                      SpecStageStatus.validated,
+                                    ),
+                              icon: const Icon(Icons.check_rounded, size: 16),
+                              label: const Text('Clôturer l’étape'),
+                            ),
                     ),
                   ],
                 ),
@@ -439,6 +478,7 @@ class ReviewExportView extends StatelessWidget {
         SnackBar(
           content: Text(summaryText),
           behavior: SnackBarBehavior.floating,
+          showCloseIcon: true,
           action: openCallback != null && result.firstPromotedDomainId != null
               ? SnackBarAction(
                   label: 'Ouvrir dans Design',

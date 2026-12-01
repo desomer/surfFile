@@ -674,6 +674,30 @@ void main() {
       );
       // UC-001 existe toujours dans le cahier des charges -> pas de dérive sur UC-001
       expect(ucDrifts.any((d) => d.refCode == 'UC-001'), isFalse);
+
+      // driftSignature est déterministe, non vide en cas de dérive et évolue si la dérive change
+      expect(reportV1.driftSignature, isNotEmpty);
+      expect(reportV2.driftSignature, isNotEmpty);
+      expect(reportV2.driftSignature, isNot(equals(reportV1.driftSignature)));
+      expect(
+        reportV2.driftSignature,
+        equals(
+          SpecDesignDriftAnalyzer.analyzeDomain(
+            project: projectV2,
+            domain: omsAfterV1,
+            catalog: promo.updatedCatalog,
+          ).driftSignature,
+        ),
+      );
+
+      final domainWithAck = omsAfterV1.copyWith(
+        acknowledgedSpecDriftSignature: reportV2.driftSignature,
+      );
+      final restoredDomain = FunctionalDomain.fromJson(domainWithAck.toJson());
+      expect(
+        restoredDomain.acknowledgedSpecDriftSignature,
+        reportV2.driftSignature,
+      );
     });
   });
 }
