@@ -13,6 +13,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../services/spec_design_drift_analyzer.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 
@@ -27,6 +28,7 @@ class DomainContractsEditor extends StatefulWidget {
     required this.codeFraction,
     required this.onCodeFractionChanged,
     this.onOpenDomainLayer,
+    this.specDriftReport,
     super.key,
   });
 
@@ -46,6 +48,10 @@ class DomainContractsEditor extends StatefulWidget {
 
   /// Ouvre directement la couche Domain (Architecture Hexagonale) d'une entrée éligible.
   final ValueChanged<String>? onOpenDomainLayer;
+
+  /// Rapport de dérive Spec ↔ Design du domaine courant permettant de signaler
+  /// les contrats modifiés par la Spec sur le bouton « Couche Domain ».
+  final DomainSpecDriftReport? specDriftReport;
 
   @override
   State<DomainContractsEditor> createState() => _DomainContractsEditorState();
@@ -67,6 +73,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
         header: null,
         data: null,
       ));
+  late final ValueNotifier<DomainSpecDriftReport?> _specDriftNotifier =
+      ValueNotifier<DomainSpecDriftReport?>(widget.specDriftReport);
 
   double? _splitX(Offset global) {
     final box = _splitRowKey.currentContext?.findRenderObject() as RenderBox?;
@@ -113,6 +121,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   @override
   void didUpdateWidget(DomainContractsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.specDriftReport != widget.specDriftReport) {
+      _specDriftNotifier.value = widget.specDriftReport;
+    }
     if (oldWidget.document != widget.document) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
     }
@@ -122,6 +133,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   void dispose() {
     _sourceSyncTimer?.cancel();
     _hoveredRow.dispose();
+    _specDriftNotifier.dispose();
     _store.dispose();
     super.dispose();
   }
@@ -401,6 +413,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                             node: node,
                                             documentProvider: () =>
                                                 widget.document,
+                                            specDriftProvider: () =>
+                                                _specDriftNotifier.value
+                                                    ?.driftForEntry(node.id),
                                           ),
                                         ),
                                         child: Text(
@@ -413,21 +428,40 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                       ),
                                     ),
                                     if (canOpenDomainLayer)
-                                      ValueListenableBuilder<
-                                        ({String? header, String? data})
-                                      >(
-                                        valueListenable: _hoveredRow,
-                                        builder: (context, hovered, _) {
+                                      ListenableBuilder(
+                                        listenable: Listenable.merge([
+                                          _hoveredRow,
+                                          _specDriftNotifier,
+                                        ]),
+                                        builder: (context, _) {
+                                          final hovered = _hoveredRow.value;
                                           final isHovered =
                                               hovered.header == node.path ||
                                               hovered.data == node.path;
-                                          if (!isHovered) {
-                                            return const SizedBox.shrink();
-                                          }
                                           final domainLayerCount = widget
                                               .document
                                               .domainLayerFor(node)
                                               .totalItemsCount;
+                                          final contractDrift =
+                                              _specDriftNotifier.value
+                                                  ?.driftForEntry(node.id);
+                                          final isMissing =
+                                              domainLayerCount == 0;
+                                          final isSpecModified =
+                                              contractDrift?.hasDrift ?? false;
+                                          final status = isMissing
+                                              ? _DomainLayerButtonStatus.missing
+                                              : (isSpecModified
+                                                    ? _DomainLayerButtonStatus
+                                                          .specModified
+                                                    : _DomainLayerButtonStatus
+                                                          .normal);
+                                          if (status ==
+                                                  _DomainLayerButtonStatus
+                                                      .normal &&
+                                              !isHovered) {
+                                            return const SizedBox.shrink();
+                                          }
                                           return Padding(
                                             padding: const EdgeInsets.only(
                                               left: 8,
@@ -437,6 +471,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                                 'domain-layer-${node.path}',
                                               ),
                                               count: domainLayerCount,
+                                              status: status,
+                                              specDriftSummary:
+                                                  contractDrift?.summary,
                                               onPressed: _saving
                                                   ? null
                                                   : () {
@@ -580,26 +617,77 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   }
 }
 
+enum _DomainLayerButtonStatus {
+  /// Couche Domain absente (`totalItemsCount == 0`) : badge rouge persistant.
+  missing,
+
+  /// Modèle/contrat modifié côté Spec (`hasDrift == true`) : badge orange persistant.
+  specModified,
+
+  /// Couche Domain renseignée et alignée avec la Spec : visible au survol uniquement.
+  normal,
+}
+
 class _DomainLayerHoverButton extends StatelessWidget {
   const _DomainLayerHoverButton({
     required this.count,
+    required this.status,
     required this.onPressed,
+    this.specDriftSummary,
     super.key,
   });
 
   final int count;
+  final _DomainLayerButtonStatus status;
+  final String? specDriftSummary;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
+    final Color bgColor;
+    final Color fgColor;
+    final Color? borderColor;
+    final String tooltipMessage;
+    final summary = specDriftSummary?.trim() ?? '';
+
+    switch (status) {
+      case _DomainLayerButtonStatus.missing:
+        bgColor = Colors.red.withValues(alpha: isDark ? 0.24 : 0.12);
+        fgColor = isDark ? Colors.red.shade200 : Colors.red.shade800;
+        borderColor = Colors.red.withValues(alpha: isDark ? 0.55 : 0.42);
+        tooltipMessage = summary.isNotEmpty
+            ? 'Couche Domain manquante · $summary\nCliquer pour ouvrir la Couche Domain'
+            : 'Couche Domain manquante — cliquer pour la définir';
+      case _DomainLayerButtonStatus.specModified:
+        bgColor = Colors.orange.withValues(alpha: isDark ? 0.24 : 0.14);
+        fgColor = isDark ? Colors.orange.shade200 : Colors.orange.shade900;
+        borderColor = Colors.orange.withValues(alpha: isDark ? 0.55 : 0.45);
+        tooltipMessage = summary.isNotEmpty
+            ? 'Modifié par les Spec : $summary\nCliquer pour ouvrir la Couche Domain'
+            : 'Modifié par les Spec — cliquer pour ouvrir la Couche Domain';
+      case _DomainLayerButtonStatus.normal:
+        bgColor = colors.secondaryContainer;
+        fgColor = colors.onSecondaryContainer;
+        borderColor = null;
+        tooltipMessage = 'Ouvrir la Couche Domain';
+    }
+
     return Tooltip(
-      message: 'Ouvrir la Couche Domain',
+      message: tooltipMessage,
       child: Material(
-        color: colors.secondaryContainer,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+        color: bgColor,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
+          side: borderColor == null
+              ? BorderSide.none
+              : BorderSide(color: borderColor),
+        ),
+        child: InkWell(
+          customBorder: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           onTap: onPressed,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -607,17 +695,13 @@ class _DomainLayerHoverButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: 4,
               children: [
-                Icon(
-                  Icons.hexagon_outlined,
-                  size: 13,
-                  color: colors.onSecondaryContainer,
-                ),
+                Icon(Icons.hexagon_outlined, size: 13, color: fgColor),
                 Text(
                   count > 0 ? 'Couche Domain ($count)' : 'Couche Domain',
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: colors.onSecondaryContainer,
+                    color: fgColor,
                   ),
                 ),
               ],
@@ -633,15 +717,18 @@ class _ContractTitleTooltipCard extends StatelessWidget {
   const _ContractTitleTooltipCard({
     required this.node,
     required this.documentProvider,
+    this.specDriftProvider,
   });
 
   final JsonNode node;
   final DomainContracts Function() documentProvider;
+  final ContractSpecDrift? Function()? specDriftProvider;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
     final document = documentProvider();
     final liveNode = document.entryById(node.id) ?? node;
     final detail = document.details[liveNode.id] ?? ContractDetails.defaults;
@@ -653,6 +740,8 @@ class _ContractTitleTooltipCard extends StatelessWidget {
       liveNode.type,
     );
     final domainLayerCount = document.domainLayerFor(liveNode).totalItemsCount;
+    final contractDrift = specDriftProvider?.call();
+    final isSpecModified = contractDrift?.hasDrift ?? false;
     final typeColor = contractTypeColor(liveNode.type);
     final titleText = detail.title.trim().isEmpty
         ? 'Sans titre'
@@ -815,14 +904,40 @@ class _ContractTitleTooltipCard extends StatelessWidget {
                       if (isDomainEligible)
                         _ContractTooltipPill(
                           icon: Icons.hexagon_outlined,
-                          label: domainLayerCount > 0
-                              ? 'Couche Domain : $domainLayerCount'
-                              : 'Couche Domain : vide',
-                          bgColor: colors.secondaryContainer.withValues(
-                            alpha: 0.6,
-                          ),
-                          fgColor: colors.onSecondaryContainer,
-                          borderColor: colors.secondary.withValues(alpha: 0.35),
+                          label: domainLayerCount == 0
+                              ? 'Couche Domain : manquante'
+                              : (isSpecModified
+                                    ? 'Couche Domain : $domainLayerCount · Spec modifiée'
+                                    : 'Couche Domain : $domainLayerCount'),
+                          bgColor: domainLayerCount == 0
+                              ? Colors.red.withValues(
+                                  alpha: isDark ? 0.24 : 0.12,
+                                )
+                              : (isSpecModified
+                                    ? Colors.orange.withValues(
+                                        alpha: isDark ? 0.24 : 0.14,
+                                      )
+                                    : colors.secondaryContainer.withValues(
+                                        alpha: 0.6,
+                                      )),
+                          fgColor: domainLayerCount == 0
+                              ? (isDark
+                                    ? Colors.red.shade200
+                                    : Colors.red.shade800)
+                              : (isSpecModified
+                                    ? (isDark
+                                          ? Colors.orange.shade200
+                                          : Colors.orange.shade900)
+                                    : colors.onSecondaryContainer),
+                          borderColor: domainLayerCount == 0
+                              ? Colors.red.withValues(
+                                  alpha: isDark ? 0.55 : 0.42,
+                                )
+                              : (isSpecModified
+                                    ? Colors.orange.withValues(
+                                        alpha: isDark ? 0.55 : 0.45,
+                                      )
+                                    : colors.secondary.withValues(alpha: 0.35)),
                         ),
                     ],
                   ),

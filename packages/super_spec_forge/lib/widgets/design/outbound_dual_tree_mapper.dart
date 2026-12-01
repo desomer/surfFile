@@ -16,6 +16,8 @@ import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
+import '../../models/spec_coherence_issue.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Mode actif dans l'atelier de mapping Modèle ↔ API.
 enum OutboundMappingSubMode {
@@ -461,22 +463,65 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                 ),
                 if (_subMode != OutboundMappingSubMode.errors) ...[
                   if (_isRequestMode && requiredExtLeaves.isNotEmpty)
-                    Chip(
-                      key: const ValueKey('outbound-required-coverage-chip'),
-                      avatar: Icon(
-                        coveredRequired == requiredExtLeaves.length
-                            ? Icons.check_circle
-                            : Icons.info_outline,
-                        size: 15,
-                        color: coveredRequired == requiredExtLeaves.length
-                            ? Colors.green
-                            : Colors.orange.shade800,
-                      ),
-                      label: Text(
-                        '$coveredRequired/${requiredExtLeaves.length} requis mappé(s)',
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
+                    coveredRequired < requiredExtLeaves.length
+                        ? ActionChip(
+                            key: const ValueKey(
+                              'outbound-required-coverage-chip',
+                            ),
+                            avatar: Icon(
+                              Icons.warning_amber_rounded,
+                              size: 15,
+                              color: Colors.orange.shade800,
+                            ),
+                            tooltip:
+                                'Champs externes obligatoires non mappés — cliquer pour détails',
+                            label: Text(
+                              '$coveredRequired/${requiredExtLeaves.length} requis mappé(s)',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              final missing = requiredExtLeaves
+                                  .where(
+                                    (f) => !mappedReqTargets.contains(f.path),
+                                  )
+                                  .toList();
+                              showSpecAnomalyDialog(
+                                context,
+                                title:
+                                    'Champs externes obligatoires non mappés (${missing.length})',
+                                subtitle:
+                                    'Aller · Modèle Domaine → Requête API externe',
+                                items: <SpecAnomalyCauseItem>[
+                                  for (final leaf in missing)
+                                    SpecAnomalyCauseItem(
+                                      code: leaf.path,
+                                      title:
+                                          'Champ requis « ${leaf.path} » non alimenté',
+                                      description:
+                                          'Le contrat API externe exige le champ obligatoire « ${leaf.path} », '
+                                          'mais aucune règle de mapping Aller ne cible encore ce chemin.',
+                                      suggestion:
+                                          'Sélectionnez un attribut domaine et « ${leaf.path} » puis cliquez sur « Lier la sélection », ou utilisez « Auto-mapper ».',
+                                      severity: CoherenceSeverity.warning,
+                                    ),
+                                ],
+                              );
+                            },
+                          )
+                        : Chip(
+                            key: const ValueKey(
+                              'outbound-required-coverage-chip',
+                            ),
+                            avatar: const Icon(
+                              Icons.check_circle,
+                              size: 15,
+                              color: Colors.green,
+                            ),
+                            label: Text(
+                              '$coveredRequired/${requiredExtLeaves.length} requis mappé(s)',
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
                   FilledButton.icon(
                     key: const ValueKey('outbound-link-selection-btn'),
                     onPressed:

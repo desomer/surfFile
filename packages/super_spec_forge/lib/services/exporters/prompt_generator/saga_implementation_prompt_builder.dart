@@ -51,6 +51,8 @@ BuildHexaPromptSpec buildSagaImplementationPrompt({
       saga.coordinationMode.name,
       'application-layer',
       'implementation',
+      if (saga.designPatterns.isNotEmpty) 'design-patterns',
+      for (final p in saga.designPatterns) p.pattern.slug,
     ],
     generation: <String, String>{
       'architecture': 'hexagonal',
@@ -167,6 +169,18 @@ String _formatBody({
         '  - Action nominale : ${row.nominalAction.isEmpty ? 'N/A' : row.nominalAction}\n'
         '  - Compensation (Rollback) : ${row.compensationAction.isEmpty ? 'Aucune' : row.compensationAction}\n'
         '  - Déclencheur du Rollback : ${row.rollbackTrigger.isEmpty ? 'Échec étape suivante / timeout' : row.rollbackTrigger}',
+      );
+    }
+    buf.writeln();
+  }
+
+  if (saga.designPatterns.isNotEmpty) {
+    buf.writeln('### 3.3 Design Patterns de Développement (Refactoring Guru)');
+    for (final applied in saga.designPatterns) {
+      final p = applied.pattern;
+      buf.writeln(
+        '- **${p.label}** (${p.category.label} · ${p.refactoringGuruUrl}) : ${p.summary}'
+        '${applied.rationale.trim().isEmpty ? '' : '\n  - Usage attendu : ${applied.rationale.trim()}'}',
       );
     }
     buf.writeln();

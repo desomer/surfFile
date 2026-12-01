@@ -1003,6 +1003,11 @@ abstract final class DesignEvolutionAnalyzer {
         ),
       );
     }
+    _diffDesignPatterns(
+      changes,
+      previous.designPatterns,
+      current.designPatterns,
+    );
 
     return List<ArtifactChangeEntry>.unmodifiable(changes);
   }
@@ -1127,8 +1132,53 @@ abstract final class DesignEvolutionAnalyzer {
         ),
       );
     }
+    _diffDesignPatterns(
+      changes,
+      previous.designPatterns,
+      current.designPatterns,
+    );
 
     return List<ArtifactChangeEntry>.unmodifiable(changes);
+  }
+
+  static void _diffDesignPatterns(
+    List<ArtifactChangeEntry> changes,
+    List<AppliedDesignPattern> previous,
+    List<AppliedDesignPattern> current,
+  ) {
+    final prevMap = {for (final p in previous) p.pattern: p};
+    final currMap = {for (final p in current) p.pattern: p};
+    for (final p in previous) {
+      if (!currMap.containsKey(p.pattern)) {
+        changes.add(
+          ArtifactChangeEntry(
+            category: 'Design Patterns',
+            summary: "- Pattern '${p.pattern.label}' retiré",
+            impact: SemVerBump.minor,
+          ),
+        );
+      }
+    }
+    for (final p in current) {
+      final prev = prevMap[p.pattern];
+      if (prev == null) {
+        changes.add(
+          ArtifactChangeEntry(
+            category: 'Design Patterns',
+            summary: "+ Pattern '${p.pattern.label}' ajouté",
+            impact: SemVerBump.minor,
+          ),
+        );
+      } else if (prev.rationale.trim() != p.rationale.trim()) {
+        changes.add(
+          ArtifactChangeEntry(
+            category: 'Design Patterns',
+            summary: "~ Usage du pattern '${p.pattern.label}' précisé",
+            impact: SemVerBump.patch,
+          ),
+        );
+      }
+    }
   }
 
   /// Analyse l'évolution complète de [domain] par rapport à [baselineOverride]

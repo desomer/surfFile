@@ -8,6 +8,154 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import 'spec_forge_stage.dart';
 
+/// Document Markdown (pouvant contenir des diagrammes Mermaid) remonté par l'assistant IA.
+@immutable
+class SpecMarkdownDocument {
+  /// Construit un document Markdown prévisualisable.
+  const SpecMarkdownDocument({
+    required this.title,
+    required this.markdown,
+    this.filenameStem = 'reponse_architecte',
+  });
+
+  /// Titre du document affiché dans la carte du chat et dans le visualiseur.
+  final String title;
+
+  /// Contenu Markdown complet (titres, listes, tableaux, blocs `mermaid`, code, formules).
+  final String markdown;
+
+  /// Radical du nom de fichier utilisé lors de l'export HTML ou l'ouverture navigateur.
+  final String filenameStem;
+
+  /// Vrai si [markdown] contient au moins un bloc diagramme Mermaid (` ```mermaid ` ou `~~~mermaid`).
+  bool get hasMermaid => containsMermaidBlock(markdown);
+
+  /// Nombre de lignes non vides ou totales du document.
+  int get lineCount =>
+      markdown.trim().isEmpty ? 0 : markdown.trim().split('\n').length;
+
+  /// Détecte la présence d'un bloc Mermaid dans un texte Markdown brut.
+  static bool containsMermaidBlock(String text) =>
+      RegExp(r'(?:```|~~~)\s*mermaid\b', caseSensitive: false).hasMatch(text);
+
+  /// Indique si [text] contient des éléments Markdown structurants (titres, tableaux, code, Mermaid).
+  static bool looksLikeRichMarkdown(String text) {
+    if (containsMermaidBlock(text)) return true;
+    if (RegExp(r'^#{1,6}\s+\S', multiLine: true).hasMatch(text)) return true;
+    if (RegExp(r'^\|.+\|\s*$', multiLine: true).hasMatch(text)) return true;
+    if (RegExp(r'^(?:```|~~~)\w*', multiLine: true).hasMatch(text)) return true;
+    return false;
+  }
+
+  /// Extrait le premier titre Markdown (`# ...` ou `## ...`) s'il existe.
+  static String? inferTitleFromMarkdown(String markdown) {
+    final match = RegExp(
+      r'^#{1,2}\s+(.+?)\s*$',
+      multiLine: true,
+    ).firstMatch(markdown);
+    final raw = match?.group(1)?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return raw.replaceAll(RegExp(r'\s+#+$'), '').trim();
+  }
+
+  /// Normalise un libellé en nom de fichier sûr (ASCII minuscule + `_`).
+  static String sanitizeFilenameStem(
+    String raw, {
+    String fallback = 'reponse_architecte',
+  }) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[àáâãäå]'), 'a')
+        .replaceAll(RegExp(r'[ç]'), 'c')
+        .replaceAll(RegExp(r'[èéêë]'), 'e')
+        .replaceAll(RegExp(r'[ìíîï]'), 'i')
+        .replaceAll(RegExp(r'[ñ]'), 'n')
+        .replaceAll(RegExp(r'[òóôõö]'), 'o')
+        .replaceAll(RegExp(r'[ùúûü]'), 'u')
+        .replaceAll(RegExp(r'[ýÿ]'), 'y')
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return cleaned.isEmpty ? fallback : cleaned;
+  }
+
+  /// Tente de désérialiser un document Markdown depuis une structure JSON souple.
+  static SpecMarkdownDocument? tryFromJson(Object? raw) {
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      final title = inferTitleFromMarkdown(trimmed) ?? 'Document Markdown';
+      return SpecMarkdownDocument(
+        title: title,
+        markdown: trimmed,
+        filenameStem: sanitizeFilenameStem(title),
+      );
+    }
+    if (raw is! Map) return null;
+    final rawMarkdown = raw['markdown'] ?? raw['content'] ?? raw['body'];
+    if (rawMarkdown is! String) return null;
+    final markdown = rawMarkdown.trim();
+    if (markdown.isEmpty) return null;
+
+    final rawTitle = raw['title'];
+    final title = rawTitle is String && rawTitle.trim().isNotEmpty
+        ? rawTitle.trim()
+        : (inferTitleFromMarkdown(markdown) ?? 'Document Markdown');
+
+    final rawStem =
+        raw['filenameStem'] ?? raw['filename_stem'] ?? raw['fileName'];
+    final filenameStem = rawStem is String && rawStem.trim().isNotEmpty
+        ? sanitizeFilenameStem(rawStem)
+        : sanitizeFilenameStem(title);
+
+    return SpecMarkdownDocument(
+      title: title,
+      markdown: markdown,
+      filenameStem: filenameStem,
+    );
+  }
+
+  /// Désérialise un document Markdown depuis JSON (lève [FormatException] si invalide).
+  factory SpecMarkdownDocument.fromJson(Object? raw) {
+    final parsed = tryFromJson(raw);
+    if (parsed == null) {
+      throw const FormatException(
+        'SpecMarkdownDocument doit contenir un champ "markdown" non vide.',
+      );
+    }
+    return parsed;
+  }
+
+  /// Copie modifiée.
+  SpecMarkdownDocument copyWith({
+    String? title,
+    String? markdown,
+    String? filenameStem,
+  }) => SpecMarkdownDocument(
+    title: title ?? this.title,
+    markdown: markdown ?? this.markdown,
+    filenameStem: filenameStem ?? this.filenameStem,
+  );
+
+  /// Sérialise le document en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'title': title,
+    'markdown': markdown,
+    'filenameStem': filenameStem,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SpecMarkdownDocument &&
+          other.title == title &&
+          other.markdown == markdown &&
+          other.filenameStem == filenameStem;
+
+  @override
+  int get hashCode => Object.hash(title, markdown, filenameStem);
+}
+
 /// Message échangé avec l'agent IA spécialisé d'une étape du wizard.
 @immutable
 class SpecChatMessage {
@@ -27,6 +175,7 @@ class SpecChatMessage {
     this.requestsMoreQuestions = false,
     this.appliedPatchSummary = '',
     this.stageReadyToAdvance = false,
+    this.markdownDocument,
     this.failedResponse,
     DateTime? timestamp,
   }) : attachments = List<VibeChatAttachment>.unmodifiable(attachments),
@@ -78,11 +227,38 @@ class SpecChatMessage {
   /// Indique si l'agent estime l'étape suffisamment mûre pour passer à la suivante.
   final bool stageReadyToAdvance;
 
+  /// Document Markdown optionnel (pouvant inclure du Mermaid) associé à la réponse.
+  final SpecMarkdownDocument? markdownDocument;
+
   /// Réponse brute en erreur conservée pour reprise au tour suivant.
   final String? failedResponse;
 
   /// Horodatage UTC du message.
   final DateTime timestamp;
+
+  /// Retourne le document Markdown prévisualisable (explicite ou détecté dans [text]).
+  SpecMarkdownDocument? resolvePreviewMarkdown({
+    String fallbackTitle = 'Synthèse Architecte Transverse',
+  }) {
+    final explicit = markdownDocument;
+    if (explicit != null && explicit.markdown.trim().isNotEmpty) {
+      return explicit;
+    }
+    if (isUser || failedResponse != null) return null;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    if (!SpecMarkdownDocument.containsMermaidBlock(trimmed) &&
+        !SpecMarkdownDocument.looksLikeRichMarkdown(trimmed)) {
+      return null;
+    }
+    final inferredTitle =
+        SpecMarkdownDocument.inferTitleFromMarkdown(trimmed) ?? fallbackTitle;
+    return SpecMarkdownDocument(
+      title: inferredTitle,
+      markdown: trimmed,
+      filenameStem: SpecMarkdownDocument.sanitizeFilenameStem(inferredTitle),
+    );
+  }
 
   /// Formate ce message pour l'historique envoyé au LLM.
   String toConversationEntry() {
@@ -96,6 +272,9 @@ class SpecChatMessage {
       return 'Assistant (réponse précédente rejetée : $text): $failedResponse';
     }
     final buffer = StringBuffer('Assistant: $text');
+    if (markdownDocument != null) {
+      buffer.write(' [Document Markdown : ${markdownDocument!.title}]');
+    }
     if (askUser != null) {
       buffer.write(
         ' [Questions posées: ${askUser!.questions.map((q) => q.title).join(' | ')}]',
@@ -123,6 +302,7 @@ class SpecChatMessage {
     bool? requestsMoreQuestions,
     String? appliedPatchSummary,
     bool? stageReadyToAdvance,
+    SpecMarkdownDocument? markdownDocument,
     String? failedResponse,
     DateTime? timestamp,
   }) => SpecChatMessage(
@@ -141,6 +321,7 @@ class SpecChatMessage {
         requestsMoreQuestions ?? this.requestsMoreQuestions,
     appliedPatchSummary: appliedPatchSummary ?? this.appliedPatchSummary,
     stageReadyToAdvance: stageReadyToAdvance ?? this.stageReadyToAdvance,
+    markdownDocument: markdownDocument ?? this.markdownDocument,
     failedResponse: failedResponse ?? this.failedResponse,
     timestamp: timestamp ?? this.timestamp,
   );
@@ -175,6 +356,8 @@ class SpecChatMessage {
     if (appliedPatchSummary.isNotEmpty)
       'appliedPatchSummary': appliedPatchSummary,
     if (stageReadyToAdvance) 'stageReadyToAdvance': true,
+    if (markdownDocument != null)
+      'markdownDocument': markdownDocument!.toJson(),
     if (failedResponse != null) 'failedResponse': failedResponse,
     'timestamp': timestamp.toUtc().toIso8601String(),
   };
@@ -236,6 +419,9 @@ class SpecChatMessage {
       requestsMoreQuestions: raw['requestsMoreQuestions'] == true,
       appliedPatchSummary: (raw['appliedPatchSummary'] as String?) ?? '',
       stageReadyToAdvance: raw['stageReadyToAdvance'] == true,
+      markdownDocument: SpecMarkdownDocument.tryFromJson(
+        raw['markdownDocument'],
+      ),
       failedResponse: raw['failedResponse'] as String?,
       timestamp: ts,
     );
@@ -306,6 +492,7 @@ class SpecChatMessage {
           other.requestsMoreQuestions == requestsMoreQuestions &&
           other.appliedPatchSummary == appliedPatchSummary &&
           other.stageReadyToAdvance == stageReadyToAdvance &&
+          other.markdownDocument == markdownDocument &&
           other.failedResponse == failedResponse &&
           other.timestamp == timestamp;
 
@@ -325,6 +512,7 @@ class SpecChatMessage {
     requestsMoreQuestions,
     appliedPatchSummary,
     stageReadyToAdvance,
+    markdownDocument,
     failedResponse,
     timestamp,
   );

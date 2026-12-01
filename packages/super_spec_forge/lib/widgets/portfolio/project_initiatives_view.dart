@@ -12,6 +12,7 @@ import '../../models/cost/cost_forge_stage.dart';
 import '../../models/enterprise_rate_card.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
@@ -19,6 +20,7 @@ import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'portfolio_ai_chat_pane.dart';
 
@@ -1675,48 +1677,62 @@ class _FeatureTreeTile extends StatelessWidget {
                   const SizedBox(width: 6),
                   Tooltip(
                     message:
-                        '$warningCount divergence(s) cassante(s) d’objet métier avec une feature Validée',
-                    child: Container(
-                      key: ValueKey(
-                        'portfolio-feature-obj-warning-${feature.id}',
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(
-                          alpha: isDark ? 0.24 : 0.18,
+                        '$warningCount divergence(s) cassante(s) d’objet métier avec une feature Validée — cliquer pour détails',
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: ValueKey(
+                          'portfolio-feature-obj-warning-${feature.id}',
                         ),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: Colors.amber.withValues(
-                            alpha: isDark ? 0.55 : 0.45,
-                          ),
+                        onTap: () => _showCrossFeatureAnomalyDialog(
+                          context,
+                          title:
+                              'Alertes objets métiers — ${feature.displayLabel}',
+                          reports:
+                              featCrossReport?.warnings ??
+                              const <ObjectCrossFeatureReport>[],
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.warning_amber_rounded,
-                            size: 13,
-                            color: isDark
-                                ? Colors.amber.shade300
-                                : Colors.amber.shade900,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 2,
                           ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '$warningCount',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: isDark
-                                  ? Colors.amber.shade200
-                                  : Colors.amber.shade900,
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(
+                              alpha: isDark ? 0.24 : 0.18,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: Colors.amber.withValues(
+                                alpha: isDark ? 0.55 : 0.45,
+                              ),
                             ),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 13,
+                                color: isDark
+                                    ? Colors.amber.shade300
+                                    : Colors.amber.shade900,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$warningCount',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: isDark
+                                      ? Colors.amber.shade200
+                                      : Colors.amber.shade900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1865,12 +1881,21 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
                 ),
                 if (warningCount > 0)
                   _MetricPill(
+                    key: const ValueKey(
+                      'portfolio-shared-validated-warning-badge',
+                    ),
                     icon: Icons.warning_amber_rounded,
                     label: '$warningCount alerte(s) Validée',
                     bg: Colors.amber.withValues(alpha: isDark ? 0.24 : 0.18),
                     fg: isDark ? Colors.amber.shade200 : Colors.amber.shade900,
                     border: Colors.amber.withValues(
                       alpha: isDark ? 0.55 : 0.45,
+                    ),
+                    onTap: () => _showCrossFeatureAnomalyDialog(
+                      context,
+                      title:
+                          'Alertes vis-à-vis de features Validées — ${feature.displayLabel}',
+                      reports: featCrossReport.warnings,
                     ),
                   ),
               ],
@@ -1893,6 +1918,56 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
   }
 }
 
+Future<void> _showCrossFeatureAnomalyDialog(
+  BuildContext context, {
+  required String title,
+  required List<ObjectCrossFeatureReport> reports,
+}) {
+  final items = <SpecAnomalyCauseItem>[];
+  for (final report in reports) {
+    for (final link in report.siblingLinks) {
+      if (link.divergence == CrossFeatureDivergenceKind.identical &&
+          link.downstreamImpacts.isEmpty) {
+        continue;
+      }
+      final details = <String>[
+        for (final diff in link.differenceSummaries) '• $diff',
+        for (final impact in link.downstreamImpacts)
+          '• [${impact.area.label}] ${impact.featureCode} / ${impact.artifactRef} : ${impact.summary}',
+      ];
+      items.add(
+        SpecAnomalyCauseItem(
+          code: report.technicalName.isNotEmpty
+              ? report.technicalName
+              : report.objectName,
+          title: '${link.featureDisplayLabel} — ${link.divergence.label}',
+          description: details.isNotEmpty
+              ? details.join('\n')
+              : 'Écart détecté avec « ${link.featureDisplayLabel} » (${link.effectiveStatus.label}).',
+          suggestion:
+              'Ouvrez « Objets métiers › Importer / Synchroniser… » pour réconcilier l’objet en 3-voies.',
+          severity: link.divergence == CrossFeatureDivergenceKind.breaking ||
+                  link.downstreamImpacts.isNotEmpty
+              ? CoherenceSeverity.error
+              : CoherenceSeverity.warning,
+        ),
+      );
+    }
+    for (final selfImpact in report.selfValidatedImpacts) {
+      items.add(
+        SpecAnomalyCauseItem(
+          code: selfImpact.artifactRef,
+          title: 'Impact aval local [${selfImpact.area.label}]',
+          description: selfImpact.summary,
+          suggestion:
+              'Mettez à jour l’artefact aval référençant cet objet ou cet attribut.',
+        ),
+      );
+    }
+  }
+  return showSpecAnomalyDialog(context, title: title, items: items);
+}
+
 class _MetricPill extends StatelessWidget {
   const _MetricPill({
     required this.label,
@@ -1900,6 +1975,8 @@ class _MetricPill extends StatelessWidget {
     required this.fg,
     required this.border,
     this.icon,
+    this.onTap,
+    super.key,
   });
 
   final String label;
@@ -1907,11 +1984,12 @@ class _MetricPill extends StatelessWidget {
   final Color fg;
   final Color border;
   final IconData? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
@@ -1933,6 +2011,18 @@ class _MetricPill extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Tooltip(
+      message: 'Cliquer pour voir la cause de l’alerte',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: pill,
+        ),
       ),
     );
   }
@@ -2045,71 +2135,97 @@ class _SharedObjectSummaryChip extends StatelessWidget {
       ),
     };
 
-    return Tooltip(
-      message: _buildTooltip(report),
-      child: Container(
-        key: ValueKey('portfolio-shared-object-${report.objectId}'),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: report.hasBreakingValidatedWarning
-                ? Colors.amber.withValues(alpha: isDark ? 0.60 : 0.45)
-                : colors.outlineVariant,
-          ),
+    final hasAnomaly =
+        divergence == CrossFeatureDivergenceKind.breaking ||
+        divergence == CrossFeatureDivergenceKind.behindSibling ||
+        allImpacts.isNotEmpty;
+
+    final card = Container(
+      key: hasAnomaly
+          ? null
+          : ValueKey('portfolio-shared-object-${report.objectId}'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: report.hasBreakingValidatedWarning
+              ? Colors.amber.withValues(alpha: isDark ? 0.60 : 0.45)
+              : colors.outlineVariant,
         ),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              displayName,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            displayName,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
             ),
-            Text(
-              'Partagé avec ${report.sharedFeaturesSummary}',
+          ),
+          Text(
+            'Partagé avec ${report.sharedFeaturesSummary}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: statusBg,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              divergenceText,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onSurfaceVariant,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: statusFg,
               ),
             ),
+          ),
+          if (allImpacts.isNotEmpty)
             Container(
+              key: ValueKey(
+                'portfolio-shared-object-impacts-${report.objectId}',
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(
-                color: statusBg,
+                color: colors.errorContainer,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                divergenceText,
+                '${allImpacts.length} impact(s) ($impactBreakdown)',
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
-                  color: statusFg,
+                  color: colors.onErrorContainer,
                 ),
               ),
             ),
-            if (allImpacts.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: colors.errorContainer,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  '${allImpacts.length} impact(s) ($impactBreakdown)',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.onErrorContainer,
-                  ),
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
+    );
+
+    return Tooltip(
+      message: _buildTooltip(report),
+      child: hasAnomaly
+          ? Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: ValueKey('portfolio-shared-object-${report.objectId}'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _showCrossFeatureAnomalyDialog(
+                  context,
+                  title: 'Divergences & impacts — $displayName',
+                  reports: <ObjectCrossFeatureReport>[report],
+                ),
+                child: card,
+              ),
+            )
+          : card,
     );
   }
 }

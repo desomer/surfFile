@@ -8,8 +8,11 @@ import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
+import 'design_pattern_spec.dart';
 import 'domain_contracts.dart';
 import 'spec_stage_chat.dart';
+
+export 'design_pattern_spec.dart';
 
 List<String> _cleanStringList(Object? raw) {
   if (raw is String) {
@@ -676,6 +679,8 @@ class ApplicationUseCaseSpec {
     List<String> nonGoals = const <String>[],
     this.concurrencyAndIdempotency = '',
     List<String> linkedSpecRefs = const <String>[],
+    List<AppliedDesignPattern> designPatterns =
+        const <AppliedDesignPattern>[],
     Map<ContractStage, ContractStatus> states =
         const <ContractStage, ContractStatus>{},
   }) : triggerInputs = List<UseCaseFieldSpec>.unmodifiable(triggerInputs),
@@ -696,6 +701,9 @@ class ApplicationUseCaseSpec {
        nonGoals = List<String>.unmodifiable(_dedupStrings(nonGoals)),
        linkedSpecRefs = List<String>.unmodifiable(
          _dedupStrings(linkedSpecRefs),
+       ),
+       designPatterns = List<AppliedDesignPattern>.unmodifiable(
+         deduplicateDesignPatterns(designPatterns),
        ),
        states = Map<ContractStage, ContractStatus>.unmodifiable(states);
 
@@ -765,6 +773,9 @@ class ApplicationUseCaseSpec {
   /// Références vers le cahier des charges (`EXF-xxx`, `RG-xxx`, `UC-xxx`).
   final List<String> linkedSpecRefs;
 
+  /// Design patterns de développement (Refactoring Guru) recommandés.
+  final List<AppliedDesignPattern> designPatterns;
+
   /// Avancement des 4 phases (`Conception`, `Validation`, `Code`, `Livraison`).
   final Map<ContractStage, ContractStatus> states;
 
@@ -792,6 +803,9 @@ class ApplicationUseCaseSpec {
     for (final scenario in scenarios) {
       scenario.validate();
     }
+    for (final pattern in designPatterns) {
+      pattern.validate();
+    }
   }
 
   /// Copie modifiée.
@@ -818,6 +832,7 @@ class ApplicationUseCaseSpec {
     List<String>? nonGoals,
     String? concurrencyAndIdempotency,
     List<String>? linkedSpecRefs,
+    List<AppliedDesignPattern>? designPatterns,
     Map<ContractStage, ContractStatus>? states,
   }) => ApplicationUseCaseSpec(
     id: id ?? this.id,
@@ -843,6 +858,7 @@ class ApplicationUseCaseSpec {
     concurrencyAndIdempotency:
         concurrencyAndIdempotency ?? this.concurrencyAndIdempotency,
     linkedSpecRefs: linkedSpecRefs ?? this.linkedSpecRefs,
+    designPatterns: designPatterns ?? this.designPatterns,
     states: states ?? this.states,
   );
 
@@ -870,6 +886,8 @@ class ApplicationUseCaseSpec {
     'nonGoals': nonGoals,
     'concurrencyAndIdempotency': concurrencyAndIdempotency,
     'linkedSpecRefs': linkedSpecRefs,
+    if (designPatterns.isNotEmpty)
+      'designPatterns': [for (final p in designPatterns) p.toJson()],
     if (states.isNotEmpty)
       'states': {for (final e in states.entries) e.key.name: e.value.name},
   };
@@ -936,6 +954,9 @@ class ApplicationUseCaseSpec {
       concurrencyAndIdempotency:
           (raw['concurrencyAndIdempotency'] as String?)?.trim() ?? '',
       linkedSpecRefs: _cleanStringList(raw['linkedSpecRefs']),
+      designPatterns: parseAppliedDesignPatterns(
+        raw['designPatterns'] ?? raw['patterns'],
+      ),
       states: _parseContractStates(raw['states']),
     );
     item.validate();
@@ -968,6 +989,7 @@ class ApplicationUseCaseSpec {
           listEquals(other.nonGoals, nonGoals) &&
           other.concurrencyAndIdempotency == concurrencyAndIdempotency &&
           listEquals(other.linkedSpecRefs, linkedSpecRefs) &&
+          listEquals(other.designPatterns, designPatterns) &&
           mapEquals(other.states, states);
 
   @override
@@ -994,6 +1016,7 @@ class ApplicationUseCaseSpec {
     Object.hashAll(nonGoals),
     concurrencyAndIdempotency,
     Object.hashAll(linkedSpecRefs),
+    Object.hashAll(designPatterns),
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
@@ -1160,6 +1183,8 @@ class OrchestrationSagaSpec {
     this.mermaidDiagram = '',
     List<SagaCompensationRow> compensationMatrix =
         const <SagaCompensationRow>[],
+    List<AppliedDesignPattern> designPatterns =
+        const <AppliedDesignPattern>[],
     Map<ContractStage, ContractStatus> states =
         const <ContractStage, ContractStatus>{},
   }) : boundedContexts = List<String>.unmodifiable(
@@ -1167,6 +1192,9 @@ class OrchestrationSagaSpec {
        ),
        compensationMatrix = List<SagaCompensationRow>.unmodifiable(
          compensationMatrix,
+       ),
+       designPatterns = List<AppliedDesignPattern>.unmodifiable(
+         deduplicateDesignPatterns(designPatterns),
        ),
        states = Map<ContractStage, ContractStatus>.unmodifiable(states);
 
@@ -1206,6 +1234,9 @@ class OrchestrationSagaSpec {
   /// Matrice des compensations de la Saga.
   final List<SagaCompensationRow> compensationMatrix;
 
+  /// Design patterns de développement (Refactoring Guru) recommandés.
+  final List<AppliedDesignPattern> designPatterns;
+
   /// Avancement des 4 phases (`Conception`, `Validation`, `Code`, `Livraison`).
   final Map<ContractStage, ContractStatus> states;
 
@@ -1227,6 +1258,9 @@ class OrchestrationSagaSpec {
     for (final row in compensationMatrix) {
       row.validate();
     }
+    for (final pattern in designPatterns) {
+      pattern.validate();
+    }
   }
 
   /// Copie modifiée.
@@ -1243,6 +1277,7 @@ class OrchestrationSagaSpec {
     String? failureRecoveryStrategy,
     String? mermaidDiagram,
     List<SagaCompensationRow>? compensationMatrix,
+    List<AppliedDesignPattern>? designPatterns,
     Map<ContractStage, ContractStatus>? states,
   }) => OrchestrationSagaSpec(
     id: id ?? this.id,
@@ -1259,6 +1294,7 @@ class OrchestrationSagaSpec {
         failureRecoveryStrategy ?? this.failureRecoveryStrategy,
     mermaidDiagram: mermaidDiagram ?? this.mermaidDiagram,
     compensationMatrix: compensationMatrix ?? this.compensationMatrix,
+    designPatterns: designPatterns ?? this.designPatterns,
     states: states ?? this.states,
   );
 
@@ -1276,6 +1312,8 @@ class OrchestrationSagaSpec {
     'failureRecoveryStrategy': failureRecoveryStrategy,
     'mermaidDiagram': mermaidDiagram,
     'compensationMatrix': [for (final row in compensationMatrix) row.toJson()],
+    if (designPatterns.isNotEmpty)
+      'designPatterns': [for (final p in designPatterns) p.toJson()],
     if (states.isNotEmpty)
       'states': {for (final e in states.entries) e.key.name: e.value.name},
   };
@@ -1319,6 +1357,9 @@ class OrchestrationSagaSpec {
                 SagaCompensationRow.fromJson(rawMatrix[i], fallbackIndex: i),
             ]
           : const <SagaCompensationRow>[],
+      designPatterns: parseAppliedDesignPatterns(
+        raw['designPatterns'] ?? raw['patterns'],
+      ),
       states: _parseContractStates(raw['states']),
     );
     saga.validate();
@@ -1341,6 +1382,7 @@ class OrchestrationSagaSpec {
           other.failureRecoveryStrategy == failureRecoveryStrategy &&
           other.mermaidDiagram == mermaidDiagram &&
           listEquals(other.compensationMatrix, compensationMatrix) &&
+          listEquals(other.designPatterns, designPatterns) &&
           mapEquals(other.states, states);
 
   @override
@@ -1357,6 +1399,7 @@ class OrchestrationSagaSpec {
     failureRecoveryStrategy,
     mermaidDiagram,
     Object.hashAll(compensationMatrix),
+    Object.hashAll(designPatterns),
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
@@ -1560,6 +1603,12 @@ class UseCaseOrchestrationSpec {
         if (uc.linkedSpecRefs.isNotEmpty) {
           buf.writeln('- **Traçabilité** : ${uc.linkedSpecRefs.join(', ')}');
         }
+        if (uc.designPatterns.isNotEmpty) {
+          buf.writeln(
+            '- **Design Patterns (Refactoring Guru)** : '
+            '${uc.designPatterns.map((p) => '[${p.pattern.label}](${p.pattern.refactoringGuruUrl}) (${p.pattern.category.label})${p.rationale.isEmpty ? '' : ' — ${p.rationale}'}').join(', ')}',
+          );
+        }
         buf.writeln();
         buf.writeln('#### 1. Objectif métier');
         buf.writeln(uc.businessGoal.isEmpty ? '_À préciser_' : uc.businessGoal);
@@ -1669,6 +1718,12 @@ class UseCaseOrchestrationSpec {
         if (saga.failureRecoveryStrategy.isNotEmpty) {
           buf.writeln(
             '- **Stratégie de reprise / DLQ** : ${saga.failureRecoveryStrategy}',
+          );
+        }
+        if (saga.designPatterns.isNotEmpty) {
+          buf.writeln(
+            '- **Design Patterns (Refactoring Guru)** : '
+            '${saga.designPatterns.map((p) => '[${p.pattern.label}](${p.pattern.refactoringGuruUrl}) (${p.pattern.category.label})${p.rationale.isEmpty ? '' : ' — ${p.rationale}'}').join(', ')}',
           );
         }
         buf.writeln();

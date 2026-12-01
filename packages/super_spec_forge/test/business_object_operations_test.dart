@@ -294,5 +294,182 @@ Facture:
       expect(next.single.attributes[1].type, BusinessAttributeType.object);
       expect(next.single.attributes[1].children.length, 2);
     });
+
+    test(
+      'autoFixIdentifiersAndMissingReferences récupère un objet référencé depuis une autre feature du même projet',
+      () {
+        final contactObj = BusinessObjectSpec(
+          id: 'obj_contact',
+          name: 'Contact',
+          technicalName: 'Contact',
+          attributes: [
+            BusinessAttribute(
+              id: 'a_email',
+              name: 'email',
+              type: BusinessAttributeType.email,
+              required: true,
+            ),
+          ],
+        );
+        final archivedContact = BusinessObjectSpec(
+          id: 'obj_contact_arch',
+          name: 'Contact Archivé',
+          technicalName: 'Contact',
+        );
+        final supportTicketObj = BusinessObjectSpec(
+          id: 'obj_ticket',
+          name: 'Ticket Support',
+          technicalName: 'SupportTicket',
+          attributes: [
+            BusinessAttribute(
+              id: 'a_contact_ref',
+              name: 'contactId',
+              type: BusinessAttributeType.reference,
+              referenceObjectId: 'obj_contact',
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'a_nested',
+              name: 'expediteur',
+              type: BusinessAttributeType.object,
+              children: [
+                BusinessAttribute(
+                  id: 'a_nested_ref',
+                  name: 'auteurId',
+                  type: BusinessAttributeType.reference,
+                  referenceObjectId: 'ObjAccount',
+                ),
+              ],
+            ),
+          ],
+        );
+        final accountObj = BusinessObjectSpec(
+          id: 'obj_acc_99',
+          name: 'Compte',
+          technicalName: 'Account',
+          attributes: [
+            BusinessAttribute(id: 'a_nom', name: 'nom', required: true),
+          ],
+        );
+
+        final featArchived = SpecFeatureSpec(
+          id: 'feat_arch',
+          code: 'FEAT-00',
+          name: 'Archive',
+          status: SpecPortfolioStatus.archived,
+          businessObjects: [archivedContact],
+        );
+        final featContacts = SpecFeatureSpec(
+          id: 'feat_contacts',
+          code: 'FEAT-01',
+          name: 'Annuaire Contacts',
+          status: SpecPortfolioStatus.validated,
+          businessObjects: [contactObj, accountObj],
+        );
+        final featSupport = SpecFeatureSpec(
+          id: 'feat_support',
+          code: 'FEAT-02',
+          name: 'Support Client',
+          status: SpecPortfolioStatus.inProgress,
+          businessObjects: [supportTicketObj],
+        );
+
+        final baseProject = SpecForgeProject.fromIdea(
+          id: 'proj_cross',
+          name: 'CRM Support',
+          idea: 'Gestion tickets et contacts',
+        );
+        final project = baseProject.copyWith(
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-01',
+              name: 'Cœur CRM',
+              features: [featArchived, featContacts, featSupport],
+            ),
+          ],
+          activeFeatureId: 'feat_support',
+        );
+
+        // Avant correction : SpecSchemaDslBridge échoue car ObjContact manque.
+        expect(
+          () => SpecSchemaDslBridge.buildTreeNodes(project),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              contains('SupportTicket.contactId : type inconnu « ObjContact ».'),
+            ),
+          ),
+        );
+
+        final result =
+            BusinessObjectOperations.autoFixIdentifiersAndMissingReferences(
+              project,
+            );
+
+        expect(result.hasChanges, isTrue);
+        expect(result.importedObjectNames, containsAll(['Contact', 'Compte']));
+        expect(result.unresolvedReferences, isEmpty);
+        expect(result.rewiredReferenceCount, 1);
+
+        // Les objets importés ont bien été copiés dans FEAT-02 avec leur baseline.
+        final updatedObjs = result.project.businessObjects;
+        expect(updatedObjs.map((o) => o.technicalName), [
+          'SupportTicket',
+          'Contact',
+          'Account',
+        ]);
+        expect(
+          result.project.activeFeature.syncBaselineFor('obj_contact')?.sourceFeatureId,
+          'feat_contacts',
+        );
+
+        // La référence ObjAccount a été recâblée vers l'ID canonique obj_acc_99.
+        final nestedRef = updatedObjs.first.attributes[1].children.single;
+        expect(nestedRef.referenceObjectId, 'obj_acc_99');
+
+        // Le pont YAML/SuperTreeView réussit maintenant sans erreur.
+        final treeNodes = SpecSchemaDslBridge.buildTreeNodes(result.project);
+        expect(treeNodes.length, 3);
+      },
+    );
+
+    test(
+      'autoFixIdentifiersAndMissingReferences signale les références introuvables hors projet',
+      () {
+        final project = SpecForgeProject.fromIdea(
+          id: 'proj_missing',
+          name: 'Orphelin',
+          idea: 'Test référence orpheline',
+        ).copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_ticket',
+              name: 'SupportTicket',
+              technicalName: 'SupportTicket',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_ref',
+                  name: 'contactId',
+                  type: BusinessAttributeType.reference,
+                  referenceObjectId: 'obj_inconnu',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final result =
+            BusinessObjectOperations.autoFixIdentifiersAndMissingReferences(
+              project,
+            );
+        expect(result.hasChanges, isFalse);
+        expect(result.importedObjectNames, isEmpty);
+        expect(result.unresolvedReferences, [
+          'SupportTicket.contactId → obj_inconnu',
+        ]);
+      },
+    );
   });
 }

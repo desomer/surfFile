@@ -6,10 +6,46 @@
 /// testables directement en Dart pur.
 library;
 
+import 'package:flutter/foundation.dart' show immutable, listEquals;
 import 'package:shortid/shortid.dart';
 
 import '../models/business_object_spec.dart';
+import '../models/domain_catalog.dart';
+import '../models/feature_object_sync_baseline.dart';
+import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
+import 'feature_object_sync_engine.dart';
 import 'spec_schema_dsl_bridge.dart';
+
+/// Résultat immuable de la correction automatique des identifiants DSL et de
+/// la récupération des objets référencés manquants depuis les autres features.
+@immutable
+class BusinessObjectAutoFixResult {
+  /// Construit un résultat de correction automatique.
+  BusinessObjectAutoFixResult({
+    required this.project,
+    List<String> importedObjectNames = const <String>[],
+    this.rewiredReferenceCount = 0,
+    List<String> unresolvedReferences = const <String>[],
+    required this.hasChanges,
+  }) : importedObjectNames = List<String>.unmodifiable(importedObjectNames),
+       unresolvedReferences = List<String>.unmodifiable(unresolvedReferences);
+
+  /// Projet mis à jour après normalisation et éventuels imports inter-features.
+  final SpecForgeProject project;
+
+  /// Noms des objets métiers récupérés depuis les autres features du projet.
+  final List<String> importedObjectNames;
+
+  /// Nombre de références ou cibles de relations recâblées vers un ID canonique.
+  final int rewiredReferenceCount;
+
+  /// Références restées introuvables dans la feature active et les features sœurs.
+  final List<String> unresolvedReferences;
+
+  /// Vrai si au moins une modification a été appliquée à la feature active.
+  final bool hasChanges;
+}
 
 /// Services et transformations pures sur une collection d'objets métiers.
 abstract final class BusinessObjectOperations {
@@ -291,6 +327,352 @@ abstract final class BusinessObjectOperations {
           ],
         ),
     ];
+  }
+
+  /// Normalise tous les identifiants DSL de la feature active et récupère
+  /// automatiquement depuis les autres features non archivées du même [project]
+  /// les objets métiers référencés manquants (`referenceObjectId` / `targetObjectId`).
+  static BusinessObjectAutoFixResult autoFixIdentifiersAndMissingReferences(
+    SpecForgeProject project, {
+    DomainCatalog? catalog,
+    DateTime? now,
+  }) {
+    var workingProject = project;
+    var hasChanges = false;
+
+    final normalizedLocal = normalizeAllIdentifiers(
+      workingProject.businessObjects,
+    );
+    if (!listEquals(normalizedLocal, workingProject.businessObjects)) {
+      workingProject = workingProject.copyWith(
+        businessObjects: normalizedLocal,
+      );
+      hasChanges = true;
+    }
+
+    // 1. Recherche des références et relations manquantes dans la feature active.
+    final missingRefs = _collectUnresolvedReferences(
+      workingProject.businessObjects,
+    );
+    final orderedSiblings = <SpecFeatureSpec>[
+      for (final f in workingProject.allFeatures)
+        if (f.id != workingProject.activeFeatureId &&
+            f.effectiveStatus == SpecPortfolioStatus.validated)
+          f,
+      for (final f in workingProject.allFeatures)
+        if (f.id != workingProject.activeFeatureId &&
+            f.effectiveStatus != SpecPortfolioStatus.archived &&
+            f.effectiveStatus != SpecPortfolioStatus.validated)
+          f,
+    ];
+
+    final choices = <FeatureObjectSyncChoice>[];
+    final queuedCandidateKeys = <String>{};
+    final matchedSiblingByRefLower = <String, BusinessObjectSpec>{};
+
+    for (final rawRef in missingRefs) {
+      final refLower = rawRef.toLowerCase();
+      if (matchedSiblingByRefLower.containsKey(refLower)) continue;
+
+      // D'abord vérifier si un objet local correspond déjà via un alias (ex. ObjContact -> Contact).
+      final localMatch = _findObjectMatchingRef(
+        workingProject.businessObjects,
+        rawRef,
+      );
+      if (localMatch != null) {
+        matchedSiblingByRefLower[refLower] = localMatch;
+        continue;
+      }
+
+      // Sinon rechercher dans les autres features non archivées du projet.
+      for (final sibling in orderedSiblings) {
+        final siblingMatch = _findObjectMatchingRef(
+          sibling.businessObjects,
+          rawRef,
+        );
+        if (siblingMatch == null) continue;
+        matchedSiblingByRefLower[refLower] = siblingMatch;
+        final dedupKey =
+            '${sibling.id}::${siblingMatch.id}'.toLowerCase();
+        final techDedupKey =
+            'tech::${siblingMatch.technicalName.toLowerCase()}';
+        if (queuedCandidateKeys.add(dedupKey) &&
+            queuedCandidateKeys.add(techDedupKey)) {
+          choices.add(
+            FeatureObjectSyncChoice(
+              sourceObjectKey: siblingMatch.id,
+              sourceKind: ObjectSyncSourceKind.feature,
+              sourceFeatureId: sibling.id,
+              resolution: FeatureObjectSyncResolution.smartMerge,
+            ),
+          );
+        }
+        break;
+      }
+    }
+
+    // 2. Importation canonique via FeatureObjectSyncEngine (préserve les baselines).
+    final importedNames = <String>[];
+    if (choices.isNotEmpty) {
+      final syncResult = FeatureObjectSyncEngine.executeSync(
+        project: workingProject,
+        catalog: catalog,
+        modelPreferences: workingProject.businessObjectModelPreferences,
+        choices: choices,
+        now: now,
+      );
+      if (syncResult.hasChanges) {
+        workingProject = syncResult.updatedProject;
+        hasChanges = true;
+        final importedSet = syncResult.importedObjectIds.toSet();
+        for (final obj in workingProject.businessObjects) {
+          if (importedSet.contains(obj.id)) {
+            importedNames.add(obj.name);
+          }
+        }
+      }
+    }
+
+    // 3. Recâblage des références / relations vers l'ID canonique présent dans la feature active.
+    var rewiredCount = 0;
+    final currentObjects = workingProject.businessObjects;
+    final exactIds = {for (final o in currentObjects) o.id};
+
+    BusinessAttribute rewireAttr(BusinessAttribute attr) {
+      final nextChildren = attr.children.isEmpty
+          ? const <BusinessAttribute>[]
+          : [for (final c in attr.children) rewireAttr(c)];
+      var nextRef = attr.referenceObjectId;
+      if (attr.type == BusinessAttributeType.reference &&
+          nextRef.trim().isNotEmpty &&
+          !exactIds.contains(nextRef.trim())) {
+        final target = _resolveLocalTargetForRef(
+          currentObjects,
+          nextRef.trim(),
+          matchedSiblingByRefLower,
+        );
+        if (target != null && target.id != nextRef) {
+          nextRef = target.id;
+          rewiredCount++;
+        }
+      }
+      if (nextRef == attr.referenceObjectId &&
+          listEquals(nextChildren, attr.children)) {
+        return attr;
+      }
+      return attr.copyWith(
+        referenceObjectId: nextRef,
+        children: nextChildren,
+      );
+    }
+
+    final rewiredObjects = <BusinessObjectSpec>[
+      for (final obj in currentObjects)
+        () {
+          final nextAttrs = [for (final a in obj.attributes) rewireAttr(a)];
+          final nextRels = <BusinessRelation>[
+            for (final rel in obj.relations)
+              () {
+                final rawTarget = rel.targetObjectId.trim();
+                if (rawTarget.isNotEmpty && !exactIds.contains(rawTarget)) {
+                  final target = _resolveLocalTargetForRef(
+                    currentObjects,
+                    rawTarget,
+                    matchedSiblingByRefLower,
+                  );
+                  if (target != null && target.id != rel.targetObjectId) {
+                    rewiredCount++;
+                    return rel.copyWith(targetObjectId: target.id);
+                  }
+                }
+                return rel;
+              }(),
+          ];
+          if (listEquals(nextAttrs, obj.attributes) &&
+              listEquals(nextRels, obj.relations)) {
+            return obj;
+          }
+          return obj.copyWith(attributes: nextAttrs, relations: nextRels);
+        }(),
+    ];
+
+    if (!listEquals(rewiredObjects, workingProject.businessObjects)) {
+      workingProject = workingProject.copyWith(
+        businessObjects: rewiredObjects,
+      );
+      hasChanges = true;
+    }
+
+    // 4. S'assure que d'éventuels objets fraîchement importés ont aussi des identifiants valides.
+    final finalNormalized = normalizeAllIdentifiers(
+      workingProject.businessObjects,
+    );
+    if (!listEquals(finalNormalized, workingProject.businessObjects)) {
+      workingProject = workingProject.copyWith(
+        businessObjects: finalNormalized,
+      );
+      hasChanges = true;
+    }
+
+    // 5. Inventaire des références toujours introuvables (absentes de toutes les features).
+    final unresolvedAfter = <String>[];
+    void collectRemaining(
+      String objTech,
+      List<BusinessAttribute> attrs,
+    ) {
+      for (final attr in attrs) {
+        if (attr.type == BusinessAttributeType.reference &&
+            attr.referenceObjectId.trim().isNotEmpty &&
+            workingProject.findBusinessObject(attr.referenceObjectId) == null) {
+          unresolvedAfter.add(
+            '$objTech.${attr.name} → ${attr.referenceObjectId}',
+          );
+        }
+        if (attr.children.isNotEmpty) {
+          collectRemaining('$objTech.${attr.name}', attr.children);
+        }
+      }
+    }
+
+    for (final obj in workingProject.businessObjects) {
+      collectRemaining(obj.technicalName, obj.attributes);
+      for (final rel in obj.relations) {
+        if (rel.targetObjectId.trim().isNotEmpty &&
+            workingProject.findBusinessObject(rel.targetObjectId) == null) {
+          unresolvedAfter.add(
+            '${obj.technicalName}.${rel.name} → ${rel.targetObjectId}',
+          );
+        }
+      }
+    }
+
+    return BusinessObjectAutoFixResult(
+      project: workingProject,
+      importedObjectNames: importedNames,
+      rewiredReferenceCount: rewiredCount,
+      unresolvedReferences: unresolvedAfter,
+      hasChanges: hasChanges,
+    );
+  }
+
+  static List<String> _collectUnresolvedReferences(
+    List<BusinessObjectSpec> objects,
+  ) {
+    final localKeysLower = <String>{};
+    for (final obj in objects) {
+      localKeysLower
+        ..add(obj.id.toLowerCase())
+        ..add(obj.technicalName.toLowerCase())
+        ..add(obj.name.toLowerCase());
+    }
+
+    final unresolved = <String>[];
+    final seenLower = <String>{};
+
+    void addIfUnresolved(String rawRef) {
+      final clean = rawRef.trim();
+      if (clean.isEmpty) return;
+      final lower = clean.toLowerCase();
+      if (localKeysLower.contains(lower)) return;
+      if (seenLower.add(lower)) {
+        unresolved.add(clean);
+      }
+    }
+
+    void walkAttrs(List<BusinessAttribute> attrs) {
+      for (final attr in attrs) {
+        if (attr.type == BusinessAttributeType.reference) {
+          addIfUnresolved(attr.referenceObjectId);
+        }
+        if (attr.children.isNotEmpty) {
+          walkAttrs(attr.children);
+        }
+      }
+    }
+
+    for (final obj in objects) {
+      walkAttrs(obj.attributes);
+      for (final rel in obj.relations) {
+        addIfUnresolved(rel.targetObjectId);
+      }
+    }
+    return unresolved;
+  }
+
+  static BusinessObjectSpec? _resolveLocalTargetForRef(
+    List<BusinessObjectSpec> localObjects,
+    String rawRef,
+    Map<String, BusinessObjectSpec> matchedSiblingByRefLower,
+  ) {
+    final direct = _findObjectMatchingRef(localObjects, rawRef);
+    if (direct != null) return direct;
+    final siblingObj = matchedSiblingByRefLower[rawRef.toLowerCase()];
+    if (siblingObj == null) return null;
+    for (final obj in localObjects) {
+      if (obj.id == siblingObj.id) return obj;
+    }
+    for (final obj in localObjects) {
+      if (obj.technicalName.toLowerCase() ==
+          siblingObj.technicalName.toLowerCase()) {
+        return obj;
+      }
+    }
+    return null;
+  }
+
+  static BusinessObjectSpec? _findObjectMatchingRef(
+    List<BusinessObjectSpec> objects,
+    String rawRef,
+  ) {
+    final clean = rawRef.trim();
+    if (clean.isEmpty) return null;
+    final lower = clean.toLowerCase();
+
+    for (final obj in objects) {
+      if (obj.id.toLowerCase() == lower) return obj;
+    }
+    for (final obj in objects) {
+      if (obj.technicalName.toLowerCase() == lower ||
+          obj.name.toLowerCase() == lower) {
+        return obj;
+      }
+    }
+
+    // Gère les références normalisées en PascalCase issues d'un ID (`obj_contact` -> `ObjContact`).
+    final stripped = _stripObjPrefix(clean);
+    final strippedPascal = _pascalKey(stripped);
+    final fullPascal = _pascalKey(clean);
+    for (final obj in objects) {
+      if (_pascalKey(obj.id) == fullPascal) {
+        return obj;
+      }
+      if (strippedPascal.isNotEmpty &&
+          (_pascalKey(obj.technicalName) == strippedPascal ||
+              _pascalKey(obj.name) == strippedPascal)) {
+        return obj;
+      }
+    }
+    return null;
+  }
+
+  static String _stripObjPrefix(String raw) {
+    final snakePrefix = RegExp(r'^obj_(.+)$', caseSensitive: false)
+        .firstMatch(raw);
+    if (snakePrefix != null) {
+      return snakePrefix.group(1)!;
+    }
+    final pascalPrefix = RegExp(r'^Obj([A-Z].*)$').firstMatch(raw);
+    if (pascalPrefix != null) {
+      return pascalPrefix.group(1)!;
+    }
+    return raw;
+  }
+
+  static String _pascalKey(String input) {
+    final words = input
+        .split(RegExp(r'[^A-Za-z0-9]+'))
+        .where((w) => w.isNotEmpty);
+    return words.map((w) => w.toLowerCase()).join();
   }
 
   /// Filtre récursivement les nœuds d'arbre `SuperTreeView` selon [query].

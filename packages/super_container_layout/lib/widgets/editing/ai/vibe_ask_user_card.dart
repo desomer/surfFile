@@ -17,6 +17,7 @@ class VibeAskUserCard extends StatefulWidget {
     required this.onSubmit,
     required this.onSkip,
     this.onAskMore,
+    this.allowRejectQuestion = false,
     this.speechTranscriber,
     this.onSpeechError,
     super.key,
@@ -37,6 +38,9 @@ class VibeAskUserCard extends StatefulWidget {
   /// Transmet les réponses actuelles en demandant 2 à 4 questions complémentaires avant de générer.
   final ValueChanged<Map<String, Object?>>? onAskMore;
 
+  /// Autorise l'utilisateur à rejeter individuellement une ou plusieurs questions proposées par l'IA.
+  final bool allowRejectQuestion;
+
   /// Service optionnel de dictée vocale (Speech-to-Text) pour les champs texte.
   final VibeSpeechTranscriber? speechTranscriber;
 
@@ -56,6 +60,7 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
       <String, TextEditingController>{};
   final Map<String, TextEditingController> _textControllers =
       <String, TextEditingController>{};
+  final Set<String> _rejectedQuestionIds = <String>{};
   String? _activeSpeechFieldKey;
   VibeSpeechSession? _activeSpeechSession;
   VibeSpeechState? _activeSpeechState;
@@ -76,7 +81,10 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
       _multiSelected.clear();
       _boolValues.clear();
       _otherSelected.clear();
+      _rejectedQuestionIds.clear();
       _initFields();
+    } else if (!widget.allowRejectQuestion && oldWidget.allowRejectQuestion) {
+      _rejectedQuestionIds.clear();
     }
   }
 
@@ -281,9 +289,27 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
     );
   }
 
+  void _toggleQuestionRejected(String questionId) {
+    if (widget.sending || !widget.allowRejectQuestion) return;
+    setState(() {
+      if (!_rejectedQuestionIds.remove(questionId)) {
+        _rejectedQuestionIds.add(questionId);
+        if (_activeSpeechFieldKey == 'text:$questionId' ||
+            _activeSpeechFieldKey == 'other:$questionId') {
+          _cancelActiveSpeech();
+        }
+      }
+    });
+  }
+
   Map<String, Object?> _collectAnswers() {
     final answers = <String, Object?>{};
+    final rejectedIds = <String>[];
     for (final q in widget.request.questions) {
+      if (widget.allowRejectQuestion && _rejectedQuestionIds.contains(q.id)) {
+        rejectedIds.add(q.id);
+        continue;
+      }
       switch (q.type) {
         case VibeAskUserFieldType.single:
           if (_otherSelected[q.id] ?? false) {
@@ -317,7 +343,37 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
           answers[q.id] = (_textControllers[q.id]?.text ?? '').trim();
       }
     }
+    if (rejectedIds.isNotEmpty) {
+      answers[VibeAskUserRequest.rejectedQuestionIdsKey] =
+          List<String>.unmodifiable(rejectedIds);
+    }
     return answers;
+  }
+
+  Map<String, Object?> _collectDefaultAnswersWithRejections() {
+    final answers = <String, Object?>{};
+    final rejectedIds = <String>[];
+    for (final q in widget.request.questions) {
+      if (widget.allowRejectQuestion && _rejectedQuestionIds.contains(q.id)) {
+        rejectedIds.add(q.id);
+        continue;
+      }
+      answers[q.id] = q.effectiveInitialAnswer();
+    }
+    if (rejectedIds.isNotEmpty) {
+      answers[VibeAskUserRequest.rejectedQuestionIdsKey] =
+          List<String>.unmodifiable(rejectedIds);
+    }
+    return answers;
+  }
+
+  void _handleSkip() {
+    if (widget.sending) return;
+    if (widget.allowRejectQuestion && _rejectedQuestionIds.isNotEmpty) {
+      widget.onSubmit(_collectDefaultAnswersWithRejections());
+      return;
+    }
+    widget.onSkip();
   }
 
   void _handleSubmit() {
@@ -524,6 +580,12 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final allRejected =
+        widget.allowRejectQuestion &&
+        widget.request.questions.isNotEmpty &&
+        widget.request.questions.every(
+          (q) => _rejectedQuestionIds.contains(q.id),
+        );
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -538,26 +600,143 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
         children: [
           for (final (qIndex, q) in widget.request.questions.indexed) ...[
             if (qIndex > 0) const SizedBox(height: 10),
-            Text(
-              q.title,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
+            Builder(
+              builder: (context) {
+                final isRejected =
+                    widget.allowRejectQuestion &&
+                    _rejectedQuestionIds.contains(q.id);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            q.title,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isRejected
+                                  ? scheme.onSurfaceVariant.withValues(
+                                      alpha: 0.7,
+                                    )
+                                  : scheme.onSurface,
+                              decoration: isRejected
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        if (widget.allowRejectQuestion) ...[
+                          const SizedBox(width: 6),
+                          if (isRejected)
+                            Tooltip(
+                              message: 'Rétablir cette question',
+                              child: TextButton.icon(
+                                key: ValueKey('vibe-ask-restore-${q.id}'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: widget.sending
+                                    ? null
+                                    : () => _toggleQuestionRejected(q.id),
+                                icon: const Icon(Icons.undo_rounded, size: 14),
+                                label: const Text(
+                                  'Rétablir',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            )
+                          else
+                            Tooltip(
+                              message: 'Rejeter cette question',
+                              child: TextButton.icon(
+                                key: ValueKey('vibe-ask-reject-${q.id}'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: scheme.error,
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: widget.sending
+                                    ? null
+                                    : () => _toggleQuestionRejected(q.id),
+                                icon: const Icon(Icons.close_rounded, size: 14),
+                                label: const Text(
+                                  'Rejeter',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                    if (isRejected) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        key: ValueKey('vibe-ask-rejected-badge-${q.id}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer.withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.block_rounded,
+                              size: 13,
+                              color: scheme.onErrorContainer,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Question rejetée (ignorée lors de l’envoi)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: scheme.onErrorContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      if (q.description != null &&
+                          q.description!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          q.description!,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      _buildQuestionControl(context, q),
+                    ],
+                  ],
+                );
+              },
             ),
-            if (q.description != null && q.description!.isNotEmpty) ...[
-              const SizedBox(height: 2),
-              Text(
-                q.description!,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-            const SizedBox(height: 6),
-            _buildQuestionControl(context, q),
           ],
           const SizedBox(height: 10),
           SizedBox(
@@ -575,7 +754,9 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
-                    onPressed: widget.sending ? null : widget.onSkip,
+                    onPressed: (widget.sending || allRejected)
+                        ? null
+                        : _handleSkip,
                     child: const Text('Passer'),
                   ),
                 ),

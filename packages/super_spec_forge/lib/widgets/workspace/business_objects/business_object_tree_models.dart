@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/business_object_spec.dart';
+import '../../spec_anomaly_dialog.dart';
 
 /// Métadonnées de sélection d'un nœud de `SuperTreeView` dans l'atelier objets métiers.
 class BusinessObjectTreeSelectionTarget {
@@ -74,6 +75,7 @@ class RepoTreeEntry {
     required this.repoAlias,
     required this.isSchemaValid,
     required this.schemaIssueCount,
+    this.schemaAnomalies = const <SpecAnomalyCauseItem>[],
     required this.childNodes,
     required this.targetsByNodePath,
   });
@@ -92,6 +94,9 @@ class RepoTreeEntry {
 
   /// Nombre d'anomalies JSON Schema relevées.
   final int schemaIssueCount;
+
+  /// Causes détaillées des anomalies JSON Schema lorsque [isSchemaValid] vaut `false`.
+  final List<SpecAnomalyCauseItem> schemaAnomalies;
 
   /// Nœuds enfants affichés dans `SuperTreeView`.
   final List<Map<String, Object?>> childNodes;
@@ -356,28 +361,11 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: entry.isSchemaValid
-                                  ? colors.secondaryContainer
-                                  : colors.errorContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              entry.isSchemaValid
-                                  ? 'Valide'
-                                  : '${entry.schemaIssueCount} err.',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: entry.isSchemaValid
-                                    ? colors.onSecondaryContainer
-                                    : colors.onErrorContainer,
-                              ),
-                            ),
+                          buildRepoSchemaStatusBadge(
+                            context,
+                            entry: entry,
+                            theme: theme,
+                            colors: colors,
                           ),
                         ],
                       ),
@@ -427,6 +415,11 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                                       ),
                                       const SizedBox(width: 4),
                                       RepoCardChip(
+                                        key: overAttrLimit
+                                            ? ValueKey(
+                                                'spec-object-attr-limit-badge-${obj.id}',
+                                              )
+                                            : null,
                                         label:
                                             '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attr.',
                                         bg: overAttrLimit
@@ -435,6 +428,13 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                                         fg: overAttrLimit
                                             ? colors.onErrorContainer
                                             : colors.onSurfaceVariant,
+                                        onTap: overAttrLimit
+                                            ? () => showObjectAttrLimitAnomalyDialog(
+                                                context,
+                                                object: obj,
+                                                totalAttrs: totalAttrs,
+                                              )
+                                            : null,
                                       ),
                                     ],
                                   ),
@@ -471,6 +471,90 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
   }
 }
 
+/// Construit le badge de conformité JSON Schema (`Valide` ou `X err.` cliquable).
+Widget buildRepoSchemaStatusBadge(
+  BuildContext context, {
+  required RepoTreeEntry entry,
+  required ThemeData theme,
+  required ColorScheme colors,
+}) {
+  final pill = Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: entry.isSchemaValid
+          ? colors.secondaryContainer
+          : colors.errorContainer,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      entry.isSchemaValid ? 'Valide' : '${entry.schemaIssueCount} err.',
+      style: theme.textTheme.labelSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        color: entry.isSchemaValid
+            ? colors.onSecondaryContainer
+            : colors.onErrorContainer,
+      ),
+    ),
+  );
+  if (entry.isSchemaValid) return pill;
+
+  final causes = entry.schemaAnomalies.isNotEmpty
+      ? entry.schemaAnomalies
+      : <SpecAnomalyCauseItem>[
+          SpecAnomalyCauseItem(
+            code: entry.repoAlias,
+            title: 'Non-conformité JSON Schema détectée',
+            description:
+                'Le document de seed généré pour « ${entry.object.name} » (${entry.object.technicalName}) '
+                'présente ${entry.schemaIssueCount} erreur(s) vis-à-vis de son JSON Schema.',
+            suggestion:
+                'Ouvrez l’onglet « Repositories » pour inspecter et corriger le schéma ou les contraintes d’attributs.',
+          ),
+        ];
+
+  return Tooltip(
+    message: 'Cliquer pour voir le détail des anomalies JSON Schema',
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        key: ValueKey('spec-object-schema-error-badge-${entry.object.id}'),
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => showSpecAnomalyDialog(
+          context,
+          title:
+              'Erreurs JSON Schema — ${entry.object.name} (${entry.schemaIssueCount})',
+          subtitle: '${entry.repoAlias} · ${entry.object.technicalName}',
+          items: causes,
+        ),
+        child: pill,
+      ),
+    ),
+  );
+}
+
+/// Affiche le dialogue expliquant le dépassement du plafond d'attributs d'un objet métier.
+Future<void> showObjectAttrLimitAnomalyDialog(
+  BuildContext context, {
+  required BusinessObjectSpec object,
+  required int totalAttrs,
+}) => showSpecAnomalyDialog(
+  context,
+  title: 'Plafond d’attributs dépassé — ${object.name}',
+  subtitle: object.technicalName,
+  items: <SpecAnomalyCauseItem>[
+    SpecAnomalyCauseItem(
+      code: 'MAX_ATTRS',
+      title:
+          '$totalAttrs attributs définis (maximum autorisé : ${BusinessObjectSpec.maxAttributesPerObject})',
+      description:
+          'L’objet métier « ${object.name} » (${object.technicalName}) cumule $totalAttrs attributs '
+          '(sous-attributs inclus), ce qui dépasse la limite de ${BusinessObjectSpec.maxAttributesPerObject} attributs par objet.',
+      suggestion:
+          'Découpez cet objet en extrayant des sous-objets cohérents ou des tableaux imbriqués vers des entités métier dédiées reliées par relation.',
+    ),
+  ],
+);
+
 /// Badge compact utilisé dans les en-têtes de repository d'objets métiers.
 class RepoCardChip extends StatelessWidget {
   /// Construit un badge compact.
@@ -478,6 +562,7 @@ class RepoCardChip extends StatelessWidget {
     required this.label,
     required this.bg,
     required this.fg,
+    this.onTap,
     super.key,
   });
 
@@ -490,9 +575,12 @@ class RepoCardChip extends StatelessWidget {
   /// Couleur du texte.
   final Color fg;
 
+  /// Callback optionnel déclenché au clic sur le badge.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
         color: bg,
@@ -504,6 +592,18 @@ class RepoCardChip extends StatelessWidget {
           color: fg,
           fontWeight: FontWeight.w600,
           fontSize: 10.5,
+        ),
+      ),
+    );
+    if (onTap == null) return chip;
+    return Tooltip(
+      message: 'Cliquer pour voir la cause de l’anomalie',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: chip,
         ),
       ),
     );

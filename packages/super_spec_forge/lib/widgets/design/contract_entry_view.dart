@@ -15,6 +15,7 @@ import '../../ai/domain_model_ai.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/business_object_operations.dart';
@@ -24,6 +25,7 @@ import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../../services/value_object_primitive_detector.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import '../workspace/business_objects/business_object_inspector_panes.dart';
@@ -1016,41 +1018,84 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                     final tooltipMsg = contributionLines.isEmpty
                         ? baseTooltip
                         : '$baseTooltip\nFeatures contributrices :\n${contributionLines.join('\n')}';
-                    return Tooltip(
-                      message: tooltipMsg,
-                      child: Container(
-                        key: ValueKey('contract-spec-origin-badge-${entry.id}'),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 5,
-                          children: [
-                            Icon(
-                              isMissing
-                                  ? Icons.link_off_rounded
-                                  : (isModified
-                                        ? Icons.sync_problem_rounded
-                                        : Icons.link_rounded),
-                              size: 14,
+                    final pill = Container(
+                      key: (isMissing || isModified)
+                          ? null
+                          : ValueKey('contract-spec-origin-badge-${entry.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: bg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 5,
+                        children: [
+                          Icon(
+                            isMissing
+                                ? Icons.link_off_rounded
+                                : (isModified
+                                      ? Icons.sync_problem_rounded
+                                      : Icons.link_rounded),
+                            size: 14,
+                            color: fg,
+                          ),
+                          Text(
+                            originLabel,
+                            style: TextStyle(
                               color: fg,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                            Text(
-                              originLabel,
-                              style: TextStyle(
-                                color: fg,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                          ),
+                        ],
+                      ),
+                    );
+                    if (!isMissing && !isModified) {
+                      return Tooltip(message: tooltipMsg, child: pill);
+                    }
+                    return Tooltip(
+                      message: '$tooltipMsg\nCliquer pour voir le détail.',
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          key: ValueKey(
+                            'contract-spec-origin-badge-${entry.id}',
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => showSpecAnomalyDialog(
+                            context,
+                            title: isMissing
+                                ? 'Objet d’origine supprimé de la Spec — ${entry.name}'
+                                : 'Dérive Spec ↔ Design détectée — ${entry.name}',
+                            subtitle:
+                                'Origine : ${specOrigin.projectName} ($featuresLabel)',
+                            summary: contributionLines.isNotEmpty
+                                ? 'Features contributrices :\n${contributionLines.join('\n')}'
+                                : null,
+                            items: <SpecAnomalyCauseItem>[
+                              SpecAnomalyCauseItem(
+                                code: entry.name,
+                                title: contractSpecDrift != null
+                                    ? contractSpecDrift.status.label
+                                    : (isMissing
+                                          ? 'Objet métier introuvable dans la Spec'
+                                          : 'Spécification amont modifiée'),
+                                description: baseTooltip,
+                                suggestion: isMissing
+                                    ? 'Vérifiez si l’objet métier a été renommé ou retiré dans la Spec, ou dissociez l’origine si ce contrat vit désormais de manière autonome.'
+                                    : 'Ouvrez la bannière de dérive dans « Modèles & Contrats » pour fusionner les changements amont ou acquitter l’écart.',
+                                severity: isMissing
+                                    ? CoherenceSeverity.error
+                                    : CoherenceSeverity.warning,
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
+                          child: pill,
                         ),
                       ),
                     );

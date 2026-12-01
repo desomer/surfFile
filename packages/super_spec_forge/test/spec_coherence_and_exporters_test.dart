@@ -607,6 +607,24 @@ erDiagram
       expect(html, contains('ssf-toc-list'));
       expect(html, contains('renderMathInElement'));
       expect(html, contains('@media print'));
+
+      // Vérifie que les commentaires HTML <!-- ... --> (ex. séparateurs d'étapes
+      // de BuildHexaPromptGenerator.combinePromptsMarkdown) restent du JSON valide.
+      const commentMd =
+          '# Plan\n\n<!-- Étape 1/2 : Commande -->\n\nContenu `</script>`';
+      final commentHtml = SpecMarkdownHtmlBuilder.buildHtml(
+        markdown: commentMd,
+        title: 'Prompts combinés',
+        assets: assets,
+      );
+      expect(commentHtml, isNot(contains(r'<\!--')));
+      expect(commentHtml, contains(r'\u003c!--'));
+      final match = RegExp(
+        r'<script id="ssf-markdown-source" type="application/json">(.*?)</script>',
+        dotAll: true,
+      ).firstMatch(commentHtml);
+      expect(match, isNotNull);
+      expect(jsonDecode(match!.group(1)!), equals(commentMd));
     });
 
     test('SpecJsonSchemaHtmlBuilder génère la doc HTML5 interactive avec statut JsonSchemaValidator', () async {

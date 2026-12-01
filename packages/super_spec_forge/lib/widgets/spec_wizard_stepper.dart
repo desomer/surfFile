@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import 'spec_anomaly_dialog.dart';
 
 /// Affiche la progression dans les 8 étapes spécialisées et permet de naviguer entre elles.
 class SpecWizardStepper extends StatelessWidget {
@@ -90,6 +91,38 @@ class SpecWizardStepper extends StatelessWidget {
                 status: project.stageStateFor(stages[i]).status,
                 isActive: project.currentStage == stages[i],
                 onTap: disabled ? null : () => onSelectStage(stages[i]),
+                onAlertBadgeTap:
+                    stages[i] == SpecForgeStage.reviewExport &&
+                        project.coherenceIssues.isNotEmpty
+                    ? () => showSpecAnomalyDialog(
+                        context,
+                        title:
+                            'Anomalies de cohérence Métier (${project.coherenceIssues.length})',
+                        subtitle: project.name,
+                        items: [
+                          for (final issue in project.coherenceIssues)
+                            SpecAnomalyCauseItem(
+                              code: issue.code,
+                              title: issue.title,
+                              description: issue.description,
+                              suggestion: issue.suggestion,
+                              severity: issue.severity,
+                            ),
+                        ],
+                        primaryActionLabel:
+                            project.currentStage ==
+                                    SpecForgeStage.reviewExport ||
+                                disabled
+                            ? null
+                            : 'Ouvrir Revue & Export',
+                        onPrimaryAction:
+                            project.currentStage ==
+                                    SpecForgeStage.reviewExport ||
+                                disabled
+                            ? null
+                            : () => onSelectStage(SpecForgeStage.reviewExport),
+                      )
+                    : null,
               ),
             ),
           ],
@@ -127,6 +160,9 @@ class WizardStepBadge extends StatelessWidget {
     required this.child,
     this.isAlert = false,
     this.badgeKey,
+    this.badgeTapKey,
+    this.badgeTooltip,
+    this.onBadgeTap,
     super.key,
   });
 
@@ -141,6 +177,15 @@ class WizardStepBadge extends StatelessWidget {
 
   /// Clé optionnelle appliquée au [Badge].
   final Key? badgeKey;
+
+  /// Clé optionnelle appliquée à la zone cliquable du badge lorsque [onBadgeTap] est fourni.
+  final Key? badgeTapKey;
+
+  /// Info-bulle affichée au survol du badge cliquable.
+  final String? badgeTooltip;
+
+  /// Callback déclenché au clic direct sur le badge (ex. affichage de la cause des anomalies).
+  final VoidCallback? onBadgeTap;
 
   /// Tuile d'étape enveloppée par le badge.
   final Widget child;
@@ -161,7 +206,7 @@ class WizardStepBadge extends StatelessWidget {
       textColor = colors.onSecondary;
     }
 
-    return Badge(
+    final badgeWidget = Badge(
       key: badgeKey,
       isLabelVisible: count > 0,
       label: Text('$count'),
@@ -170,6 +215,35 @@ class WizardStepBadge extends StatelessWidget {
       backgroundColor: backgroundColor,
       textColor: textColor,
       child: child,
+    );
+
+    if (onBadgeTap == null || count <= 0) {
+      return badgeWidget;
+    }
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        badgeWidget,
+        PositionedDirectional(
+          top: -8,
+          end: 0,
+          child: Tooltip(
+            message:
+                badgeTooltip ??
+                'Cliquer pour voir le détail des anomalies ($count)',
+            child: GestureDetector(
+              key: badgeTapKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: onBadgeTap,
+              child: const MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: SizedBox(width: 28, height: 22),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -183,6 +257,7 @@ class _StageStepTile extends StatelessWidget {
     required this.status,
     required this.isActive,
     required this.onTap,
+    this.onAlertBadgeTap,
   });
 
   final SpecForgeStage stage;
@@ -192,6 +267,7 @@ class _StageStepTile extends StatelessWidget {
   final SpecStageStatus status;
   final bool isActive;
   final VoidCallback? onTap;
+  final VoidCallback? onAlertBadgeTap;
 
   @override
   Widget build(BuildContext context) {
@@ -225,9 +301,11 @@ class _StageStepTile extends StatelessWidget {
 
     return WizardStepBadge(
       badgeKey: ValueKey('spec-step-badge-${stage.name}'),
+      badgeTapKey: ValueKey('spec-step-badge-tap-${stage.name}'),
       count: itemCount,
       isActive: isActive,
       isAlert: isAlertCount,
+      onBadgeTap: onAlertBadgeTap,
       child: InkWell(
         key: ValueKey('spec-step-tile-${stage.name}'),
         onTap: onTap,

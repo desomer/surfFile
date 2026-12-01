@@ -777,7 +777,7 @@ void main() {
         updatedAt: now.subtract(const Duration(days: 3)),
       );
 
-      // 1. SpecLinksView : bouton renommé « Nouveau projet », « Recherche de projet » à côté, « Spécification » en dessous
+      // 1. SpecLinksView : bouton renommé « Nouveau projet », « Recherche de projet » à côté, « Spécifications » en dessous
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: SpecLinksView())),
       );
@@ -785,7 +785,7 @@ void main() {
 
       expect(find.text('Nouveau projet'), findsOneWidget);
       expect(find.text('Recherche de projet'), findsOneWidget);
-      expect(find.text('Spécification'), findsOneWidget);
+      expect(find.text('Spécifications'), findsOneWidget);
 
       final projectsPos = tester.getTopLeft(
         find.byKey(const ValueKey('spec-link-projects')),
@@ -853,6 +853,12 @@ void main() {
         tester
             .getSize(find.byKey(const ValueKey('build-link-agentic_prompts')))
             .height,
+        tester
+            .getSize(find.byKey(const ValueKey('build-link-front_nocode')))
+            .height,
+        tester
+            .getSize(find.byKey(const ValueKey('build-link-back_nocode')))
+            .height,
       ];
       expect(buildHeights.toSet(), {specCardHeights.first});
 
@@ -919,7 +925,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Spécification — Atlas Facturation'), findsOneWidget);
+      expect(
+        find.text(
+          'Spécifications — Atlas Facturation › FEAT-01 · Feature initiale',
+        ),
+        findsOneWidget,
+      );
 
       // Ouvre la vraie page Recherche de projet
       await tester.tap(find.byKey(const ValueKey('spec-link-project_search')));
@@ -1010,7 +1021,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.project?.id, 'proj_crm');
-      expect(find.text('Spécification — Orion CRM'), findsOneWidget);
+      expect(
+        find.text('Spécifications — Orion CRM › FEAT-01 · Feature initiale'),
+        findsOneWidget,
+      );
     },
   );
 }

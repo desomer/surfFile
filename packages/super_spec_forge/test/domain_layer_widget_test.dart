@@ -7,27 +7,79 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
-  _MemorySpecProjectStore() : super(Directory('memory_domain_layer_store'));
+  _MemorySpecProjectStore([this._project])
+    : super(Directory('memory_domain_layer_store'));
+
+  SpecForgeProject? _project;
 
   @override
-  Future<void> saveProject(SpecForgeProject project) async {}
+  Future<void> saveProject(SpecForgeProject project) async {
+    _project = project;
+  }
 
   @override
-  Future<SpecForgeProject?> loadProject(String projectId) async => null;
+  Future<SpecForgeProject?> loadProject(String projectId) async =>
+      _project?.id == projectId ? _project : null;
 
   @override
-  Future<void> deleteProject(String projectId) async {}
+  Future<void> deleteProject(String projectId) async {
+    if (_project?.id == projectId) _project = null;
+  }
 
   @override
   Future<List<SpecProjectSummary>> listProjects() async => const [];
 
   @override
-  Future<String?> getLastActiveProjectId() async => null;
+  Future<String?> getLastActiveProjectId() async => _project?.id;
 
   @override
   Future<void> setLastActiveProjectId(String? projectId) async {}
+}
+
+class _MemoryEnterpriseRateCardStore extends EnterpriseRateCardStore {
+  _MemoryEnterpriseRateCardStore()
+    : super(Directory('memory_domain_layer_store'));
+
+  @override
+  Future<EnterpriseRateCard> load() async => EnterpriseRateCard.defaults;
+
+  @override
+  Future<void> save(EnterpriseRateCard card) async {}
+}
+
+class _MemoryAdrCatalogStore extends AdrCatalogStore {
+  _MemoryAdrCatalogStore() : super(Directory('memory_domain_layer_store'));
+
+  @override
+  Future<AdrCatalog> loadCatalog() async => AdrCatalog.empty;
+
+  @override
+  Future<void> saveCatalog(AdrCatalog catalog) async {}
+
+  @override
+  Future<List<SpecChatMessage>> loadChatMessages() async => const [];
+
+  @override
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) async {}
+}
+
+class _MemoryRunCatalogStore extends RunCatalogStore {
+  _MemoryRunCatalogStore() : super(Directory('memory_domain_layer_store'));
+
+  @override
+  Future<RunCatalog> loadCatalog() async => RunCatalog.empty;
+
+  @override
+  Future<void> saveCatalog(RunCatalog catalog) async {}
+
+  @override
+  Future<List<SpecChatMessage>> loadChatMessages() async => const [];
+
+  @override
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) async {}
 }
 
 class _MemoryDomainCatalogStore extends DomainCatalogStore {
@@ -601,6 +653,9 @@ void main() {
         ),
         glossaryStore: _MemoryCompanyGlossaryStore(),
         modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
         aiService: _FakeDomainLayerAiService(),
       );
       addTearDown(controller.dispose);
@@ -635,7 +690,12 @@ void main() {
       final titleTooltipCard = find.byKey(
         const ValueKey('contract-title-tooltip-models.CommandeClient'),
       );
-      expect(modelHoverBtn, findsNothing);
+      // Couche Domain manquante : bouton affiché en permanence en rouge.
+      expect(modelHoverBtn, findsOneWidget);
+      final missingBtnText = tester.widget<Text>(
+        find.descendant(of: modelHoverBtn, matching: find.text('Couche Domain')),
+      );
+      expect(missingBtnText.style?.color, Colors.red.shade800);
       expect(dtoHoverBtn, findsNothing);
       expect(titleTooltipCard, findsNothing);
 
@@ -643,15 +703,17 @@ void main() {
       await mouse.addPointer(location: Offset.zero);
       addTearDown(mouse.removePointer);
 
-      // Survol sur un DTO non éligible : aucun bouton Couche Domain affiché.
+      // Survol sur un DTO non éligible : aucun bouton Couche Domain affiché,
+      // et le bouton rouge persistant reste visible sur CommandeClient.
       await mouse.moveTo(
         tester.getCenter(find.byKey(const ValueKey('edit-dto.CommandeDto'))),
       );
       await tester.pumpAndSettle();
       expect(dtoHoverBtn, findsNothing);
-      expect(modelHoverBtn, findsNothing);
+      expect(modelHoverBtn, findsOneWidget);
 
-      // Survol sur le titre du modèle éligible : bouton après le titre + beau tooltip riche.
+      // Survol sur le titre du modèle éligible : beau tooltip riche indiquant
+      // la Couche Domain manquante.
       await mouse.moveTo(
         tester.getCenter(
           find.byKey(const ValueKey('title-models.CommandeClient')),
@@ -668,6 +730,7 @@ void main() {
       expect(find.text('v1.2.0'), findsOneWidget);
       expect(find.text('1 attribut(s)'), findsOneWidget);
       expect(find.text('Conception : Terminé'), findsOneWidget);
+      expect(find.text('Couche Domain : manquante'), findsOneWidget);
 
       // Clic sur le bouton : ouvre directement la page Couche Domain.
       await tester.tap(modelHoverBtn);
@@ -677,6 +740,398 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Treeview Modèles & Contrats : Couche Domain rouge si manquante, orange si modifiée par les Spec, au survol sinon',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 6, 1);
+      final clientSpecV1 = BusinessObjectSpec(
+        id: 'obj_client',
+        name: 'Client',
+        technicalName: 'Client',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_client_nom',
+            name: 'nom',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+        ],
+      );
+      final factureSpecV1 = BusinessObjectSpec(
+        id: 'obj_facture',
+        name: 'Facture',
+        technicalName: 'Facture',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_fac_total',
+            name: 'totalHt',
+            type: BusinessAttributeType.number,
+            required: true,
+          ),
+        ],
+      );
+      final factureSpecV2 = factureSpecV1.copyWith(
+        attributes: [
+          ...factureSpecV1.attributes,
+          BusinessAttribute(
+            id: 'attr_fac_tva',
+            name: 'tva',
+            type: BusinessAttributeType.number,
+          ),
+        ],
+      );
+
+      final project = SpecForgeProject(
+        id: 'proj_spec_drift',
+        name: 'ERP',
+        initialIdea: 'Facturation',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: [clientSpecV1, factureSpecV2],
+      );
+
+      var contracts = DomainContracts.parse(
+        'models:\n  CommandeClient: model\n  Client: model\n  Facture: model\n',
+      );
+      final cmdEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'CommandeClient',
+      )!;
+      final clientEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'Client',
+      )!;
+      final factureEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'Facture',
+      )!;
+
+      final sampleInvariant = HexagonalDomainLayerSpec(
+        invariants: [
+          DomainInvariantSpec(
+            id: 'inv_1',
+            title: 'Montant positif',
+            associatedMethods: const ['validateAmount()'],
+          ),
+        ],
+      );
+
+      contracts = contracts
+          .edit(
+            cmdEntry,
+            'model',
+            ContractDetails(title: 'Commande client'),
+          )
+          .edit(
+            clientEntry,
+            'model',
+            ContractDetails(
+              title: 'Client',
+              specOrigin: SpecOriginBaseline(
+                projectId: project.id,
+                projectName: project.name,
+                specObjectId: clientSpecV1.id,
+                promotedAt: now,
+                baseSpecObject: clientSpecV1,
+              ),
+            ),
+          )
+          .edit(
+            factureEntry,
+            'model',
+            ContractDetails(
+              title: 'Facture',
+              specOrigin: SpecOriginBaseline(
+                projectId: project.id,
+                projectName: project.name,
+                specObjectId: factureSpecV1.id,
+                promotedAt: now,
+                baseSpecObject: factureSpecV1,
+              ),
+            ),
+          )
+          .withDomainLayer(clientEntry.id, layer: sampleInvariant)
+          .withDomainLayer(factureEntry.id, layer: sampleInvariant);
+
+      final driftReport = SpecDesignDriftAnalyzer.analyzeDomain(
+        project: project,
+        domain: FunctionalDomain(
+          id: 'dom_sales',
+          domainCode: 'sales',
+          name: 'Ventes',
+          contracts: contracts,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DomainContractsEditor(
+              document: contracts,
+              specDriftReport: driftReport,
+              codeFraction: DomainContractsEditor.defaultCodeFraction,
+              onCodeFractionChanged: (_) {},
+              onSave: (_) async {},
+              onOpen: (_) {},
+              onOpenDomainLayer: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final missingBtn = find.byKey(
+        const ValueKey('domain-layer-models.CommandeClient'),
+      );
+      final syncedBtn = find.byKey(
+        const ValueKey('domain-layer-models.Client'),
+      );
+      final modifiedBtn = find.byKey(
+        const ValueKey('domain-layer-models.Facture'),
+      );
+
+      // 1. Sans survol : manquant = rouge persistant, modifié Spec = orange persistant,
+      //    renseigné & synchronisé = masqué (affiché uniquement au survol).
+      expect(missingBtn, findsOneWidget);
+      expect(modifiedBtn, findsOneWidget);
+      expect(syncedBtn, findsNothing);
+
+      final missingText = tester.widget<Text>(
+        find.descendant(of: missingBtn, matching: find.text('Couche Domain')),
+      );
+      expect(missingText.style?.color, Colors.red.shade800);
+
+      final modifiedText = tester.widget<Text>(
+        find.descendant(
+          of: modifiedBtn,
+          matching: find.text('Couche Domain (1)'),
+        ),
+      );
+      expect(modifiedText.style?.color, Colors.orange.shade900);
+
+      // 2. Au survol sur le modèle synchronisé : le bouton apparaît avec la couleur normale.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('title-models.Client'))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(syncedBtn, findsOneWidget);
+      final syncedContext = tester.element(syncedBtn);
+      final expectedNormalFg = Theme.of(
+        syncedContext,
+      ).colorScheme.onSecondaryContainer;
+      final syncedText = tester.widget<Text>(
+        find.descendant(
+          of: syncedBtn,
+          matching: find.text('Couche Domain (1)'),
+        ),
+      );
+      expect(syncedText.style?.color, expectedNormalFg);
+    },
+  );
+
+  testWidgets(
+    'ModelsContractsView relie SpecDesignDriftAnalyzer au TreeView et conserve le badge orange après acquittement du bandeau',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 6, 1);
+      final clientSpecV1 = BusinessObjectSpec(
+        id: 'obj_client',
+        name: 'Client',
+        technicalName: 'Client',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_client_nom',
+            name: 'nom',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+        ],
+      );
+      final factureSpecV1 = BusinessObjectSpec(
+        id: 'obj_facture',
+        name: 'Facture',
+        technicalName: 'Facture',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_fac_total',
+            name: 'totalHt',
+            type: BusinessAttributeType.number,
+            required: true,
+          ),
+        ],
+      );
+      final factureSpecV2 = factureSpecV1.copyWith(
+        attributes: [
+          ...factureSpecV1.attributes,
+          BusinessAttribute(
+            id: 'attr_fac_tva',
+            name: 'tva',
+            type: BusinessAttributeType.number,
+          ),
+        ],
+      );
+
+      final project = SpecForgeProject(
+        id: 'proj_spec_drift',
+        name: 'ERP',
+        initialIdea: 'Facturation',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: [clientSpecV1, factureSpecV2],
+      );
+
+      var contracts = DomainContracts.parse(
+        'models:\n  CommandeClient: model\n  Client: model\n  Facture: model\n',
+      );
+      final clientEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'Client',
+      )!;
+      final factureEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'Facture',
+      )!;
+
+      final sampleInvariant = HexagonalDomainLayerSpec(
+        invariants: [
+          DomainInvariantSpec(
+            id: 'inv_1',
+            title: 'Montant positif',
+            associatedMethods: const ['validateAmount()'],
+          ),
+        ],
+      );
+
+      contracts = contracts
+          .edit(
+            clientEntry,
+            'model',
+            ContractDetails(
+              title: 'Client',
+              specOrigin: SpecOriginBaseline(
+                projectId: project.id,
+                projectName: project.name,
+                specObjectId: clientSpecV1.id,
+                promotedAt: now,
+                baseSpecObject: clientSpecV1,
+              ),
+            ),
+          )
+          .edit(
+            factureEntry,
+            'model',
+            ContractDetails(
+              title: 'Facture',
+              specOrigin: SpecOriginBaseline(
+                projectId: project.id,
+                projectName: project.name,
+                specObjectId: factureSpecV1.id,
+                promotedAt: now,
+                baseSpecObject: factureSpecV1,
+              ),
+            ),
+          )
+          .withDomainLayer(clientEntry.id, layer: sampleInvariant)
+          .withDomainLayer(factureEntry.id, layer: sampleInvariant);
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(project),
+        domainCatalogStore: _MemoryDomainCatalogStore(
+          DomainCatalog(
+            domains: [
+              FunctionalDomain(
+                id: 'dom_sales',
+                domainCode: 'sales',
+                name: 'Ventes',
+                contracts: contracts,
+              ),
+            ],
+          ),
+        ),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
+        aiService: _FakeDomainLayerAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelsContractsView(
+              controller: controller,
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final missingBtn = find.byKey(
+        const ValueKey('domain-layer-models.CommandeClient'),
+      );
+      final syncedBtn = find.byKey(
+        const ValueKey('domain-layer-models.Client'),
+      );
+      final modifiedBtn = find.byKey(
+        const ValueKey('domain-layer-models.Facture'),
+      );
+
+      expect(missingBtn, findsOneWidget);
+      expect(modifiedBtn, findsOneWidget);
+      expect(syncedBtn, findsNothing);
+
+      // Acquitte la bannière globale : le badge orange reste visible sur la ligne modifiée.
+      final dismissBtn = find.byKey(
+        const ValueKey('models-spec-drift-dismiss-btn'),
+      );
+      expect(dismissBtn, findsOneWidget);
+      await tester.tap(dismissBtn);
+      await tester.pumpAndSettle();
+      expect(dismissBtn, findsNothing);
+      expect(modifiedBtn, findsOneWidget);
+
+      // Une modification côté Spec sur Client rend immédiatement son bouton orange persistant.
+      final clientSpecV2 = clientSpecV1.copyWith(
+        attributes: [
+          ...clientSpecV1.attributes,
+          BusinessAttribute(
+            id: 'attr_client_email',
+            name: 'email',
+            type: BusinessAttributeType.string,
+          ),
+        ],
+      );
+      await controller.updateProject(
+        project.copyWith(businessObjects: [clientSpecV2, factureSpecV2]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(syncedBtn, findsOneWidget);
+      final clientModifiedText = tester.widget<Text>(
+        find.descendant(
+          of: syncedBtn,
+          matching: find.text('Couche Domain (1)'),
+        ),
+      );
+      expect(clientModifiedText.style?.color, Colors.orange.shade900);
     },
   );
 }

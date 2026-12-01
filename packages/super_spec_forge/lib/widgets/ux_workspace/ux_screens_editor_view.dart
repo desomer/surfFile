@@ -18,6 +18,7 @@ import '../../models/ux/ux_forge_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Atelier interactif de conception des écrans applicatifs (`SCR-xxx`), de leur
 /// découpage spatial cardinal (`north`, `west`, `center`, `east`, `south`), de leurs
@@ -867,10 +868,31 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               )
                             else if (screen.routeId.trim().isNotEmpty)
                               _CompactBadge(
+                                key: ValueKey(
+                                  'ux-screen-broken-route-badge-${screen.id}',
+                                ),
                                 icon: Icons.link_off_rounded,
                                 label: screen.routeId,
                                 backgroundColor: colors.errorContainer,
                                 foregroundColor: colors.onErrorContainer,
+                                onTap: () => showSpecAnomalyDialog(
+                                  context,
+                                  title:
+                                      'Route UX introuvable — ${screen.name}',
+                                  subtitle: screen.code,
+                                  items: <SpecAnomalyCauseItem>[
+                                    SpecAnomalyCauseItem(
+                                      code: screen.routeId,
+                                      title:
+                                          'La route « ${screen.routeId} » n’existe plus dans la navigation UX',
+                                      description:
+                                          'L’écran « ${screen.name} » (${screen.code}) référence la route « ${screen.routeId} », '
+                                          'qui est absente de l’arborescence de routes de l’étape Navigation UX.',
+                                      suggestion:
+                                          'Modifiez l’écran pour sélectionner une route existante ou créez la route correspondante dans Navigation UX.',
+                                    ),
+                                  ],
+                                ),
                               ),
                             if (primaryObj != null)
                               _CompactBadge(
@@ -882,10 +904,31 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               )
                             else if (screen.primaryObjectId.trim().isNotEmpty)
                               _CompactBadge(
+                                key: ValueKey(
+                                  'ux-screen-broken-object-badge-${screen.id}',
+                                ),
                                 icon: Icons.hub_outlined,
                                 label: screen.primaryObjectId,
                                 backgroundColor: colors.errorContainer,
                                 foregroundColor: colors.onErrorContainer,
+                                onTap: () => showSpecAnomalyDialog(
+                                  context,
+                                  title:
+                                      'Objet métier principal introuvable — ${screen.name}',
+                                  subtitle: screen.code,
+                                  items: <SpecAnomalyCauseItem>[
+                                    SpecAnomalyCauseItem(
+                                      code: screen.primaryObjectId,
+                                      title:
+                                          'L’objet métier « ${screen.primaryObjectId} » est introuvable',
+                                      description:
+                                          'L’écran « ${screen.name} » (${screen.code}) pointe vers l’identifiant d’objet métier « ${screen.primaryObjectId} », '
+                                          'qui n’existe pas (ou a été supprimé) dans les Objets métiers de la feature.',
+                                      suggestion:
+                                          'Rattachez l’écran à un objet métier existant ou recréez l’objet dans le Wizard de spécification.',
+                                    ),
+                                  ],
+                                ),
                               ),
                           ],
                         ),
@@ -1866,10 +1909,29 @@ class _ZoneSlotTile extends StatelessWidget {
                       )
                     else if (slot.businessObjectId.trim().isNotEmpty)
                       _CompactBadge(
+                        key: ValueKey('ux-slot-broken-object-badge-${slot.id}'),
                         icon: Icons.hub_outlined,
                         label: slot.businessObjectId,
                         backgroundColor: colors.errorContainer,
                         foregroundColor: colors.onErrorContainer,
+                        onTap: () => showSpecAnomalyDialog(
+                          context,
+                          title:
+                              'Objet métier introuvable sur le bloc « ${slot.title} »',
+                          subtitle: '${screen.code} · ${screen.name}',
+                          items: <SpecAnomalyCauseItem>[
+                            SpecAnomalyCauseItem(
+                              code: slot.businessObjectId,
+                              title:
+                                  'Référence d’objet « ${slot.businessObjectId} » cassée',
+                              description:
+                                  'Le bloc UI « ${slot.title} » référence l’objet métier « ${slot.businessObjectId} », '
+                                  'qui est absent des Objets métiers de la feature.',
+                              suggestion:
+                                  'Modifiez ce bloc pour lier un objet métier valide ou laissez-le hériter de l’objet principal de l’écran.',
+                            ),
+                          ],
+                        ),
                       )
                     else if (inheritedObj != null)
                       _CompactBadge(
@@ -2060,6 +2122,7 @@ class _ScreenActionsTab extends StatelessWidget {
           for (final action in screen.actions)
             _ActionCard(
               project: project,
+              screen: screen,
               action: action,
               onEdit: () => _openActionDialog(context, existing: action),
               onDelete: () => _deleteAction(action),
@@ -2072,12 +2135,14 @@ class _ScreenActionsTab extends StatelessWidget {
 class _ActionCard extends StatelessWidget {
   const _ActionCard({
     required this.project,
+    required this.screen,
     required this.action,
     required this.onEdit,
     required this.onDelete,
   });
 
   final SpecForgeProject project;
+  final UxScreenSpec screen;
   final UxScreenAction action;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -2147,6 +2212,11 @@ class _ActionCard extends StatelessWidget {
                       ),
                       if (action.targetRouteId.trim().isNotEmpty)
                         _CompactBadge(
+                          key: targetRoute == null
+                              ? ValueKey(
+                                  'ux-action-broken-route-badge-${action.id}',
+                                )
+                              : null,
                           icon: Icons.arrow_forward_rounded,
                           label: targetRoute != null
                               ? '${targetRoute.path} (${targetRoute.title})'
@@ -2157,6 +2227,26 @@ class _ActionCard extends StatelessWidget {
                           foregroundColor: targetRoute != null
                               ? colors.onTertiaryContainer
                               : colors.onErrorContainer,
+                          onTap: targetRoute == null
+                              ? () => showSpecAnomalyDialog(
+                                  context,
+                                  title:
+                                      'Route cible introuvable — Action « ${action.label} »',
+                                  subtitle: '${screen.code} · ${screen.name}',
+                                  items: <SpecAnomalyCauseItem>[
+                                    SpecAnomalyCauseItem(
+                                      code: action.targetRouteId,
+                                      title:
+                                          'La route cible « ${action.targetRouteId} » n’existe pas',
+                                      description:
+                                          'L’action « ${action.label} » redirige vers la route « ${action.targetRouteId} », '
+                                          'qui est introuvable dans la Navigation UX.',
+                                      suggestion:
+                                          'Éditez l’action pour sélectionner une route cible existante ou retirez la redirection.',
+                                    ),
+                                  ],
+                                )
+                              : null,
                         ),
                     ],
                   ),
@@ -2188,8 +2278,13 @@ class _ActionCard extends StatelessWidget {
                         return Tooltip(
                           message: rule != null
                               ? '${rule.code} — ${rule.title}'
-                              : ruleRef,
+                              : 'Règle introuvable : $ruleRef (cliquer pour détails)',
                           child: _CompactBadge(
+                            key: rule == null
+                                ? ValueKey(
+                                    'ux-action-broken-rule-badge-${action.id}-$ruleRef',
+                                  )
+                                : null,
                             icon: Icons.gavel_rounded,
                             label: rule != null ? rule.code : ruleRef,
                             backgroundColor: rule != null
@@ -2198,6 +2293,27 @@ class _ActionCard extends StatelessWidget {
                             foregroundColor: rule != null
                                 ? colors.onSurface
                                 : colors.onErrorContainer,
+                            onTap: rule == null
+                                ? () => showSpecAnomalyDialog(
+                                    context,
+                                    title:
+                                        'Règle de gestion introuvable — Action « ${action.label} »',
+                                    subtitle:
+                                        '${screen.code} · ${screen.name}',
+                                    items: <SpecAnomalyCauseItem>[
+                                      SpecAnomalyCauseItem(
+                                        code: ruleRef,
+                                        title:
+                                            'La règle « $ruleRef » est absente des Règles de gestion',
+                                        description:
+                                            'L’action UX « ${action.label} » référence la règle de gestion « $ruleRef », '
+                                            'qui n’existe pas (ou a été supprimée) dans l’étape Règles de gestion.',
+                                        suggestion:
+                                            'Mettez à jour les règles associées à cette action ou créez la règle « $ruleRef ».',
+                                      ),
+                                    ],
+                                  )
+                                : null,
                           ),
                         );
                       },
@@ -4122,16 +4238,19 @@ class _CompactBadge extends StatelessWidget {
     required this.backgroundColor,
     required this.foregroundColor,
     this.icon,
+    this.onTap,
+    super.key,
   });
 
   final String label;
   final Color backgroundColor;
   final Color foregroundColor;
   final IconData? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: backgroundColor,
@@ -4157,6 +4276,15 @@ class _CompactBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

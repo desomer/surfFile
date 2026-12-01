@@ -57,6 +57,8 @@ BuildHexaPromptSpec buildUseCaseImplementationPrompt({
       useCase.cqrsType.name,
       'application-layer',
       'implementation',
+      if (useCase.designPatterns.isNotEmpty) 'design-patterns',
+      for (final p in useCase.designPatterns) p.pattern.slug,
     ],
     generation: <String, String>{
       'architecture': 'hexagonal',
@@ -228,6 +230,18 @@ String _formatBody({
     buf.writeln('### 3.7 Non-Objectifs (Hors Périmètre)');
     for (final ng in useCase.nonGoals) {
       buf.writeln('- $ng');
+    }
+    buf.writeln();
+  }
+
+  if (useCase.designPatterns.isNotEmpty) {
+    buf.writeln('### 3.8 Design Patterns de Développement (Refactoring Guru)');
+    for (final applied in useCase.designPatterns) {
+      final p = applied.pattern;
+      buf.writeln(
+        '- **${p.label}** (${p.category.label} · ${p.refactoringGuruUrl}) : ${p.summary}'
+        '${applied.rationale.trim().isEmpty ? '' : '\n  - Usage attendu : ${applied.rationale.trim()}'}',
+      );
     }
     buf.writeln();
   }

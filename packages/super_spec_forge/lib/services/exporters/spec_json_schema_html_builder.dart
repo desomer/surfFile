@@ -71,7 +71,7 @@ abstract final class SpecJsonSchemaHtmlBuilder {
 
     final safeJsonPayload = jsonEncode(
       reposPayload,
-    ).replaceAll('</', r'<\/').replaceAll('<!--', r'<\!--');
+    ).replaceAll('</', r'<\/').replaceAll('<!--', r'\u003c!--');
 
     String safeInlineScript(String js) =>
         js.replaceAll('</script>', r'<\/script>');

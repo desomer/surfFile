@@ -13,6 +13,7 @@ import '../models/spec_stage_chat.dart';
 import '../services/spec_forge_controller.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'workspace/markdown_viewer_dialog.dart';
 
 /// Chat IA dédié aux questions globales sur le projet (lexique, cadrage, cahier des charges, objets et règles).
 class GlobalQuestionChatPane extends StatefulWidget {
@@ -24,6 +25,8 @@ class GlobalQuestionChatPane extends StatefulWidget {
     this.pasteAttachments,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
+    this.markdownViewerSurfaceBuilder,
+    this.markdownBrowserLauncher,
     super.key,
   });
 
@@ -45,6 +48,12 @@ class GlobalQuestionChatPane extends StatefulWidget {
   /// Lecteur optionnel d'images/fichiers du presse-papiers sur `Ctrl+V`.
   final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
 
+  /// Substitut optionnel de la WebView dans le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
+
+  /// Lanceur navigateur optionnel pour le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
+
   @override
   State<GlobalQuestionChatPane> createState() => _GlobalQuestionChatPaneState();
 }
@@ -58,6 +67,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
 
   static const List<String> _suggestedQuestions = [
     'Résume l’architecture métier, les acteurs et les règles critiques.',
+    'Génère une synthèse Markdown avec diagramme Mermaid de l’architecture et des flux.',
     'Quelles incohérences ou zones d’ombre restent à traiter ?',
     'Quelles règles de gestion RG-xxx s’appliquent à chaque objet métier ?',
     'Le vocabulaire du lexique est-il bien respecté partout ?',
@@ -204,6 +214,34 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
     widget.controller.sendGlobalQuestion(text, attachments: attachments);
   }
 
+  void _openMarkdownPreview(BuildContext context, SpecMarkdownDocument doc) {
+    final project = widget.controller.project;
+    final safeProjectId = project == null
+        ? 'global_question'
+        : SpecMarkdownDocument.sanitizeFilenameStem(
+            project.id,
+            fallback: 'project',
+          );
+    final sep = Platform.pathSeparator;
+    unawaited(
+      showSpecMarkdownViewerDialog(
+        context,
+        markdown: doc.markdown,
+        title: doc.title,
+        filenameStem: doc.filenameStem,
+        exportDirectory: Directory(
+          '${widget.controller.store.rootDirectory.path}${sep}exports$sep$safeProjectId',
+        ),
+        openInBrowser: widget.markdownBrowserLauncher,
+        surfaceBuilder: widget.markdownViewerSurfaceBuilder,
+        initialShowToc: RegExp(
+          r'^#{1,6}\s+\S',
+          multiLine: true,
+        ).hasMatch(doc.markdown),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final project = widget.controller.project;
@@ -348,6 +386,8 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
                       message: messages[index],
                       sending: widget.controller.isSending,
                       onRetry: widget.controller.retryLastGlobalQuestion,
+                      onOpenMarkdownPreview: (doc) =>
+                          _openMarkdownPreview(context, doc),
                     );
                   },
                 ),
@@ -519,17 +559,20 @@ class _GlobalMessageBubble extends StatelessWidget {
     required this.message,
     required this.sending,
     required this.onRetry,
+    required this.onOpenMarkdownPreview,
   });
 
   final SpecChatMessage message;
   final bool sending;
   final VoidCallback onRetry;
+  final ValueChanged<SpecMarkdownDocument> onOpenMarkdownPreview;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isUser = message.isUser;
+    final previewDoc = message.resolvePreviewMarkdown();
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -579,6 +622,15 @@ class _GlobalMessageBubble extends StatelessWidget {
                   color: isUser ? colors.onPrimaryContainer : colors.onSurface,
                 ),
               ),
+              if (previewDoc != null) ...[
+                const SizedBox(height: 10),
+                _GlobalMarkdownPreviewCard(
+                  messageId: message.id,
+                  document: previewDoc,
+                  isExplicitDocument: message.markdownDocument != null,
+                  onOpenPreview: () => onOpenMarkdownPreview(previewDoc),
+                ),
+              ],
               if (!isUser &&
                   (message.failedResponse != null ||
                       message.text.startsWith('Erreur lors de l’analyse'))) ...[
@@ -596,6 +648,140 @@ class _GlobalMessageBubble extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _GlobalMarkdownPreviewCard extends StatelessWidget {
+  const _GlobalMarkdownPreviewCard({
+    required this.messageId,
+    required this.document,
+    required this.isExplicitDocument,
+    required this.onOpenPreview,
+  });
+
+  final String messageId;
+  final SpecMarkdownDocument document;
+  final bool isExplicitDocument;
+  final VoidCallback onOpenPreview;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasMermaid = document.hasMermaid;
+
+    return Container(
+      key: ValueKey('spec-global-chat-md-card-$messageId'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.surface.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                hasMermaid ? Icons.schema_outlined : Icons.article_outlined,
+                size: 18,
+                color: colors.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  document.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: hasMermaid
+                      ? colors.primaryContainer
+                      : colors.secondaryContainer,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  hasMermaid ? 'Markdown · Mermaid' : 'Markdown',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: hasMermaid
+                        ? colors.onPrimaryContainer
+                        : colors.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                '${document.lineCount} ligne(s)'
+                '${isExplicitDocument ? ' · Document structuré' : ''}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.tonalIcon(
+                key: ValueKey('spec-global-chat-preview-$messageId'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: onOpenPreview,
+                icon: const Icon(Icons.preview_rounded, size: 16),
+                label: Text(
+                  hasMermaid
+                      ? 'Ouvrir dans le visualiseur Mermaid'
+                      : 'Ouvrir dans le visualiseur',
+                ),
+              ),
+              IconButton(
+                key: ValueKey('spec-global-chat-copy-md-$messageId'),
+                tooltip: 'Copier le Markdown',
+                visualDensity: VisualDensity.compact,
+                iconSize: 17,
+                onPressed: () {
+                  unawaited(
+                    Clipboard.setData(ClipboardData(text: document.markdown)),
+                  );
+                  ScaffoldMessenger.maybeOf(context)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Markdown copié dans le presse-papiers.',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                        duration: Duration(seconds: 2),
+                      ),
+                    );
+                },
+                icon: const Icon(Icons.copy_rounded),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

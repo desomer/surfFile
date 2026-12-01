@@ -115,6 +115,50 @@ void main() {
       },
     );
 
+    test(
+      'SpecChatMessage sérialise markdownDocument et détecte les blocs Mermaid',
+      () {
+        const md = '# Flux Commande\n\n```mermaid\nflowchart LR\n  A --> B\n```';
+        final explicitMsg = SpecChatMessage(
+          id: 'gm1',
+          isUser: false,
+          text: 'Voici le diagramme demandé.',
+          markdownDocument: const SpecMarkdownDocument(
+            title: 'Architecture Commande',
+            markdown: md,
+            filenameStem: 'architecture_commande',
+          ),
+        );
+
+        final decoded = SpecChatMessage.fromJson(explicitMsg.toJson());
+        expect(decoded, equals(explicitMsg));
+        expect(decoded.markdownDocument, isNotNull);
+        expect(decoded.markdownDocument!.hasMermaid, isTrue);
+        expect(decoded.resolvePreviewMarkdown()!.title, 'Architecture Commande');
+        expect(
+          decoded.toConversationEntry(),
+          contains('[Document Markdown : Architecture Commande]'),
+        );
+
+        final inlineMermaidMsg = SpecChatMessage(
+          id: 'gm2',
+          isUser: false,
+          text: md,
+        );
+        final resolvedInline = inlineMermaidMsg.resolvePreviewMarkdown();
+        expect(resolvedInline, isNotNull);
+        expect(resolvedInline!.hasMermaid, isTrue);
+        expect(resolvedInline.title, 'Flux Commande');
+
+        final plainMsg = SpecChatMessage(
+          id: 'gm3',
+          isUser: false,
+          text: 'Réponse texte simple sans Markdown ni diagramme.',
+        );
+        expect(plainMsg.resolvePreviewMarkdown(), isNull);
+      },
+    );
+
     test('rejette les noms d’attributs et objets incompatibles avec JsonAttributePath / YAML DSL', () {
       final invalid = BusinessAttribute(id: 'a1', name: '@calcul');
       expect(invalid.validate, throwsFormatException);
@@ -168,6 +212,27 @@ void main() {
         expect(resp.askUser, isNotNull);
         expect(resp.askUser!.questions.single.options, ['B2B', 'B2C']);
         expect(resp.specPatch, isNull);
+      },
+    );
+
+    test(
+      'détecte markdownDocument en streaming et le décode avec Mermaid',
+      () {
+        final parser = SpecStreamParser();
+        var snap = parser.addChunk(
+          '{"message":"Synthèse prête.","markdownDocument":{"title":"Séquence Commande",',
+        );
+        expect(snap.hasMarkdownDocument, isTrue);
+        expect(snap.message, 'Synthèse prête.');
+
+        parser.addChunk(
+          '"markdown":"# Séquence\\n\\n```mermaid\\nsequenceDiagram\\n  Client->>API: POST\\n```"},"askUser":null,"specPatch":null}',
+        );
+        final resp = SpecAgentResponse.parse(parser.rawText);
+        expect(resp.markdownDocument, isNotNull);
+        expect(resp.markdownDocument!.title, 'Séquence Commande');
+        expect(resp.markdownDocument!.hasMermaid, isTrue);
+        expect(resp.markdownDocument!.markdown, contains('sequenceDiagram'));
       },
     );
 

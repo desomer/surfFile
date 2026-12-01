@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/spec_stage_chat.dart';
+
 /// Instantané temps réel produit pendant la réception d'un flux JSON Gemini.
 @immutable
 class SpecStreamSnapshot {
@@ -18,6 +20,7 @@ class SpecStreamSnapshot {
     this.hasUxPatch = false,
     this.hasQaPatch = false,
     this.hasCostPatch = false,
+    this.hasMarkdownDocument = false,
     this.receivedChars = 0,
   });
 
@@ -45,6 +48,9 @@ class SpecStreamSnapshot {
   /// Vrai si une clé `"costPatch": {` a été détectée dans le flux.
   final bool hasCostPatch;
 
+  /// Vrai si une clé `"markdownDocument": {` a été détectée dans le flux.
+  final bool hasMarkdownDocument;
+
   /// Nombre total de caractères reçus.
   final int receivedChars;
 }
@@ -60,6 +66,7 @@ class SpecAgentResponse {
     this.uxPatch,
     this.qaPatch,
     this.costPatch,
+    this.markdownDocument,
     this.toolCalls = const <VibeToolCall>[],
     this.stageSummary = '',
     this.stageReadyToAdvance = false,
@@ -83,6 +90,9 @@ class SpecAgentResponse {
 
   /// Patch structuré à appliquer sur le volet Coûts / FinOps du [SpecForgeProject].
   final Map<String, Object?>? costPatch;
+
+  /// Document Markdown optionnel (pouvant contenir du Mermaid) remonté par l'agent.
+  final SpecMarkdownDocument? markdownDocument;
 
   /// Appels d'outils éventuels émis via le repli JSON `"toolCalls"`.
   final List<VibeToolCall> toolCalls;
@@ -157,6 +167,16 @@ class SpecAgentResponse {
     final rawSummary = map['stageSummary'];
     final stageSummary = rawSummary is String ? rawSummary.trim() : '';
 
+    var markdownDocument = SpecMarkdownDocument.tryFromJson(
+      map['markdownDocument'] ?? map['markdown_document'],
+    );
+    if (markdownDocument == null && map['markdown'] is String) {
+      markdownDocument = SpecMarkdownDocument.tryFromJson(<String, Object?>{
+        'title': map['markdownTitle'] ?? map['title'],
+        'markdown': map['markdown'],
+      });
+    }
+
     return SpecAgentResponse(
       message: message,
       askUser: askUser,
@@ -164,6 +184,7 @@ class SpecAgentResponse {
       uxPatch: uxPatch,
       qaPatch: qaPatch,
       costPatch: costPatch,
+      markdownDocument: markdownDocument,
       toolCalls: toolCalls,
       stageSummary: stageSummary,
       stageReadyToAdvance: map['stageReadyToAdvance'] == true,
@@ -216,6 +237,9 @@ class SpecStreamParser {
     final hasUxPatch = RegExp(r'"uxPatch"\s*:\s*\{').hasMatch(text);
     final hasQaPatch = RegExp(r'"qaPatch"\s*:\s*\{').hasMatch(text);
     final hasCostPatch = RegExp(r'"costPatch"\s*:\s*\{').hasMatch(text);
+    final hasMarkdownDocument = RegExp(
+      r'"markdownDocument"\s*:\s*\{',
+    ).hasMatch(text);
 
     return SpecStreamSnapshot(
       message: extracted?.value,
@@ -225,6 +249,7 @@ class SpecStreamParser {
       hasUxPatch: hasUxPatch,
       hasQaPatch: hasQaPatch,
       hasCostPatch: hasCostPatch,
+      hasMarkdownDocument: hasMarkdownDocument,
       receivedChars: text.length,
     );
   }

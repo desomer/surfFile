@@ -20,6 +20,7 @@ import 'package:webview_flutter_windows/webview_flutter_windows.dart' as winwv;
 import '../../services/exporters/spec_json_schema_html_builder.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'markdown_viewer_dialog.dart';
 
@@ -905,25 +906,76 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
                 ),
               ),
               const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isValid
-                      ? colors.secondaryContainer
-                      : colors.errorContainer,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  isValid
-                      ? 'Valide'
-                      : (syntaxError != null ? 'JSON' : '$issueCount err.'),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: isValid
-                        ? colors.onSecondaryContainer
-                        : colors.onErrorContainer,
-                  ),
-                ),
+              Builder(
+                builder: (context) {
+                  final pill = Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isValid
+                          ? colors.secondaryContainer
+                          : colors.errorContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isValid
+                          ? 'Valide'
+                          : (syntaxError != null ? 'JSON' : '$issueCount err.'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isValid
+                            ? colors.onSecondaryContainer
+                            : colors.onErrorContainer,
+                      ),
+                    ),
+                  );
+                  if (isValid) return pill;
+                  return Tooltip(
+                    message:
+                        'Cliquer pour voir la cause des erreurs JSON Schema',
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: ValueKey('spec-schema-repo-error-badge-$alias'),
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => showSpecAnomalyDialog(
+                          context,
+                          title: syntaxError != null
+                              ? 'Erreur de syntaxe JSON — $title'
+                              : 'Erreurs JSON Schema — $title ($issueCount)',
+                          subtitle: alias,
+                          items: syntaxError != null
+                              ? <SpecAnomalyCauseItem>[
+                                  SpecAnomalyCauseItem(
+                                    code: 'JSON',
+                                    title: 'Document Seed JSON mal formé',
+                                    description: syntaxError,
+                                    suggestion:
+                                        'Corrigez la syntaxe JSON dans l’onglet « Seed & Validation » ou cliquez sur « Réinitialiser ».',
+                                  ),
+                                ]
+                              : <SpecAnomalyCauseItem>[
+                                  for (final issue
+                                      in validation?.issues ??
+                                          const <JsonSchemaValidationIssue>[])
+                                    SpecAnomalyCauseItem(
+                                      code:
+                                          '${issue.instancePath} · ${issue.keyword}',
+                                      title:
+                                          'Violation sur ${issue.instancePath}',
+                                      description: issue.message,
+                                      suggestion:
+                                          'Adaptez la valeur dans le bac à sable Seed ou ajustez la contrainte correspondante.',
+                                    ),
+                                ],
+                        ),
+                        child: pill,
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),

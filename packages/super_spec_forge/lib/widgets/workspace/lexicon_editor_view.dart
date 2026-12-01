@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/company_glossary.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Vue structurée et éditable du lexique métier ([SpecLexicon]).
 class LexiconEditorView extends StatefulWidget {
@@ -779,33 +781,90 @@ class _CompanyGlossaryStatusBadge extends StatelessWidget {
         ),
     };
 
-    return Tooltip(
-      message: tooltip,
-      child: Container(
-        key: badgeKey ?? ValueKey('spec-lexicon-company-status-${term.id}'),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(999),
-          border: borderColor == null ? null : Border.all(color: borderColor),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: fgColor),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: fgColor,
-                  fontWeight: FontWeight.w600,
-                ),
+    final isForbidden =
+        currentMatch?.kind == CompanyGlossaryMatchKind.forbidden;
+    final isDeprecated =
+        currentMatch?.kind == CompanyGlossaryMatchKind.exact &&
+        currentMatch?.term.status == CompanyGlossaryStatus.deprecated;
+    final isAnomaly = isForbidden || isDeprecated;
+
+    final pill = Container(
+      key: isAnomaly
+          ? null
+          : (badgeKey ?? ValueKey('spec-lexicon-company-status-${term.id}')),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(999),
+        border: borderColor == null ? null : Border.all(color: borderColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fgColor),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: fgColor,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+
+    if (!isAnomaly || currentMatch == null) {
+      return Tooltip(message: tooltip, child: pill);
+    }
+
+    final cgTerm = currentMatch.term;
+    return Tooltip(
+      message: '$tooltip\nCliquer pour voir la cause de l’anomalie.',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: badgeKey ?? ValueKey('spec-lexicon-company-status-${term.id}'),
+          borderRadius: BorderRadius.circular(999),
+          onTap: () => showSpecAnomalyDialog(
+            context,
+            title: isForbidden
+                ? 'Terme proscrit par le glossaire d’entreprise'
+                : 'Terme déprécié dans le glossaire d’entreprise',
+            subtitle: 'Lexique projet : « ${term.term} »',
+            items: <SpecAnomalyCauseItem>[
+              if (isForbidden)
+                SpecAnomalyCauseItem(
+                  code: 'LEX-FORBIDDEN',
+                  title:
+                      '« ${term.term} » est interdit au profit de « ${cgTerm.term} »',
+                  description:
+                      'Le référentiel terminologique d’entreprise déclare « ${term.term} » parmi les termes proscrits '
+                      'associés à la notion officielle « ${cgTerm.term} »'
+                      '${cgTerm.domain.isNotEmpty ? ' (domaine : ${cgTerm.domain})' : ''}.\n'
+                      '${cgTerm.definition.isNotEmpty ? 'Définition officielle : ${cgTerm.definition}' : ''}',
+                  suggestion:
+                      'Renommez cette entrée du lexique projet en « ${cgTerm.term} » et alignez vos exigences, objets métiers et écrans.',
+                )
+              else
+                SpecAnomalyCauseItem(
+                  code: 'LEX-DEPRECATED',
+                  severity: CoherenceSeverity.warning,
+                  title: 'La notion « ${cgTerm.term} » est marquée Dépréciée',
+                  description:
+                      'Ce terme correspond à l’entrée « ${cgTerm.term} » du glossaire d’entreprise dont le statut est « Déprécié »'
+                      '${cgTerm.domain.isNotEmpty ? ' (domaine : ${cgTerm.domain})' : ''}.\n'
+                      '${cgTerm.definition.isNotEmpty ? 'Définition enregistrée : ${cgTerm.definition}' : ''}',
+                  suggestion:
+                      'Vérifiez auprès du glossaire d’entreprise par quel terme approuvé cette notion a été remplacée.',
+                ),
+            ],
+          ),
+          child: pill,
         ),
       ),
     );

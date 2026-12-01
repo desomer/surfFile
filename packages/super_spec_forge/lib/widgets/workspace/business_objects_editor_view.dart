@@ -23,6 +23,7 @@ import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'attribute_constraints_editor.dart';
 import 'business_object_diff_dialog.dart';
@@ -296,6 +297,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
 
       var isSchemaValid = true;
       var schemaIssueCount = 0;
+      var schemaAnomalies = const <SpecAnomalyCauseItem>[];
       try {
         final validation = JsonSchemaValidator.validate(
           preview.seed,
@@ -303,9 +305,30 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
         );
         isSchemaValid = validation.isValid;
         schemaIssueCount = validation.issues.length;
-      } on FormatException {
+        if (!isSchemaValid) {
+          schemaAnomalies = <SpecAnomalyCauseItem>[
+            for (final issue in validation.issues)
+              SpecAnomalyCauseItem(
+                code: '${issue.instancePath} · ${issue.keyword}',
+                title: 'Violation sur ${issue.instancePath}',
+                description: issue.message,
+                suggestion:
+                    'Vérifiez les contraintes JSON Schema ou la valeur d’exemple associée à cet attribut.',
+              ),
+          ];
+        }
+      } on FormatException catch (e) {
         isSchemaValid = false;
         schemaIssueCount = 1;
+        schemaAnomalies = <SpecAnomalyCauseItem>[
+          SpecAnomalyCauseItem(
+            code: preview.alias,
+            title: 'JSON Schema invalide',
+            description: e.message,
+            suggestion:
+                'Corrigez le type, l’expression régulière ou les bornes définies sur les attributs de cet objet.',
+          ),
+        ];
       }
 
       final repoId = _repoIdForObject(obj.id);
@@ -328,6 +351,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
           repoAlias: preview.alias,
           isSchemaValid: isSchemaValid,
           schemaIssueCount: schemaIssueCount,
+          schemaAnomalies: schemaAnomalies,
           childNodes: children,
           targetsByNodePath: targets,
         ),
@@ -2142,12 +2166,36 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
   }
 
   Future<void> _normalizeAllIdentifiers(SpecForgeProject project) async {
-    final normalizedObjects = BusinessObjectOperations.normalizeAllIdentifiers(
-      project.businessObjects,
-    );
-    await widget.controller.updateProject(
-      project.copyWith(businessObjects: normalizedObjects),
-    );
+    final result =
+        BusinessObjectOperations.autoFixIdentifiersAndMissingReferences(
+          project,
+          catalog: widget.controller.domainCatalog,
+        );
+    if (result.hasChanges) {
+      await widget.controller.updateProject(result.project);
+    }
+    if (!mounted) return;
+    if (result.importedObjectNames.isNotEmpty) {
+      final importedLabel = result.importedObjectNames.join(', ');
+      final suffix = result.unresolvedReferences.isNotEmpty
+          ? ' (${result.unresolvedReferences.length} référence(s) toujours introuvable(s))'
+          : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Objet(s) récupéré(s) depuis les autres features : $importedLabel$suffix.',
+          ),
+        ),
+      );
+    } else if (!result.hasChanges && result.unresolvedReferences.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Aucun objet correspondant trouvé dans les autres features du projet (${result.unresolvedReferences.join(', ')}).',
+          ),
+        ),
+      );
+    }
   }
 }
 
@@ -2386,28 +2434,11 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                             ),
                           ),
                           const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: entry.isSchemaValid
-                                  ? colors.secondaryContainer
-                                  : colors.errorContainer,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              entry.isSchemaValid
-                                  ? 'Valide'
-                                  : '${entry.schemaIssueCount} err.',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: entry.isSchemaValid
-                                    ? colors.onSecondaryContainer
-                                    : colors.onErrorContainer,
-                              ),
-                            ),
+                          buildRepoSchemaStatusBadge(
+                            context,
+                            entry: entry,
+                            theme: theme,
+                            colors: colors,
                           ),
                         ],
                       ),
@@ -2457,6 +2488,11 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                                       ),
                                       const SizedBox(width: 4),
                                       RepoCardChip(
+                                        key: overAttrLimit
+                                            ? ValueKey(
+                                                'spec-object-attr-limit-badge-${obj.id}',
+                                              )
+                                            : null,
                                         label:
                                             '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attr.',
                                         bg: overAttrLimit
@@ -2465,6 +2501,13 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                                         fg: overAttrLimit
                                             ? colors.onErrorContainer
                                             : colors.onSurfaceVariant,
+                                        onTap: overAttrLimit
+                                            ? () => showObjectAttrLimitAnomalyDialog(
+                                                context,
+                                                object: obj,
+                                                totalAttrs: totalAttrs,
+                                              )
+                                            : null,
                                       ),
                                     ],
                                   ),

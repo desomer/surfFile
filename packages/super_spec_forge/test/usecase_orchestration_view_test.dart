@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
@@ -78,6 +79,36 @@ class _MemoryModelDictionaryStore extends ModelDictionaryStore {
 
   @override
   Future<void> save(BusinessObjectModelPreferences preferences) async {}
+}
+
+class _MemoryEnterpriseRateCardStore extends EnterpriseRateCardStore {
+  _MemoryEnterpriseRateCardStore() : super(Directory('memory_usecase_store'));
+
+  @override
+  Future<EnterpriseRateCard> load() async => EnterpriseRateCard.defaults;
+
+  @override
+  Future<void> save(EnterpriseRateCard card) async {}
+}
+
+class _MemoryAdrCatalogStore extends AdrCatalogStore {
+  _MemoryAdrCatalogStore() : super(Directory('memory_usecase_store'));
+
+  @override
+  Future<AdrCatalog> loadCatalog() async => AdrCatalog.empty;
+
+  @override
+  Future<void> saveCatalog(AdrCatalog catalog) async {}
+}
+
+class _MemoryRunCatalogStore extends RunCatalogStore {
+  _MemoryRunCatalogStore() : super(Directory('memory_usecase_store'));
+
+  @override
+  Future<RunCatalog> loadCatalog() async => RunCatalog.empty;
+
+  @override
+  Future<void> saveCatalog(RunCatalog catalog) async {}
 }
 
 class _FakeUseCaseAiService implements SpecAiService {
@@ -865,6 +896,210 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(containerFinder), const Size(1380, 880));
+    },
+  );
+
+  testWidgets(
+    'Design › Cas d’usage & orchestration : sélection des Design Patterns (Refactoring Guru) sur Use Cases et Sagas',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final catalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_billing',
+            domainCode: 'billing',
+            name: 'Facturation',
+            useCaseOrchestration: UseCaseOrchestrationSpec(
+              useCases: [
+                ApplicationUseCaseSpec(
+                  id: 'uc_1',
+                  code: 'UC-001',
+                  name: 'ComputeDiscount',
+                  title: 'Calculer une remise',
+                ),
+              ],
+              sagas: [
+                OrchestrationSagaSpec(
+                  id: 'saga_1',
+                  code: 'SAGA-001',
+                  name: 'InvoiceSettlementSaga',
+                  title: 'Règlement facture',
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
+        aiService: _FakeUseCaseAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UseCaseOrchestrationView(
+              controller: controller,
+              onBack: () {},
+              onManageDomains: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Onglet Use Cases : ouvre le sélecteur directement depuis la carte UC-001.
+      await tester.tap(find.byKey(const ValueKey('usecase-tab-useCases')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('usecase-patterns-btn-uc_1')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('design-pattern-picker-dialog')),
+        findsOneWidget,
+      );
+
+      // Filtre par catégorie Comportementaux et recherche "Strategy".
+      await tester.tap(
+        find.byKey(const ValueKey('design-pattern-cat-behavioral')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('design-pattern-search-field')),
+        'Strategy',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('design-pattern-check-strategy')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('design-pattern-rationale-strategy')),
+        'Règles de remise par segment',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('design-pattern-apply-btn')));
+      await tester.pumpAndSettle();
+
+      final savedUc = controller
+          .useCaseOrchestrationOf('dom_billing')
+          .useCases
+          .single;
+      expect(savedUc.designPatterns, hasLength(1));
+      expect(savedUc.designPatterns.single.pattern, DesignPatternKind.strategy);
+      expect(
+        savedUc.designPatterns.single.rationale,
+        'Règles de remise par segment',
+      );
+      expect(
+        find.text('Strategy — Règles de remise par segment'),
+        findsOneWidget,
+      );
+      expect(find.text('Patterns (1)'), findsOneWidget);
+
+      // 2. Ajout d'un Use Case via le formulaire modal avec sélection de Design Pattern.
+      await tester.tap(find.byKey(const ValueKey('usecase-add-usecase-btn')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('usecase-form-name')),
+        'SyncExternalInvoice',
+      );
+      final formPatternsBtn = find.byKey(
+        const ValueKey('usecase-form-patterns-btn'),
+      );
+      final dialogListScrollable = find
+          .descendant(
+            of: find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(ListView),
+            ),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        formPatternsBtn,
+        300,
+        scrollable: dialogListScrollable,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(formPatternsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('design-pattern-cat-structural')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('design-pattern-check-adapter')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('design-pattern-apply-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('usecase-form-save-btn')));
+      await tester.pumpAndSettle();
+
+      final secondUc = controller
+          .useCaseOrchestrationOf('dom_billing')
+          .useCases
+          .last;
+      expect(secondUc.name, 'SyncExternalInvoice');
+      expect(
+        secondUc.designPatterns.map((p) => p.pattern),
+        equals([DesignPatternKind.adapter]),
+      );
+
+      // 3. Onglet Sagas : sélection directe d'un pattern sur la carte Saga.
+      await tester.tap(find.byKey(const ValueKey('usecase-tab-sagas')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('usecase-saga-patterns-btn-saga_1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('design-pattern-search-field')),
+        'State',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('design-pattern-check-state')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('design-pattern-rationale-state')),
+        'Transitions de compensation',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('design-pattern-apply-btn')));
+      await tester.pumpAndSettle();
+
+      final savedSaga = controller
+          .useCaseOrchestrationOf('dom_billing')
+          .sagas
+          .single;
+      expect(savedSaga.designPatterns, hasLength(1));
+      expect(savedSaga.designPatterns.single.pattern, DesignPatternKind.state);
+      expect(
+        savedSaga.designPatterns.single.rationale,
+        'Transitions de compensation',
+      );
+      expect(
+        find.text('State — Transitions de compensation'),
+        findsOneWidget,
+      );
     },
   );
 }

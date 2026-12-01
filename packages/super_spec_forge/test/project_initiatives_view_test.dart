@@ -1221,4 +1221,86 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'SpecLinksView : l’en-tête Spécifications affiche la feature active à côté du projet sélectionné et suit le changement de feature',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = _MemorySpecProjectStore();
+      final project = SpecForgeProject(
+        id: 'proj_spec_hdr',
+        name: 'MobilityHub',
+        initialIdea: 'Plateforme mobilité interne',
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+        initiatives: [
+          SpecInitiative(
+            id: 'init_core',
+            code: 'INIT-01',
+            name: 'Mobilité',
+            features: [
+              SpecFeatureSpec.create(
+                id: 'feat_fleet',
+                code: 'FEAT-01',
+                name: 'Parc véhicules',
+              ),
+              SpecFeatureSpec.create(
+                id: 'feat_booking',
+                code: 'FEAT-02',
+                name: 'Réservation bornes',
+              ),
+            ],
+          ),
+        ],
+        activeFeatureId: 'feat_fleet',
+      );
+      await store.saveProject(project);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      final headerFinder = find.byKey(
+        const ValueKey('spec-section-header-spec_specification'),
+      );
+      expect(headerFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: headerFinder,
+          matching: find.text(
+            'Spécifications — MobilityHub › FEAT-01 · Parc véhicules',
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      await controller.selectActiveFeature('feat_booking');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: headerFinder,
+          matching: find.text(
+            'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
+          ),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

@@ -8,6 +8,7 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../../models/domain_contracts.dart';
+import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../workspace/markdown_viewer_dialog.dart';
@@ -41,6 +42,7 @@ class ModelsContractsView extends StatefulWidget {
     this.pasteClipboardMedia,
     this.schemaViewerSurfaceBuilder,
     this.schemaBrowserLauncher,
+    this.jsSandboxExecutor,
     super.key,
   });
 
@@ -78,6 +80,9 @@ class ModelsContractsView extends StatefulWidget {
 
   /// Lanceur navigateur optionnel pour l'ouverture du `.html` généré d'une fiche (tests).
   final SpecMarkdownBrowserLauncher? schemaBrowserLauncher;
+
+  /// Exécuteur sandbox JavaScript QuickJS injectable pour la Couche Domain (tests).
+  final JsSandboxExecutor? jsSandboxExecutor;
 
   @override
   State<ModelsContractsView> createState() => _ModelsContractsViewState();
@@ -223,8 +228,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
     final opened = document.entryById(_openId);
     final entry = _level >= 1 ? opened : null;
     final activeProject = widget.controller.project;
-    final specDriftReport =
-        (selected != null && _level == 0 && activeProject != null)
+    final specDriftReport = (selected != null && activeProject != null)
         ? SpecDesignDriftAnalyzer.analyzeDomain(
             project: activeProject,
             domain: selected,
@@ -393,6 +397,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                       child: DomainContractsEditor(
                         key: ValueKey(selected.id),
                         document: document,
+                        specDriftReport: specDriftReport,
                         onOpen: (id) =>
                             _goTo(1, domainId: selected.id, entryId: id),
                         onOpenDomainLayer: (id) =>
@@ -445,6 +450,7 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                         pasteAttachments: widget.pasteAttachments,
                         hasClipboardMedia: widget.hasClipboardMedia,
                         pasteClipboardMedia: widget.pasteClipboardMedia,
+                        jsSandboxExecutor: widget.jsSandboxExecutor,
                       ),
                   ],
                 ),

@@ -16,6 +16,7 @@ import '../ai/cost_patch_applier.dart';
 import '../ai/cost_prompt_builder.dart';
 import '../ai/cost_stage_agent.dart';
 import '../ai/domain_layer_ai.dart';
+import '../ai/domain_layer_js_preview_ai.dart';
 import '../ai/domain_model_ai.dart';
 import '../ai/frontend_design_ai.dart';
 import '../ai/inbound_endpoints_ai.dart';
@@ -34,6 +35,7 @@ import '../ai/spec_prompt_builder.dart';
 import '../ai/spec_stage_agent.dart';
 import '../ai/spec_stream_parser.dart';
 import '../ai/systems_services_ai.dart';
+import '../ai/usecase_js_preview_ai.dart';
 import '../ai/usecase_orchestration_ai.dart';
 import '../ai/ux_patch_applier.dart';
 import '../ai/ux_prompt_builder.dart';
@@ -75,6 +77,7 @@ import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/value_object_spec.dart';
 import 'adr_catalog_store.dart';
+import 'ai_provider_settings_controller.dart';
 import 'business_object_operations.dart';
 import 'company_glossary_store.dart';
 import 'cost_auto_seeder.dart';
@@ -136,6 +139,7 @@ class SpecForgeController extends ChangeNotifier {
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
+    SpecAiProvider initialAiProvider = SpecAiProvider.gemini,
     VibeAiSpeedMode initialSpeedMode = VibeAiSpeedMode.fast,
     VibeQuestioningLevel initialQuestioningLevel =
         VibeQuestioningLevel.balanced,
@@ -178,10 +182,14 @@ class SpecForgeController extends ChangeNotifier {
        _runCatalogStore =
            runCatalogStore ??
            RunCatalogStore((store ?? SpecProjectStore()).rootDirectory),
-       _aiService = aiService ?? const GeminiSpecAiService(),
        _customToolRegistry = toolRegistry,
+       _aiProvider = initialAiProvider,
        _speedMode = initialSpeedMode,
-       _questioningLevel = initialQuestioningLevel;
+       _questioningLevel = initialQuestioningLevel {
+    _aiService =
+        aiService ??
+        RoutingSpecAiService(providerReader: () => _aiProvider);
+  }
 
   final bool _hasCustomStores;
   final SpecWorkspaceStore _workspaceStore;
@@ -192,7 +200,7 @@ class SpecForgeController extends ChangeNotifier {
   EnterpriseRateCardStore _enterpriseRateCardStore;
   AdrCatalogStore _adrStore;
   RunCatalogStore _runCatalogStore;
-  final SpecAiService _aiService;
+  late final SpecAiService _aiService;
   final VibeAppToolRegistry? _customToolRegistry;
 
   SpecWorkspaceMetadata? _workspaceMetadata;
@@ -225,6 +233,7 @@ class SpecForgeController extends ChangeNotifier {
   final List<EnterpriseRateCard> _rateCardUndoStack = <EnterpriseRateCard>[];
   final List<EnterpriseRateCard> _rateCardRedoStack = <EnterpriseRateCard>[];
 
+  SpecAiProvider _aiProvider;
   VibeAiSpeedMode _speedMode;
   VibeQuestioningLevel _questioningLevel;
 
@@ -297,6 +306,10 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Onglet actif de la page « Cas d’usage & orchestration », indexé par `domainId`.
   final Map<String, UseCaseOrchestrationTab> _useCaseActiveTab = {};
+
+  /// Cache mémoire de session des aperçus JavaScript pur générés par l'IA
+  /// pour les Use Cases et Sagas (non persisté sur disque).
+  final Map<String, String> _pureJsPreviewCache = <String, String>{};
 
   /// `domainId` dont le tour IA « Systèmes & Services » est en cours.
   String? _sendingSystemsServicesDomainId;
@@ -481,6 +494,131 @@ class SpecForgeController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clé de cache session pour l'aperçu JavaScript pur d'un Use Case.
+  static String pureJsPreviewCacheKeyForUseCase(
+    String domainId,
+    String useCaseId,
+  ) => '$domainId:useCase:$useCaseId';
+
+  /// Clé de cache session pour l'aperçu JavaScript pur d'une Saga.
+  static String pureJsPreviewCacheKeyForSaga(String domainId, String sagaId) =>
+      '$domainId:saga:$sagaId';
+
+  /// Clé de cache session pour l'aperçu JavaScript pur d'un modèle Couche Domain
+  /// (global si [itemScope] vaut `null`, ou ciblé sur une fiche unitaire).
+  static String pureJsPreviewCacheKeyForDomainLayer(
+    String domainId,
+    String entryId, {
+    String? itemScope,
+  }) => itemScope == null || itemScope.trim().isEmpty
+      ? '$domainId:domainLayer:$entryId:full'
+      : '$domainId:domainLayer:$entryId:${itemScope.trim()}';
+
+  /// Retourne le code JavaScript pur mis en cache pour la session courante, ou `null`.
+  String? pureJsPreviewOf(String cacheKey) => _pureJsPreviewCache[cacheKey];
+
+  /// Enregistre en mémoire (pour la session courante uniquement) le code JavaScript
+  /// pur associé à [cacheKey].
+  void setPureJsPreview(String cacheKey, String code) {
+    if (code.trim().isEmpty) {
+      _pureJsPreviewCache.remove(cacheKey);
+      return;
+    }
+    _pureJsPreviewCache[cacheKey] = code;
+  }
+
+  /// Diffuse en flux le code JavaScript pur généré à la demande par l'IA pour
+  /// un [ApplicationUseCaseSpec] et met à jour le cache mémoire de session.
+  Stream<String> streamPureJsPreviewForUseCase({
+    required FunctionalDomain domain,
+    required ApplicationUseCaseSpec useCase,
+  }) {
+    final cacheKey = pureJsPreviewCacheKeyForUseCase(domain.id, useCase.id);
+    final prompt = UseCaseJsPreviewAi.buildUseCasePrompt(
+      domain: domain,
+      useCase: useCase,
+    );
+    return _streamPureJsPreview(
+      cacheKey: cacheKey,
+      prompt: prompt,
+      systemInstruction: UseCaseJsPreviewAi.systemInstruction,
+    );
+  }
+
+  /// Diffuse en flux le code JavaScript pur généré à la demande par l'IA pour
+  /// une [OrchestrationSagaSpec] et met à jour le cache mémoire de session.
+  Stream<String> streamPureJsPreviewForSaga({
+    required FunctionalDomain domain,
+    required OrchestrationSagaSpec saga,
+  }) {
+    final cacheKey = pureJsPreviewCacheKeyForSaga(domain.id, saga.id);
+    final prompt = UseCaseJsPreviewAi.buildSagaPrompt(
+      domain: domain,
+      saga: saga,
+    );
+    return _streamPureJsPreview(
+      cacheKey: cacheKey,
+      prompt: prompt,
+      systemInstruction: UseCaseJsPreviewAi.systemInstruction,
+    );
+  }
+
+  /// Diffuse en flux le code JavaScript pur généré à la demande par l'IA pour
+  /// la Couche Domain complète ou une fiche unitaire de [entry] et met à jour
+  /// le cache mémoire de session.
+  Stream<String> streamPureJsPreviewForDomainLayer({
+    required FunctionalDomain domain,
+    required DomainContracts document,
+    required JsonNode entry,
+    String? itemScope,
+    required String prompt,
+  }) {
+    final cacheKey = pureJsPreviewCacheKeyForDomainLayer(
+      domain.id,
+      entry.id,
+      itemScope: itemScope,
+    );
+    return _streamPureJsPreview(
+      cacheKey: cacheKey,
+      prompt: prompt,
+      systemInstruction: DomainLayerJsPreviewAi.systemInstruction,
+    );
+  }
+
+  Stream<String> _streamPureJsPreview({
+    required String cacheKey,
+    required String prompt,
+    required String systemInstruction,
+  }) async* {
+    final stream = _aiService.streamTurn(
+      stage: SpecForgeStage.vision,
+      prompt: prompt,
+      speedMode: _speedMode,
+      enforceJsonResponse: false,
+      systemInstructionOverride: systemInstruction,
+      staticGuideOverride: '',
+    );
+
+    var accumulated = '';
+    await for (final event in stream) {
+      if (event.accumulatedText.isNotEmpty) {
+        accumulated = event.accumulatedText;
+      } else if (event.deltaText.isNotEmpty) {
+        accumulated += event.deltaText;
+      }
+      final cleaned = UseCaseJsPreviewAi.extractJavaScriptCode(accumulated);
+      if (cleaned.isNotEmpty) {
+        _pureJsPreviewCache[cacheKey] = cleaned;
+        yield cleaned;
+      }
+    }
+
+    final finalCode = UseCaseJsPreviewAi.extractJavaScriptCode(accumulated);
+    if (finalCode.isNotEmpty) {
+      _pureJsPreviewCache[cacheKey] = finalCode;
+    }
+  }
+
   /// Historique du chat IA « Systèmes & Services » du domaine [domainId].
   List<SpecChatMessage> systemsServicesChat(String domainId) =>
       _domainCatalog.domains
@@ -625,7 +763,10 @@ class SpecForgeController extends ChangeNotifier {
   /// Liste des projets sauvegardés disponibles.
   List<SpecProjectSummary> get recentProjects => _recentProjects;
 
-  /// Mode de vitesse Gemini actif.
+  /// Fournisseur IA actif (`Gemini`, `Claude API` ou `Claude Code CLI`).
+  SpecAiProvider get aiProvider => _aiProvider;
+
+  /// Mode de vitesse IA actif.
   VibeAiSpeedMode get speedMode => _speedMode;
 
   /// Niveau de questionnement actif.
@@ -1242,6 +1383,7 @@ class SpecForgeController extends ChangeNotifier {
     _domainLayerActiveTab.clear();
     _sendingDomainLayerKey = null;
     _useCaseActiveTab.clear();
+    _pureJsPreviewCache.clear();
     _sendingUseCaseDomainId = null;
     _systemsServicesActiveFilter.clear();
     _sendingSystemsServicesDomainId = null;
@@ -1703,7 +1845,14 @@ class SpecForgeController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Met à jour le mode de vitesse Gemini.
+  /// Met à jour le fournisseur IA actif (`Gemini`, `Claude API`, `Claude CLI`).
+  void setAiProvider(SpecAiProvider provider) {
+    if (_aiProvider == provider) return;
+    _aiProvider = provider;
+    notifyListeners();
+  }
+
+  /// Met à jour le mode de vitesse IA.
   void setSpeedMode(VibeAiSpeedMode mode) {
     if (_speedMode == mode) return;
     _speedMode = mode;
@@ -2628,6 +2777,17 @@ class SpecForgeController extends ChangeNotifier {
     );
   }
 
+  static String _buildAskUserPromptInput(
+    String summary,
+    Map<String, Object?> answers,
+  ) {
+    if (VibeAskUserRequest.extractRejectedIds(answers).isEmpty) {
+      return summary;
+    }
+    return '$summary\n(Ne tiens pas compte des questions marquées '
+        '« Question rejetée (ignorée) » et ne les repose pas.)';
+  }
+
   /// Soumet les réponses d'un questionnaire `VibeAskUserCard` à l'agent de l'étape (ou [stageOverride]).
   Future<void> submitAskUserAnswers(
     String messageId,
@@ -2667,7 +2827,7 @@ class SpecForgeController extends ChangeNotifier {
     await _runAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: formattedSummary,
+      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
@@ -2939,7 +3099,10 @@ class SpecForgeController extends ChangeNotifier {
                     if (event.deltaText.isNotEmpty) {
                       final snap = parser.addChunk(event.deltaText);
                       _streamingMessage = snap.message;
-                      if (snap.message != null) {
+                      if (snap.hasMarkdownDocument) {
+                        _streamingStatus =
+                            'Rédaction du document Markdown / Mermaid…';
+                      } else if (snap.message != null) {
                         _streamingStatus = 'Rédaction de la réponse…';
                       }
                       notifyListeners();
@@ -3047,7 +3210,7 @@ class SpecForgeController extends ChangeNotifier {
               roundPrompt =
                   '$roundPrompt\n\nRÉSULTATS DES OUTILS :\n'
                   '${jsonEncode([for (final r in results) r.toJson()])}\n'
-                  'Réponds maintenant au format {"message":"...","askUser":null,"specPatch":null}.';
+                  'Réponds maintenant au format {"message":"...","markdownDocument":null,"askUser":null,"specPatch":null} (ou renseigne "markdownDocument":{"title":"...","markdown":"..."} si un document Markdown/Mermaid est pertinent).';
               continue;
             }
 
@@ -3058,6 +3221,7 @@ class SpecForgeController extends ChangeNotifier {
               isUser: false,
               text: response.message,
               toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              markdownDocument: response.markdownDocument,
             );
             _project = workingProject.copyWith(
               globalChatMessages: [
@@ -3082,7 +3246,7 @@ class SpecForgeController extends ChangeNotifier {
                   error is ArgumentError ||
                   error is StateError)) {
             currentPrompt =
-                '$currentPrompt\n\nErreur JSON précédente ($cause). Renvoie uniquement {"message":"...","askUser":null,"specPatch":null}.';
+                '$currentPrompt\n\nErreur JSON précédente ($cause). Renvoie uniquement {"message":"...","markdownDocument":null,"askUser":null,"specPatch":null}.';
             continue;
           }
           final errMessage = SpecChatMessage(
@@ -3274,7 +3438,7 @@ class SpecForgeController extends ChangeNotifier {
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: formattedSummary,
+      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
@@ -3800,7 +3964,7 @@ class SpecForgeController extends ChangeNotifier {
     await _runQaAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: formattedSummary,
+      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
@@ -4327,7 +4491,7 @@ class SpecForgeController extends ChangeNotifier {
     await _runCostAgentTurn(
       stage: stage,
       userDisplayText: displaySummary,
-      promptInput: formattedSummary,
+      promptInput: _buildAskUserPromptInput(formattedSummary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
     );
@@ -5616,7 +5780,7 @@ class SpecForgeController extends ChangeNotifier {
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
     await _runGlossaryTurn(
       userDisplayText: summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: true,
     );
   }
@@ -5735,7 +5899,7 @@ class SpecForgeController extends ChangeNotifier {
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
     await _runPortfolioTurn(
       userDisplayText: summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: true,
     );
   }
@@ -6145,7 +6309,7 @@ class SpecForgeController extends ChangeNotifier {
         'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
     await _runProjectAuditTurn(
       userDisplayText: summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: true,
     );
   }
@@ -6698,7 +6862,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -7094,7 +7258,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -7495,7 +7659,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -7879,7 +8043,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -8255,7 +8419,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -8639,7 +8803,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -9863,7 +10027,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -10770,7 +10934,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,
       answered: target.copyWith(
@@ -12236,7 +12400,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       focusedDomainId: focusedDomainId,
       focusedAdrId: focusedAdrId,
       activeScopeFilter: activeScopeFilter,
@@ -13060,7 +13224,7 @@ class SpecForgeController extends ChangeNotifier {
       userDisplayText: askMore
           ? '$summary\n(+ questions complémentaires demandées)'
           : summary,
-      promptInput: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
       focusedTaskId: focusedTaskId,
       afterAskUserReply: !askMore,
       forceFollowUpQuestions: askMore,

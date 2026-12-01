@@ -20,6 +20,8 @@ class BuildLinksView extends StatelessWidget {
   /// Libellés partagés par les cartes et la barre d'application.
   static const techStacksLabel = 'Stacks techniques';
   static const agenticPromptsLabel = 'Prompts agentiques';
+  static const frontNoCodeLabel = 'Front NoCode';
+  static const backNoCodeLabel = 'Back NoCode';
 
   /// Citation affichée en tête de la page Build.
   static const quoteText =
@@ -64,6 +66,30 @@ class BuildLinksView extends StatelessWidget {
                 ? '$domainsCount domaine(s) · Architecture Hexagonale'
                 : 'Suivi & prompts hexagonaux',
             tooltip: 'Suivre l’avancement des items de design et générer les prompts IA en Architecture Hexagonale',
+          ),
+        ],
+      ),
+      const DesignLinkSection(
+        id: 'no_code',
+        title: 'No Code',
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'front_nocode',
+            label: frontNoCodeLabel,
+            icon: Icons.dashboard_customize_outlined,
+            subtitle: 'Écrans, composants & flux visuels',
+            tooltip:
+                'Construire visuellement les écrans et composants frontend sans code',
+            isComingSoon: true,
+          ),
+          DesignLinkItem(
+            id: 'back_nocode',
+            label: backNoCodeLabel,
+            icon: Icons.schema_outlined,
+            subtitle: 'Workflows, APIs & logique métier',
+            tooltip:
+                'Construire visuellement les workflows, APIs et règles backend sans code',
+            isComingSoon: true,
           ),
         ],
       ),

@@ -1,6 +1,6 @@
-/// Boîte de dialogue légère et contrôleur persistant des paramètres de thème
-/// d'application ([AppThemeSettings], [AppThemeSettingsController],
-/// [ThemeSettingsDialog]).
+/// Boîte de dialogue légère, contenu réutilisable et contrôleur persistant
+/// des paramètres de thème d'application ([AppThemeSettings],
+/// [AppThemeSettingsController], [ThemeSettingsContent], [ThemeSettingsDialog]).
 ///
 /// Permet de choisir le mode d'affichage (`Clair`, `Sombre`, `Système` par
 /// défaut) et la couleur principale (`seedColor`) via l'éditeur de couleur
@@ -237,6 +237,100 @@ class AppThemeSettingsController extends ValueNotifier<AppThemeSettings> {
   }
 }
 
+/// Contenu réutilisable des paramètres de style : sélecteur de thème
+/// (`Clair`, `Sombre`, `Système`), éditeur de couleur seed via [EditorColorTile]
+/// et bande d'aperçu de la palette.
+class ThemeSettingsContent extends StatelessWidget {
+  /// Crée le panneau réutilisable des paramètres de thème.
+  const ThemeSettingsContent({
+    required this.settingsListenable,
+    required this.defaultSeedColor,
+    required this.onChanged,
+    super.key,
+  });
+
+  /// Source réactive des paramètres courants.
+  final ValueListenable<AppThemeSettings> settingsListenable;
+
+  /// Couleur seed par défaut pour la détection et la remise à zéro locale.
+  final Color defaultSeedColor;
+
+  /// Callback appelé immédiatement à chaque modification.
+  final ValueChanged<AppThemeSettings> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppThemeSettings>(
+      valueListenable: settingsListenable,
+      builder: (context, settings, _) {
+        final theme = Theme.of(context);
+        final scheme = theme.colorScheme;
+        final opaqueDefaultSeed = AppThemeSettings._opaqueColor(
+          defaultSeedColor,
+        );
+        final isSeedCustom =
+            settings.seedColor.toARGB32() != opaqueDefaultSeed.toARGB32();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Thème', style: theme.textTheme.labelLarge),
+            const SizedBox(height: 8),
+            SegmentedButton<ThemeMode>(
+              key: const ValueKey('theme-settings-mode-selector'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined, size: 18),
+                  label: Text('Clair'),
+                  tooltip: 'Mode clair',
+                ),
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined, size: 18),
+                  label: Text('Sombre'),
+                  tooltip: 'Mode sombre',
+                ),
+                ButtonSegment<ThemeMode>(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.brightness_auto_outlined, size: 18),
+                  label: Text('Système'),
+                  tooltip: 'Suivre le thème du système',
+                ),
+              ],
+              selected: <ThemeMode>{settings.themeMode},
+              onSelectionChanged: (selection) {
+                if (selection.isEmpty) return;
+                onChanged(settings.copyWith(themeMode: selection.single));
+              },
+            ),
+            const SizedBox(height: 16),
+            EditorColorTile(
+              tileKey: const ValueKey('theme-settings-seed-color-tile'),
+              label: 'Couleur principale (seed)',
+              color: settings.seedColor,
+              allowThemeRoles: false,
+              enableOpacity: false,
+              initiallyExpanded: true,
+              onClear: isSeedCustom
+                  ? () => onChanged(
+                      settings.copyWith(seedColor: opaqueDefaultSeed),
+                    )
+                  : null,
+              onChanged: (color) =>
+                  onChanged(settings.copyWith(seedColor: color)),
+            ),
+            const SizedBox(height: 12),
+            _ColorSchemePreviewStrip(scheme: scheme),
+          ],
+        );
+      },
+    );
+  }
+}
+
 /// Boîte de dialogue de paramètres permettant de choisir le mode de thème
 /// (`Clair`, `Sombre`, `Système`) et la couleur seed via [EditorColorTile].
 class ThemeSettingsDialog extends StatelessWidget {
@@ -289,8 +383,7 @@ class ThemeSettingsDialog extends StatelessWidget {
     return ValueListenableBuilder<AppThemeSettings>(
       valueListenable: settingsListenable,
       builder: (context, settings, _) {
-        final theme = Theme.of(context);
-        final scheme = theme.colorScheme;
+        final scheme = Theme.of(context).colorScheme;
         final opaqueDefaultSeed = AppThemeSettings._opaqueColor(
           defaultSeedColor,
         );
@@ -299,8 +392,6 @@ class ThemeSettingsDialog extends StatelessWidget {
           seedColor: opaqueDefaultSeed,
         );
         final isDefault = settings == defaults;
-        final isSeedCustom =
-            settings.seedColor.toARGB32() != opaqueDefaultSeed.toARGB32();
 
         return AlertDialog(
           key: const ValueKey('theme-settings-dialog'),
@@ -314,60 +405,10 @@ class ThemeSettingsDialog extends StatelessWidget {
           content: SizedBox(
             width: 480,
             child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Thème', style: theme.textTheme.labelLarge),
-                  const SizedBox(height: 8),
-                  SegmentedButton<ThemeMode>(
-                    key: const ValueKey('theme-settings-mode-selector'),
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment<ThemeMode>(
-                        value: ThemeMode.light,
-                        icon: Icon(Icons.light_mode_outlined, size: 18),
-                        label: Text('Clair'),
-                        tooltip: 'Mode clair',
-                      ),
-                      ButtonSegment<ThemeMode>(
-                        value: ThemeMode.dark,
-                        icon: Icon(Icons.dark_mode_outlined, size: 18),
-                        label: Text('Sombre'),
-                        tooltip: 'Mode sombre',
-                      ),
-                      ButtonSegment<ThemeMode>(
-                        value: ThemeMode.system,
-                        icon: Icon(Icons.brightness_auto_outlined, size: 18),
-                        label: Text('Système'),
-                        tooltip: 'Suivre le thème du système',
-                      ),
-                    ],
-                    selected: <ThemeMode>{settings.themeMode},
-                    onSelectionChanged: (selection) {
-                      if (selection.isEmpty) return;
-                      onChanged(settings.copyWith(themeMode: selection.single));
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  EditorColorTile(
-                    tileKey: const ValueKey('theme-settings-seed-color-tile'),
-                    label: 'Couleur principale (seed)',
-                    color: settings.seedColor,
-                    allowThemeRoles: false,
-                    enableOpacity: false,
-                    initiallyExpanded: true,
-                    onClear: isSeedCustom
-                        ? () => onChanged(
-                            settings.copyWith(seedColor: opaqueDefaultSeed),
-                          )
-                        : null,
-                    onChanged: (color) =>
-                        onChanged(settings.copyWith(seedColor: color)),
-                  ),
-                  const SizedBox(height: 12),
-                  _ColorSchemePreviewStrip(scheme: scheme),
-                ],
+              child: ThemeSettingsContent(
+                settingsListenable: settingsListenable,
+                defaultSeedColor: defaultSeedColor,
+                onChanged: onChanged,
               ),
             ),
           ),

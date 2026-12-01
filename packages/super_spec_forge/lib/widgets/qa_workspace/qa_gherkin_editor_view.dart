@@ -17,6 +17,7 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Vue Maître / Détail permettant d'éditer les fonctionnalités Gherkin BDD
 /// ([GherkinFeatureSpec]), leurs scénarios ([GherkinScenarioSpec]), leurs étapes
@@ -2130,7 +2131,7 @@ class _OutlineVariableBadge extends StatelessWidget {
     final fg = isCovered
         ? colors.onSecondaryContainer
         : colors.onErrorContainer;
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
@@ -2142,6 +2143,36 @@ class _OutlineVariableBadge extends StatelessWidget {
           fontFamily: 'Consolas',
           color: fg,
           fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    if (isCovered) return pill;
+    return Tooltip(
+      message:
+          'Variable <$variableName> absente des colonnes Exemples — cliquer pour détails',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          key: ValueKey('qa-outline-uncovered-var-badge-$variableName'),
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => showSpecAnomalyDialog(
+            context,
+            title: 'Variable de Plan du Scénario non couverte',
+            subtitle: 'Paramètre Gherkin : <$variableName>',
+            items: <SpecAnomalyCauseItem>[
+              SpecAnomalyCauseItem(
+                code: '<$variableName>',
+                title:
+                    'Aucune colonne « $variableName » dans la table Exemples',
+                description:
+                    'Une ou plusieurs étapes de ce Plan du Scénario utilisent le paramètre « <$variableName> », '
+                    'mais la table « Exemples: » ne comporte aucune colonne portant ce nom.',
+                suggestion:
+                    'Cliquez sur « Éditer les Exemples » puis sur « Ajouter <variables> aux colonnes » pour alimenter ce paramètre.',
+              ),
+            ],
+          ),
+          child: pill,
         ),
       ),
     );

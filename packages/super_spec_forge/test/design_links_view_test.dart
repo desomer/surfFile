@@ -468,7 +468,10 @@ void main() {
             matching: find.text('Gestion d’état & Flux UI'),
           ),
         );
-        expect(comingSoonLabelText.style?.color?.a, lessThan(activeLabelText.style!.color!.a));
+        expect(
+          comingSoonLabelText.style?.color?.a,
+          lessThan(activeLabelText.style!.color!.a),
+        );
 
         await tester.tap(frontStateCard);
         await tester.pump();
@@ -508,320 +511,301 @@ void main() {
       },
     );
 
-    test(
-      'filtre les métriques Backend/Frontend/BFF sur les domaines impactés du projet actif, replie sur activeDesignDomainId et affiche les compteurs explicites à 0',
-      () {
-        final projectAlpha = SpecForgeProject.fromIdea(
-          id: 'proj_alpha',
-          name: 'Alpha',
-          idea: 'Gestion des ventes',
-        );
-        final projectBeta = SpecForgeProject.fromIdea(
-          id: 'proj_beta',
-          name: 'Beta',
-          idea: 'Portail client autonome',
-        ).copyWith(
-          uxSpec: UxForgeSpec(
-            screens: <UxScreenSpec>[
-              UxScreenSpec(
-                id: 'scr_beta_home',
-                code: 'SCR-001',
-                name: 'Accueil Beta',
-                routeId: 'r_beta_home',
-              ),
-            ],
-            navigation: UxNavigationSpec(
-              shellPattern: UxShellPattern.topBar,
-              routes: <UxRouteNode>[
-                UxRouteNode(
-                  id: 'r_beta_home',
-                  path: '/beta',
-                  title: 'Accueil Beta',
+    test('filtre les métriques Backend/Frontend/BFF sur les domaines impactés du projet actif, replie sur activeDesignDomainId et affiche les compteurs explicites à 0', () {
+      final projectAlpha = SpecForgeProject.fromIdea(
+        id: 'proj_alpha',
+        name: 'Alpha',
+        idea: 'Gestion des ventes',
+      );
+      final projectBeta =
+          SpecForgeProject.fromIdea(
+            id: 'proj_beta',
+            name: 'Beta',
+            idea: 'Portail client autonome',
+          ).copyWith(
+            uxSpec: UxForgeSpec(
+              screens: <UxScreenSpec>[
+                UxScreenSpec(
+                  id: 'scr_beta_home',
+                  code: 'SCR-001',
+                  name: 'Accueil Beta',
+                  routeId: 'r_beta_home',
                 ),
               ],
-            ),
-          ),
-        );
-        final projectGamma = SpecForgeProject.fromIdea(
-          id: 'proj_gamma',
-          name: 'Gamma',
-          idea: 'Logistique entrepôt',
-        ).copyWith(
-          eventStorming: EventStormingSpec(
-            documents: <EventStormDocument>[
-              EventStormDocument(
-                id: 'es_shipping',
-                meta: const EventStormMeta(
-                  domain: 'Logistique',
-                  boundedContext: 'shipping',
-                  date: '2026-12-01',
-                ),
-              ),
-            ],
-          ),
-        );
-
-        var salesContracts = DomainContracts.parse(
-          'models:\n'
-          '  Order: model\n'
-          '  OrderLine: part\n',
-        );
-        final orderEntry = salesContracts.groups
-            .expand((g) => g.children)
-            .firstWhere((e) => e.name == 'Order');
-        salesContracts = salesContracts.patch(
-          salesContracts.source,
-          <String, ContractDetails>{
-            ...salesContracts.details,
-            orderEntry.id: ContractDetails(
-              title: 'Commande',
-              specOrigin: SpecOriginBaseline(
-                projectId: projectAlpha.id,
-                projectName: projectAlpha.name,
-                specObjectId: 'obj_order',
-                promotedAt: DateTime.utc(2026, 12, 1),
-                baseSpecObject: BusinessObjectSpec(
-                  id: 'obj_order',
-                  name: 'Commande',
-                  technicalName: 'Order',
-                ),
-              ),
-            ),
-          },
-        );
-
-        final shippingContracts = DomainContracts.parse(
-          'models:\n'
-          '  Parcel: model\n',
-        );
-
-        final catalog = DomainCatalog(
-          domains: <FunctionalDomain>[
-            FunctionalDomain(
-              id: 'dom_sales',
-              domainCode: 'sales',
-              name: 'Ventes',
-              contracts: salesContracts,
-              valueObjects: <ValueObjectSpec>[
-                ValueObjectSpec(
-                  id: 'vo_order_ref',
-                  technicalName: 'OrderRef',
-                  name: 'Référence commande',
-                ),
-              ],
-              useCaseOrchestration: UseCaseOrchestrationSpec(
-                useCases: <ApplicationUseCaseSpec>[
-                  ApplicationUseCaseSpec(
-                    id: 'uc_create_order',
-                    code: 'UC-001',
-                    name: 'CreateOrder',
-                    title: 'Créer une commande',
-                  ),
-                ],
-              ),
-              frontendDesign: FrontendDesignSpec(
-                screens: <FrontendScreenDesignSpec>[
-                  FrontendScreenDesignSpec(
-                    id: 'fe_sales_orders',
-                    code: 'SCR-001',
-                    technicalName: 'SalesOrdersScreen',
-                    name: 'Commandes',
-                    routePath: '/orders',
+              navigation: UxNavigationSpec(
+                shellPattern: UxShellPattern.topBar,
+                routes: <UxRouteNode>[
+                  UxRouteNode(
+                    id: 'r_beta_home',
+                    path: '/beta',
+                    title: 'Accueil Beta',
                   ),
                 ],
               ),
             ),
-            FunctionalDomain(
-              id: 'dom_shipping',
-              domainCode: 'shipping',
-              name: 'Logistique',
-              contracts: shippingContracts,
-              valueObjects: <ValueObjectSpec>[
-                ValueObjectSpec(
-                  id: 'vo_tracking',
-                  technicalName: 'TrackingCode',
-                  name: 'Code suivi',
-                ),
-                ValueObjectSpec(
-                  id: 'vo_weight',
-                  technicalName: 'ParcelWeight',
-                  name: 'Poids colis',
+          );
+      final projectGamma =
+          SpecForgeProject.fromIdea(
+            id: 'proj_gamma',
+            name: 'Gamma',
+            idea: 'Logistique entrepôt',
+          ).copyWith(
+            eventStorming: EventStormingSpec(
+              documents: <EventStormDocument>[
+                EventStormDocument(
+                  id: 'es_shipping',
+                  meta: const EventStormMeta(
+                    domain: 'Logistique',
+                    boundedContext: 'shipping',
+                    date: '2026-12-01',
+                  ),
                 ),
               ],
             ),
-          ],
-          sharedValueObjects: <ValueObjectSpec>[
-            ValueObjectSpec(
-              id: 'vo_email',
-              technicalName: 'EmailAddress',
-              name: 'Adresse email',
+          );
+
+      var salesContracts = DomainContracts.parse(
+        'models:\n'
+        '  Order: model\n'
+        '  OrderLine: part\n',
+      );
+      final orderEntry = salesContracts.groups
+          .expand((g) => g.children)
+          .firstWhere((e) => e.name == 'Order');
+      salesContracts = salesContracts.patch(
+        salesContracts.source,
+        <String, ContractDetails>{
+          ...salesContracts.details,
+          orderEntry.id: ContractDetails(
+            title: 'Commande',
+            specOrigin: SpecOriginBaseline(
+              projectId: projectAlpha.id,
+              projectName: projectAlpha.name,
+              specObjectId: 'obj_order',
+              promotedAt: DateTime.utc(2026, 12, 1),
+              baseSpecObject: BusinessObjectSpec(
+                id: 'obj_order',
+                name: 'Commande',
+                technicalName: 'Order',
+              ),
             ),
-          ],
-          microservices: const <Microservice>[
-            Microservice(
-              id: 'svc_sales_bff',
-              domainId: 'dom_sales',
-              serviceCode: 'sales-bff',
-              name: 'Sales BFF',
-              kind: DomainSystemKind.bff,
+          ),
+        },
+      );
+
+      final shippingContracts = DomainContracts.parse(
+        'models:\n'
+        '  Parcel: model\n',
+      );
+
+      final catalog = DomainCatalog(
+        domains: <FunctionalDomain>[
+          FunctionalDomain(
+            id: 'dom_sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+            contracts: salesContracts,
+            valueObjects: <ValueObjectSpec>[
+              ValueObjectSpec(
+                id: 'vo_order_ref',
+                technicalName: 'OrderRef',
+                name: 'Référence commande',
+              ),
+            ],
+            useCaseOrchestration: UseCaseOrchestrationSpec(
+              useCases: <ApplicationUseCaseSpec>[
+                ApplicationUseCaseSpec(
+                  id: 'uc_create_order',
+                  code: 'UC-001',
+                  name: 'CreateOrder',
+                  title: 'Créer une commande',
+                ),
+              ],
             ),
-            Microservice(
-              id: 'svc_sales_web',
-              domainId: 'dom_sales',
-              serviceCode: 'sales-web',
-              name: 'Sales Web',
-              kind: DomainSystemKind.webFront,
+            frontendDesign: FrontendDesignSpec(
+              screens: <FrontendScreenDesignSpec>[
+                FrontendScreenDesignSpec(
+                  id: 'fe_sales_orders',
+                  code: 'SCR-001',
+                  technicalName: 'SalesOrdersScreen',
+                  name: 'Commandes',
+                  routePath: '/orders',
+                ),
+              ],
             ),
-            Microservice(
-              id: 'svc_shipping_api',
-              domainId: 'dom_shipping',
-              serviceCode: 'shipping-api',
-              name: 'Shipping API',
-              kind: DomainSystemKind.microservice,
-            ),
-          ],
-        );
-
-        Map<String, DesignLinkItem> indexById(List<DesignLinkSection> sections) =>
-            <String, DesignLinkItem>{
-              for (final s in sections)
-                for (final item in s.items) item.id: item,
-            };
-
-        // 1. Projet Alpha : impacte uniquement dom_sales (via specOrigin)
-        //    même si activeDesignDomainId pointe vers dom_shipping.
-        final alphaItems = indexById(
-          DesignLinksView.buildDefaultSections(
-            domainCatalog: catalog,
-            activeProject: projectAlpha,
-            activeDesignDomainId: 'dom_shipping',
           ),
-        );
-        // Section globale urbaniste = tout le workspace (2 domaines, 3 apps).
-        expect(
-          alphaItems['domain_management']!.subtitle,
-          '2 domaine(s) · 0 env. · 3 app.',
-        );
-        expect(
-          alphaItems['systems_services']!.subtitle,
-          '3 applicatif(s) recensé(s)',
-        );
-        // Sections concepteurs = uniquement dom_sales.
-        expect(
-          alphaItems['models_contracts']!.subtitle,
-          '2 modèle(s) & contrat(s)',
-        );
-        expect(
-          alphaItems['value_objects']!.subtitle,
-          '1 domaine · 1 partagé(s)',
-        );
-        expect(
-          alphaItems['usecase_orchestration']!.subtitle,
-          '1 cas d’usage défini(s)',
-        );
-        expect(
-          alphaItems['outbound_mapping']!.subtitle,
-          '0 appel(s) sortant(s)',
-        );
-        expect(
-          alphaItems['inbound_entry_points']!.subtitle,
-          '0 endpoint(s) défini(s)',
-        );
-        expect(
-          alphaItems['front_presentation']!.subtitle,
-          '1 écran(s) conçu(s) · 4 états',
-        );
-        expect(
-          alphaItems['bff_contracts']!.subtitle,
-          '1 BFF · ViewModels & RFC 7807',
-        );
-
-        // 2. Projet Beta : aucun domaine impacté et aucun activeDesignDomainId ->
-        //    ne fuit pas les données de dom_sales / dom_shipping, affiche 0
-        //    explicitement et laisse transparaître son propre UxForgeSpec.
-        final betaItems = indexById(
-          DesignLinksView.buildDefaultSections(
-            domainCatalog: catalog,
-            activeProject: projectBeta,
+          FunctionalDomain(
+            id: 'dom_shipping',
+            domainCode: 'shipping',
+            name: 'Logistique',
+            contracts: shippingContracts,
+            valueObjects: <ValueObjectSpec>[
+              ValueObjectSpec(
+                id: 'vo_tracking',
+                technicalName: 'TrackingCode',
+                name: 'Code suivi',
+              ),
+              ValueObjectSpec(
+                id: 'vo_weight',
+                technicalName: 'ParcelWeight',
+                name: 'Poids colis',
+              ),
+            ],
           ),
-        );
-        expect(
-          betaItems['domain_management']!.subtitle,
-          '2 domaine(s) · 0 env. · 3 app.',
-        );
-        expect(
-          betaItems['models_contracts']!.subtitle,
-          '0 modèle(s) & contrat(s)',
-        );
-        expect(
-          betaItems['value_objects']!.subtitle,
-          '0 domaine · 1 partagé(s)',
-        );
-        expect(
-          betaItems['outbound_mapping']!.subtitle,
-          '0 appel(s) sortant(s)',
-        );
-        expect(
-          betaItems['usecase_orchestration']!.subtitle,
-          '0 cas d’usage · 0 saga(s)',
-        );
-        expect(
-          betaItems['inbound_entry_points']!.subtitle,
-          '0 endpoint(s) défini(s)',
-        );
-        expect(
-          betaItems['front_presentation']!.subtitle,
-          '1 écran(s) UX · Formulaires & 4 états',
-        );
-        expect(
-          betaItems['front_navigation']!.subtitle,
-          '1 route(s) · Barre supérieure',
-        );
-        expect(
-          betaItems['bff_contracts']!.subtitle,
-          '0 BFF · 1 écran(s) cibles',
-        );
-
-        // 3. Projet Beta sans domaine impacté mais avec activeDesignDomainId='dom_shipping' :
-        //    repli sur dom_shipping.
-        final betaFallbackItems = indexById(
-          DesignLinksView.buildDefaultSections(
-            domainCatalog: catalog,
-            activeProject: projectBeta,
-            activeDesignDomainId: 'dom_shipping',
+        ],
+        sharedValueObjects: <ValueObjectSpec>[
+          ValueObjectSpec(
+            id: 'vo_email',
+            technicalName: 'EmailAddress',
+            name: 'Adresse email',
           ),
-        );
-        expect(
-          betaFallbackItems['models_contracts']!.subtitle,
-          '1 modèle(s) & contrat(s)',
-        );
-        expect(
-          betaFallbackItems['value_objects']!.subtitle,
-          '2 domaine · 1 partagé(s)',
-        );
-        expect(
-          betaFallbackItems['bff_downstream']!.subtitle,
-          '1 cible(s) · ACL & résilience',
-        );
-
-        // 4. Projet Gamma : impacte dom_shipping via Event Storming.
-        final gammaItems = indexById(
-          DesignLinksView.buildDefaultSections(
-            domainCatalog: catalog,
-            activeProject: projectGamma,
-            activeDesignDomainId: 'dom_sales',
+        ],
+        microservices: const <Microservice>[
+          Microservice(
+            id: 'svc_sales_bff',
+            domainId: 'dom_sales',
+            serviceCode: 'sales-bff',
+            name: 'Sales BFF',
+            kind: DomainSystemKind.bff,
           ),
-        );
-        expect(
-          gammaItems['models_contracts']!.subtitle,
-          '1 modèle(s) & contrat(s)',
-        );
-        expect(
-          gammaItems['value_objects']!.subtitle,
-          '2 domaine · 1 partagé(s)',
-        );
-      },
-    );
+          Microservice(
+            id: 'svc_sales_web',
+            domainId: 'dom_sales',
+            serviceCode: 'sales-web',
+            name: 'Sales Web',
+            kind: DomainSystemKind.webFront,
+          ),
+          Microservice(
+            id: 'svc_shipping_api',
+            domainId: 'dom_shipping',
+            serviceCode: 'shipping-api',
+            name: 'Shipping API',
+            kind: DomainSystemKind.microservice,
+          ),
+        ],
+      );
+
+      Map<String, DesignLinkItem> indexById(List<DesignLinkSection> sections) =>
+          <String, DesignLinkItem>{
+            for (final s in sections)
+              for (final item in s.items) item.id: item,
+          };
+
+      // 1. Projet Alpha : impacte uniquement dom_sales (via specOrigin)
+      //    même si activeDesignDomainId pointe vers dom_shipping.
+      final alphaItems = indexById(
+        DesignLinksView.buildDefaultSections(
+          domainCatalog: catalog,
+          activeProject: projectAlpha,
+          activeDesignDomainId: 'dom_shipping',
+        ),
+      );
+      // Section globale urbaniste = tout le workspace (2 domaines, 3 apps).
+      expect(
+        alphaItems['domain_management']!.subtitle,
+        '2 domaine(s) · 0 env. · 3 app.',
+      );
+      expect(
+        alphaItems['systems_services']!.subtitle,
+        '3 applicatif(s) recensé(s)',
+      );
+      // Sections concepteurs = uniquement dom_sales.
+      expect(
+        alphaItems['models_contracts']!.subtitle,
+        '2 modèle(s) & contrat(s)',
+      );
+      expect(alphaItems['value_objects']!.subtitle, '1 domaine · 1 partagé(s)');
+      expect(
+        alphaItems['usecase_orchestration']!.subtitle,
+        '1 cas d’usage défini(s)',
+      );
+      expect(alphaItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
+      expect(
+        alphaItems['inbound_entry_points']!.subtitle,
+        '0 endpoint(s) défini(s)',
+      );
+      expect(
+        alphaItems['front_presentation']!.subtitle,
+        '1 écran(s) conçu(s) · 4 états',
+      );
+      expect(
+        alphaItems['bff_contracts']!.subtitle,
+        '1 BFF · ViewModels & RFC 7807',
+      );
+
+      // 2. Projet Beta : aucun domaine impacté et aucun activeDesignDomainId ->
+      //    ne fuit pas les données de dom_sales / dom_shipping, affiche 0
+      //    explicitement et laisse transparaître son propre UxForgeSpec.
+      final betaItems = indexById(
+        DesignLinksView.buildDefaultSections(
+          domainCatalog: catalog,
+          activeProject: projectBeta,
+        ),
+      );
+      expect(
+        betaItems['domain_management']!.subtitle,
+        '2 domaine(s) · 0 env. · 3 app.',
+      );
+      expect(
+        betaItems['models_contracts']!.subtitle,
+        '0 modèle(s) & contrat(s)',
+      );
+      expect(betaItems['value_objects']!.subtitle, '0 domaine · 1 partagé(s)');
+      expect(betaItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
+      expect(
+        betaItems['usecase_orchestration']!.subtitle,
+        '0 cas d’usage · 0 saga(s)',
+      );
+      expect(
+        betaItems['inbound_entry_points']!.subtitle,
+        '0 endpoint(s) défini(s)',
+      );
+      expect(
+        betaItems['front_presentation']!.subtitle,
+        '1 écran(s) UX · Formulaires & 4 états',
+      );
+      expect(
+        betaItems['front_navigation']!.subtitle,
+        '1 route(s) · Barre supérieure',
+      );
+      expect(betaItems['bff_contracts']!.subtitle, '0 BFF · 1 écran(s) cibles');
+
+      // 3. Projet Beta sans domaine impacté mais avec activeDesignDomainId='dom_shipping' :
+      //    repli sur dom_shipping.
+      final betaFallbackItems = indexById(
+        DesignLinksView.buildDefaultSections(
+          domainCatalog: catalog,
+          activeProject: projectBeta,
+          activeDesignDomainId: 'dom_shipping',
+        ),
+      );
+      expect(
+        betaFallbackItems['models_contracts']!.subtitle,
+        '1 modèle(s) & contrat(s)',
+      );
+      expect(
+        betaFallbackItems['value_objects']!.subtitle,
+        '2 domaine · 1 partagé(s)',
+      );
+      expect(
+        betaFallbackItems['bff_downstream']!.subtitle,
+        '1 cible(s) · ACL & résilience',
+      );
+
+      // 4. Projet Gamma : impacte dom_shipping via Event Storming.
+      final gammaItems = indexById(
+        DesignLinksView.buildDefaultSections(
+          domainCatalog: catalog,
+          activeProject: projectGamma,
+          activeDesignDomainId: 'dom_sales',
+        ),
+      );
+      expect(
+        gammaItems['models_contracts']!.subtitle,
+        '1 modèle(s) & contrat(s)',
+      );
+      expect(gammaItems['value_objects']!.subtitle, '2 domaine · 1 partagé(s)');
+    });
 
     testWidgets(
       'SpecForgeShell > Design met à jour la 2e ligne de métriques selon le projet sélectionné',
@@ -855,7 +839,9 @@ void main() {
           'models:\n'
           '  Order: model\n',
         );
-        final orderEntry = salesContracts.groups.expand((g) => g.children).single;
+        final orderEntry = salesContracts.groups
+            .expand((g) => g.children)
+            .single;
         salesContracts = salesContracts.patch(
           salesContracts.source,
           <String, ContractDetails>{
@@ -907,7 +893,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // ProjetA est sélectionné : affiche les métriques de dom_sales.
-        expect(find.text('Pour le concepteur backend — ProjetA'), findsOneWidget);
+        expect(
+          find.text('Pour le concepteur backend — ProjetA'),
+          findsOneWidget,
+        );
         expect(find.text('1 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('1 Value Object(s)'), findsOneWidget);
         expect(find.text('0 appel(s) sortant(s)'), findsOneWidget);
@@ -916,7 +905,10 @@ void main() {
         await controller.openProject(projB.id);
         await tester.pumpAndSettle();
 
-        expect(find.text('Pour le concepteur backend — ProjetB'), findsOneWidget);
+        expect(
+          find.text('Pour le concepteur backend — ProjetB'),
+          findsOneWidget,
+        );
         expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('0 Value Object(s)'), findsOneWidget);
         expect(find.text('0 cas d’usage · 0 saga(s)'), findsOneWidget);

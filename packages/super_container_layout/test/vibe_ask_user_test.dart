@@ -559,5 +559,59 @@ void main() {
       ]);
       expect(sampleRequest.truncate(4), same(sampleRequest));
     });
+
+    test('extractRejectedIds, isQuestionRejected et formatage gèrent les questions rejetées', () {
+      final answersWithRejects = <String, Object?>{
+        'layout': '1 colonne',
+        'rgpd': false,
+        'cta': 'Continuer',
+        VibeAskUserRequest.rejectedQuestionIdsKey: <String>['fields', ' '],
+      };
+
+      expect(
+        VibeAskUserRequest.extractRejectedIds(answersWithRejects),
+        <String>{'fields'},
+      );
+      expect(
+        VibeAskUserRequest.isQuestionRejected(answersWithRejects, 'fields'),
+        isTrue,
+      );
+      expect(
+        VibeAskUserRequest.isQuestionRejected(answersWithRejects, 'layout'),
+        isFalse,
+      );
+
+      final summary = sampleRequest.formatDisplaySummary(answersWithRejects);
+      expect(
+        summary,
+        '• Disposition : 1 colonne\n'
+        '• Champs B2B : Question rejetée (ignorée)\n'
+        '• Case RGPD : Non\n'
+        '• Bouton d’action : Continuer',
+      );
+
+      final reply = sampleRequest.formatPromptReply(answersWithRejects);
+      expect(reply, contains('• Champs B2B : Question rejetée (ignorée)'));
+      expect(
+        reply,
+        contains(
+          'Pour les questions marquées « Question rejetée (ignorée) », ne t’appuie pas dessus et ne les repose pas.',
+        ),
+      );
+
+      final moreReply = sampleRequest.formatMoreQuestionsPromptReply(
+        answersWithRejects,
+      );
+      expect(
+        moreReply,
+        contains('• Champs B2B : Question rejetée (ignorée)'),
+      );
+      expect(
+        moreReply,
+        contains(
+          'Ne repose pas les questions marquées « Question rejetée (ignorée) » et explore d’autres aspects pertinents.',
+        ),
+      );
+    });
   });
 }

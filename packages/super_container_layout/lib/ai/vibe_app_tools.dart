@@ -38,6 +38,13 @@ class VibeToolDeclaration {
     'description': description,
     'parameters': parametersSchema,
   };
+
+  /// Sérialise cette déclaration au format `tools` de l'API Messages Anthropic (Claude).
+  Map<String, Object?> toAnthropicTool() => <String, Object?>{
+    'name': name,
+    'description': description,
+    'input_schema': parametersSchema,
+  };
 }
 
 /// Appel d'outil demandé par le modèle IA (natif `functionCall` ou JSON `"toolCalls"`).
@@ -1119,6 +1126,11 @@ class VibeAppToolRegistry {
       },
     ];
   }
+
+  /// Sérialise les outils au format `tools` attendu par l'API Messages Anthropic (Claude).
+  List<Map<String, Object?>> toAnthropicToolsPayload() => <Map<String, Object?>>[
+    for (final tool in _tools.values) tool.declaration.toAnthropicTool(),
+  ];
 
   /// Génère la documentation complète et la matrice de décision pour les outils [declarations].
   static String formatDeclarationsGuide(

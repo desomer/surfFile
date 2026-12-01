@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
+import 'spec_anomaly_dialog.dart';
 import 'spec_wizard_stepper.dart';
 
 /// Affiche la progression dans les 4 étapes QA spécialisées et permet de naviguer entre elles.
@@ -133,6 +134,40 @@ class QaWizardStepper extends StatelessWidget {
                     onTap: disabled
                         ? null
                         : () => onSelectStage(QaForgeStage.values[i]),
+                    onAlertBadgeTap:
+                        QaForgeStage.values[i] == QaForgeStage.qaReviewExport &&
+                            project.qaSpec.coherenceIssues.isNotEmpty
+                        ? () => showSpecAnomalyDialog(
+                            context,
+                            title:
+                                'Anomalies de cohérence BDD / TDD (${project.qaSpec.coherenceIssues.length})',
+                            subtitle: project.name,
+                            items: [
+                              for (final issue
+                                  in project.qaSpec.coherenceIssues)
+                                SpecAnomalyCauseItem(
+                                  code: issue.code,
+                                  title: issue.title,
+                                  description: issue.description,
+                                  suggestion: issue.suggestion,
+                                  severity: issue.severity,
+                                ),
+                            ],
+                            primaryActionLabel:
+                                project.qaSpec.currentStage ==
+                                        QaForgeStage.qaReviewExport ||
+                                    disabled
+                                ? null
+                                : 'Ouvrir Revue QA',
+                            onPrimaryAction:
+                                project.qaSpec.currentStage ==
+                                        QaForgeStage.qaReviewExport ||
+                                    disabled
+                                ? null
+                                : () =>
+                                      onSelectStage(QaForgeStage.qaReviewExport),
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -175,6 +210,7 @@ class _QaStageStepTile extends StatelessWidget {
     required this.status,
     required this.isActive,
     required this.onTap,
+    this.onAlertBadgeTap,
   });
 
   final QaForgeStage stage;
@@ -183,6 +219,7 @@ class _QaStageStepTile extends StatelessWidget {
   final SpecStageStatus status;
   final bool isActive;
   final VoidCallback? onTap;
+  final VoidCallback? onAlertBadgeTap;
 
   @override
   Widget build(BuildContext context) {
@@ -215,9 +252,11 @@ class _QaStageStepTile extends StatelessWidget {
 
         return WizardStepBadge(
           badgeKey: ValueKey('qa-step-badge-${stage.name}'),
+          badgeTapKey: ValueKey('qa-step-badge-tap-${stage.name}'),
           count: itemCount,
           isActive: isActive,
           isAlert: isAlertCount,
+          onBadgeTap: onAlertBadgeTap,
           child: InkWell(
             key: ValueKey('qa-step-tile-${stage.name}'),
             onTap: onTap,

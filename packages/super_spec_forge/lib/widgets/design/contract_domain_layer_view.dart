@@ -5,6 +5,7 @@
 /// ([ContractDomainLayerView]).
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -13,12 +14,16 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../ai/domain_layer_js_preview_ai.dart';
+import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
 import 'contract_domain_layer_chat_pane.dart';
 import 'contract_entry_view.dart' show contractTypeColor;
+import 'pure_js_preview_dialog.dart';
 
 List<String> _splitLinesOrCommas(String raw) => [
   for (final part in raw.split(RegExp(r'[\r\n,]+')))
@@ -45,6 +50,7 @@ class ContractDomainLayerView extends StatefulWidget {
     this.pasteAttachments,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
+    this.jsSandboxExecutor,
     super.key,
   });
 
@@ -65,6 +71,9 @@ class ContractDomainLayerView extends StatefulWidget {
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
   final bool Function()? hasClipboardMedia;
   final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
+
+  /// Exécuteur sandbox JavaScript QuickJS injectable (par défaut [QuickJsSandboxRunner]).
+  final JsSandboxExecutor? jsSandboxExecutor;
 
   @override
   State<ContractDomainLayerView> createState() =>
@@ -145,6 +154,41 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
         SnackBar(content: Text(e is FormatException ? e.message : '$e')),
       );
     }
+  }
+
+  FunctionalDomain _resolveDomain() =>
+      widget.controller.domainCatalog.domains
+          .where((d) => d.id == widget.domainId)
+          .firstOrNull ??
+      FunctionalDomain(
+        id: widget.domainId,
+        domainCode: widget.domainId,
+        name: widget.domainId,
+        contracts: widget.document,
+      );
+
+  void _openPureJsPreview({
+    required String badgeLabel,
+    required String title,
+    required String subtitle,
+    required String prompt,
+    String? itemScope,
+  }) {
+    unawaited(
+      showDomainLayerPureJsPreviewDialog(
+        context,
+        controller: widget.controller,
+        domain: _resolveDomain(),
+        document: widget.document,
+        entry: widget.entry,
+        badgeLabel: badgeLabel,
+        title: title,
+        subtitle: subtitle,
+        prompt: prompt,
+        itemScope: itemScope,
+        sandboxExecutor: widget.jsSandboxExecutor,
+      ),
+    );
   }
 
   @override
@@ -383,6 +427,25 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               ],
             ),
           ),
+          PureJsPreviewIconButton(
+            key: ValueKey('domain-layer-js-preview-all-${entry.id}'),
+            tooltip:
+                'Aperçu JavaScript pur de toute la Couche Domain (IA & QuickJS)',
+            onPressed: () {
+              final domain = _resolveDomain();
+              _openPureJsPreview(
+                badgeLabel: 'Couche Domain',
+                title: '${entry.name} (Agrégat complet)',
+                subtitle:
+                    '${_layer.totalItemsCount} comportement(s) · v${details.version}',
+                prompt: DomainLayerJsPreviewAi.buildFullDomainLayerPrompt(
+                  domain: domain,
+                  document: widget.document,
+                  entry: entry,
+                ),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -511,6 +574,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               if (item.violationError.isNotEmpty)
                 'erreur: ${item.violationError}',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: item.code.isEmpty ? 'Invariant' : item.code,
+              title: item.title,
+              subtitle: 'Invariant · ${widget.entry.name}',
+              itemScope: 'inv:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildInvariantPrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                invariant: item,
+              ),
+            ),
             onEdit: () => _editInvariant(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -638,6 +713,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               for (final ev in item.emittedEvents) 'event: $ev',
               for (final err in item.domainErrors) 'erreur: $err',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: 'State changing',
+              title: item.effectiveTitle,
+              subtitle: '${item.name} · ${widget.entry.name}',
+              itemScope: 'cmd:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildStateChangePrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                stateChange: item,
+              ),
+            ),
             onEdit: () => _editStateChange(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -776,6 +863,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
             tags: [
               for (final attr in item.relatedAttributes) 'attribut: $attr',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: 'Query',
+              title: item.effectiveTitle,
+              subtitle: '${item.name} · ${widget.entry.name}',
+              itemScope: 'qry:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildQueryPrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                query: item,
+              ),
+            ),
             onEdit: () => _editQuery(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -894,6 +993,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               for (final col in item.collaborators) 'collab: $col',
               for (final attr in item.relatedAttributes) 'attribut: $attr',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: 'Policy Service',
+              title: item.effectiveTitle,
+              subtitle: '${item.name} · ${widget.entry.name}',
+              itemScope: 'pol:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildPolicyServicePrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                policyService: item,
+              ),
+            ),
             onEdit: () => _editPolicyService(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -1020,6 +1131,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               for (final inv in item.enforcedInvariants) 'invariant: $inv',
               for (final ev in item.emittedEvents) 'event: $ev',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: 'Factory',
+              title: item.effectiveTitle,
+              subtitle: '${item.name} · ${widget.entry.name}',
+              itemScope: 'fac:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildFactoryPrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                factorySpec: item,
+              ),
+            ),
             onEdit: () => _editFactory(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -1148,6 +1271,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
                 'contrat: ${item.contractEntryRef}',
               for (final attr in item.relatedAttributes) 'attribut: $attr',
             ],
+            onPreviewPureJs: () => _openPureJsPreview(
+              badgeLabel: 'Domain event',
+              title: item.effectiveTitle,
+              subtitle: '${item.name} · ${widget.entry.name}',
+              itemScope: 'evt:${item.id}',
+              prompt: DomainLayerJsPreviewAi.buildDomainEventPrompt(
+                domain: _resolveDomain(),
+                document: widget.document,
+                entry: widget.entry,
+                domainEvent: item,
+              ),
+            ),
             onEdit: () => _editDomainEvent(layer, existing: item),
             onDelete: () => _saveLayer(
               layer.copyWith(
@@ -1285,6 +1420,25 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
                     ),
                   ),
                 ),
+                PureJsPreviewIconButton(
+                  key: ValueKey(
+                    'domain-layer-js-preview-persistence-policy-${widget.entry.id}',
+                  ),
+                  tooltip:
+                      'Aperçu JavaScript pur de la politique de persistance (IA & QuickJS)',
+                  onPressed: () => _openPureJsPreview(
+                    badgeLabel: 'Persistence policy',
+                    title: effectivePortName,
+                    subtitle: 'Politique de persistance · ${widget.entry.name}',
+                    itemScope: 'persistencePolicy',
+                    prompt: DomainLayerJsPreviewAi.buildPersistencePolicyPrompt(
+                      domain: _resolveDomain(),
+                      document: widget.document,
+                      entry: widget.entry,
+                      policy: policy,
+                    ),
+                  ),
+                ),
                 IconButton(
                   key: const ValueKey('domain-layer-edit-persistence-policy'),
                   tooltip: 'Configurer la politique de persistance',
@@ -1391,6 +1545,19 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
               tags: [
                 for (final attr in method.relatedAttributes) 'attribut: $attr',
               ],
+              onPreviewPureJs: () => _openPureJsPreview(
+                badgeLabel: method.category.label,
+                title: method.effectiveTitle,
+                subtitle: '$effectivePortName · ${widget.entry.name}',
+                itemScope: 'repm:${method.id}',
+                prompt: DomainLayerJsPreviewAi.buildPersistenceMethodPrompt(
+                  domain: _resolveDomain(),
+                  document: widget.document,
+                  entry: widget.entry,
+                  policy: policy,
+                  method: method,
+                ),
+              ),
               onEdit: () => _editPortMethod(layer, existing: method),
               onDelete: () => _saveLayer(
                 layer.copyWith(
@@ -1484,6 +1651,7 @@ class _SectionCard extends StatelessWidget {
   const _SectionCard({
     required this.itemId,
     required this.titleFr,
+    required this.onPreviewPureJs,
     required this.onEdit,
     required this.onDelete,
     this.prefixBadge,
@@ -1502,6 +1670,7 @@ class _SectionCard extends StatelessWidget {
   final List<String> associatedMethods;
   final bool allowEmptyMethods;
   final List<String> tags;
+  final VoidCallback onPreviewPureJs;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -1572,6 +1741,10 @@ class _SectionCard extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
+                PureJsPreviewIconButton(
+                  key: ValueKey('domain-layer-js-preview-$itemId'),
+                  onPressed: onPreviewPureJs,
                 ),
                 IconButton(
                   key: ValueKey('domain-layer-edit-item-$itemId'),

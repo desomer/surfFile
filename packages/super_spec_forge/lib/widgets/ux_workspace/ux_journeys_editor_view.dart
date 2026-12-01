@@ -12,6 +12,7 @@ import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer et ordonner les
 /// parcours utilisateurs ([UxJourneySpec]) et leurs étapes ([UxJourneyStep]).
@@ -1134,21 +1135,55 @@ class _TimelineStepRow extends StatelessWidget {
                             ),
                             if (step.targetRouteId.isNotEmpty)
                               ActionChip(
+                                key: resolvedRoute == null
+                                    ? ValueKey(
+                                        'ux-step-broken-route-badge-${step.id}',
+                                      )
+                                    : null,
                                 avatar: Icon(
                                   resolvedRoute?.pageType.icon ??
-                                      Icons.link_rounded,
+                                      Icons.link_off_rounded,
                                   size: 14,
+                                  color: resolvedRoute == null
+                                      ? colors.onErrorContainer
+                                      : null,
                                 ),
+                                backgroundColor: resolvedRoute == null
+                                    ? colors.errorContainer
+                                    : null,
                                 label: Text(
                                   resolvedRoute != null
                                       ? '${resolvedRoute!.path} · ${resolvedRoute!.title}'
                                       : step.targetRouteId,
                                   overflow: TextOverflow.ellipsis,
+                                  style: resolvedRoute == null
+                                      ? TextStyle(
+                                          color: colors.onErrorContainer,
+                                          fontWeight: FontWeight.w600,
+                                        )
+                                      : null,
                                 ),
                                 visualDensity: VisualDensity.compact,
                                 onPressed: resolvedRoute != null
                                     ? () => onFocusRoute(resolvedRoute!.id)
-                                    : null,
+                                    : () => showSpecAnomalyDialog(
+                                        context,
+                                        title:
+                                            'Route UX introuvable — Étape « ${step.title} »',
+                                        subtitle: 'Étape #${stepIndex + 1}',
+                                        items: <SpecAnomalyCauseItem>[
+                                          SpecAnomalyCauseItem(
+                                            code: step.targetRouteId,
+                                            title:
+                                                'La route cible « ${step.targetRouteId} » n’existe plus',
+                                            description:
+                                                'L’étape de parcours « ${step.title} » cible la route « ${step.targetRouteId} », '
+                                                'qui est absente de la Navigation UX.',
+                                            suggestion:
+                                                'Modifiez l’étape pour pointer vers une route existante ou ajoutez cette route dans Navigation UX.',
+                                          ),
+                                        ],
+                                      ),
                               ),
                           ],
                         ),

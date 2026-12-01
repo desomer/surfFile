@@ -18,6 +18,7 @@ import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/project_audit_markdown_exporter.dart';
 import '../../services/project_audit_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'project_audit_ai_chat_pane.dart';
@@ -446,31 +447,96 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                key: const ValueKey('project-audit-decision-badge'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: decisionStyle.bg,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: decisionStyle.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(decisionStyle.icon, size: 15, color: decisionStyle.fg),
-                    const SizedBox(width: 5),
-                    Text(
-                      decision.shortLabel,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: decisionStyle.fg,
+              Builder(
+                builder: (context) {
+                  final isDecisionAlert =
+                      decision == ProjectAuditDecision.noGo ||
+                      decision == ProjectAuditDecision.goWithReserves;
+                  final pill = Container(
+                    key: isDecisionAlert
+                        ? null
+                        : const ValueKey('project-audit-decision-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: decisionStyle.bg,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: decisionStyle.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          decisionStyle.icon,
+                          size: 15,
+                          color: decisionStyle.fg,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          decision.shortLabel,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: decisionStyle.fg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (!isDecisionAlert) return pill;
+                  return Tooltip(
+                    message: 'Cliquer pour voir le détail de la décision et des réserves',
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        key: const ValueKey('project-audit-decision-badge'),
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => showSpecAnomalyDialog(
+                          context,
+                          title: 'Décision d’audit : ${decision.label}',
+                          subtitle:
+                              '${project.name} · Score de maturité ${report.readinessScore}/100',
+                          summary: project.projectAudit.decisionSummary
+                                  .trim()
+                                  .isNotEmpty
+                              ? 'Synthèse du comité${project.projectAudit.reviewerName.trim().isNotEmpty ? ' (${project.projectAudit.reviewerName.trim()})' : ''} : '
+                                    '${project.projectAudit.decisionSummary.trim()}'
+                              : null,
+                          items: report.activeFindings.isNotEmpty
+                              ? <SpecAnomalyCauseItem>[
+                                  for (final f in report.activeFindings)
+                                    SpecAnomalyCauseItem(
+                                      code: f.code,
+                                      title: f.title,
+                                      description: f.description,
+                                      suggestion: f.suggestion,
+                                      severity: f.severity,
+                                    ),
+                                ]
+                              : <SpecAnomalyCauseItem>[
+                                  SpecAnomalyCauseItem(
+                                    code: decision.name.toUpperCase(),
+                                    title: decision.label,
+                                    description: project
+                                            .projectAudit
+                                            .decisionSummary
+                                            .trim()
+                                            .isNotEmpty
+                                        ? project.projectAudit.decisionSummary
+                                        : 'Le jalon d’audit est positionné à « ${decision.label} ».',
+                                    severity:
+                                        decision == ProjectAuditDecision.noGo
+                                        ? CoherenceSeverity.error
+                                        : CoherenceSeverity.warning,
+                                  ),
+                                ],
+                        ),
+                        child: pill,
                       ),
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
               OutlinedButton.icon(
                 key: const ValueKey('project-audit-export-btn'),
@@ -767,6 +833,10 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
         for (final feat in report.featureSummaries)
           _FeatureReadinessCard(
             summary: feat,
+            findings: [
+              for (final finding in report.activeFindings)
+                if (finding.featureId == feat.featureId) finding,
+            ],
             onJump: widget.onJumpToTarget,
           ),
       ],
@@ -1154,6 +1224,57 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                                       ),
                                       _DivergenceBadge(
                                         divergence: link.divergence,
+                                        onTap:
+                                            link.divergence ==
+                                                    CrossFeatureDivergenceKind
+                                                        .breaking ||
+                                                link.divergence ==
+                                                    CrossFeatureDivergenceKind
+                                                        .behindSibling ||
+                                                link
+                                                    .downstreamImpacts
+                                                    .isNotEmpty
+                                            ? () => showSpecAnomalyDialog(
+                                                context,
+                                                title:
+                                                    '${obj.objectName} (${obj.technicalName}) — ${link.divergence.label}',
+                                                subtitle:
+                                                    'Comparaison avec ${link.featureDisplayLabel}',
+                                                items: <SpecAnomalyCauseItem>[
+                                                  for (final diff
+                                                      in link
+                                                          .differenceSummaries)
+                                                    SpecAnomalyCauseItem(
+                                                      code: obj.technicalName,
+                                                      title:
+                                                          'Écart structurel inter-features',
+                                                      description: diff,
+                                                      suggestion:
+                                                          'Synchronisez l’objet via « Importer / Synchroniser… » dans l’atelier Objets métiers.',
+                                                      severity:
+                                                          link.divergence ==
+                                                              CrossFeatureDivergenceKind
+                                                                  .breaking
+                                                          ? CoherenceSeverity
+                                                                .error
+                                                          : CoherenceSeverity
+                                                                .warning,
+                                                    ),
+                                                  for (final impact
+                                                      in link.downstreamImpacts)
+                                                    SpecAnomalyCauseItem(
+                                                      code:
+                                                          '${impact.featureCode} · ${impact.artifactRef}',
+                                                      title:
+                                                          'Impact aval [${impact.area.label}]',
+                                                      description:
+                                                          impact.summary,
+                                                      suggestion:
+                                                          'Vérifiez la compatibilité de ${impact.artifactRef} dans ${impact.featureCode}.',
+                                                    ),
+                                                ],
+                                              )
+                                            : null,
                                       ),
                                     ],
                                   ),
@@ -1582,9 +1703,14 @@ class _AuditKpiCard extends StatelessWidget {
 }
 
 class _FeatureReadinessCard extends StatelessWidget {
-  const _FeatureReadinessCard({required this.summary, required this.onJump});
+  const _FeatureReadinessCard({
+    required this.summary,
+    required this.findings,
+    required this.onJump,
+  });
 
   final FeatureAuditSummary summary;
+  final List<ProjectAuditFinding> findings;
   final ProjectAuditJumpCallback? onJump;
 
   @override
@@ -1638,18 +1764,74 @@ class _FeatureReadinessCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (summary.errorsCount > 0)
-                      Chip(
+                      ActionChip(
+                        key: ValueKey(
+                          'project-audit-feature-errors-badge-${summary.featureId}',
+                        ),
                         visualDensity: VisualDensity.compact,
                         backgroundColor: colors.errorContainer,
+                        tooltip:
+                            'Cliquer pour voir les ${summary.errorsCount} erreur(s) de cette feature',
+                        onPressed: () {
+                          final errFindings = findings
+                              .where(
+                                (f) => f.severity == CoherenceSeverity.error,
+                              )
+                              .toList();
+                          showSpecAnomalyDialog(
+                            context,
+                            title:
+                                'Erreurs sur ${summary.displayLabel} (${summary.errorsCount})',
+                            subtitle: summary.initiativeDisplayLabel,
+                            items: [
+                              for (final f in errFindings)
+                                SpecAnomalyCauseItem(
+                                  code: f.code,
+                                  title: f.title,
+                                  description: f.description,
+                                  suggestion: f.suggestion,
+                                  severity: f.severity,
+                                ),
+                            ],
+                          );
+                        },
                         label: Text(
                           '${summary.errorsCount} erreur(s)',
                           style: TextStyle(color: colors.onErrorContainer),
                         ),
                       ),
                     if (summary.warningsCount > 0)
-                      Chip(
+                      ActionChip(
+                        key: ValueKey(
+                          'project-audit-feature-warnings-badge-${summary.featureId}',
+                        ),
                         visualDensity: VisualDensity.compact,
                         backgroundColor: colors.tertiaryContainer,
+                        tooltip:
+                            'Cliquer pour voir les ${summary.warningsCount} point(s) d’attention',
+                        onPressed: () {
+                          final warnFindings = findings
+                              .where(
+                                (f) => f.severity == CoherenceSeverity.warning,
+                              )
+                              .toList();
+                          showSpecAnomalyDialog(
+                            context,
+                            title:
+                                'Points d’attention sur ${summary.displayLabel} (${summary.warningsCount})',
+                            subtitle: summary.initiativeDisplayLabel,
+                            items: [
+                              for (final f in warnFindings)
+                                SpecAnomalyCauseItem(
+                                  code: f.code,
+                                  title: f.title,
+                                  description: f.description,
+                                  suggestion: f.suggestion,
+                                  severity: f.severity,
+                                ),
+                            ],
+                          );
+                        },
                         label: Text(
                           '${summary.warningsCount} attention(s)',
                           style: TextStyle(color: colors.onTertiaryContainer),
@@ -1969,9 +2151,10 @@ class _AuditFindingCard extends StatelessWidget {
 }
 
 class _DivergenceBadge extends StatelessWidget {
-  const _DivergenceBadge({required this.divergence});
+  const _DivergenceBadge({required this.divergence, this.onTap});
 
   final CrossFeatureDivergenceKind divergence;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1994,7 +2177,7 @@ class _DivergenceBadge extends StatelessWidget {
         colors.onErrorContainer,
       ),
     };
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
@@ -2005,6 +2188,18 @@ class _DivergenceBadge extends StatelessWidget {
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
           color: fg,
           fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+    if (onTap == null) return pill;
+    return Tooltip(
+      message: 'Cliquer pour voir la cause de la divergence',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: pill,
         ),
       ),
     );

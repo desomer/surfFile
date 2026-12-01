@@ -11,9 +11,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/event_storming_spec.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'event_storming/event_storming_dialogs.dart';
 import 'event_storming/event_storming_step_column.dart';
@@ -665,20 +667,62 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                         ),
                       ),
                       if (doc.openHotspotCount > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.errorContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${doc.openHotspotCount} HS',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.onErrorContainer,
+                        Tooltip(
+                          message:
+                              'Cliquer pour voir les ${doc.openHotspotCount} hotspot(s) ouvert(s)',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              key: ValueKey('spec-es-hotspot-badge-${doc.id}'),
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () => showSpecAnomalyDialog(
+                                context,
+                                title:
+                                    'Hotspots ouverts — ${doc.meta.boundedContext} (${doc.openHotspotCount})',
+                                subtitle: doc.fileName,
+                                items: <SpecAnomalyCauseItem>[
+                                  for (final step in doc.flow)
+                                    for (final hs in step.hotspots)
+                                      if (hs.isOpen)
+                                        SpecAnomalyCauseItem(
+                                          code:
+                                              '${hs.id} · Étape #${step.step}',
+                                          title:
+                                              'Commande « ${step.command.name} » (${hs.severity.name})',
+                                          description:
+                                              '${hs.question}'
+                                              '${hs.owner.trim().isNotEmpty ? '\nResponsable : ${hs.owner.trim()}' : ''}',
+                                          suggestion:
+                                              'Tranchez cette question métier avec les parties prenantes puis marquez le hotspot comme résolu.',
+                                          severity:
+                                              hs.severity ==
+                                                      EventStormHotspotSeverity
+                                                          .blocker ||
+                                                  hs.severity ==
+                                                      EventStormHotspotSeverity
+                                                          .high
+                                              ? CoherenceSeverity.error
+                                              : CoherenceSeverity.warning,
+                                        ),
+                                ],
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.errorContainer,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${doc.openHotspotCount} HS',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: colors.onErrorContainer,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

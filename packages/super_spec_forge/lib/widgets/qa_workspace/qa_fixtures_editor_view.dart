@@ -16,6 +16,7 @@ import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, générer depuis les
 /// JSON Schemas et inspecter/éditer les jeux de données QA ([QaFixtureSpec]).
@@ -1044,8 +1045,13 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                         return Tooltip(
                           message: rule != null
                               ? '${rule.code} — ${rule.title}'
-                              : ruleRef,
+                              : 'Règle introuvable : $ruleRef (cliquer pour détails)',
                           child: _FixtureBadge(
+                            key: rule == null
+                                ? ValueKey(
+                                    'qa-fixture-broken-rule-badge-${fixture.id}-$ruleRef',
+                                  )
+                                : null,
                             icon: Icons.gavel_rounded,
                             label: rule != null
                                 ? '${rule.code} · ${rule.title}'
@@ -1056,6 +1062,26 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                             foregroundColor: rule != null
                                 ? colors.onSurface
                                 : colors.onErrorContainer,
+                            onTap: rule == null
+                                ? () => showSpecAnomalyDialog(
+                                    context,
+                                    title:
+                                        'Règle de gestion introuvable — Fixture ${fixture.code}',
+                                    subtitle: fixture.name,
+                                    items: <SpecAnomalyCauseItem>[
+                                      SpecAnomalyCauseItem(
+                                        code: ruleRef,
+                                        title:
+                                            'La règle « $ruleRef » est absente des Règles de gestion',
+                                        description:
+                                            'La fixture QA « ${fixture.name} » (${fixture.code}) référence la règle « $ruleRef », '
+                                            'qui n’existe pas (ou a été supprimée) dans l’étape Règles de gestion.',
+                                        suggestion:
+                                            'Modifiez la fixture pour associer une règle existante ou recréez la règle dans le Wizard métier.',
+                                      ),
+                                    ],
+                                  )
+                                : null,
                           ),
                         );
                       },
@@ -1185,17 +1211,20 @@ class _FixtureBadge extends StatelessWidget {
     required this.backgroundColor,
     required this.foregroundColor,
     this.icon,
+    this.onTap,
+    super.key,
   });
 
   final String label;
   final Color backgroundColor;
   final Color foregroundColor;
   final IconData? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: backgroundColor,
@@ -1220,6 +1249,15 @@ class _FixtureBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(6),
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

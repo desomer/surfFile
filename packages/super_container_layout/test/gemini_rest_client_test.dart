@@ -983,5 +983,153 @@ void main() {
         expect(fallbackEvents.last.usedContextCache, isFalse);
       },
     );
+
+    test(
+      'utilise la clé de repli quand la clé primaire est absente',
+      () async {
+        final transport = _FakeGeminiHttpTransport(
+          onPostSseStream: (call) async {
+            expect(call.headers['x-goog-api-key'], 'fallback-key-123');
+            return _sseJsonChunks([
+              {
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {'text': '{"message":"OK via fallback"}'},
+                      ],
+                    },
+                  },
+                ],
+              },
+            ]);
+          },
+        );
+
+        final client = GeminiRestClient(
+          transport: transport,
+          apiKeyResolver: () async => '',
+          fallbackApiKeyResolver: () async => 'fallback-key-123',
+        );
+
+        final text = await client.generate('Bonjour');
+        expect(text, '{"message":"OK via fallback"}');
+        expect(transport.postSseCalls, hasLength(1));
+      },
+    );
+
+    test(
+      'bascule automatiquement sur la clé de repli quand la clé primaire échoue (API_KEY_INVALID / 403 / 429)',
+      () async {
+        final transport = _FakeGeminiHttpTransport(
+          onPostSseStream: (call) async {
+            final usedKey = call.headers['x-goog-api-key'];
+            if (usedKey == 'bad-env-key') {
+              return GeminiHttpStreamResponse.fromString(
+                '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}',
+                statusCode: 400,
+              );
+            }
+            expect(usedKey, 'good-fallback-key');
+            return _sseJsonChunks([
+              {
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {'text': '{"message":"Réponse avec repli"}'},
+                      ],
+                    },
+                  },
+                ],
+              },
+            ]);
+          },
+        );
+
+        final client = GeminiRestClient(
+          transport: transport,
+          apiKeyResolver: () async => 'bad-env-key',
+          fallbackApiKeyResolver: () async => 'good-fallback-key',
+        );
+
+        final first = await client.generate('Premier appel');
+        expect(first, '{"message":"Réponse avec repli"}');
+        expect(transport.postSseCalls, hasLength(2));
+        expect(client.isApiKeyMarkedFailed('bad-env-key'), isTrue);
+
+        // Second appel : la clé primaire défaillante n'est pas réessayée inutilement.
+        final second = await client.generate('Second appel');
+        expect(second, '{"message":"Réponse avec repli"}');
+        expect(transport.postSseCalls, hasLength(3));
+        expect(
+          transport.postSseCalls.last.headers['x-goog-api-key'],
+          'good-fallback-key',
+        );
+      },
+    );
+
+    test(
+      'bascule sur la clé de repli dès l\'échec de clé sur cachedContents sans blacklister le cache',
+      () async {
+        final transport = _FakeGeminiHttpTransport(
+          onPostJson: (call) async {
+            if (call.headers['x-goog-api-key'] == 'quota-env-key') {
+              return const GeminiHttpResponse(
+                statusCode: 429,
+                body: '{"error":{"code":429,"message":"Quota exceeded"}}',
+              );
+            }
+            expect(call.headers['x-goog-api-key'], 'good-fallback-key');
+            return GeminiHttpResponse(
+              statusCode: 200,
+              body: jsonEncode({
+                'name': 'cachedContents/fallback-cache-ok',
+                'expireTime': '2099-01-01T00:00:00Z',
+              }),
+            );
+          },
+          onPostSseStream: (call) async {
+            expect(call.headers['x-goog-api-key'], 'good-fallback-key');
+            expect(
+              call.body['cachedContent'],
+              'cachedContents/fallback-cache-ok',
+            );
+            return _sseJsonChunks([
+              {
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {'text': '{"message":"Cache repli OK"}'},
+                      ],
+                    },
+                  },
+                ],
+              },
+            ]);
+          },
+        );
+
+        final client = GeminiRestClient(
+          transport: transport,
+          apiKeyResolver: () async => 'quota-env-key',
+          fallbackApiKeyResolver: () async => 'good-fallback-key',
+        );
+
+        final events = await client
+            .streamGenerate(
+              'Test cache repli',
+              systemInstruction: 'Règles',
+              staticGuide: largeGuide,
+            )
+            .toList();
+
+        expect(transport.postJsonCalls, hasLength(2));
+        expect(transport.postSseCalls, hasLength(1));
+        expect(events.last.usedContextCache, isTrue);
+        expect(events.last.accumulatedText, '{"message":"Cache repli OK"}');
+      },
+    );
   });
 }

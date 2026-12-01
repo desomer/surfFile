@@ -199,6 +199,7 @@ class SpecChatMessageTile extends StatelessWidget {
             VibeAskUserCard(
               request: message.askUser!,
               sending: sending,
+              allowRejectQuestion: true,
               onSubmit: onSubmitAskUser,
               onAskMore: onAskMore,
               onSkip: onSkipAskUser,

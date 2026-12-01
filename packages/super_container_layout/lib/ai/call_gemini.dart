@@ -24,11 +24,57 @@ const String _dartDefineGeminiApiKey = String.fromEnvironment('GEMINI_API_KEY');
 
 String? _cachedGeminiApiKey;
 Future<String>? _inFlightApiKeyResolution;
+String? _fallbackGeminiApiKey;
+Future<String> Function()? _fallbackGeminiApiKeyResolver;
 
 /// Réinitialise la clé `GEMINI_API_KEY` mémorisée en mémoire par [resolveGeminiApiKey].
 void resetGeminiApiKeyCache() {
   _cachedGeminiApiKey = null;
   _inFlightApiKeyResolution = null;
+  GeminiRestClient.instance.clearFailedApiKeys();
+}
+
+/// Définit une clé API Gemini de repli en mémoire, utilisée automatiquement si
+/// la clé d'environnement `GEMINI_API_KEY` est absente ou échoue.
+void setGeminiFallbackApiKey(String? apiKey) {
+  final trimmed = apiKey?.trim();
+  _fallbackGeminiApiKey =
+      (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  if (_fallbackGeminiApiKey != null) {
+    GeminiRestClient.instance.clearFailedApiKey(_fallbackGeminiApiKey!);
+  }
+}
+
+/// Retourne la clé API Gemini de repli actuellement configurée en mémoire, ou `null`.
+String? get geminiFallbackApiKey => _fallbackGeminiApiKey;
+
+/// Configure un résolveur asynchrone optionnel pour la clé API Gemini de repli.
+void setGeminiFallbackApiKeyResolver(Future<String> Function()? resolver) {
+  _fallbackGeminiApiKeyResolver = resolver;
+  GeminiRestClient.instance.clearFailedApiKeys();
+}
+
+/// Réinitialise la clé API Gemini de repli et son résolveur en mémoire.
+void resetGeminiFallbackApiKey() {
+  _fallbackGeminiApiKey = null;
+  _fallbackGeminiApiKeyResolver = null;
+  GeminiRestClient.instance.clearFailedApiKeys();
+}
+
+/// Résout la clé API Gemini de repli configurée en mémoire ou via le résolveur.
+Future<String> resolveGeminiFallbackApiKey() async {
+  final direct = _fallbackGeminiApiKey;
+  if (direct != null && direct.isNotEmpty) {
+    return direct;
+  }
+  final resolver = _fallbackGeminiApiKeyResolver;
+  if (resolver != null) {
+    final resolved = (await resolver()).trim();
+    if (resolved.isNotEmpty) {
+      return resolved;
+    }
+  }
+  return '';
 }
 
 /// Résout la clé d'API Gemini en interrogeant dans l'ordre :

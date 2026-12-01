@@ -1830,6 +1830,7 @@ class _GlossaryMessageBubble extends StatelessWidget {
             VibeAskUserCard(
               request: message.askUser!,
               sending: sending,
+              allowRejectQuestion: true,
               onSubmit: onSubmitAskUser,
               onSkip: onSkipAskUser,
             ),

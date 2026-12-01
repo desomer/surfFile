@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/domain_catalog.dart';
 import '../../models/feature_object_sync_baseline.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_initiative.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 
 /// Cible de synchronisation inter-features sélectionnée depuis [CrossFeatureImpactDetailsDialog].
 typedef CrossFeatureSyncRequest = ({
@@ -1006,8 +1008,7 @@ class _ImportSyncBusinessObjectsDialogState
           Tooltip(
             message:
                 '${preview.remainingBreakingDivergences.join('\n')}\n\n'
-                'Des ajouts locaux obligatoires sans valeur par défaut maintiennent une divergence cassante. '
-                'Choisissez « Remplacer par la source » ou rendez ces attributs optionnels.',
+                'Cliquer pour voir le détail.',
             child: _SyncStatusPill(
               key: ValueKey('import-sync-remaining-breaking-${candidate.id}'),
               label:
@@ -1020,6 +1021,21 @@ class _ImportSyncBusinessObjectsDialogState
                   ? Colors.red.shade200
                   : Colors.red.shade800,
               borderColor: Colors.red.withValues(alpha: isDark ? 0.52 : 0.38),
+              onTap: () => showSpecAnomalyDialog(
+                context,
+                title: 'Divergences cassantes restantes — ${obj.name}',
+                subtitle: obj.technicalName,
+                items: [
+                  for (final msg in preview.remainingBreakingDivergences)
+                    SpecAnomalyCauseItem(
+                      code: obj.technicalName,
+                      title: 'Divergence cassante vis-à-vis de la source',
+                      description: msg,
+                      suggestion:
+                          'Choisissez « Remplacer par la source » ou rendez les attributs locaux obligatoires optionnels.',
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -1066,8 +1082,7 @@ class _ImportSyncBusinessObjectsDialogState
           Tooltip(
             message:
                 '${preview.remainingBreakingDivergences.join('\n')}\n\n'
-                'Des ajouts locaux obligatoires sans valeur par défaut maintiennent une divergence cassante après fusion. '
-                'Choisissez « Remplacer par la source » ou rendez ces attributs optionnels.',
+                'Cliquer pour voir le détail.',
             child: _SyncStatusPill(
               key: ValueKey('import-sync-remaining-breaking-${candidate.id}'),
               label:
@@ -1080,6 +1095,21 @@ class _ImportSyncBusinessObjectsDialogState
                   ? Colors.red.shade200
                   : Colors.red.shade800,
               borderColor: Colors.red.withValues(alpha: isDark ? 0.52 : 0.38),
+              onTap: () => showSpecAnomalyDialog(
+                context,
+                title: 'Divergences cassantes après fusion — ${obj.name}',
+                subtitle: obj.technicalName,
+                items: [
+                  for (final msg in preview.remainingBreakingDivergences)
+                    SpecAnomalyCauseItem(
+                      code: obj.technicalName,
+                      title: 'Divergence cassante maintenue',
+                      description: msg,
+                      suggestion:
+                          'Choisissez « Remplacer par la source » ou rendez ces attributs locaux optionnels.',
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -1098,6 +1128,23 @@ class _ImportSyncBusinessObjectsDialogState
                 ? Colors.amber.shade200
                 : Colors.amber.shade900,
             borderColor: Colors.amber.withValues(alpha: isDark ? 0.55 : 0.42),
+            onTap: () => showSpecAnomalyDialog(
+              context,
+              title:
+                  'Impacts locaux RG / UX / QA — ${obj.name} (${preview.localImpactedArtifactWarnings.length})',
+              subtitle: obj.technicalName,
+              items: [
+                for (final warn in preview.localImpactedArtifactWarnings)
+                  SpecAnomalyCauseItem(
+                    code: obj.technicalName,
+                    title: 'Artefact aval impacté',
+                    description: warn,
+                    suggestion:
+                        'Vérifiez et adaptez les règles RG, écrans UX ou scénarios QA référençant les attributs modifiés ou supprimés.',
+                    severity: CoherenceSeverity.warning,
+                  ),
+              ],
+            ),
           ),
         );
       }
@@ -2184,6 +2231,7 @@ class _SyncStatusPill extends StatelessWidget {
     required this.foregroundColor,
     required this.borderColor,
     this.icon,
+    this.onTap,
     super.key,
   });
 
@@ -2192,10 +2240,11 @@ class _SyncStatusPill extends StatelessWidget {
   final Color foregroundColor;
   final Color borderColor;
   final IconData? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: backgroundColor,
@@ -2221,6 +2270,15 @@ class _SyncStatusPill extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

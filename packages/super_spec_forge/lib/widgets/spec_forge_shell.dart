@@ -10,6 +10,8 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../services/ai_provider_settings_controller.dart';
+import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_git_service.dart';
 import '../services/spec_project_store.dart';
@@ -48,11 +50,13 @@ import 'qa_workspace/qa_review_export_view.dart';
 import 'qa_workspace/qa_tdd_editor_view.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
+import 'spec_forge_settings_dialog.dart';
 import 'spec_links_view.dart';
 import 'spec_split_handle.dart';
 import 'spec_wizard_stepper.dart';
 import 'spec_workspace_selector_dialog.dart';
 import 'stage_ai_chat_pane.dart';
+import 'test/test_links_view.dart';
 import 'ui_scale_viewport.dart';
 import 'ux_stage_ai_chat_pane.dart';
 import 'ux_wizard_stepper.dart';
@@ -69,6 +73,7 @@ import 'workspace/cost_wbs_editor_view.dart';
 import 'workspace/event_storming_editor_view.dart';
 import 'workspace/example_mapping_editor_view.dart';
 import 'workspace/lexicon_editor_view.dart';
+import 'workspace/markdown_viewer_dialog.dart';
 import 'workspace/review_export_view.dart';
 import 'workspace/specifications_editor_view.dart';
 import 'workspace/vision_editor_view.dart';
@@ -85,10 +90,16 @@ class SpecForgeShell extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.pickDirectory,
+    this.markdownViewerSurfaceBuilder,
+    this.markdownBrowserLauncher,
     this.themeSettings,
     this.defaultSeedColor = const Color(0xFF3F51B5),
     this.onThemeSettingsChanged,
     this.uiScaleController,
+    this.geminiApiKeyController,
+    this.aiProviderController,
+    this.claudeApiKeyController,
+    this.claudeCliClient,
     super.key,
   });
 
@@ -113,6 +124,12 @@ class SpecForgeShell extends StatefulWidget {
   /// Sélecteur de dossier personnalisable pour le choix du workspace Git.
   final DirectoryPickerCallback? pickDirectory;
 
+  /// Substitut optionnel de la WebView dans le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
+
+  /// Lanceur navigateur optionnel pour le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
+
   /// Paramètres de thème réactifs (mode clair/sombre/système et couleur seed).
   final ValueListenable<AppThemeSettings>? themeSettings;
 
@@ -125,11 +142,45 @@ class SpecForgeShell extends StatefulWidget {
   /// Contrôleur optionnel du facteur d'échelle IHM (`Ctrl +` / `Ctrl -` / `Ctrl 0`).
   final SpecForgeUiScaleController? uiScaleController;
 
+  /// Contrôleur optionnel de la clé API Gemini de repli.
+  final GeminiFallbackApiKeyController? geminiApiKeyController;
+
+  /// Contrôleur optionnel du fournisseur IA actif et du chemin CLI Claude.
+  final SpecAiProviderSettingsController? aiProviderController;
+
+  /// Contrôleur optionnel de la clé API Anthropic (Claude).
+  final ClaudeFallbackApiKeyController? claudeApiKeyController;
+
+  /// Client CLI Claude optionnel pour le diagnostic de disponibilité (tests).
+  final ClaudeCliClient? claudeCliClient;
+
   @override
   State<SpecForgeShell> createState() => _SpecForgeShellState();
 }
 
 class _SpecForgeShellState extends State<SpecForgeShell> {
+  GeminiFallbackApiKeyController? _ownedGeminiApiKeyController;
+  SpecAiProviderSettingsController? _ownedAiProviderController;
+  ClaudeFallbackApiKeyController? _ownedClaudeApiKeyController;
+
+  GeminiFallbackApiKeyController get _effectiveGeminiApiKeyController =>
+      widget.geminiApiKeyController ??
+      (_ownedGeminiApiKeyController ??= GeminiFallbackApiKeyController(
+        persist: false,
+      ));
+
+  SpecAiProviderSettingsController get _effectiveAiProviderController =>
+      widget.aiProviderController ??
+      (_ownedAiProviderController ??= SpecAiProviderSettingsController(
+        initialProvider: widget.controller.aiProvider,
+        persist: false,
+      ));
+
+  ClaudeFallbackApiKeyController get _effectiveClaudeApiKeyController =>
+      widget.claudeApiKeyController ??
+      (_ownedClaudeApiKeyController ??= ClaudeFallbackApiKeyController(
+        persist: false,
+      ));
   final GlobalKey _splitRowKey = GlobalKey();
   final GlobalKey _lexiconSplitRowKey = GlobalKey();
   final GlobalKey _uxSplitRowKey = GlobalKey();
@@ -146,9 +197,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   static const int _railSpec = 0;
   static const int _railDesign = 1;
   static const int _railBuild = 2;
-  static const int _railRun = 3;
-  static const int _railGit = 4;
-  static const int _railQuestion = 5;
+  static const int _railTest = 3;
+  static const int _railRun = 4;
+  static const int _railGit = 5;
+  static const int _railQuestion = 6;
 
   double _chatPaneFraction = 0.50;
   double _chatDragOffset = SpecSplitHandle.width / 2;
@@ -167,6 +219,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   @override
   void dispose() {
+    _ownedGeminiApiKeyController?.dispose();
+    _ownedAiProviderController?.dispose();
+    _ownedClaudeApiKeyController?.dispose();
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
@@ -467,6 +522,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 : 'Build › ${BuildLinksView.agenticPromptsLabel}',
           _ => 'Build',
         };
+      case _railTest:
+        return 'Test';
       case _railRun:
         return switch (_activeRunLinkId) {
           'run_recurring_tasks' => 'Run › ${RunLinksView.recurringTasksLabel}',
@@ -657,6 +714,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ),
               const SizedBox(width: 8),
               _SpeedModeSelector(
+                provider: widget.controller.aiProvider,
                 mode: widget.controller.speedMode,
                 onChanged: widget.controller.setSpeedMode,
               ),
@@ -697,11 +755,16 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   visualDensity: VisualDensity.compact,
                   iconSize: 20,
                   icon: const Icon(Icons.settings_outlined),
-                  onPressed: () => ThemeSettingsDialog.show(
+                  onPressed: () => SpecForgeSettingsDialog.show(
                     context,
                     settingsListenable: widget.themeSettings!,
                     defaultSeedColor: widget.defaultSeedColor,
-                    onChanged: widget.onThemeSettingsChanged!,
+                    onThemeSettingsChanged: widget.onThemeSettingsChanged!,
+                    geminiApiKeyController: _effectiveGeminiApiKeyController,
+                    aiProviderController: _effectiveAiProviderController,
+                    claudeApiKeyController: _effectiveClaudeApiKeyController,
+                    onAiProviderChanged: widget.controller.setAiProvider,
+                    claudeCliClient: widget.claudeCliClient,
                   ),
                 ),
               ],
@@ -712,7 +775,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             children: [
               NavigationRail(
                 key: const ValueKey('spec-forge-nav-rail'),
-                selectedIndex: _selectedRailIndex < 4
+                selectedIndex: _selectedRailIndex < _railGit
                     ? _selectedRailIndex
                     : null,
                 onDestinationSelected: _selectRail,
@@ -734,6 +797,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                     icon: Icon(Icons.construction_outlined),
                     selectedIcon: Icon(Icons.construction_rounded),
                     label: Text('Build'),
+                  ),
+                  NavigationRailDestination(
+                    icon: Icon(Icons.science_outlined),
+                    selectedIcon: Icon(Icons.science_rounded),
+                    label: Text('Test'),
                   ),
                   NavigationRailDestination(
                     icon: Icon(Icons.play_circle_outline_rounded),
@@ -790,7 +858,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 child: switch (_selectedRailIndex) {
                   _railSpec => _buildSpecContent(context, project, colors),
                   _railDesign => _buildDesignContent(context),
-                  _railBuild => _buildBuildContent(),
+                  _railBuild => _buildBuildContent(context),
+                  _railTest => _buildTestContent(context),
                   _railRun => _buildRunContent(context),
                   _railGit => GitWorkspaceView(
                     key: ObjectKey(widget.controller.store),
@@ -815,6 +884,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                     pasteAttachments: widget.pasteAttachments,
                     hasClipboardMedia: widget.hasClipboardMedia,
                     pasteClipboardMedia: widget.pasteClipboardMedia,
+                    markdownViewerSurfaceBuilder:
+                        widget.markdownViewerSurfaceBuilder,
+                    markdownBrowserLauncher: widget.markdownBrowserLauncher,
                   ),
                 },
               ),
@@ -822,6 +894,30 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           ),
         ),
         );
+      },
+    );
+  }
+
+  Widget _buildTestContent(BuildContext context) {
+    final catalog = widget.controller.domainCatalog;
+    final qaSpec = widget.controller.project?.qaSpec;
+    return TestLinksView(
+      key: const ValueKey('spec-forge-test-menu-view'),
+      gherkinFeaturesCount: qaSpec?.features.length ?? 0,
+      tddCasesCount: qaSpec?.totalTddCaseCount ?? 0,
+      fixturesCount: qaSpec?.fixtures.length ?? 0,
+      domainsCount: catalog.domains.length,
+      environmentsCount: catalog.environments.length,
+      onLinkTap: (item) {
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('${item.label} — bientôt disponible'),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+            ),
+          );
       },
     );
   }
@@ -862,7 +958,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
   }
 
-  Widget _buildBuildContent() {
+  Widget _buildBuildContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
     if (_activeBuildLinkId == 'tech_stacks') {
       final activeDomainId = widget.controller.activeDesignDomainId;
@@ -905,7 +1001,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             _activeBuildLinkId = item.id;
             _buildNavController.reset();
           });
+          return;
         }
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('${item.label} — bientôt disponible'),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 2),
+            ),
+          );
       },
     );
   }
@@ -2359,15 +2465,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 }
 
 class _SpeedModeSelector extends StatelessWidget {
-  const _SpeedModeSelector({required this.mode, required this.onChanged});
+  const _SpeedModeSelector({
+    required this.provider,
+    required this.mode,
+    required this.onChanged,
+  });
 
+  final SpecAiProvider provider;
   final VibeAiSpeedMode mode;
   final ValueChanged<VibeAiSpeedMode> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Profil modèle Gemini : ${mode.tooltip}',
+      message: 'Profil modèle ${provider.shortLabel} : ${mode.tooltip}',
       child: DropdownButtonHideUnderline(
         child: DropdownButton<VibeAiSpeedMode>(
           value: mode,

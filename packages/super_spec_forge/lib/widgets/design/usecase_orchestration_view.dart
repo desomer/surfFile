@@ -15,11 +15,14 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/design_evolution_analyzer.dart';
+import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'contract_entry_view.dart'
@@ -29,7 +32,9 @@ import 'contract_entry_view.dart'
         contractStageLabels,
         contractStatusLabels;
 import 'design_domain_breadcrumb.dart';
+import 'design_pattern_picker_dialog.dart';
 import 'iteration_snapshot_dialogs.dart';
+import 'pure_js_preview_dialog.dart';
 import 'saga_compensation_table.dart';
 import 'usecase_fields_tree.dart';
 import 'usecase_orchestration_chat_pane.dart';
@@ -74,6 +79,7 @@ class UseCaseOrchestrationView extends StatefulWidget {
     this.pasteClipboardMedia,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
+    this.jsSandboxExecutor,
     super.key,
   });
 
@@ -103,6 +109,9 @@ class UseCaseOrchestrationView extends StatefulWidget {
 
   /// Lanceur navigateur optionnel pour le visualisateur Markdown/Mermaid (tests).
   final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
+
+  /// Exécuteur sandbox JavaScript QuickJS injectable (par défaut [QuickJsSandboxRunner]).
+  final JsSandboxExecutor? jsSandboxExecutor;
 
   @override
   State<UseCaseOrchestrationView> createState() =>
@@ -236,6 +245,54 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       ..[stage] = nextContractStatus(saga.states[stage]);
     final updated = saga.copyWith(states: nextStates);
     return _saveSpec(
+      domain.id,
+      spec.copyWith(
+        sagas: [
+          for (final item in spec.sagas)
+            if (item.id == saga.id) updated else item,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editUseCaseDesignPatterns(
+    BuildContext context,
+    FunctionalDomain domain,
+    UseCaseOrchestrationSpec spec,
+    ApplicationUseCaseSpec useCase,
+  ) async {
+    final picked = await showDesignPatternPickerDialog(
+      context,
+      targetTitle: '${useCase.code} · ${useCase.name}',
+      initialSelection: useCase.designPatterns,
+    );
+    if (picked == null || !mounted) return;
+    final updated = useCase.copyWith(designPatterns: picked);
+    await _saveSpec(
+      domain.id,
+      spec.copyWith(
+        useCases: [
+          for (final item in spec.useCases)
+            if (item.id == useCase.id) updated else item,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editSagaDesignPatterns(
+    BuildContext context,
+    FunctionalDomain domain,
+    UseCaseOrchestrationSpec spec,
+    OrchestrationSagaSpec saga,
+  ) async {
+    final picked = await showDesignPatternPickerDialog(
+      context,
+      targetTitle: '${saga.code} · ${saga.name}',
+      initialSelection: saga.designPatterns,
+    );
+    if (picked == null || !mounted) return;
+    final updated = saga.copyWith(designPatterns: picked);
+    await _saveSpec(
       domain.id,
       spec.copyWith(
         sagas: [
@@ -916,6 +973,17 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       ),
                       onStageTap: (stage) =>
                           _cycleUseCaseStage(domain, spec, uc, stage),
+                      onEditDesignPatterns: () =>
+                          _editUseCaseDesignPatterns(context, domain, spec, uc),
+                      onPreviewPureJs: () => unawaited(
+                        showUseCasePureJsPreviewDialog(
+                          context,
+                          controller: widget.controller,
+                          domain: domain,
+                          useCase: uc,
+                          sandboxExecutor: widget.jsSandboxExecutor,
+                        ),
+                      ),
                       onAskAiRefine: () {
                         if (_chatFraction <= 0) {
                           setState(() => _chatFraction = _defaultChatFraction);
@@ -1048,6 +1116,17 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       ),
                       onStageTap: (stage) =>
                           _cycleSagaStage(domain, spec, saga, stage),
+                      onEditDesignPatterns: () =>
+                          _editSagaDesignPatterns(context, domain, spec, saga),
+                      onPreviewPureJs: () => unawaited(
+                        showSagaPureJsPreviewDialog(
+                          context,
+                          controller: widget.controller,
+                          domain: domain,
+                          saga: saga,
+                          sandboxExecutor: widget.jsSandboxExecutor,
+                        ),
+                      ),
                       onCopyMermaid: () {
                         unawaited(
                           Clipboard.setData(
@@ -1323,6 +1402,9 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       text: existing?.version ?? '0.0.1',
     );
     var cqrsType = existing?.cqrsType ?? UseCaseCqrsType.command;
+    var designPatterns = List<AppliedDesignPattern>.from(
+      existing?.designPatterns ?? const <AppliedDesignPattern>[],
+    );
     final states = Map<ContractStage, ContractStatus>.from(
       existing?.states ?? const {},
     );
@@ -1565,6 +1647,32 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       labelText: 'Références Spec liées (EXF-xxx, RG-xxx)',
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Design Patterns (Refactoring Guru)',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  DesignPatternChipsBar(
+                    patterns: designPatterns,
+                    editButtonKey: const ValueKey('usecase-form-patterns-btn'),
+                    compactEmptyLabel: 'Choisir des Design Patterns',
+                    onEdit: () async {
+                      final picked = await showDesignPatternPickerDialog(
+                        context,
+                        targetTitle: nameCtrl.text.trim().isEmpty
+                            ? 'Use Case'
+                            : nameCtrl.text.trim(),
+                        initialSelection: designPatterns,
+                      );
+                      if (picked != null && context.mounted) {
+                        setDialogState(() => designPatterns = picked);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
                       initialValue: states[stage] ?? ContractStatus.pending,
@@ -1625,6 +1733,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     nonGoals: _splitLines(nonGoalsCtrl.text),
                     concurrencyAndIdempotency: concurrencyCtrl.text.trim(),
                     linkedSpecRefs: _splitCommasOrLines(refsCtrl.text),
+                    designPatterns: designPatterns,
                     states: states,
                   ),
                 );
@@ -1681,6 +1790,9 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     );
     var mode =
         existing?.coordinationMode ?? SagaCoordinationMode.orchestration;
+    var designPatterns = List<AppliedDesignPattern>.from(
+      existing?.designPatterns ?? const <AppliedDesignPattern>[],
+    );
     final states = Map<ContractStage, ContractStatus>.from(
       existing?.states ?? const {},
     );
@@ -1839,6 +1951,34 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       hintText: 'sequenceDiagram\n  ...',
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Design Patterns (Refactoring Guru)',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  DesignPatternChipsBar(
+                    patterns: designPatterns,
+                    editButtonKey: const ValueKey(
+                      'usecase-saga-form-patterns-btn',
+                    ),
+                    compactEmptyLabel: 'Choisir des Design Patterns',
+                    onEdit: () async {
+                      final picked = await showDesignPatternPickerDialog(
+                        context,
+                        targetTitle: nameCtrl.text.trim().isEmpty
+                            ? 'Saga'
+                            : nameCtrl.text.trim(),
+                        initialSelection: designPatterns,
+                      );
+                      if (picked != null && context.mounted) {
+                        setDialogState(() => designPatterns = picked);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
                   for (final stage in ContractStage.values)
                     DropdownButtonFormField<ContractStatus>(
                       initialValue: states[stage] ?? ContractStatus.pending,
@@ -1890,6 +2030,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     mermaidDiagram: mermaidCtrl.text.trim(),
                     compensationMatrix:
                         existing?.compensationMatrix ?? const [],
+                    designPatterns: designPatterns,
                     states: states,
                   ),
                 );
@@ -2282,6 +2423,8 @@ class _UseCaseCard extends StatelessWidget {
     required this.isSectionExpanded,
     required this.onToggleSection,
     required this.onStageTap,
+    required this.onEditDesignPatterns,
+    required this.onPreviewPureJs,
     required this.onAskAiRefine,
     required this.onEdit,
     required this.onDelete,
@@ -2301,6 +2444,8 @@ class _UseCaseCard extends StatelessWidget {
   final bool Function(String sectionId) isSectionExpanded;
   final ValueChanged<String> onToggleSection;
   final ValueChanged<ContractStage> onStageTap;
+  final VoidCallback onEditDesignPatterns;
+  final VoidCallback onPreviewPureJs;
   final VoidCallback onAskAiRefine;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
@@ -2409,12 +2554,8 @@ class _UseCaseCard extends StatelessWidget {
                                   ),
                                 if (specRefDrifts.isNotEmpty)
                                   Tooltip(
-                                    message: specRefDrifts
-                                        .map(
-                                          (d) =>
-                                              '${d.refCode} (${d.status.label}) : ${d.summary}',
-                                        )
-                                        .join('\n'),
+                                    message:
+                                        '${specRefDrifts.map((d) => '${d.refCode} (${d.status.label}) : ${d.summary}').join('\n')}\nCliquer pour voir le détail.',
                                     child: _PillBadge(
                                       key: ValueKey(
                                         'usecase-spec-drift-${useCase.id}',
@@ -2426,6 +2567,31 @@ class _UseCaseCard extends StatelessWidget {
                                       foreground: isDark
                                           ? Colors.amber.shade200
                                           : Colors.amber.shade900,
+                                      onTap: () => showSpecAnomalyDialog(
+                                        context,
+                                        title:
+                                            'Dérive Spec sur « ${useCase.name} » (${specRefDrifts.length})',
+                                        subtitle: useCase.code.isNotEmpty
+                                            ? '${useCase.code} · ${useCase.title}'
+                                            : useCase.title,
+                                        items: <SpecAnomalyCauseItem>[
+                                          for (final drift in specRefDrifts)
+                                            SpecAnomalyCauseItem(
+                                              code: drift.refCode,
+                                              title:
+                                                  '${drift.refCode} — ${drift.status.label}',
+                                              description: drift.summary,
+                                              suggestion:
+                                                  'Révisez l’orchestration de ce cas d’usage pour répercuter l’évolution amont de la spécification.',
+                                              severity:
+                                                  drift.status ==
+                                                      SpecRefDriftStatus
+                                                          .missingInSpec
+                                                  ? CoherenceSeverity.error
+                                                  : CoherenceSeverity.warning,
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 Text(
@@ -2456,6 +2622,10 @@ class _UseCaseCard extends StatelessWidget {
                   onStageTap: onStageTap,
                 ),
                 const SizedBox(width: 4),
+                PureJsPreviewIconButton(
+                  key: ValueKey('usecase-js-preview-${useCase.id}'),
+                  onPressed: onPreviewPureJs,
+                ),
                 IconButton(
                   tooltip: 'Approfondir avec l’IA',
                   icon: const Icon(Icons.auto_awesome_outlined, size: 18),
@@ -2472,6 +2642,15 @@ class _UseCaseCard extends StatelessWidget {
                   onPressed: onDelete,
                 ),
               ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: DesignPatternChipsBar(
+                patterns: useCase.designPatterns,
+                editButtonKey: ValueKey('usecase-patterns-btn-${useCase.id}'),
+                compactEmptyLabel: 'Design patterns',
+                onEdit: onEditDesignPatterns,
+              ),
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
@@ -2817,6 +2996,8 @@ class _SagaCard extends StatelessWidget {
     required this.isSectionExpanded,
     required this.onToggleSection,
     required this.onStageTap,
+    required this.onEditDesignPatterns,
+    required this.onPreviewPureJs,
     required this.onCopyMermaid,
     required this.onPreviewMermaid,
     required this.onAddCompensationRow,
@@ -2840,6 +3021,8 @@ class _SagaCard extends StatelessWidget {
   final bool Function(String sectionId) isSectionExpanded;
   final ValueChanged<String> onToggleSection;
   final ValueChanged<ContractStage> onStageTap;
+  final VoidCallback onEditDesignPatterns;
+  final VoidCallback onPreviewPureJs;
   final VoidCallback onCopyMermaid;
   final VoidCallback onPreviewMermaid;
   final VoidCallback onAddCompensationRow;
@@ -2978,6 +3161,10 @@ class _SagaCard extends StatelessWidget {
                   onStageTap: onStageTap,
                 ),
                 const SizedBox(width: 4),
+                PureJsPreviewIconButton(
+                  key: ValueKey('usecase-saga-js-preview-${saga.id}'),
+                  onPressed: onPreviewPureJs,
+                ),
                 if (saga.mermaidDiagram.isNotEmpty) ...[
                   IconButton(
                     key: ValueKey('usecase-saga-header-copy-${saga.id}'),
@@ -3003,6 +3190,15 @@ class _SagaCard extends StatelessWidget {
                   onPressed: onDelete,
                 ),
               ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: DesignPatternChipsBar(
+                patterns: saga.designPatterns,
+                editButtonKey: ValueKey('usecase-saga-patterns-btn-${saga.id}'),
+                compactEmptyLabel: 'Design patterns',
+                onEdit: onEditDesignPatterns,
+              ),
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 200),
@@ -3175,16 +3371,18 @@ class _PillBadge extends StatelessWidget {
     required this.label,
     required this.background,
     required this.foreground,
+    this.onTap,
     super.key,
   });
 
   final String label;
   final Color background;
   final Color foreground;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
         color: background,
@@ -3197,6 +3395,15 @@ class _PillBadge extends StatelessWidget {
           fontWeight: FontWeight.w700,
           color: foreground,
         ),
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

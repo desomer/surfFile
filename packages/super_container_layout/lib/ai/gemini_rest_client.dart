@@ -13,7 +13,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, immutable, listEquals;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-import 'call_gemini.dart' show resolveGeminiApiKey;
+import 'call_gemini.dart'
+    show resolveGeminiApiKey, resolveGeminiFallbackApiKey;
 import 'vibe_app_tools.dart';
 import 'vibe_chat_attachment.dart';
 
@@ -646,9 +647,12 @@ class GeminiRestClient {
     this.minGuideCharsForExplicitCache = defaultMinGuideCharsForExplicitCache,
     DateTime Function()? clock,
     Future<String> Function()? apiKeyResolver,
+    Future<String> Function()? fallbackApiKeyResolver,
   }) : _transport = transport ?? DartIoGeminiHttpTransport(),
        _clock = clock ?? DateTime.now,
-       _apiKeyResolver = apiKeyResolver ?? resolveGeminiApiKey;
+       _apiKeyResolver = apiKeyResolver ?? resolveGeminiApiKey,
+       _fallbackApiKeyResolver =
+           fallbackApiKeyResolver ?? resolveGeminiFallbackApiKey;
 
   /// Instance singleton partagée par défaut dans l'application.
   static final GeminiRestClient instance = GeminiRestClient();
@@ -682,6 +686,7 @@ class GeminiRestClient {
   final GeminiHttpTransport _transport;
   final DateTime Function() _clock;
   final Future<String> Function() _apiKeyResolver;
+  final Future<String> Function() _fallbackApiKeyResolver;
 
   final Map<String, _CachedContentEntry> _activeCaches =
       <String, _CachedContentEntry>{};
@@ -693,6 +698,7 @@ class GeminiRestClient {
   final Set<String> _unsupportedJsonWithToolsModels = <String>{};
   final Set<String> _unavailableModels = <String>{};
   final Map<String, String> _suggestedReplacementModels = <String, String>{};
+  final Set<String> _failedApiKeys = <String>{};
 
   /// Retourne la liste ordonnée et dédupliquée des modèles candidats actifs pour [speedMode].
   List<String> resolveModelCandidates(VibeAiSpeedMode speedMode) {
@@ -739,6 +745,89 @@ class GeminiRestClient {
     }
   }
 
+  /// Indique si [apiKey] a été marquée comme défaillante durant cette session.
+  bool isApiKeyMarkedFailed(String apiKey) {
+    final trimmed = apiKey.trim();
+    return trimmed.isNotEmpty && _failedApiKeys.contains(trimmed);
+  }
+
+  /// Efface la mémorisation d'échec pour [apiKey] afin de autoriser une nouvelle tentative.
+  void clearFailedApiKey(String apiKey) {
+    final trimmed = apiKey.trim();
+    if (trimmed.isNotEmpty) {
+      _failedApiKeys.remove(trimmed);
+    }
+  }
+
+  /// Efface toutes les clés API marquées comme défaillantes durant la session.
+  void clearFailedApiKeys() {
+    _failedApiKeys.clear();
+  }
+
+  /// Indique si la réponse HTTP correspond à une clé API invalide, expirée,
+  /// refusée ou dont le quota est épuisé.
+  static bool isApiKeyFailureResponse(int statusCode, String errorBody) {
+    if (statusCode == 401 || statusCode == 403 || statusCode == 429) {
+      return true;
+    }
+    if (statusCode == 400) {
+      return _mentionsApiKeyError(errorBody);
+    }
+    return false;
+  }
+
+  static bool _mentionsApiKeyError(String errorBody) {
+    final lower = errorBody.toLowerCase();
+    return lower.contains('api_key_invalid') ||
+        lower.contains('api_key_expired') ||
+        lower.contains('api_key_service_blocked') ||
+        lower.contains('api key not valid') ||
+        lower.contains('api key expired') ||
+        lower.contains('invalid api key') ||
+        lower.contains('consumer_invalid') ||
+        lower.contains('permission_denied') ||
+        lower.contains('unauthenticated');
+  }
+
+  Future<({String key, bool isFallback})> _resolveEffectiveApiKey({
+    String? explicitApiKey,
+  }) async {
+    if (explicitApiKey != null) {
+      return (key: explicitApiKey.trim(), isFallback: false);
+    }
+    final primary = (await _apiKeyResolver()).trim();
+    if (primary.isEmpty) {
+      final fallback = (await _fallbackApiKeyResolver()).trim();
+      if (fallback.isNotEmpty) {
+        return (key: fallback, isFallback: true);
+      }
+      return (key: '', isFallback: false);
+    }
+    if (_failedApiKeys.contains(primary)) {
+      final fallback = (await _fallbackApiKeyResolver()).trim();
+      if (fallback.isNotEmpty &&
+          fallback != primary &&
+          !_failedApiKeys.contains(fallback)) {
+        return (key: fallback, isFallback: true);
+      }
+    }
+    return (key: primary, isFallback: false);
+  }
+
+  Future<String?> _resolveFallbackAfterFailure(String failedKey) async {
+    final trimmedFailed = failedKey.trim();
+    if (trimmedFailed.isNotEmpty) {
+      _failedApiKeys.add(trimmedFailed);
+    }
+    final fallback = (await _fallbackApiKeyResolver()).trim();
+    if (fallback.isEmpty ||
+        fallback == trimmedFailed ||
+        _failedApiKeys.contains(fallback)) {
+      return null;
+    }
+    return fallback;
+  }
+
   /// Vide les caches de contexte actifs et les mémorisations de repli en mémoire.
   void clearCaches() {
     _activeCaches.clear();
@@ -749,6 +838,7 @@ class GeminiRestClient {
     _unsupportedJsonWithToolsModels.clear();
     _unavailableModels.clear();
     _suggestedReplacementModels.clear();
+    _failedApiKeys.clear();
   }
 
   /// Ferme le transport HTTP sous-jacent et réinitialise l'état en mémoire.
@@ -769,7 +859,9 @@ class GeminiRestClient {
     List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
   }) async {
     try {
-      final resolvedKey = (apiKey ?? await _apiKeyResolver()).trim();
+      final keyInfo = await _resolveEffectiveApiKey(explicitApiKey: apiKey);
+      var resolvedKey = keyInfo.key;
+      var usingFallbackKey = keyInfo.isFallback;
       if (resolvedKey.isEmpty) {
         debugPrint(
           '[Vibe IA][Gemini REST] warmUp ignoré : clé GEMINI_API_KEY absente.',
@@ -793,13 +885,30 @@ class GeminiRestClient {
           return;
         }
         if (!_unsupportedCacheKeys.contains(cacheKey)) {
-          final created = await ensureCachedContent(
+          var created = await ensureCachedContent(
             apiKey: resolvedKey,
             model: model,
             systemInstruction: systemInstruction,
             staticGuide: staticGuide,
             tools: tools,
           );
+          if (created == null &&
+              apiKey == null &&
+              !usingFallbackKey &&
+              _failedApiKeys.contains(resolvedKey)) {
+            final fallback = await _resolveFallbackAfterFailure(resolvedKey);
+            if (fallback != null) {
+              resolvedKey = fallback;
+              usingFallbackKey = true;
+              created = await ensureCachedContent(
+                apiKey: resolvedKey,
+                model: model,
+                systemInstruction: systemInstruction,
+                staticGuide: staticGuide,
+                tools: tools,
+              );
+            }
+          }
           if (created == null && _unavailableModels.contains(model)) {
             final nextModel = resolveModel(speedMode);
             if (nextModel != model) {
@@ -956,6 +1065,14 @@ class GeminiRestClient {
       stopwatch.stop();
 
       if (!response.isSuccess) {
+        if (isApiKeyFailureResponse(response.statusCode, response.body)) {
+          _failedApiKeys.add(apiKey.trim());
+          debugPrint(
+            '[Vibe IA][Gemini REST] cachedContents refusé pour cause de clé API '
+            '(HTTP ${response.statusCode} en ${stopwatch.elapsedMilliseconds} ms).',
+          );
+          return null;
+        }
         if (response.statusCode == 404 &&
             _isModelNotFoundError(response.body)) {
           _markModelUnavailable(model, response.body);
@@ -1053,10 +1170,12 @@ class GeminiRestClient {
     Future<void> drive() async {
       try {
         cancellationToken?.throwIfCancelled();
-        final resolvedKey = (await _raceWithCancellation(
-          apiKey != null ? Future<String>.value(apiKey) : _apiKeyResolver(),
+        final keyInfo = await _raceWithCancellation(
+          _resolveEffectiveApiKey(explicitApiKey: apiKey),
           cancellationToken,
-        )).trim();
+        );
+        var resolvedKey = keyInfo.key;
+        var usingFallbackKey = keyInfo.isFallback;
         cancellationToken?.throwIfCancelled();
         if (resolvedKey.isEmpty) {
           debugPrint(
@@ -1095,6 +1214,37 @@ class GeminiRestClient {
           cancellationToken: cancellationToken,
         );
         cancellationToken?.throwIfCancelled();
+
+        // Si la création d'un cache a échoué à cause d'une clé API invalide/refusée,
+        // bascule immédiatement sur la clé de repli avant même d'appeler streamGenerateContent.
+        if (cachedContentName == null &&
+            apiKey == null &&
+            !usingFallbackKey &&
+            _failedApiKeys.contains(resolvedKey)) {
+          final fallback = await _raceWithCancellation(
+            _resolveFallbackAfterFailure(resolvedKey),
+            cancellationToken,
+          );
+          cancellationToken?.throwIfCancelled();
+          if (fallback != null) {
+            debugPrint(
+              '[Vibe IA][Gemini REST] Clé API en échec lors du cache, '
+              'bascule automatique sur la clé de repli.',
+            );
+            resolvedKey = fallback;
+            usingFallbackKey = true;
+            cachedContentName = await ensureCachedContent(
+              apiKey: resolvedKey,
+              model: model,
+              systemInstruction: systemInstruction,
+              staticGuide: staticGuide,
+              tools: tools,
+              cachedAttachments: cachedAttachments,
+              cancellationToken: cancellationToken,
+            );
+            cancellationToken?.throwIfCancelled();
+          }
+        }
 
         // Si la création d'un cache incluant cachedAttachments a été refusée, tente le cache standard du guide seul.
         var activeCachedAttachments = cachedContentName != null &&
@@ -1220,6 +1370,49 @@ class GeminiRestClient {
           );
           cancellationToken?.throwIfCancelled();
           final status = streamResponse.statusCode;
+
+          if (apiKey == null &&
+              !usingFallbackKey &&
+              isApiKeyFailureResponse(status, errorBody)) {
+            final fallback = await _raceWithCancellation(
+              _resolveFallbackAfterFailure(resolvedKey),
+              cancellationToken,
+            );
+            cancellationToken?.throwIfCancelled();
+            if (fallback != null) {
+              debugPrint(
+                '[Vibe IA][Gemini REST] Clé API en échec (HTTP $status), '
+                'bascule automatique sur la clé de repli.',
+              );
+              resolvedKey = fallback;
+              usingFallbackKey = true;
+              cacheKey = hasCacheableGuide
+                  ? _buildCacheKey(
+                      model: model,
+                      systemInstruction: systemInstruction,
+                      staticGuide: staticGuide,
+                      tools: tools,
+                      cachedAttachments: cachedAttachments,
+                    )
+                  : null;
+              cachedContentName = await ensureCachedContent(
+                apiKey: resolvedKey,
+                model: model,
+                systemInstruction: systemInstruction,
+                staticGuide: staticGuide,
+                tools: tools,
+                cachedAttachments: cachedAttachments,
+                cancellationToken: cancellationToken,
+              );
+              cancellationToken?.throwIfCancelled();
+              activeCachedAttachments = cachedContentName != null &&
+                  cachedAttachments.isNotEmpty;
+              retriedWithoutCache = false;
+              retriedWithoutThinking = false;
+              retriedWithoutResponseMimeType = false;
+              continue;
+            }
+          }
 
           if (status == 404 && _isModelNotFoundError(errorBody)) {
             _markModelUnavailable(model, errorBody);
@@ -1555,7 +1748,9 @@ class GeminiRestClient {
     VibeAiSpeedMode speedMode = VibeAiSpeedMode.ultraFast,
   }) async {
     if (audioBytes.isEmpty) return '';
-    final resolvedKey = (apiKey ?? await _apiKeyResolver()).trim();
+    final keyInfo = await _resolveEffectiveApiKey(explicitApiKey: apiKey);
+    var resolvedKey = keyInfo.key;
+    var usingFallbackKey = keyInfo.isFallback;
     if (resolvedKey.isEmpty) {
       throw Exception('GEMINI_API_KEY dotenv is not defined');
     }
@@ -1617,6 +1812,17 @@ class GeminiRestClient {
           // Si le modèle a renvoyé le texte brut directement.
         }
         return rawText;
+      }
+
+      if (apiKey == null &&
+          !usingFallbackKey &&
+          isApiKeyFailureResponse(response.statusCode, response.body)) {
+        final fallback = await _resolveFallbackAfterFailure(resolvedKey);
+        if (fallback != null) {
+          resolvedKey = fallback;
+          usingFallbackKey = true;
+          continue;
+        }
       }
 
       if (response.statusCode == 404 && _isModelNotFoundError(response.body)) {

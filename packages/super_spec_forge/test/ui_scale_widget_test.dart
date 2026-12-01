@@ -176,10 +176,29 @@ void main() {
       await sendShortcut(tester, key: LogicalKeyboardKey.equal, alt: true);
       expect(find.text('108%'), findsOneWidget);
 
-      // Ctrl - -> 106 %, puis pavé numérique '-' -> 104 %
+      // Ctrl - -> 106 %, puis pavé numérique '-' -> 104 %, puis touche '6/-' (AZERTY sans pavé numérique) -> 102 %
       await sendShortcut(tester, key: LogicalKeyboardKey.minus);
       expect(find.text('106%'), findsOneWidget);
       await sendShortcut(tester, key: LogicalKeyboardKey.numpadSubtract);
+      expect(find.text('104%'), findsOneWidget);
+      await sendShortcut(
+        tester,
+        key: LogicalKeyboardKey.digit6,
+        physicalKey: PhysicalKeyboardKey.digit6,
+      );
+      expect(find.text('102%'), findsOneWidget);
+
+      // Ctrl + Shift + 6 ne doit pas déclencher le zoom arrière.
+      await sendShortcut(
+        tester,
+        key: LogicalKeyboardKey.digit6,
+        physicalKey: PhysicalKeyboardKey.digit6,
+        shift: true,
+      );
+      expect(find.text('102%'), findsOneWidget);
+
+      // Repasse à 104 % avant d'ouvrir le dialogue pour garder la vérification à 102 % dedans.
+      await sendShortcut(tester, key: LogicalKeyboardKey.equal);
       expect(find.text('104%'), findsOneWidget);
 
       // Fonctionne aussi lorsqu'un dialogue est ouvert (ex: Paramètres).

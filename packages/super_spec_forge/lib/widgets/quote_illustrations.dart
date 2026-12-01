@@ -1,6 +1,6 @@
 /// Illustrations vectorielles SVG minimalistes et monochromes affichées à côté
-/// des citations des 4 onglets principaux du `NavigationRail` (`Spec`, `Design`,
-/// `Build`, `Run`).
+/// des citations des 5 onglets principaux du `NavigationRail` (`Spec`, `Design`,
+/// `Build`, `Test`, `Run`).
 ///
 /// Chaque SVG est défini sur une teinte neutre (`#000000`) avec différents
 /// niveaux d'opacité afin d'être recoloré dynamiquement par
@@ -8,7 +8,7 @@
 /// seed et le thème (clair/sombre) actifs.
 library;
 
-/// Catalogue des 4 illustrations SVG inline pour les bannières de citation.
+/// Catalogue des 5 illustrations SVG inline pour les bannières de citation.
 abstract final class QuoteIllustrations {
   /// Illustration de l'onglet **Spec** (découverte métier, Event Storming &
   /// clarté — citation d'Alberto Brandolini).
@@ -69,6 +69,24 @@ abstract final class QuoteIllustrations {
   <path d="M74 49 L67 56" stroke="#000000" stroke-opacity="0.65" stroke-width="1.8" stroke-linecap="round"/>
   <path d="M67 51 L67 56 L72 56" stroke="#000000" stroke-opacity="0.65" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M99 56 L100.6 59.8 L104.4 61.4 L100.6 63 L99 66.8 L97.4 63 L93.6 61.4 L97.4 59.8 Z" fill="#000000" fill-opacity="0.6"/>
+</svg>
+''';
+
+  /// Illustration de l'onglet **Test** (vérification, qualité & campagnes de
+  /// test — citation d'Edsger W. Dijkstra).
+  static const String test = '''
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <circle cx="60" cy="60" r="44" fill="#000000" fill-opacity="0.07"/>
+  <circle cx="60" cy="60" r="36" stroke="#000000" stroke-opacity="0.18" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <line x1="40" y1="24" x2="58" y2="24" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M43 24 V44 L26 78 C24.2 81.6 26.8 86 30.8 86 H67.2 C71.2 86 73.8 81.6 72 78 L55 44 V24" fill="#000000" fill-opacity="0.08" stroke="#000000" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M33.5 64 H64.5 L71 77.5 C72.4 80.5 70.2 84 66.8 84 H31.2 C27.8 84 25.6 80.5 27 77.5 Z" fill="#000000" fill-opacity="0.22"/>
+  <circle cx="44" cy="73" r="2.6" fill="#000000" fill-opacity="0.55"/>
+  <circle cx="53" cy="76" r="2" fill="#000000" fill-opacity="0.45"/>
+  <circle cx="49" cy="54" r="2.2" fill="#000000" fill-opacity="0.4"/>
+  <circle cx="82" cy="48" r="15" fill="#000000" fill-opacity="0.16" stroke="#000000" stroke-width="2"/>
+  <path d="M75.5 48.5 L80 53 L89 43.5" stroke="#000000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M88 73 L89.6 76.8 L93.4 78.4 L89.6 80 L88 83.8 L86.4 80 L82.6 78.4 L86.4 76.8 Z" fill="#000000" fill-opacity="0.6"/>
 </svg>
 ''';
 

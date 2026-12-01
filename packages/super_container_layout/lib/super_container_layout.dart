@@ -6,7 +6,9 @@
 /// ([SuperContainer], [StyledSurface]), composants et éditeurs visuels/IA.
 library;
 
+export 'ai/call_claude.dart';
 export 'ai/call_gemini.dart';
+export 'ai/claude_cli_client.dart';
 export 'ai/design_md_parser.dart';
 export 'ai/design_system_catalog.dart';
 export 'ai/vibe_app_tools.dart';

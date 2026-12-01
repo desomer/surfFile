@@ -55,6 +55,14 @@ class SpecLinksView extends StatelessWidget {
   static const projectAuditLabel = 'Revue & Audit projet';
   static const costWizardLabel = 'Estimation de coût IT';
 
+  /// Construit le titre de la section « Spécifications » selon [project] et sa feature active.
+  static String buildSpecificationSectionTitle(SpecForgeProject? project) {
+    if (project == null) return 'Spécifications';
+    final featureLabel = project.activeFeature.displayLabel.trim();
+    if (featureLabel.isEmpty) return 'Spécifications — ${project.name}';
+    return 'Spécifications — ${project.name} › $featureLabel';
+  }
+
   /// Citation affichée en tête de la page Spec.
   static const quoteText =
       '« Ce n’est pas le code qui est compliqué. C’est ce qu’on croit savoir sur le métier qui l’est. »';
@@ -191,9 +199,7 @@ class SpecLinksView extends StatelessWidget {
       ),
       DesignLinkSection(
         id: 'spec_specification',
-        title: project == null
-            ? 'Spécifications'
-            : 'Spécifications — ${project.name}',
+        title: buildSpecificationSectionTitle(project),
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'initiatives',

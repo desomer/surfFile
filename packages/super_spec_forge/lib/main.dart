@@ -26,18 +26,41 @@ void main() {
     () async {
       WidgetsFlutterBinding.ensureInitialized();
       final geminiKey = await resolveGeminiApiKey();
+      final claudeKey = await resolveClaudeApiKey();
       if (!dotenv.isInitialized) {
         dotenv.loadFromString(envString: '', isOptional: true);
       }
-      if (geminiKey.isNotEmpty) {
-        unawaited(
-          const GeminiSpecAiService().warmUp(SpecForgeStage.vision),
-        );
+      final fallbackGeminiKeyController = GeminiFallbackApiKeyController();
+      await fallbackGeminiKeyController.load();
+      final claudeKeyController = ClaudeFallbackApiKeyController();
+      await claudeKeyController.load();
+      final aiProviderController = SpecAiProviderSettingsController();
+      await aiProviderController.load();
+
+      switch (aiProviderController.value.provider) {
+        case SpecAiProvider.gemini:
+          if (geminiKey.isNotEmpty || fallbackGeminiKeyController.hasFallbackKey) {
+            unawaited(
+              const GeminiSpecAiService().warmUp(SpecForgeStage.vision),
+            );
+          }
+        case SpecAiProvider.claudeApi:
+          if (claudeKey.isNotEmpty || claudeKeyController.hasKey) {
+            unawaited(
+              const ClaudeRestSpecAiService().warmUp(SpecForgeStage.vision),
+            );
+          }
+        case SpecAiProvider.claudeCli:
+          break;
       }
       // Contournement Flutter Windows (flutter/flutter#182444) : les Tooltips
       // dans les ListView corrompent ui::AXTree et font planter le processus
       // nativement (STATUS_FATAL_USER_CALLBACK_EXCEPTION) lors des mises à jour.
-      Widget app = const SuperSpecForgeApp();
+      Widget app = SuperSpecForgeApp(
+        geminiApiKeyController: fallbackGeminiKeyController,
+        aiProviderController: aiProviderController,
+        claudeApiKeyController: claudeKeyController,
+      );
       if (!kIsWeb && Platform.isWindows) {
         app = ExcludeSemantics(child: app);
       }
@@ -74,11 +97,22 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.pickDirectory,
+    this.markdownViewerSurfaceBuilder,
+    this.markdownBrowserLauncher,
     this.initialThemeMode,
     this.initialSeedColor,
     this.persistThemeSettings = true,
     this.initialUiScale,
     this.persistUiScale = true,
+    this.geminiApiKeyController,
+    this.geminiApiKeyStorage,
+    this.persistGeminiApiKey = true,
+    this.aiProviderController,
+    this.persistAiProviderSettings = true,
+    this.claudeApiKeyController,
+    this.claudeApiKeyStorage,
+    this.persistClaudeApiKey = true,
+    this.claudeCliClient,
     super.key,
   });
 
@@ -106,6 +140,12 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Sélecteur de dossier personnalisable pour le choix du workspace Git.
   final DirectoryPickerCallback? pickDirectory;
 
+  /// Substitut optionnel de la WebView dans le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
+
+  /// Lanceur navigateur optionnel pour le visualiseur Markdown/Mermaid (tests).
+  final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
+
   /// Mode de thème initial optionnel (`ThemeMode.system` par défaut).
   final ThemeMode? initialThemeMode;
 
@@ -121,6 +161,33 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Persiste localement la taille de l'IHM via `SharedPreferences`.
   final bool persistUiScale;
 
+  /// Contrôleur injectable pour la clé API Gemini de repli.
+  final GeminiFallbackApiKeyController? geminiApiKeyController;
+
+  /// Stockage sécurisé injectable pour la clé API Gemini de repli (tests).
+  final GeminiApiKeyStorage? geminiApiKeyStorage;
+
+  /// Persiste localement la clé API Gemini de repli.
+  final bool persistGeminiApiKey;
+
+  /// Contrôleur injectable pour le fournisseur IA actif et le chemin CLI Claude.
+  final SpecAiProviderSettingsController? aiProviderController;
+
+  /// Persiste localement les réglages du fournisseur IA via `SharedPreferences`.
+  final bool persistAiProviderSettings;
+
+  /// Contrôleur injectable pour la clé API Anthropic (Claude).
+  final ClaudeFallbackApiKeyController? claudeApiKeyController;
+
+  /// Stockage sécurisé injectable pour la clé API Anthropic (tests).
+  final GeminiApiKeyStorage? claudeApiKeyStorage;
+
+  /// Persiste localement la clé API Anthropic.
+  final bool persistClaudeApiKey;
+
+  /// Client CLI Claude optionnel pour le diagnostic de disponibilité (tests).
+  final ClaudeCliClient? claudeCliClient;
+
   @override
   State<SuperSpecForgeApp> createState() => _SuperSpecForgeAppState();
 }
@@ -130,6 +197,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final bool _ownsController;
   late final AppThemeSettingsController _themeController;
   late final SpecForgeUiScaleController _uiScaleController;
+  late final GeminiFallbackApiKeyController _geminiApiKeyController;
+  late final bool _ownsGeminiApiKeyController;
+  late final SpecAiProviderSettingsController _aiProviderController;
+  late final bool _ownsAiProviderController;
+  late final ClaudeFallbackApiKeyController _claudeApiKeyController;
+  late final bool _ownsClaudeApiKeyController;
+
+  void _syncAiProviderToController() {
+    _controller.setAiProvider(_aiProviderController.value.provider);
+  }
 
   @override
   void initState() {
@@ -148,8 +225,43 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
       persist: widget.persistUiScale,
     );
     unawaited(_uiScaleController.load());
+    _ownsGeminiApiKeyController = widget.geminiApiKeyController == null;
+    _geminiApiKeyController =
+        widget.geminiApiKeyController ??
+        GeminiFallbackApiKeyController(
+          storage: widget.geminiApiKeyStorage,
+          persist: widget.persistGeminiApiKey,
+        );
+    if (_ownsGeminiApiKeyController) {
+      unawaited(_geminiApiKeyController.load());
+    }
+    _ownsAiProviderController = widget.aiProviderController == null;
+    _aiProviderController =
+        widget.aiProviderController ??
+        SpecAiProviderSettingsController(
+          persist: widget.persistAiProviderSettings,
+        );
+    _ownsClaudeApiKeyController = widget.claudeApiKeyController == null;
+    _claudeApiKeyController =
+        widget.claudeApiKeyController ??
+        ClaudeFallbackApiKeyController(
+          storage: widget.claudeApiKeyStorage,
+          persist: widget.persistClaudeApiKey,
+        );
+    if (_ownsClaudeApiKeyController) {
+      unawaited(_claudeApiKeyController.load());
+    }
     _ownsController = widget.controller == null;
-    _controller = widget.controller ?? SpecForgeController();
+    _controller =
+        widget.controller ??
+        SpecForgeController(
+          initialAiProvider: _aiProviderController.value.provider,
+        );
+    _syncAiProviderToController();
+    _aiProviderController.addListener(_syncAiProviderToController);
+    if (_ownsAiProviderController) {
+      unawaited(_aiProviderController.load());
+    }
     unawaited(
       _controller.initialize(restoreLastProject: widget.restoreLastProject),
     );
@@ -157,6 +269,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
 
   @override
   void dispose() {
+    _aiProviderController.removeListener(_syncAiProviderToController);
+    if (_ownsAiProviderController) {
+      _aiProviderController.dispose();
+    }
+    if (_ownsClaudeApiKeyController) {
+      _claudeApiKeyController.dispose();
+    }
+    if (_ownsGeminiApiKeyController) {
+      _geminiApiKeyController.dispose();
+    }
     _uiScaleController.dispose();
     _themeController.dispose();
     if (_ownsController) {
@@ -203,10 +325,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             hasClipboardMedia: widget.hasClipboardMedia,
             pasteClipboardMedia: widget.pasteClipboardMedia,
             pickDirectory: widget.pickDirectory,
+            markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
+            markdownBrowserLauncher: widget.markdownBrowserLauncher,
             themeSettings: _themeController,
             defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
             onThemeSettingsChanged: _themeController.update,
             uiScaleController: _uiScaleController,
+            geminiApiKeyController: _geminiApiKeyController,
+            aiProviderController: _aiProviderController,
+            claudeApiKeyController: _claudeApiKeyController,
+            claudeCliClient: widget.claudeCliClient,
           ),
         );
       },

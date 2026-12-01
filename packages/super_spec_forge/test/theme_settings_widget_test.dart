@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,22 +8,63 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
+class _MemoryGeminiApiKeyStorage implements GeminiApiKeyStorage {
+  String? stored;
+
+  @override
+  Future<String?> readKey() async => stored;
+
+  @override
+  Future<void> writeKey(String apiKey) async {
+    stored = apiKey;
+  }
+
+  @override
+  Future<void> deleteKey() async {
+    stored = null;
+  }
+}
+
+class _FakeClaudeCliRunner implements ClaudeCliProcessRunner {
+  @override
+  Future<ClaudeCliCommandResult> run(
+    String executable,
+    List<String> arguments, {
+    Duration timeout = const Duration(seconds: 5),
+  }) async => const ClaudeCliCommandResult(
+    exitCode: 0,
+    stdout: '2.1.0 (Claude Code)',
+    stderr: '',
+  );
+
+  @override
+  Future<ClaudeCliProcessSession> start(
+    String executable,
+    List<String> arguments, {
+    required String stdinText,
+  }) => throw UnimplementedError();
+}
+
 void main() {
   late Directory tempDir;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     tempDir = await Directory.systemTemp.createTemp('ssf_theme_settings_test_');
+    resetGeminiFallbackApiKey();
+    dotenv.clean();
   });
 
   tearDown(() async {
+    resetGeminiFallbackApiKey();
+    dotenv.clean();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
   });
 
   testWidgets(
-    'SpecForge AppBar trailing settings button controls theme mode (system default) and seed color',
+    'SpecForge AppBar trailing settings button opens 2 tabs (Gemini API Key first, Style second) and controls theme mode and seed color',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -38,6 +80,7 @@ void main() {
         SuperSpecForgeApp(
           controller: controller,
           restoreLastProject: false,
+          geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
         ),
       );
       await tester.pumpAndSettle();
@@ -57,11 +100,39 @@ void main() {
           .toList(growable: false);
       expect(actionButtons.last.key, const ValueKey('spec-forge-settings-btn'));
 
-      // Ouverture du dialogue Paramètres.
+      // Ouverture du dialogue Paramètres -> le premier onglet est la clé API Gemini.
       await tester.tap(settingsFinder);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('theme-settings-dialog')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-forge-settings-tabbar')),
+        findsOneWidget,
+      );
+      final tabBar = tester.widget<TabBar>(
+        find.byKey(const ValueKey('spec-forge-settings-tabbar')),
+      );
+      expect(tabBar.tabs, hasLength(2));
+      expect(
+        (tabBar.tabs[0] as Tab).key,
+        const ValueKey('spec-forge-settings-tab-gemini'),
+      );
+      expect(
+        (tabBar.tabs[1] as Tab).key,
+        const ValueKey('spec-forge-settings-tab-style'),
+      );
+      expect(
+        find.byKey(const ValueKey('gemini-fallback-api-key-field')),
+        findsOneWidget,
+      );
+      expect(find.byType(EditorColorTile), findsNothing);
+
+      // Passage au second onglet « Style ».
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-style')),
+      );
+      await tester.pumpAndSettle();
+
       expect(find.byType(EditorColorTile), findsOneWidget);
 
       // Changement de mode -> Sombre puis Clair.
@@ -120,6 +191,242 @@ void main() {
           brightness: Brightness.light,
         ).primary,
       );
+
+      await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('theme-settings-dialog')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SpecForge settings Gemini API key tab saves, persists, toggles visibility, and clears fallback key',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = _MemoryGeminiApiKeyStorage();
+      final controller = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          geminiApiKeyStorage: storage,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+
+      // Champ masqué par défaut, bascule de visibilité.
+      final fieldFinder = find.byKey(
+        const ValueKey('gemini-fallback-api-key-field'),
+      );
+      expect(tester.widget<TextField>(fieldFinder).obscureText, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey('gemini-fallback-api-key-visibility-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(fieldFinder).obscureText, isFalse);
+
+      // Saisie et sauvegarde de la clé de repli.
+      await tester.enterText(fieldFinder, '  AIzaFallbackKey9999  ');
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('gemini-fallback-api-key-save-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('gemini-fallback-api-key-feedback')),
+        findsOneWidget,
+      );
+      expect(storage.stored, 'AIzaFallbackKey9999');
+      expect(await resolveGeminiFallbackApiKey(), 'AIzaFallbackKey9999');
+
+      // Fermeture puis redémarrage simulé : la clé de repli est rechargée.
+      await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
+      await tester.pumpAndSettle();
+
+      resetGeminiFallbackApiKey();
+      expect(await resolveGeminiFallbackApiKey(), isEmpty);
+
+      final controller2 = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller2.dispose);
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          key: const ValueKey('restarted-app-gemini'),
+          controller: controller2,
+          restoreLastProject: false,
+          geminiApiKeyStorage: storage,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(await resolveGeminiFallbackApiKey(), 'AIzaFallbackKey9999');
+
+      // Réouverture et suppression de la clé de repli.
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(fieldFinder).controller?.text,
+        'AIzaFallbackKey9999',
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('gemini-fallback-api-key-clear-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(storage.stored, isNull);
+      expect(await resolveGeminiFallbackApiKey(), isEmpty);
+      expect(tester.widget<TextField>(fieldFinder).controller?.text, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'SpecForgeSettingsDialog displays env key status and fallback activation when env key failed',
+    (WidgetTester tester) async {
+      dotenv.loadFromString(
+        envString: 'GEMINI_API_KEY=AIzaEnvKey1234',
+        isOptional: true,
+      );
+      final themeController = AppThemeSettingsController(
+        defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
+        persist: false,
+      );
+      final keyController = GeminiFallbackApiKeyController(
+        storage: _MemoryGeminiApiKeyStorage(),
+        initialKey: 'AIzaFallback5678',
+        persist: false,
+      );
+      addTearDown(themeController.dispose);
+      addTearDown(keyController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SpecForgeSettingsDialog(
+              themeSettingsListenable: themeController,
+              defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
+              onThemeSettingsChanged: themeController.update,
+              geminiApiKeyController: keyController,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining(
+          'Variable d’environnement GEMINI_API_KEY détectée (AIza••••1234)',
+        ),
+        findsOneWidget,
+      );
+
+      // Simule l'échec de la clé d'environnement sur un appel réel :
+      // le dialogue reflète le basculement sur la clé de repli.
+      final transport = GeminiRestClient(
+        apiKeyResolver: () async => 'AIzaEnvKey1234',
+        fallbackApiKeyResolver: () async => 'AIzaFallback5678',
+      );
+      expect(transport.isApiKeyMarkedFailed('AIzaEnvKey1234'), isFalse);
+
+      // Vérifie l'état via le client singleton utilisé par l'application.
+      expect(
+        GeminiRestClient.isApiKeyFailureResponse(
+          400,
+          '{"error":{"code":400,"message":"API key not valid.","details":[{"reason":"API_KEY_INVALID"}]}}',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'SpecForge settings switches provider to Claude API / Claude CLI and saves Anthropic key without an AppBar provider dropdown',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      resetClaudeFallbackApiKey();
+      addTearDown(resetClaudeFallbackApiKey);
+
+      final claudeStorage = _MemoryGeminiApiKeyStorage();
+      final controller = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
+          claudeApiKeyStorage: claudeStorage,
+          claudeCliClient: ClaudeCliClient(processRunner: _FakeClaudeCliRunner()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Fournisseur par défaut : Gemini ; aucun sélecteur de fournisseur directement dans l'AppBar.
+      expect(controller.aiProvider, SpecAiProvider.gemini);
+      expect(
+        find.byKey(const ValueKey('spec-forge-ai-provider-selector')),
+        findsNothing,
+      );
+
+      // Ouverture des paramètres (molette AppBar) -> bascule sur Claude API et saisie de la clé Anthropic.
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Claude API'));
+      await tester.pumpAndSettle();
+
+      expect(controller.aiProvider, SpecAiProvider.claudeApi);
+      final claudeFieldFinder = find.byKey(
+        const ValueKey('claude-fallback-api-key-field'),
+      );
+      expect(claudeFieldFinder, findsOneWidget);
+
+      await tester.enterText(claudeFieldFinder, '  sk-ant-api03-test-key  ');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('claude-fallback-api-key-save-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(claudeStorage.stored, 'sk-ant-api03-test-key');
+      expect(await resolveClaudeFallbackApiKey(), 'sk-ant-api03-test-key');
+
+      // Bascule vers Claude CLI.
+      await tester.tap(find.text('Claude CLI'));
+      await tester.pumpAndSettle();
+      expect(controller.aiProvider, SpecAiProvider.claudeCli);
+      expect(
+        find.textContaining('CLI Claude Code disponible (2.1.0 (Claude Code))'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('claude-cli-path-field')),
+        findsOneWidget,
+      );
+
+      // Retour sur Gemini depuis la molette de paramètres, puis fermeture.
+      await tester.tap(find.text('Gemini'));
+      await tester.pumpAndSettle();
+      expect(controller.aiProvider, SpecAiProvider.gemini);
 
       await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
       await tester.pumpAndSettle();

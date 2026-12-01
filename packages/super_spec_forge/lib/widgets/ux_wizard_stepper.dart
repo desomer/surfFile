@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import 'spec_anomaly_dialog.dart';
 import 'spec_wizard_stepper.dart';
 
 /// Affiche la progression dans les 4 étapes UX spécialisées et permet de naviguer entre elles.
@@ -96,6 +97,38 @@ class UxWizardStepper extends StatelessWidget {
                 onTap: disabled
                     ? null
                     : () => onSelectStage(UxForgeStage.values[i]),
+                onAlertBadgeTap:
+                    UxForgeStage.values[i] == UxForgeStage.uxReviewExport &&
+                        project.uxSpec.coherenceIssues.isNotEmpty
+                    ? () => showSpecAnomalyDialog(
+                        context,
+                        title:
+                            'Anomalies de cohérence UX (${project.uxSpec.coherenceIssues.length})',
+                        subtitle: project.name,
+                        items: [
+                          for (final issue in project.uxSpec.coherenceIssues)
+                            SpecAnomalyCauseItem(
+                              code: issue.code,
+                              title: issue.title,
+                              description: issue.description,
+                              suggestion: issue.suggestion,
+                              severity: issue.severity,
+                            ),
+                        ],
+                        primaryActionLabel:
+                            project.uxSpec.currentStage ==
+                                    UxForgeStage.uxReviewExport ||
+                                disabled
+                            ? null
+                            : 'Ouvrir Audit UX',
+                        onPrimaryAction:
+                            project.uxSpec.currentStage ==
+                                    UxForgeStage.uxReviewExport ||
+                                disabled
+                            ? null
+                            : () => onSelectStage(UxForgeStage.uxReviewExport),
+                      )
+                    : null,
               ),
             ),
           ],
@@ -122,6 +155,7 @@ class _UxStageStepTile extends StatelessWidget {
     required this.status,
     required this.isActive,
     required this.onTap,
+    this.onAlertBadgeTap,
   });
 
   final UxForgeStage stage;
@@ -130,6 +164,7 @@ class _UxStageStepTile extends StatelessWidget {
   final SpecStageStatus status;
   final bool isActive;
   final VoidCallback? onTap;
+  final VoidCallback? onAlertBadgeTap;
 
   @override
   Widget build(BuildContext context) {
@@ -155,9 +190,11 @@ class _UxStageStepTile extends StatelessWidget {
 
     return WizardStepBadge(
       badgeKey: ValueKey('ux-step-badge-${stage.name}'),
+      badgeTapKey: ValueKey('ux-step-badge-tap-${stage.name}'),
       count: itemCount,
       isActive: isActive,
       isAlert: isAlertCount,
+      onBadgeTap: onAlertBadgeTap,
       child: InkWell(
         key: ValueKey('ux-step-tile-${stage.name}'),
         onTap: onTap,

@@ -18,6 +18,7 @@ import '../../services/event_storming_operations.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/exporters/domain_design_spec_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
 import '../workspace/markdown_viewer_dialog.dart';
@@ -613,10 +614,47 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             if (uninitialized > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Chip(
-                  avatar: const Icon(Icons.warning_amber_rounded, size: 17),
-                  label: Text('$uninitialized secret(s) à initialiser'),
-                  visualDensity: VisualDensity.compact,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    key: ValueKey(
+                      'domain-env-uninit-secrets-badge-${environment.id}',
+                    ),
+                    avatar: const Icon(Icons.warning_amber_rounded, size: 17),
+                    label: Text('$uninitialized secret(s) à initialiser'),
+                    tooltip:
+                        'Cliquer pour lister les secrets non initialisés de ${environment.name}',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      final missingSecrets = entries
+                          .where(
+                            (e) =>
+                                e.entryType == ConfigurationEntryType.secret &&
+                                !e.isInitialized,
+                          )
+                          .toList();
+                      showSpecAnomalyDialog(
+                        context,
+                        title:
+                            'Secrets à initialiser — ${environment.name} ($uninitialized)',
+                        subtitle:
+                            '${domain.name} · ${environment.environmentCode}',
+                        items: <SpecAnomalyCauseItem>[
+                          for (final s in missingSecrets)
+                            SpecAnomalyCauseItem(
+                              code: s.configKey,
+                              title: 'Secret « ${s.configKey} » non initialisé',
+                              description:
+                                  'La variable secrète « ${s.configKey} » de l’environnement « ${environment.name} » '
+                                  'ne possède encore aucune valeur chiffrée dans le coffre local.'
+                                  '${s.description.isNotEmpty ? '\nUsage : ${s.description}' : ''}',
+                              suggestion:
+                                  'Cliquez sur l’icône de clé en face de « ${s.configKey} » pour enregistrer sa valeur secrète.',
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             const Divider(height: 20),
@@ -1235,11 +1273,45 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 ),
                 if (uninitSecrets > 0)
                   _ApplicatifBadge(
+                    key: ValueKey(
+                      'domain-applicatif-uninit-secrets-badge-${service.id}',
+                    ),
                     icon: Icons.warning_amber_rounded,
                     label: '$uninitSecrets secret(s) à initialiser',
                     foreground: colors.error,
                     background: colors.errorContainer.withValues(alpha: 0.5),
                     borderColor: colors.error.withValues(alpha: 0.4),
+                    onTap: () {
+                      final envById = <String, LogicalEnvironment>{
+                        for (final env in catalog.environments) env.id: env,
+                      };
+                      final missing = boundEntries
+                          .where(
+                            (e) =>
+                                e.entryType == ConfigurationEntryType.secret &&
+                                !e.isInitialized,
+                          )
+                          .toList();
+                      showSpecAnomalyDialog(
+                        context,
+                        title:
+                            'Secrets à initialiser — ${service.name} ($uninitSecrets)',
+                        subtitle: '${domain.name} · ${service.serviceCode}',
+                        items: <SpecAnomalyCauseItem>[
+                          for (final s in missing)
+                            SpecAnomalyCauseItem(
+                              code: s.configKey,
+                              title:
+                                  'Secret « ${s.configKey} » (${envById[s.environmentId]?.name ?? s.environmentId})',
+                              description:
+                                  'L’applicatif « ${service.name} » dépend du secret « ${s.configKey} » qui n’est pas encore initialisé.'
+                                  '${s.description.isNotEmpty ? '\nUsage : ${s.description}' : ''}',
+                              suggestion:
+                                  'Ouvrez l’onglet « Environnements & Configurations » pour initialiser la valeur chiffrée de « ${s.configKey} ».',
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 if (impactingAdrs.isNotEmpty)
                   ActionChip(
@@ -3171,6 +3243,7 @@ class _ApplicatifBadge extends StatelessWidget {
     required this.background,
     this.borderColor,
     this.iconSize = 13,
+    this.onTap,
     super.key,
   });
 
@@ -3180,11 +3253,12 @@ class _ApplicatifBadge extends StatelessWidget {
   final Color background;
   final Color? borderColor;
   final double iconSize;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: background,
@@ -3204,6 +3278,18 @@ class _ApplicatifBadge extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Tooltip(
+      message: 'Cliquer pour voir la cause de l’alerte',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: pill,
+        ),
       ),
     );
   }

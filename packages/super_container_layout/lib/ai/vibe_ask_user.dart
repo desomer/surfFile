@@ -773,18 +773,49 @@ class VibeAskUserRequest {
     for (final q in questions) q.id: q.effectiveInitialAnswer(),
   });
 
+  /// Clé réservée dans une carte de réponses listant les identifiants de questions rejetées.
+  static const String rejectedQuestionIdsKey = '__rejectedQuestionIds__';
+
+  /// Extrait l'ensemble immuable des identifiants de questions rejetées dans [answers].
+  static Set<String> extractRejectedIds(Map<String, Object?> answers) {
+    final raw = answers[rejectedQuestionIdsKey];
+    if (raw is! Iterable) return const <String>{};
+    final ids = <String>{};
+    for (final item in raw) {
+      if (item is String) {
+        final trimmed = item.trim();
+        if (trimmed.isNotEmpty) {
+          ids.add(trimmed);
+        }
+      }
+    }
+    return Set<String>.unmodifiable(ids);
+  }
+
+  /// Indique si la question [questionId] a été rejetée dans [answers].
+  static bool isQuestionRejected(
+    Map<String, Object?> answers,
+    String questionId,
+  ) => extractRejectedIds(answers).contains(questionId);
+
   /// Formate un récapitulatif multi-lignes à puces des réponses fournies.
   String formatDisplaySummary(
     Map<String, Object?> answers, {
     bool usedDefaults = false,
-  }) => questions
-      .map((q) {
-        final rawAnswer = (usedDefaults && !answers.containsKey(q.id))
-            ? q.effectiveInitialAnswer()
-            : (answers[q.id] ?? q.effectiveInitialAnswer());
-        return '• ${q.title} : ${q.formatAnswerValue(rawAnswer)}';
-      })
-      .join('\n');
+  }) {
+    final rejectedIds = extractRejectedIds(answers);
+    return questions
+        .map((q) {
+          if (rejectedIds.contains(q.id)) {
+            return '• ${q.title} : Question rejetée (ignorée)';
+          }
+          final rawAnswer = (usedDefaults && !answers.containsKey(q.id))
+              ? q.effectiveInitialAnswer()
+              : (answers[q.id] ?? q.effectiveInitialAnswer());
+          return '• ${q.title} : ${q.formatAnswerValue(rawAnswer)}';
+        })
+        .join('\n');
+  }
 
   /// Formate le message structuré en français transmis au prochain tour de l'assistant IA.
   String formatPromptReply(
@@ -792,7 +823,11 @@ class VibeAskUserRequest {
     bool usedDefaults = false,
     bool planMode = false,
   }) {
+    final rejectedIds = extractRejectedIds(answers);
     final summary = formatDisplaySummary(answers, usedDefaults: usedDefaults);
+    final rejectedHint = rejectedIds.isEmpty
+        ? ''
+        : '\nPour les questions marquées « Question rejetée (ignorée) », ne t’appuie pas dessus et ne les repose pas.';
     final action = planMode
         ? 'Génère maintenant directement le plan par lots ("plan") correspondant '
               'sans patch "vibe" et sans poser de nouvelles questions ("askUser": null).'
@@ -800,15 +835,19 @@ class VibeAskUserRequest {
               'sans poser de nouvelles questions ("askUser": null).';
     return 'Réponses aux questions de clarification'
         '${usedDefaults ? ' (valeurs par défaut retenues)' : ''} :\n'
-        '$summary\n'
+        '$summary$rejectedHint\n'
         '$action';
   }
 
   /// Formate le message structuré demandant une série complémentaire de questions après validation de [answers].
   String formatMoreQuestionsPromptReply(Map<String, Object?> answers) {
+    final rejectedIds = extractRejectedIds(answers);
     final summary = formatDisplaySummary(answers);
+    final rejectedHint = rejectedIds.isEmpty
+        ? ''
+        : '\nNe repose pas les questions marquées « Question rejetée (ignorée) » et explore d’autres aspects pertinents.';
     return 'Réponses enregistrées pour cette étape :\n'
-        '$summary\n'
+        '$summary$rejectedHint\n'
         'Ne génère PAS encore le patch "vibe" ("vibe": null obligatoire) : '
         'pose maintenant 2 à ${VibeQuestioningLevel.followUpMaxQuestions} nouvelles questions '
         'complémentaires et non redondantes avec "default" via "askUser" '

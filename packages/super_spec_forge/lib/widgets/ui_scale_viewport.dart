@@ -59,7 +59,10 @@ class SpecForgeUiScaleViewport extends StatelessWidget {
     if (key == LogicalKeyboardKey.minus ||
         key == LogicalKeyboardKey.numpadSubtract ||
         key == LogicalKeyboardKey.underscore ||
-        char == '-') {
+        char == '-' ||
+        (!state.isShiftPressed &&
+            (key == LogicalKeyboardKey.digit6 ||
+                event.physicalKey == PhysicalKeyboardKey.digit6))) {
       controller.zoomOut();
       return KeyEventResult.handled;
     }

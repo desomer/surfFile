@@ -1155,27 +1155,34 @@ Facture:
       expect(find.widgetWithText(NavigationRail, 'Spec'), findsOneWidget);
       expect(find.text('Design'), findsOneWidget);
       expect(find.text('Build'), findsOneWidget);
+      expect(find.widgetWithText(NavigationRail, 'Test'), findsOneWidget);
       expect(find.widgetWithText(NavigationRail, 'Run'), findsOneWidget);
-      expect(
-        tester
-            .getTopLeft(
-              find.descendant(
-                of: find.byType(NavigationRail),
-                matching: find.text('Run'),
-              ),
-            )
-            .dy,
-        greaterThan(
-          tester
-              .getTopLeft(
-                find.descendant(
-                  of: find.byType(NavigationRail),
-                  matching: find.text('Build'),
-                ),
-              )
-              .dy,
-        ),
-      );
+      final buildRailDy = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(NavigationRail),
+              matching: find.text('Build'),
+            ),
+          )
+          .dy;
+      final testRailDy = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(NavigationRail),
+              matching: find.text('Test'),
+            ),
+          )
+          .dy;
+      final runRailDy = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(NavigationRail),
+              matching: find.text('Run'),
+            ),
+          )
+          .dy;
+      expect(testRailDy, greaterThan(buildRailDy));
+      expect(runRailDy, greaterThan(testRailDy));
 
       // Onglet Spec : affiche le dicton d'Alberto Brandolini en haut, puis « Entreprise », « Projets » et « Spécifications ».
       expect(
@@ -1761,8 +1768,37 @@ Facture:
         findsOneWidget,
       );
       expect(
+        find.byKey(const ValueKey('build-section-header-no_code')),
+        findsOneWidget,
+      );
+      expect(find.text('No Code'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('build-link-front_nocode')),
+        findsOneWidget,
+      );
+      expect(find.text(BuildLinksView.frontNoCodeLabel), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('build-link-back_nocode')),
+        findsOneWidget,
+      );
+      expect(find.text(BuildLinksView.backNoCodeLabel), findsOneWidget);
+      expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('build-link-front_nocode')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${BuildLinksView.frontNoCodeLabel} — bientôt disponible'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('build-link-back_nocode')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${BuildLinksView.backNoCodeLabel} — bientôt disponible'),
+        findsOneWidget,
       );
 
       await tester.tap(
@@ -1776,6 +1812,68 @@ Facture:
       expect(find.text('Items de design & avancement'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsOneWidget,
+      );
+
+      // Onglet Test du NavigationRail : affiche TestLinksView, citation et cartes « bientôt disponible ».
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationRail),
+          matching: find.text('Test'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_appBarText('Test'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-forge-test-menu-view')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('test-quote-banner')), findsOneWidget);
+      expect(find.text(TestLinksView.quoteText), findsOneWidget);
+      expect(find.text('— Edsger W. Dijkstra'), findsOneWidget);
+      final testIllustrationFinder = find.byKey(
+        const ValueKey('test-quote-illustration'),
+      );
+      expect(testIllustrationFinder, findsOneWidget);
+      final testIllustrationSvg = tester.widget<SvgPicture>(
+        find.descendant(
+          of: testIllustrationFinder,
+          matching: find.byType(SvgPicture),
+        ),
+      );
+      expect(testIllustrationSvg.bytesLoader, isA<SvgStringLoader>());
+      expect(
+        TestLinksView.quoteIllustrationSvg,
+        isNot(equals(BuildLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        TestLinksView.quoteIllustrationSvg,
+        isNot(equals(RunLinksView.quoteIllustrationSvg)),
+      );
+      expect(
+        find.byKey(const ValueKey('test-link-test_campaigns')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('test-link-test_e2e_integration')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('test-link-test_datasets')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('test-link-test_performance_security')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const ValueKey('test-link-test_campaigns')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('${TestLinksView.campaignsLabel} — bientôt disponible'),
         findsOneWidget,
       );
 
@@ -2377,6 +2475,149 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('spec-global-chat-clear')));
       await tester.pumpAndSettle();
       expect(controller.project!.globalChatMessages, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'NavigationRail item Question : réponse IA Markdown + Mermaid et ouverture dans le visualiseur',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final mermaidAi = _GlobalQuestionMermaidAiService();
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        aiService: mermaidAi,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Gestion des commandes clients',
+        name: 'OrderMermaid',
+        autoKickoff: false,
+      );
+
+      File? renderedFile;
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
+            renderedFile = htmlFile;
+            registerJs((js) async {});
+            return Container(
+              key: const ValueKey('spec-global-md-mock-surface'),
+              alignment: Alignment.center,
+              child: Text(htmlFile.path),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-forge-rail-question-btn')));
+      await tester.pumpAndSettle();
+
+      // 1. L'IA remonte un document structuré `markdownDocument` contenant du Mermaid.
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-global-chat-input')),
+        'Génère un schéma Mermaid du flux de commande',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-global-chat-send')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Voici la synthèse avec le diagramme de flux Mermaid.'),
+        findsOneWidget,
+      );
+      expect(find.text('Flux de validation Commande'), findsOneWidget);
+      expect(find.text('Markdown · Mermaid'), findsOneWidget);
+
+      final firstAssistantMsg = controller.project!.globalChatMessages.last;
+      expect(firstAssistantMsg.markdownDocument, isNotNull);
+      expect(firstAssistantMsg.markdownDocument!.hasMermaid, isTrue);
+
+      await tester.tap(
+        find.byKey(
+          ValueKey('spec-global-chat-preview-${firstAssistantMsg.id}'),
+        ),
+      );
+      await tester.pump();
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (find
+            .byKey(const ValueKey('spec-global-md-mock-surface'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('spec-md-viewer-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-global-md-mock-surface')),
+        findsOneWidget,
+      );
+      expect(renderedFile, isNotNull);
+      final html1 = await tester.runAsync(() => renderedFile!.readAsString());
+      expect(html1, contains('flowchart TD'));
+      expect(html1, contains('ssf-mermaid-card'));
+
+      await tester.tap(find.byKey(const ValueKey('spec-md-viewer-close')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-global-md-mock-surface')),
+        findsNothing,
+      );
+
+      // 2. Repli : l'IA embarque le bloc ```mermaid directement dans `message`.
+      mermaidAi.inlineMode = true;
+      renderedFile = null;
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-global-chat-input')),
+        'Montre aussi la séquence inline',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-global-chat-send')));
+      await tester.pumpAndSettle();
+
+      final secondAssistantMsg = controller.project!.globalChatMessages.last;
+      expect(secondAssistantMsg.markdownDocument, isNull);
+      final secondPreviewBtn = find.byKey(
+        ValueKey('spec-global-chat-preview-${secondAssistantMsg.id}'),
+      );
+      expect(secondPreviewBtn, findsOneWidget);
+
+      await tester.ensureVisible(secondPreviewBtn);
+      await tester.tap(secondPreviewBtn);
+      await tester.pump();
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (find
+            .byKey(const ValueKey('spec-global-md-mock-surface'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+
+      expect(renderedFile, isNotNull);
+      final html2 = await tester.runAsync(() => renderedFile!.readAsString());
+      expect(html2, contains('sequenceDiagram'));
+
+      await tester.tap(find.byKey(const ValueKey('spec-md-viewer-close')));
+      await tester.pumpAndSettle();
     },
   );
 
@@ -5405,6 +5646,353 @@ Facture:
       expect(find.text('Clôturer l’étape'), findsNWidgets(2));
     },
   );
+
+  testWidgets(
+    'Chats IA de SuperSpecForge : possibilité de rejeter/rétablir une ou plusieurs questions proposées par l’IA',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 860));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final multiAi = _MultiQuestionRejectAiService();
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+        aiService: multiAi,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Gestion des interventions terrain',
+        autoKickoff: false,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 560,
+              height: 780,
+              child: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) => StageAiChatPane(controller: controller),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. L'IA propose 2 questions.
+      await tester.tap(find.byKey(const ValueKey('spec-stage-start-ai')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VibeAskUserCard), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('vibe-ask-reject-q_sector')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('vibe-ask-reject-q_offline')),
+        findsOneWidget,
+      );
+
+      // 2. L'utilisateur rejette la 2e question (`q_offline`), puis la rétablit, puis la rejette à nouveau.
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-reject-q_offline')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-rejected-badge-q_offline')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('vibe-ask-switch-q_offline')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('vibe-ask-restore-q_offline')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-switch-q_offline')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-reject-q_offline')));
+      await tester.pumpAndSettle();
+
+      // 3. Rejeter toutes les questions désactive « Passer » mais laisse « Générer » actif.
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-reject-q_sector')));
+      await tester.pumpAndSettle();
+      final skipBtnAllRejected = tester.widget<TextButton>(
+        find.byKey(const ValueKey('vibe-ask-user-skip')),
+      );
+      expect(skipBtnAllRejected.onPressed, isNull);
+      final submitBtnAllRejected = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('vibe-ask-user-submit')),
+      );
+      expect(submitBtnAllRejected.onPressed, isNotNull);
+
+      // On rétablit la 1re question (`q_sector`) pour n'en rejeter qu'une seule avant soumission.
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-restore-q_sector')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-user-submit')));
+      await tester.pumpAndSettle();
+
+      expect(multiAi.prompts, hasLength(2));
+      expect(
+        multiAi.prompts.last,
+        contains('Mode hors-ligne requis ? : Question rejetée (ignorée)'),
+      );
+      expect(
+        multiAi.prompts.last,
+        contains(
+          'Ne tiens pas compte des questions marquées « Question rejetée (ignorée) » et ne les repose pas.',
+        ),
+      );
+      expect(
+        find.textContaining('Mode hors-ligne requis ? : Question rejetée (ignorée)'),
+        findsOneWidget,
+      );
+
+      final visionMessages = controller.project!
+          .stageStateFor(SpecForgeStage.vision)
+          .messages;
+      final answeredMsg = visionMessages.firstWhere(
+        (m) => !m.isUser && m.askUserAnswers != null,
+      );
+      expect(
+        VibeAskUserRequest.extractRejectedIds(answeredMsg.askUserAnswers!),
+        <String>{'q_offline'},
+      );
+      final roundTrippedMsg = SpecChatMessage.fromJson(answeredMsg.toJson());
+      expect(
+        VibeAskUserRequest.extractRejectedIds(roundTrippedMsg.askUserAnswers!),
+        <String>{'q_offline'},
+      );
+
+      // 4. Vérifie aussi que le chat du Glossaire d'entreprise active le rejet de question.
+      final glossaryController = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        aiService: _CompanyGlossaryFakeAiService(),
+      );
+      addTearDown(glossaryController.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CompanyGlossaryView(controller: glossaryController),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('company-glossary-chat-input')),
+        'Ajoute Commande client',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('company-glossary-chat-send')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('vibe-ask-reject-q_status')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'BusinessObjectsEditorView : le bouton Corriger automatiquement récupère l’objet manquant depuis une autre feature du projet',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = SpecForgeController(
+        store: memStore,
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Portail support client',
+        autoKickoff: false,
+      );
+
+      final featContacts = SpecFeatureSpec(
+        id: 'feat_contacts',
+        code: 'FEAT-01',
+        name: 'Contacts',
+        status: SpecPortfolioStatus.validated,
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_contact',
+            name: 'Contact',
+            technicalName: 'Contact',
+            attributes: [
+              BusinessAttribute(
+                id: 'a_email',
+                name: 'email',
+                type: BusinessAttributeType.email,
+                required: true,
+              ),
+            ],
+          ),
+        ],
+      );
+      final featSupport = SpecFeatureSpec(
+        id: 'feat_support',
+        code: 'FEAT-02',
+        name: 'Tickets Support',
+        currentStage: SpecForgeStage.businessObjects,
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_ticket',
+            name: 'SupportTicket',
+            technicalName: 'SupportTicket',
+            attributes: [
+              BusinessAttribute(
+                id: 'a_contact_id',
+                name: 'contactId',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: 'obj_contact',
+                required: true,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      memStore.seedRaw(
+        controller.project!.copyWith(
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-01',
+              name: 'Relation client',
+              features: [featContacts, featSupport],
+            ),
+          ],
+          activeFeatureId: 'feat_support',
+        ),
+      );
+      await controller.openProject(controller.project!.id);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+      await tester.pumpAndSettle();
+
+      // L'erreur DSL signale bien le type inconnu ObjContact et affiche le bouton de correction.
+      expect(
+        find.byKey(const ValueKey('spec-objects-tree-error-card')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('SupportTicket.contactId : type inconnu « ObjContact ».'),
+        findsOneWidget,
+      );
+      final fixBtn = find.byKey(
+        const ValueKey('spec-objects-normalize-ids-btn'),
+      );
+      expect(fixBtn, findsOneWidget);
+
+      await tester.tap(fixBtn);
+      await tester.pumpAndSettle();
+
+      // L'objet Contact a été récupéré depuis FEAT-01, l'erreur a disparu et l'arbre s'affiche.
+      expect(
+        find.byKey(const ValueKey('spec-objects-tree-error-card')),
+        findsNothing,
+      );
+      expect(
+        controller.project!.businessObjects.map((o) => o.technicalName),
+        ['SupportTicket', 'Contact'],
+      );
+      expect(find.byType(SuperTreeView), findsOneWidget);
+      expect(
+        find.text('Objet(s) récupéré(s) depuis les autres features : Contact.'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _MultiQuestionRejectAiService implements SpecAiService {
+  final List<String> prompts = <String>[];
+  int _turn = 0;
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    prompts.add(prompt);
+    late final Map<String, Object?> payload;
+    if (_turn == 0) {
+      _turn++;
+      payload = <String, Object?>{
+        'message': 'Deux questions de cadrage :',
+        'askUser': <String, Object?>{
+          'questions': <Map<String, Object?>>[
+            <String, Object?>{
+              'id': 'q_sector',
+              'title': 'Secteur principal ?',
+              'type': 'single',
+              'options': <String>['Maintenance BTP', 'Énergie'],
+              'default': 'Maintenance BTP',
+            },
+            <String, Object?>{
+              'id': 'q_offline',
+              'title': 'Mode hors-ligne requis ?',
+              'type': 'boolean',
+              'default': true,
+            },
+          ],
+        },
+        'specPatch': null,
+      };
+    } else {
+      payload = <String, Object?>{
+        'message': 'Cadrage appliqué sans la question rejetée.',
+        'askUser': null,
+        'specPatch': <String, Object?>{
+          'vision': <String, Object?>{
+            'problemStatement': 'Suivi des interventions Maintenance BTP.',
+          },
+        },
+        'stageReadyToAdvance': true,
+      };
+    }
+    final encoded = jsonEncode(payload);
+    yield GeminiStreamEvent(
+      deltaText: encoded,
+      accumulatedText: encoded,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
 }
 
 class _ObjectScopeAndFilterAiService implements SpecAiService {
@@ -5694,6 +6282,56 @@ class _GlobalQuestionAiService implements SpecAiService {
       'askUser': null,
       'specPatch': null,
     });
+    yield GeminiStreamEvent(
+      deltaText: json,
+      accumulatedText: json,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
+}
+
+class _GlobalQuestionMermaidAiService implements SpecAiService {
+  bool inlineMode = false;
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    final payload = inlineMode
+        ? <String, Object?>{
+            'message':
+                '# Séquence Commande\n\n```mermaid\nsequenceDiagram\n  Client->>API: Valider\n  API-->>Client: Confirmée\n```',
+            'markdownDocument': null,
+            'askUser': null,
+            'specPatch': null,
+          }
+        : <String, Object?>{
+            'message': 'Voici la synthèse avec le diagramme de flux Mermaid.',
+            'markdownDocument': <String, Object?>{
+              'title': 'Flux de validation Commande',
+              'markdown':
+                  '# Flux de validation Commande\n\n```mermaid\nflowchart TD\n  A["Création"] --> B["Validation RG-001"]\n```',
+            },
+            'askUser': null,
+            'specPatch': null,
+          };
+    final json = jsonEncode(payload);
     yield GeminiStreamEvent(
       deltaText: json,
       accumulatedText: json,

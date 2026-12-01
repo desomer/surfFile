@@ -15,8 +15,10 @@ import 'package:super_container_layout/super_container_layout.dart'
 import '../../models/architecture_decision_record.dart';
 import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/spec_coherence_issue.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'adr_chat_pane.dart';
@@ -1264,21 +1266,65 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                       visualDensity: VisualDensity.compact,
                     ),
                     if (adr.reviewDate != null)
-                      Chip(
-                        avatar: Icon(
-                          adr.isReviewOverdue()
-                              ? Icons.warning_amber_rounded
-                              : Icons.event_repeat_rounded,
-                          size: 16,
-                          color: adr.isReviewOverdue()
-                              ? colors.error
-                              : colors.onSurfaceVariant,
-                        ),
-                        label: Text(
-                          'Révision : ${adr.reviewDate!.toIso8601String().substring(0, 10)}',
-                        ),
-                        visualDensity: VisualDensity.compact,
-                      ),
+                      adr.isReviewOverdue()
+                          ? ActionChip(
+                              key: ValueKey(
+                                'adr-overdue-review-badge-${adr.id}',
+                              ),
+                              avatar: Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: colors.error,
+                              ),
+                              backgroundColor: colors.errorContainer.withValues(
+                                alpha: 0.45,
+                              ),
+                              tooltip:
+                                  'Échéance de révision dépassée — cliquer pour détails',
+                              label: Text(
+                                'Révision : ${adr.reviewDate!.toIso8601String().substring(0, 10)}',
+                                style: TextStyle(
+                                  color: colors.onErrorContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () {
+                                final dueStr = adr.reviewDate!
+                                    .toIso8601String()
+                                    .substring(0, 10);
+                                showSpecAnomalyDialog(
+                                  context,
+                                  title:
+                                      'Échéance de révision ADR dépassée — ${adr.code}',
+                                  subtitle: adr.title,
+                                  items: <SpecAnomalyCauseItem>[
+                                    SpecAnomalyCauseItem(
+                                      code: adr.code,
+                                      title:
+                                          'Date de révision fixée au $dueStr dépassée',
+                                      description:
+                                          'La décision d’architecture « ${adr.code} — ${adr.title} » '
+                                          '(statut : ${adr.status.label}) devait être réévaluée le $dueStr.',
+                                      suggestion:
+                                          'Réexaminez les hypothèses techniques de cet ADR puis mettez à jour sa date de révision ou remplacez-le par un nouvel ADR.',
+                                      severity: CoherenceSeverity.warning,
+                                    ),
+                                  ],
+                                );
+                              },
+                            )
+                          : Chip(
+                              avatar: Icon(
+                                Icons.event_repeat_rounded,
+                                size: 16,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              label: Text(
+                                'Révision : ${adr.reviewDate!.toIso8601String().substring(0, 10)}',
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
                   ],
                 ),
                 Text(

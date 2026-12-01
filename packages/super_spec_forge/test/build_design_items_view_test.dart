@@ -3764,5 +3764,82 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'Build › Prompts agentiques › Aperçu global génère un HTML avec JSON valide malgré les commentaires <!-- Étape ... -->',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final billing = _buildBillingDomain();
+        final invoiceNodeId = billing.contracts!.groups.first.children.single.id;
+        final controller = _createController(
+          DomainCatalog(domains: <FunctionalDomain>[billing]),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        File? capturedHtmlFile;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BuildDesignItemsView(
+                controller: controller,
+                markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
+                  capturedHtmlFile = htmlFile;
+                  return Text('Aperçu prêt : ${htmlFile.path}');
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Sélectionne le 1er modèle (4 prompts) puis ouvre Sélection des Prompts IA.
+        await tester.tap(
+          find.byKey(ValueKey('build-item-model-$invoiceNodeId')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('build-next-prompts-btn')));
+        await tester.pumpAndSettle();
+
+        // Clique sur le bouton « Aperçu » de la barre d'outils.
+        await tester.tap(
+          find.byKey(const ValueKey('build-prompts-preview-all-btn')),
+        );
+        await tester.pump();
+        for (var i = 0; i < 200 && capturedHtmlFile == null; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('spec-md-viewer-dialog')),
+          findsOneWidget,
+        );
+        expect(capturedHtmlFile, isNotNull);
+
+        final html = await tester.runAsync(
+          () => capturedHtmlFile!.readAsString(),
+        );
+        expect(html, isNotNull);
+        expect(html!, isNot(contains(r'<\!--')));
+        expect(html, contains(r'\u003c!-- Étape 1/'));
+        final match = RegExp(
+          r'<script id="ssf-markdown-source" type="application/json">(.*?)</script>',
+          dotAll: true,
+        ).firstMatch(html);
+        expect(match, isNotNull);
+        final decoded = jsonDecode(match!.group(1)!) as String;
+        expect(decoded, contains('<!-- Étape 1/'));
+        expect(
+          decoded,
+          contains('# Plan d’implémentation — Architecture Hexagonale'),
+        );
+      },
+    );
   });
 }

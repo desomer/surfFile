@@ -509,5 +509,175 @@ void main() {
       expect(patchedWithoutVersion.spec.useCases.single.version, '1.4.0');
       expect(patchedWithoutVersion.spec.sagas.single.version, '2.0.3');
     });
+
+    test(
+      'catalogue Refactoring Guru complet (22 patterns), sérialisation, patch IA, diff SemVer et prompts Hexagonaux',
+      () {
+        expect(DesignPatternKind.values, hasLength(22));
+        expect(
+          DesignPatternKind.byCategory(DesignPatternCategory.creational),
+          hasLength(5),
+        );
+        expect(
+          DesignPatternKind.byCategory(DesignPatternCategory.structural),
+          hasLength(7),
+        );
+        expect(
+          DesignPatternKind.byCategory(DesignPatternCategory.behavioral),
+          hasLength(10),
+        );
+        expect(
+          DesignPatternKind.factoryMethod.refactoringGuruUrl,
+          'https://refactoring.guru/design-patterns/factory-method',
+        );
+        expect(
+          DesignPatternKind.tryParse('chain-of-responsibility'),
+          DesignPatternKind.chainOfResponsibility,
+        );
+        expect(
+          DesignPatternKind.tryParse('Template Method'),
+          DesignPatternKind.templateMethod,
+        );
+
+        final spec = UseCaseOrchestrationSpec(
+          useCases: [
+            ApplicationUseCaseSpec(
+              id: 'uc_1',
+              code: 'UC-001',
+              name: 'CalculatePricing',
+              designPatterns: const [
+                AppliedDesignPattern(
+                  pattern: DesignPatternKind.strategy,
+                  rationale: 'Choisir la politique tarifaire par segment',
+                ),
+                AppliedDesignPattern(
+                  pattern: DesignPatternKind.decorator,
+                  rationale: 'Journaliser et mettre en cache',
+                ),
+              ],
+            ),
+          ],
+          sagas: [
+            OrchestrationSagaSpec(
+              id: 'saga_1',
+              code: 'SAGA-001',
+              name: 'OrderFulfillmentSaga',
+              designPatterns: const [
+                AppliedDesignPattern(
+                  pattern: DesignPatternKind.state,
+                  rationale: 'Machine à états de compensation',
+                ),
+                AppliedDesignPattern(pattern: DesignPatternKind.memento),
+              ],
+            ),
+          ],
+        );
+
+        final restored = UseCaseOrchestrationSpec.fromJson(
+          jsonDecode(jsonEncode(spec.toJson())),
+        );
+        expect(restored.useCases.single.designPatterns, hasLength(2));
+        expect(restored.sagas.single.designPatterns, hasLength(2));
+
+        final md = restored.toMarkdown(domainName: 'Tarification');
+        expect(md, contains('Design Patterns (Refactoring Guru)'));
+        expect(
+          md,
+          contains(
+            '[Strategy](https://refactoring.guru/design-patterns/strategy)',
+          ),
+        );
+        expect(
+          md,
+          contains(
+            '[State](https://refactoring.guru/design-patterns/state)',
+          ),
+        );
+
+        // Patch IA avec formats mixtes (chaîne et objet) + déduplication
+        final patched = UseCaseOrchestrationAiAgent.applyPatch(restored, {
+          'useCases': [
+            {
+              'code': 'UC-001',
+              'name': 'CalculatePricing',
+              'designPatterns': [
+                'command',
+                {
+                  'pattern': 'strategy',
+                  'rationale': 'Règles de remise dynamiques',
+                },
+              ],
+            },
+          ],
+          'sagas': [
+            {
+              'code': 'SAGA-001',
+              'name': 'OrderFulfillmentSaga',
+              'designPatterns': ['mediator', 'state'],
+            },
+          ],
+        });
+        expect(
+          patched.spec.useCases.single.designPatterns.map((p) => p.pattern),
+          equals([DesignPatternKind.command, DesignPatternKind.strategy]),
+        );
+        expect(
+          patched.spec.sagas.single.designPatterns.map((p) => p.pattern),
+          equals([DesignPatternKind.mediator, DesignPatternKind.state]),
+        );
+
+        // Diff d'évolution
+        final ucDiffs = DesignEvolutionAnalyzer.diffUseCase(
+          spec.useCases.single,
+          patched.spec.useCases.single,
+        );
+        expect(ucDiffs.any((c) => c.category == 'Design Patterns'), isTrue);
+        final sagaDiffs = DesignEvolutionAnalyzer.diffSaga(
+          spec.sagas.single,
+          patched.spec.sagas.single,
+        );
+        expect(sagaDiffs.any((c) => c.category == 'Design Patterns'), isTrue);
+
+        // Injection dans les prompts d'implémentation Hexagonale
+        final domain = FunctionalDomain(
+          id: 'dom_pricing',
+          domainCode: 'pricing',
+          name: 'Tarification',
+          useCaseOrchestration: spec,
+        );
+        final projection = BuildDomainDesignItems.fromDomain(domain);
+        final groups = BuildHexaPromptGenerator.generateGroups(
+          domain: domain,
+          selectedItems: [...projection.useCases, ...projection.sagas],
+          includeDomainAdapters: false,
+          referenceDate: DateTime.utc(2026, 12, 1),
+        );
+        final ucImpl = groups
+            .firstWhere((g) => g.item?.kind == BuildDesignItemKind.useCase)
+            .prompts
+            .first;
+        expect(
+          ucImpl.promptMarkdown,
+          allOf(
+            contains('Design Patterns de Développement (Refactoring Guru)'),
+            contains('**Strategy**'),
+            contains('Choisir la politique tarifaire par segment'),
+            contains('https://refactoring.guru/design-patterns/strategy'),
+          ),
+        );
+        final sagaImpl = groups
+            .firstWhere((g) => g.item?.kind == BuildDesignItemKind.saga)
+            .prompts
+            .first;
+        expect(
+          sagaImpl.promptMarkdown,
+          allOf(
+            contains('Design Patterns de Développement (Refactoring Guru)'),
+            contains('**State**'),
+            contains('Machine à états de compensation'),
+          ),
+        );
+      },
+    );
   });
 }

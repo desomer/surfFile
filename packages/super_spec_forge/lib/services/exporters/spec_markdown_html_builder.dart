@@ -121,7 +121,7 @@ abstract final class SpecMarkdownHtmlBuilder {
     final safeTitle = const HtmlEscape(HtmlEscapeMode.element).convert(title);
     final safeMarkdownJson = jsonEncode(
       markdown,
-    ).replaceAll('</', r'<\/').replaceAll('<!--', r'<\!--');
+    ).replaceAll('</', r'<\/').replaceAll('<!--', r'\u003c!--');
     final initialTheme = darkMode ? 'dark' : 'light';
     final initialTocClass = showToc ? '' : ' ssf-toc-hidden';
 
@@ -601,7 +601,18 @@ abstract final class SpecMarkdownHtmlBuilder {
       const sourceEl = document.getElementById('ssf-markdown-source');
       const targetEl = document.getElementById('ssf-markdown-target');
       const tocEl = document.getElementById('ssf-toc-list');
-      const markdownText = sourceEl ? JSON.parse(sourceEl.textContent || '""') : '';
+      let markdownText = '';
+      try {
+        markdownText = sourceEl ? JSON.parse(sourceEl.textContent || '""') : '';
+      } catch (err) {
+        if (targetEl) {
+          const pre = document.createElement('pre');
+          pre.className = 'ssf-mermaid-error';
+          pre.textContent = 'Erreur de lecture du document Markdown : ' + String(err);
+          targetEl.appendChild(pre);
+        }
+        return;
+      }
 
       const lightboxEl = document.getElementById('ssf-mermaid-lightbox');
       const lightboxTitleEl = document.getElementById('ssf-mermaid-lightbox-title');

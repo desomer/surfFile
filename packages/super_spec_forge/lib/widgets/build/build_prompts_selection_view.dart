@@ -21,7 +21,8 @@ import '../../services/exporters/build_hexa_prompt_generator.dart';
 import '../../services/exporters/build_prompts_folder_exporter.dart';
 import '../design/contract_entry_view.dart'
     show ContractPhaseStatusStrip, contractTypeColor;
-import '../design/iteration_snapshot_dialogs.dart' show EvolutionDriftBadge;
+import '../design/iteration_snapshot_dialogs.dart'
+    show ArtifactEvolutionDiffDialog, EvolutionDriftBadge;
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_application_selector.dart';
 import 'build_tech_stacks_dialog.dart';
@@ -510,6 +511,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
                 selectedCount: selectedInGroup.length,
                 collapsed: collapsed,
                 hasActiveBaseline: widget.hasActiveBaseline,
+                activeBaselineLabel: widget.activeBaselineLabel,
                 isPromptSelected: _isPromptSelected,
                 isPromptExpanded: _expandedPromptIds.contains,
                 onToggleCollapsed: () => _toggleGroupCollapsed(group),
@@ -1266,6 +1268,7 @@ class _BuildPromptGroupCard extends StatelessWidget {
     required this.onTogglePromptExpanded,
     required this.onCopyPrompt,
     required this.onPreviewPrompt,
+    this.activeBaselineLabel,
     this.onStageTap,
     this.onCopyGroup,
   });
@@ -1275,6 +1278,7 @@ class _BuildPromptGroupCard extends StatelessWidget {
   final int selectedCount;
   final bool collapsed;
   final bool hasActiveBaseline;
+  final String? activeBaselineLabel;
   final bool Function(BuildHexaPromptSpec) isPromptSelected;
   final bool Function(String promptId) isPromptExpanded;
   final VoidCallback onToggleCollapsed;
@@ -1382,6 +1386,13 @@ class _BuildPromptGroupCard extends StatelessWidget {
                                   EvolutionDriftBadge(
                                     report: item.evolution,
                                     compact: true,
+                                    onTap: item.evolution == null
+                                        ? null
+                                        : () => ArtifactEvolutionDiffDialog.show(
+                                            context,
+                                            report: item.evolution!,
+                                            baselineLabel: activeBaselineLabel,
+                                          ),
                                   )
                                 else if (hasActiveBaseline && hasDeltaInGroup)
                                   _GroupPill(

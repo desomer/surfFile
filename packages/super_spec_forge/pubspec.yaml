@@ -1,7 +1,7 @@
 name: super_spec_forge
 description: Application et bibliothèque de forge de cahier des charges, objets métiers et règles de gestion par wizard de chat IA spécialisé.
 publish_to: none
-version: 0.1.1
+version: 0.1.2
 
 environment:
   sdk: ^3.13.5
@@ -12,6 +12,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_dotenv: ^6.0.1
+  flutter_js: ^0.8.7
   flutter_secure_storage: ^11.2.0
   flutter_svg: ^2.2.0
   highlight: ^0.7.0
