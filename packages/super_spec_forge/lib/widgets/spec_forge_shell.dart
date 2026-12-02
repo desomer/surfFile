@@ -72,6 +72,7 @@ import 'workspace/cost_tco_review_export_view.dart';
 import 'workspace/cost_wbs_editor_view.dart';
 import 'workspace/event_storming_editor_view.dart';
 import 'workspace/example_mapping_editor_view.dart';
+import 'workspace/impact_analysis_editor_view.dart';
 import 'workspace/lexicon_editor_view.dart';
 import 'workspace/markdown_viewer_dialog.dart';
 import 'workspace/review_export_view.dart';
@@ -90,6 +91,7 @@ class SpecForgeShell extends StatefulWidget {
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.pickDirectory,
+    this.openInFileExplorer,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     this.themeSettings,
@@ -123,6 +125,9 @@ class SpecForgeShell extends StatefulWidget {
 
   /// Sélecteur de dossier personnalisable pour le choix du workspace Git.
   final DirectoryPickerCallback? pickDirectory;
+
+  /// Lanceur personnalisable pour ouvrir un workspace dans l'explorateur OS.
+  final DirectoryExplorerLauncher? openInFileExplorer;
 
   /// Substitut optionnel de la WebView dans le visualiseur Markdown/Mermaid (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -192,6 +197,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       InboundEntryPointsNavigationController();
   final OutboundMappingNavigationController _outboundNavController =
       OutboundMappingNavigationController();
+  final SystemsServicesNavigationController _systemsServicesNavController =
+      SystemsServicesNavigationController();
   final BuildNavigationController _buildNavController =
       BuildNavigationController();
   static const int _railSpec = 0;
@@ -225,6 +232,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
+    _systemsServicesNavController.dispose();
     _buildNavController.dispose();
     super.dispose();
   }
@@ -258,6 +266,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _modelsNavController.reset();
         _inboundNavController.reset();
         _outboundNavController.reset();
+        _systemsServicesNavController.reset();
       }
       if (index != _railBuild) {
         _buildNavController.reset();
@@ -278,6 +287,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _modelsNavController.reset();
     _inboundNavController.reset();
     _outboundNavController.reset();
+    _systemsServicesNavController.reset();
   });
 
   void _selectDesignDetail(String? domainId, String? entryId) => setState(() {
@@ -394,6 +404,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           return (
             tooltip: tooltip,
             onBack: _outboundNavController.goBack,
+            menuTooltip: 'Menu Design',
+            onMainMenu: goToDesignMenu,
+          );
+        }
+        if (_activeDesignLinkId == 'systems_services') {
+          final tooltip = _systemsServicesNavController.level == 0
+              ? 'Retour au menu Design'
+              : 'Retour à la liste Systèmes & Services';
+          return (
+            tooltip: tooltip,
+            onBack: _systemsServicesNavController.goBack,
             menuTooltip: 'Menu Design',
             onMainMenu: goToDesignMenu,
           );
@@ -554,6 +575,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       context,
       controller: widget.controller,
       pickDirectory: widget.pickDirectory,
+      openInFileExplorer: widget.openInFileExplorer,
     );
     if (!changed || !mounted) return;
     setState(() {
@@ -578,6 +600,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _modelsNavController,
         _inboundNavController,
         _outboundNavController,
+        _systemsServicesNavController,
         _buildNavController,
       ]),
       builder: (context, _) {
@@ -1119,6 +1142,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           initialDomainId: adrId != null ? null : domainId,
           initialAdrId: adrId,
         ),
+        navigationController: _systemsServicesNavController,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -1838,6 +1862,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       controller: widget.controller,
     ),
     SpecForgeStage.eventStorming => EventStormingEditorView(
+      controller: widget.controller,
+    ),
+    SpecForgeStage.impactAnalysis => ImpactAnalysisEditorView(
       controller: widget.controller,
     ),
     SpecForgeStage.businessObjects => BusinessObjectsEditorView(

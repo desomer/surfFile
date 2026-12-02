@@ -11,6 +11,7 @@ import 'cost/cost_forge_spec.dart';
 import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
+import 'impact_analysis_spec.dart';
 import 'qa/qa_forge_spec.dart';
 import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
@@ -78,6 +79,7 @@ class SpecFeatureSpec {
     SpecVision? vision,
     SpecCahierDesCharges? cahierDesCharges,
     EventStormingSpec? eventStorming,
+    ImpactAnalysisSpec? impactAnalysis,
     List<BusinessObjectSpec> businessObjects = const <BusinessObjectSpec>[],
     Map<String, FeatureObjectSyncBaseline> objectSyncBaselines =
         const <String, FeatureObjectSyncBaseline>{},
@@ -96,6 +98,7 @@ class SpecFeatureSpec {
        vision = vision ?? SpecVision.empty,
        cahierDesCharges = cahierDesCharges ?? SpecCahierDesCharges.empty,
        eventStorming = eventStorming ?? EventStormingSpec.empty,
+       impactAnalysis = impactAnalysis ?? ImpactAnalysisSpec.empty,
        businessObjects = List<BusinessObjectSpec>.unmodifiable(businessObjects),
        objectSyncBaselines =
            Map<String, FeatureObjectSyncBaseline>.unmodifiable(
@@ -125,6 +128,7 @@ class SpecFeatureSpec {
     SpecForgeStage.vision,
     SpecForgeStage.specifications,
     SpecForgeStage.eventStorming,
+    SpecForgeStage.impactAnalysis,
     SpecForgeStage.businessObjects,
     SpecForgeStage.exampleMapping,
     SpecForgeStage.businessRules,
@@ -177,6 +181,7 @@ class SpecFeatureSpec {
     SpecVision? vision,
     SpecCahierDesCharges? cahierDesCharges,
     EventStormingSpec? eventStorming,
+    ImpactAnalysisSpec? impactAnalysis,
     List<BusinessObjectSpec> businessObjects = const <BusinessObjectSpec>[],
     Map<String, FeatureObjectSyncBaseline> objectSyncBaselines =
         const <String, FeatureObjectSyncBaseline>{},
@@ -202,6 +207,7 @@ class SpecFeatureSpec {
       vision: effectiveVision,
       cahierDesCharges: cahierDesCharges,
       eventStorming: eventStorming,
+      impactAnalysis: impactAnalysis,
       businessObjects: businessObjects,
       objectSyncBaselines: objectSyncBaselines,
       exampleMappings: exampleMappings,
@@ -291,7 +297,10 @@ class SpecFeatureSpec {
   /// Livrable de l'étape 4 (Event Storming).
   final EventStormingSpec eventStorming;
 
-  /// Livrable de l'étape 5 (Objets métiers).
+  /// Livrable de l'étape 5 (Recherche d'impact & similitudes d'architecture).
+  final ImpactAnalysisSpec impactAnalysis;
+
+  /// Livrable de l'étape 6 (Objets métiers).
   final List<BusinessObjectSpec> businessObjects;
 
   /// Empreintes de synchronisation inter-features ou depuis Design par identifiant d'objet métier (`objectId -> baseline`).
@@ -343,6 +352,7 @@ class SpecFeatureSpec {
       vision.hasContent ||
       cahierDesCharges.hasContent ||
       eventStorming.hasContent ||
+      impactAnalysis.hasContent ||
       businessObjects.isNotEmpty ||
       exampleMappings.isNotEmpty ||
       businessRules.isNotEmpty ||
@@ -359,6 +369,7 @@ class SpecFeatureSpec {
     if (!onlyInitialIdeaVision) return false;
     if (cahierDesCharges.hasContent ||
         eventStorming.hasContent ||
+        impactAnalysis.hasContent ||
         businessObjects.isNotEmpty ||
         objectSyncBaselines.isNotEmpty ||
         exampleMappings.isNotEmpty ||
@@ -371,7 +382,7 @@ class SpecFeatureSpec {
     return featureScopedStages.every((s) => stageStateFor(s).messages.isEmpty);
   }
 
-  /// Nombre d'étapes métier propres à la feature (étapes actives parmi 2..8) validées.
+  /// Nombre d'étapes métier propres à la feature (étapes actives parmi 2..9) validées.
   int get validatedFeatureStagesCount => [
     for (final stage in enabledFeatureScopedStages)
       if (stageStateFor(stage).status == SpecStageStatus.validated) stage,
@@ -392,6 +403,8 @@ class SpecFeatureSpec {
         cahierDesCharges.hasContent ||
         (isStageEnabled(SpecForgeStage.eventStorming) &&
             eventStorming.hasContent) ||
+        (isStageEnabled(SpecForgeStage.impactAnalysis) &&
+            impactAnalysis.hasContent) ||
         businessObjects.isNotEmpty ||
         (isStageEnabled(SpecForgeStage.exampleMapping) &&
             exampleMappings.isNotEmpty) ||
@@ -421,6 +434,7 @@ class SpecFeatureSpec {
     vision.validate();
     cahierDesCharges.validate();
     eventStorming.validate();
+    impactAnalysis.validate();
 
     final objIds = <String>{};
     for (final obj in businessObjects) {
@@ -479,6 +493,7 @@ class SpecFeatureSpec {
     SpecVision? vision,
     SpecCahierDesCharges? cahierDesCharges,
     EventStormingSpec? eventStorming,
+    ImpactAnalysisSpec? impactAnalysis,
     List<BusinessObjectSpec>? businessObjects,
     Map<String, FeatureObjectSyncBaseline>? objectSyncBaselines,
     List<ExampleMapStory>? exampleMappings,
@@ -501,6 +516,7 @@ class SpecFeatureSpec {
     vision: vision ?? this.vision,
     cahierDesCharges: cahierDesCharges ?? this.cahierDesCharges,
     eventStorming: eventStorming ?? this.eventStorming,
+    impactAnalysis: impactAnalysis ?? this.impactAnalysis,
     businessObjects: businessObjects ?? this.businessObjects,
     objectSyncBaselines: objectSyncBaselines ?? this.objectSyncBaselines,
     exampleMappings: exampleMappings ?? this.exampleMappings,
@@ -532,6 +548,7 @@ class SpecFeatureSpec {
     'vision': vision.toJson(),
     'cahierDesCharges': cahierDesCharges.toJson(),
     if (eventStorming.hasContent) 'eventStorming': eventStorming.toJson(),
+    if (impactAnalysis.hasContent) 'impactAnalysis': impactAnalysis.toJson(),
     'businessObjects': [for (final o in businessObjects) o.toJson()],
     if (objectSyncBaselines.isNotEmpty)
       'objectSyncBaselines': <String, Object?>{
@@ -583,6 +600,7 @@ class SpecFeatureSpec {
       vision: SpecVision.fromJson(raw['vision']),
       cahierDesCharges: SpecCahierDesCharges.fromJson(raw['cahierDesCharges']),
       eventStorming: EventStormingSpec.fromJson(raw['eventStorming']),
+      impactAnalysis: ImpactAnalysisSpec.fromJson(raw['impactAnalysis']),
       businessObjects: [
         if (raw['businessObjects'] is List)
           for (final item in raw['businessObjects'] as List)
@@ -707,6 +725,7 @@ class SpecFeatureSpec {
           other.vision == vision &&
           other.cahierDesCharges == cahierDesCharges &&
           other.eventStorming == eventStorming &&
+          other.impactAnalysis == impactAnalysis &&
           listEquals(other.businessObjects, businessObjects) &&
           mapEquals(other.objectSyncBaselines, objectSyncBaselines) &&
           listEquals(other.exampleMappings, exampleMappings) &&
@@ -731,6 +750,7 @@ class SpecFeatureSpec {
     vision,
     cahierDesCharges,
     eventStorming,
+    impactAnalysis,
     Object.hashAll(businessObjects),
     Object.hashAllUnordered([
       for (final e in objectSyncBaselines.entries) Object.hash(e.key, e.value),

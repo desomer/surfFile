@@ -11,6 +11,7 @@ import 'cost/cost_forge_spec.dart';
 import 'event_storming_spec.dart';
 import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
+import 'impact_analysis_spec.dart';
 import 'project_audit_spec.dart';
 import 'qa/qa_forge_spec.dart';
 import 'spec_cahier_des_charges.dart';
@@ -39,6 +40,7 @@ class SpecForgeProject {
     SpecVision? vision,
     SpecCahierDesCharges? cahierDesCharges,
     EventStormingSpec? eventStorming,
+    ImpactAnalysisSpec? impactAnalysis,
     List<BusinessObjectSpec> businessObjects = const <BusinessObjectSpec>[],
     Map<String, FeatureObjectSyncBaseline> objectSyncBaselines =
         const <String, FeatureObjectSyncBaseline>{},
@@ -85,6 +87,7 @@ class SpecForgeProject {
            vision: vision,
            cahierDesCharges: cahierDesCharges,
            eventStorming: eventStorming,
+           impactAnalysis: impactAnalysis,
            businessObjects: businessObjects,
            objectSyncBaselines: objectSyncBaselines,
            exampleMappings: exampleMappings,
@@ -271,7 +274,10 @@ class SpecForgeProject {
   /// Livrable de l'étape 4 (Event Storming) de la feature active.
   EventStormingSpec get eventStorming => _activeFeature.eventStorming;
 
-  /// Livrable de l'étape 5 (Objets métiers) de la feature active.
+  /// Livrable de l'étape 5 (Recherche d'impact & similitudes d'architecture) de la feature active.
+  ImpactAnalysisSpec get impactAnalysis => _activeFeature.impactAnalysis;
+
+  /// Livrable de l'étape 6 (Objets métiers) de la feature active.
   List<BusinessObjectSpec> get businessObjects =>
       _activeFeature.businessObjects;
 
@@ -557,6 +563,10 @@ class SpecForgeProject {
             (stage.index >= SpecForgeStage.eventStorming.index ||
                 eventStorming.hasContent))
           'eventStorming': eventStorming.toJson(),
+        if (isStageEnabled(SpecForgeStage.impactAnalysis) &&
+            (stage.index >= SpecForgeStage.impactAnalysis.index ||
+                impactAnalysis.hasContent))
+          'impactAnalysis': impactAnalysis.toJson(),
         if (stage.index >= SpecForgeStage.businessObjects.index ||
             businessObjects.isNotEmpty)
           'businessObjects': [for (final o in businessObjects) o.toJson()],
@@ -713,6 +723,7 @@ class SpecForgeProject {
     SpecVision? vision,
     SpecCahierDesCharges? cahierDesCharges,
     EventStormingSpec? eventStorming,
+    ImpactAnalysisSpec? impactAnalysis,
     List<BusinessObjectSpec>? businessObjects,
     Map<String, FeatureObjectSyncBaseline>? objectSyncBaselines,
     List<ExampleMapStory>? exampleMappings,
@@ -738,6 +749,7 @@ class SpecForgeProject {
         vision != null ||
         cahierDesCharges != null ||
         eventStorming != null ||
+        impactAnalysis != null ||
         businessObjects != null ||
         objectSyncBaselines != null ||
         exampleMappings != null ||
@@ -762,6 +774,7 @@ class SpecForgeProject {
                         vision: vision,
                         cahierDesCharges: cahierDesCharges,
                         eventStorming: eventStorming,
+                        impactAnalysis: impactAnalysis,
                         businessObjects: businessObjects,
                         objectSyncBaselines: objectSyncBaselines,
                         exampleMappings: exampleMappings,
@@ -820,6 +833,7 @@ class SpecForgeProject {
     'vision': vision.toJson(),
     'cahierDesCharges': cahierDesCharges.toJson(),
     if (eventStorming.hasContent) 'eventStorming': eventStorming.toJson(),
+    if (impactAnalysis.hasContent) 'impactAnalysis': impactAnalysis.toJson(),
     'businessObjects': [for (final o in businessObjects) o.toJson()],
     if (objectSyncBaselines.isNotEmpty)
       'objectSyncBaselines': <String, Object?>{
@@ -900,6 +914,7 @@ class SpecForgeProject {
       vision: SpecVision.fromJson(raw['vision']),
       cahierDesCharges: SpecCahierDesCharges.fromJson(raw['cahierDesCharges']),
       eventStorming: EventStormingSpec.fromJson(raw['eventStorming']),
+      impactAnalysis: ImpactAnalysisSpec.fromJson(raw['impactAnalysis']),
       businessObjects: [
         if (raw['businessObjects'] is List)
           for (final item in raw['businessObjects'] as List)
@@ -978,6 +993,7 @@ class SpecForgeProject {
     required SpecVision? vision,
     required SpecCahierDesCharges? cahierDesCharges,
     required EventStormingSpec? eventStorming,
+    required ImpactAnalysisSpec? impactAnalysis,
     required List<BusinessObjectSpec> businessObjects,
     required Map<String, FeatureObjectSyncBaseline> objectSyncBaselines,
     required List<ExampleMapStory> exampleMappings,
@@ -994,6 +1010,7 @@ class SpecForgeProject {
       vision: vision,
       cahierDesCharges: cahierDesCharges,
       eventStorming: eventStorming,
+      impactAnalysis: impactAnalysis,
       businessObjects: businessObjects,
       objectSyncBaselines: objectSyncBaselines,
       exampleMappings: exampleMappings,

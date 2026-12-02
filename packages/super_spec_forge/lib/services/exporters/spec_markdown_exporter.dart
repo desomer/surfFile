@@ -38,6 +38,9 @@ abstract final class SpecMarkdownExporter {
     if (project.isStageEnabled(SpecForgeStage.eventStorming)) {
       _writeEventStorming(buf, project);
     }
+    if (project.isStageEnabled(SpecForgeStage.impactAnalysis)) {
+      _writeImpactAnalysis(buf, project);
+    }
     _writeBusinessObjects(buf, project);
     if (project.isStageEnabled(SpecForgeStage.exampleMapping)) {
       _writeExampleMapping(buf, project);
@@ -577,6 +580,96 @@ abstract final class SpecMarkdownExporter {
   static String _mermaidNodeId(String raw) =>
       raw.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
 
+  static void _writeImpactAnalysis(
+    StringBuffer buf,
+    SpecForgeProject project,
+  ) {
+    final impact = project.impactAnalysis;
+    buf
+      ..writeln('---')
+      ..writeln()
+      ..writeln(
+        '## 5. Recherche d’impact & Similitudes d’architecture',
+      )
+      ..writeln();
+
+    if (!impact.hasContent) {
+      buf
+        ..writeln('_Aucune analyse d’impact enregistrée._')
+        ..writeln();
+      return;
+    }
+
+    if (impact.summary.trim().isNotEmpty) {
+      buf
+        ..writeln(impact.summary.trim())
+        ..writeln();
+    }
+
+    if (impact.findings.isNotEmpty) {
+      buf
+        ..writeln('### 5.1 Impacts sur le patrimoine existant')
+        ..writeln()
+        ..writeln(
+          '| Code | Catégorie | Actif existant | Provenance | Niveau | Action | Similitude | Statut |',
+        )
+        ..writeln('|---|---|---|---|---|---|---|---|');
+      for (final f in impact.findings) {
+        buf.writeln(
+          '| ${_esc(f.code.isEmpty ? f.id : f.code)} '
+          '| ${_esc(f.targetKind.label)} '
+          '| **${_esc(f.targetName)}**${f.targetCode.isNotEmpty ? ' (`${_esc(f.targetCode)}`)' : ''} '
+          '| ${_esc(f.targetDomainName.isEmpty ? f.sourceScope : f.targetDomainName)} '
+          '| ${_esc(f.impactLevel.label)} '
+          '| ${_esc(f.actionType.label)} '
+          '| ${f.similarityScore} % '
+          '| ${_esc(f.status.label)} |',
+        );
+      }
+      buf.writeln();
+    }
+
+    if (impact.similarities.isNotEmpty) {
+      buf
+        ..writeln('### 5.2 Similitudes proposées dans le design d’architecture')
+        ..writeln();
+      for (final s in impact.similarities) {
+        buf.writeln(
+          '- **${_esc(s.code.isEmpty ? s.id : s.code)} — ${_esc(s.title)}** '
+          '_(${_esc(s.category.label)} · ${s.similarityScore} % · ${_esc(s.status.label)})_',
+        );
+        if (s.sourceLabel.isNotEmpty) {
+          buf.writeln('  - Source : ${_esc(s.sourceLabel)}');
+        }
+        if (s.similarityDescription.isNotEmpty) {
+          buf.writeln('  - Similitude : ${_esc(s.similarityDescription)}');
+        }
+        if (s.designRecommendation.isNotEmpty) {
+          buf.writeln('  - Recommandation : ${_esc(s.designRecommendation)}');
+        }
+        if (s.reusableElements.isNotEmpty) {
+          buf.writeln(
+            '  - Éléments réutilisables : ${s.reusableElements.map(_esc).join(', ')}',
+          );
+        }
+        if (s.tradeoffs.isNotEmpty) {
+          buf.writeln('  - Vigilance : ${_esc(s.tradeoffs)}');
+        }
+      }
+      buf.writeln();
+    }
+
+    if (impact.risks.isNotEmpty) {
+      buf
+        ..writeln('### 5.3 Risques & points de vigilance')
+        ..writeln();
+      for (final risk in impact.risks) {
+        buf.writeln('- ${_esc(risk)}');
+      }
+      buf.writeln();
+    }
+  }
+
   static void _writeBusinessObjects(
     StringBuffer buf,
     SpecForgeProject project,
@@ -584,7 +677,7 @@ abstract final class SpecMarkdownExporter {
     buf
       ..writeln('---')
       ..writeln()
-      ..writeln('## 5. Objets métiers')
+      ..writeln('## 6. Objets métiers')
       ..writeln();
 
     if (project.businessObjects.isEmpty) {
@@ -713,7 +806,7 @@ abstract final class SpecMarkdownExporter {
     buf
       ..writeln('---')
       ..writeln()
-      ..writeln('## 6. Example Mapping (Stories, Règles, Exemples & Questions)')
+      ..writeln('## 7. Example Mapping (Stories, Règles, Exemples & Questions)')
       ..writeln();
 
     if (project.exampleMappings.isEmpty) {
@@ -780,7 +873,7 @@ abstract final class SpecMarkdownExporter {
     buf
       ..writeln('---')
       ..writeln()
-      ..writeln('## 7. Règles de gestion')
+      ..writeln('## 8. Règles de gestion')
       ..writeln();
 
     if (project.businessRules.isEmpty) {
@@ -796,7 +889,7 @@ abstract final class SpecMarkdownExporter {
           .toList();
       if (rules.isEmpty) continue;
       buf
-        ..writeln('### 7.${category.index + 1} ${category.label}')
+        ..writeln('### 8.${category.index + 1} ${category.label}')
         ..writeln();
       for (final rule in rules) {
         buf.writeln(
@@ -844,7 +937,7 @@ abstract final class SpecMarkdownExporter {
     buf
       ..writeln('---')
       ..writeln()
-      ..writeln('## 8. Points de vigilance & Cohérence')
+      ..writeln('## 9. Points de vigilance & Cohérence')
       ..writeln();
     for (final issue in all) {
       final prefix = switch (issue.severity) {

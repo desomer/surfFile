@@ -220,18 +220,19 @@ SpecForgeProject _buildSampleProject({
 
 void main() {
   group('Modèles, Patch & Persistance Example Mapping', () {
-    test('SpecForgeStage compte 8 étapes avec exampleMapping en étape 6', () {
-      expect(SpecForgeStage.values.length, 8);
+    test('SpecForgeStage compte 9 étapes avec exampleMapping en étape 7', () {
+      expect(SpecForgeStage.values.length, 9);
       expect(SpecForgeStage.eventStorming.stepNumber, 4);
-      expect(SpecForgeStage.businessObjects.stepNumber, 5);
-      expect(SpecForgeStage.exampleMapping.stepNumber, 6);
+      expect(SpecForgeStage.impactAnalysis.stepNumber, 5);
+      expect(SpecForgeStage.businessObjects.stepNumber, 6);
+      expect(SpecForgeStage.exampleMapping.stepNumber, 7);
       expect(
         SpecForgeStage.businessObjects.next,
         SpecForgeStage.exampleMapping,
       );
       expect(SpecForgeStage.exampleMapping.next, SpecForgeStage.businessRules);
-      expect(SpecForgeStage.businessRules.stepNumber, 7);
-      expect(SpecForgeStage.reviewExport.stepNumber, 8);
+      expect(SpecForgeStage.businessRules.stepNumber, 8);
+      expect(SpecForgeStage.reviewExport.stepNumber, 9);
       expect(
         SpecForgeStage.fromJson('example_mapping'),
         SpecForgeStage.exampleMapping,
@@ -576,12 +577,12 @@ void main() {
       expect(issues.any((i) => i.code == 'COH-EM-001'), isTrue);
       expect(issues.any((i) => i.code == 'COH-EM-003'), isTrue);
 
-      // Export Markdown : section 6 Example Mapping
+      // Export Markdown : section 7 Example Mapping
       final md = SpecMarkdownExporter.export(project);
       expect(
         md,
         contains(
-          '## 6. Example Mapping (Stories, Règles, Exemples & Questions)',
+          '## 7. Example Mapping (Stories, Règles, Exemples & Questions)',
         ),
       );
       expect(md, contains('EM-001'));

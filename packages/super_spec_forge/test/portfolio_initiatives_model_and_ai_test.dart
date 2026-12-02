@@ -306,11 +306,16 @@ void main() {
       'Étapes optionnelles par feature (Event Storming & Example Mapping) : normalisation, navigation, cohérence et export',
       () {
         expect(SpecForgeStage.eventStorming.isOptional, isTrue);
+        expect(SpecForgeStage.impactAnalysis.isOptional, isTrue);
         expect(SpecForgeStage.exampleMapping.isOptional, isTrue);
         expect(SpecForgeStage.businessObjects.isOptional, isFalse);
         expect(
           SpecForgeStage.optionalStages,
-          const [SpecForgeStage.eventStorming, SpecForgeStage.exampleMapping],
+          const [
+            SpecForgeStage.eventStorming,
+            SpecForgeStage.impactAnalysis,
+            SpecForgeStage.exampleMapping,
+          ],
         );
 
         // Les étapes obligatoires sont ignorées lors de la normalisation de disabledSpecStages,
@@ -323,6 +328,7 @@ void main() {
           disabledSpecStages: const {
             SpecForgeStage.vision, // obligatoire -> ignorée
             SpecForgeStage.eventStorming,
+            SpecForgeStage.impactAnalysis,
             SpecForgeStage.exampleMapping,
           },
           exampleMappings: [
@@ -339,7 +345,11 @@ void main() {
 
         expect(
           feat.disabledSpecStages,
-          const {SpecForgeStage.eventStorming, SpecForgeStage.exampleMapping},
+          const {
+            SpecForgeStage.eventStorming,
+            SpecForgeStage.impactAnalysis,
+            SpecForgeStage.exampleMapping,
+          },
         );
         expect(feat.currentStage, SpecForgeStage.specifications);
         expect(feat.enabledSpecStages, const [
@@ -412,7 +422,11 @@ void main() {
         final roundTripped = SpecForgeProject.fromJson(project.toJson());
         expect(
           roundTripped.activeFeature.disabledSpecStages,
-          const {SpecForgeStage.eventStorming, SpecForgeStage.exampleMapping},
+          const {
+            SpecForgeStage.eventStorming,
+            SpecForgeStage.impactAnalysis,
+            SpecForgeStage.exampleMapping,
+          },
         );
       },
     );

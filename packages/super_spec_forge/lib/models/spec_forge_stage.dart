@@ -48,9 +48,21 @@ enum SpecForgeStage {
     isOptional: true,
   ),
 
-  /// Étape 5 : Objets métiers, attributs typés, relations et cycles de vie.
-  businessObjects(
+  /// Étape 5 : Recherche d'impact sur les domaines, services, capacités et objets métiers existants & similitudes d'architecture.
+  impactAnalysis(
     stepNumber: 5,
+    shortLabel: 'Impact',
+    title: 'Recherche d’impact',
+    agentTitle: 'Impact Architect',
+    agentSubtitle:
+        'Analyse d’impact sur les domaines, services, capacités et objets métiers existants & similitudes d’architecture',
+    icon: Icons.radar_rounded,
+    isOptional: true,
+  ),
+
+  /// Étape 6 : Objets métiers, attributs typés, relations et cycles de vie.
+  businessObjects(
+    stepNumber: 6,
     shortLabel: 'Objets métiers',
     title: 'Objets métiers',
     agentTitle: 'Domain Modeler',
@@ -58,9 +70,9 @@ enum SpecForgeStage {
     icon: Icons.hub_outlined,
   ),
 
-  /// Étape 6 : Example Mapping (Story jaune, Règles bleues, Exemples verts, Questions rouges).
+  /// Étape 7 : Example Mapping (Story jaune, Règles bleues, Exemples verts, Questions rouges).
   exampleMapping(
-    stepNumber: 6,
+    stepNumber: 7,
     shortLabel: 'Example Map',
     title: 'Example Mapping',
     agentTitle: 'Example Mapper',
@@ -70,9 +82,9 @@ enum SpecForgeStage {
     isOptional: true,
   ),
 
-  /// Étape 7 : Règles de gestion structurées (validations, calculs, transitions, droits).
+  /// Étape 8 : Règles de gestion structurées (validations, calculs, transitions, droits).
   businessRules(
-    stepNumber: 7,
+    stepNumber: 8,
     shortLabel: 'Règles de gestion',
     title: 'Règles de gestion',
     agentTitle: 'Rule Architect',
@@ -81,9 +93,9 @@ enum SpecForgeStage {
     icon: Icons.gavel_rounded,
   ),
 
-  /// Étape 8 : Audit de cohérence inter-étapes, revue finale et exports.
+  /// Étape 9 : Audit de cohérence inter-étapes, revue finale et exports.
   reviewExport(
-    stepNumber: 8,
+    stepNumber: 9,
     shortLabel: 'Revue & Export',
     title: 'Revue, Cohérence & Export',
     agentTitle: 'Consistency Auditor',
@@ -105,10 +117,11 @@ enum SpecForgeStage {
   /// Liste ordonnée des étapes de spécification pouvant être désactivées par feature.
   static const List<SpecForgeStage> optionalStages = <SpecForgeStage>[
     SpecForgeStage.eventStorming,
+    SpecForgeStage.impactAnalysis,
     SpecForgeStage.exampleMapping,
   ];
 
-  /// Numéro d'ordre affiché (`1..8`).
+  /// Numéro d'ordre affiché (`1..9`).
   final int stepNumber;
 
   /// Libellé compact affiché dans le stepper horizontal.
@@ -155,6 +168,13 @@ enum SpecForgeStage {
       case 'event-storm':
       case 'eventstorm':
         return SpecForgeStage.eventStorming;
+      case 'impact_analysis':
+      case 'impact-analysis':
+      case 'impactanalysis':
+      case 'impact':
+      case 'recherche_impact':
+      case 'recherche-impact':
+        return SpecForgeStage.impactAnalysis;
       case 'example_mapping':
       case 'example-mapping':
       case 'examplemapping':

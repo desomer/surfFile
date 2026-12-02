@@ -62,6 +62,8 @@ abstract final class AdrArchitectAiAgent {
   static const Set<String> adrWorkspaceToolNames = <String>{
     'inspect_adr',
     'focus_adr',
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
   };
 
   /// Outils d'inspection en lecture seule du projet Spec actif.

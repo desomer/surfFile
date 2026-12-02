@@ -51,6 +51,7 @@ class SpecWizardStepper extends StatelessWidget {
         project.eventStorming.totalStepCount > 0
             ? project.eventStorming.totalStepCount
             : project.eventStorming.documents.length,
+      SpecForgeStage.impactAnalysis => project.impactAnalysis.totalItemCount,
       SpecForgeStage.businessObjects => project.businessObjects.length,
       SpecForgeStage.exampleMapping => project.exampleMappings.length,
       SpecForgeStage.businessRules => project.businessRules.length,

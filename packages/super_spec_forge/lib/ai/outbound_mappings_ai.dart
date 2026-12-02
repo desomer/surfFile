@@ -27,8 +27,10 @@ import 'spec_prompt_builder.dart';
 /// Services, Modèles/VO, Ports sortants & Événements émis des Use Cases) et
 /// l'application des patches JSON pour le « Mapping sortant ».
 abstract final class OutboundMappingsAiAgent {
-  /// Outils d'inspection en lecture seule du projet Spec actif.
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',

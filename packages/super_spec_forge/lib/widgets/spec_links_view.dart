@@ -213,17 +213,6 @@ class SpecLinksView extends StatelessWidget {
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
           ),
           DesignLinkItem(
-            id: 'project_lexicon',
-            label: projectLexiconLabel,
-            icon: Icons.menu_book_rounded,
-            subtitle: project == null
-                ? 'Référentiel partagé du projet'
-                : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
-            tooltip: project != null
-                ? 'Gérer le lexique métier partagé du projet « ${project.name} » (référentiel transverse hors stepper)'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
-          ),
-          DesignLinkItem(
             id: 'wizard',
             label: 'Wizard de spécification',
             icon: Icons.auto_awesome_rounded,
@@ -234,6 +223,17 @@ class SpecLinksView extends StatelessWidget {
                       : '${project.name} › ${project.activeFeature.displayLabel}'),
             tooltip: project != null
                 ? 'Ouvrir le wizard de la feature « ${project.activeFeature.name} » (${project.name})'
+                : 'Ouvrez ou créez d’abord un projet dans Projets',
+          ),
+          DesignLinkItem(
+            id: 'project_lexicon',
+            label: projectLexiconLabel,
+            icon: Icons.menu_book_rounded,
+            subtitle: project == null
+                ? 'Référentiel partagé du projet'
+                : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
+            tooltip: project != null
+                ? 'Gérer le lexique métier partagé du projet « ${project.name} » (référentiel transverse hors stepper)'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
           ),
           DesignLinkItem(

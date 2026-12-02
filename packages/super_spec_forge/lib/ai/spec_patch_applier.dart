@@ -9,6 +9,7 @@ import '../models/domain_catalog.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/feature_object_sync_baseline.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -170,6 +171,34 @@ abstract final class SpecPatchApplier {
       }
     }
 
+    if (patch['impactAnalysis'] is Map ||
+        patch['impact_analysis'] is Map ||
+        patch['removeFindingIds'] is List ||
+        patch['removeSimilarityIds'] is List) {
+      final rawImpact = patch['impactAnalysis'] ?? patch['impact_analysis'];
+      final impactMap = rawImpact is Map
+          ? rawImpact
+          : const <Object?, Object?>{};
+      final updatedImpact = _applyImpactAnalysisPatch(
+        next.impactAnalysis,
+        rawImpact,
+        removeFindingIds: {
+          ..._stringSet(patch['removeFindingIds']),
+          ..._stringSet(impactMap['removeFindingIds']),
+        },
+        removeSimilarityIds: {
+          ..._stringSet(patch['removeSimilarityIds']),
+          ..._stringSet(impactMap['removeSimilarityIds']),
+        },
+      );
+      if (updatedImpact != next.impactAnalysis) {
+        next = next.copyWith(impactAnalysis: updatedImpact);
+        summaries.add(
+          'recherche d’impact (${updatedImpact.findings.length} impact(s), ${updatedImpact.similarities.length} similitude(s))',
+        );
+      }
+    }
+
     if (patch['businessObjects'] is List ||
         patch['removeBusinessObjectIds'] is List) {
       final previousObjects = next.businessObjects;
@@ -177,12 +206,18 @@ abstract final class SpecPatchApplier {
         for (final o in previousObjects) o.id: o,
       };
       final removeIds = _stringSet(patch['removeBusinessObjectIds']);
-      final incoming = patch['businessObjects'] is List
+      final rawIncoming = patch['businessObjects'] is List
           ? [
               for (final item in patch['businessObjects'] as List)
                 BusinessObjectSpec.fromJson(item),
             ]
           : const <BusinessObjectSpec>[];
+      final incoming = _reconcileIncomingBusinessObjects(
+        existing: previousObjects,
+        incoming: rawIncoming,
+        removeIds: removeIds,
+        syncBaselines: next.activeFeature.objectSyncBaselines,
+      );
       final merged = _mergeById<BusinessObjectSpec>(
         existing: previousObjects,
         incoming: incoming,
@@ -584,6 +619,106 @@ abstract final class SpecPatchApplier {
       }
     }
 
+    if (patch['impactAnalysis'] is Map ||
+        patch['impact_analysis'] is Map ||
+        patch['removeFindingIds'] is List ||
+        patch['removeSimilarityIds'] is List) {
+      final rawImpact = patch['impactAnalysis'] ?? patch['impact_analysis'];
+      final impactMap = rawImpact is Map
+          ? rawImpact
+          : const <Object?, Object?>{};
+      final scalarPatch = <String, Object?>{
+        for (final entry in impactMap.entries)
+          if (entry.key is String &&
+              entry.key != 'findings' &&
+              entry.key != 'similarities' &&
+              entry.key != 'removeFindingIds' &&
+              entry.key != 'removeSimilarityIds')
+            entry.key as String: entry.value,
+      };
+      final removeFindingIds = [
+        ..._stringSet(patch['removeFindingIds']),
+        ..._stringSet(impactMap['removeFindingIds']),
+      ];
+      final removeSimilarityIds = [
+        ..._stringSet(patch['removeSimilarityIds']),
+        ..._stringSet(impactMap['removeSimilarityIds']),
+      ];
+      if (scalarPatch.isNotEmpty ||
+          removeFindingIds.isNotEmpty ||
+          removeSimilarityIds.isNotEmpty) {
+        try {
+          final res = apply(current, {
+            if (scalarPatch.isNotEmpty) 'impactAnalysis': scalarPatch,
+            if (removeFindingIds.isNotEmpty)
+              'removeFindingIds': removeFindingIds,
+            if (removeSimilarityIds.isNotEmpty)
+              'removeSimilarityIds': removeSimilarityIds,
+          });
+          current = res.project;
+          appliedSummaries.add('synthèse impact');
+        } catch (e) {
+          rejected.add(
+            SpecPatchRejectedEntry(
+              section: 'impactAnalysis',
+              key: 'synthèse',
+              reason: _reasonOf(e),
+            ),
+          );
+        }
+      }
+      final rawFindings = impactMap['findings'];
+      if (rawFindings is List) {
+        var count = 0;
+        for (var i = 0; i < rawFindings.length; i++) {
+          final item = rawFindings[i];
+          try {
+            final res = apply(current, {
+              'impactAnalysis': {
+                'findings': [item],
+              },
+            });
+            current = res.project;
+            count++;
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'impactAnalysis.findings',
+                key: _labelForItem(item, fallback: '#$i'),
+                reason: _reasonOf(e),
+              ),
+            );
+          }
+        }
+        if (count > 0) appliedSummaries.add('$count impact(s)');
+      }
+      final rawSimilarities = impactMap['similarities'];
+      if (rawSimilarities is List) {
+        var count = 0;
+        for (var i = 0; i < rawSimilarities.length; i++) {
+          final item = rawSimilarities[i];
+          try {
+            final res = apply(current, {
+              'impactAnalysis': {
+                'similarities': [item],
+              },
+            });
+            current = res.project;
+            count++;
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'impactAnalysis.similarities',
+                key: _labelForItem(item, fallback: '#$i'),
+                reason: _reasonOf(e),
+              ),
+            );
+          }
+        }
+        if (count > 0) appliedSummaries.add('$count similitude(s)');
+      }
+    }
+
     if (patch['businessObjects'] is List) {
       final list = patch['businessObjects'] as List;
       var count = 0;
@@ -734,6 +869,49 @@ abstract final class SpecPatchApplier {
     if (error is ArgumentError) return error.message?.toString() ?? '$error';
     if (error is StateError) return error.message;
     return error.toString();
+  }
+
+  static ImpactAnalysisSpec _applyImpactAnalysisPatch(
+    ImpactAnalysisSpec current,
+    Object? rawImpact, {
+    required Set<String> removeFindingIds,
+    required Set<String> removeSimilarityIds,
+  }) {
+    final map = rawImpact is Map ? rawImpact : const <Object?, Object?>{};
+    final incomingFindings = map['findings'] is List
+        ? [
+            for (final item in map['findings'] as List)
+              ImpactFindingSpec.fromJson(item),
+          ]
+        : const <ImpactFindingSpec>[];
+    final incomingSimilarities = map['similarities'] is List
+        ? [
+            for (final item in map['similarities'] as List)
+              ArchitectureSimilaritySpec.fromJson(item),
+          ]
+        : const <ArchitectureSimilaritySpec>[];
+
+    final mergedFindings = _mergeById<ImpactFindingSpec>(
+      existing: current.findings,
+      incoming: incomingFindings,
+      removeIds: removeFindingIds,
+      idOf: (f) => f.id,
+    );
+    final mergedSimilarities = _mergeById<ArchitectureSimilaritySpec>(
+      existing: current.similarities,
+      incoming: incomingSimilarities,
+      removeIds: removeSimilarityIds,
+      idOf: (s) => s.id,
+    );
+
+    return current.copyWith(
+      summary: map['summary'] is String
+          ? (map['summary'] as String).trim()
+          : null,
+      findings: mergedFindings,
+      similarities: mergedSimilarities,
+      risks: map.containsKey('risks') ? _stringList(map['risks']) : null,
+    );
   }
 
   static SpecLexicon _applyLexiconPatch(
@@ -912,6 +1090,146 @@ abstract final class SpecPatchApplier {
     }
 
     return current.copyWith(documents: result);
+  }
+
+  /// Réconcilie les objets entrants dont l'`id` a été réinventé par l'IA alors
+  /// qu'un objet existant (souvent importé depuis Impact Architect / Design /
+  /// une feature sœur) porte déjà le même `technicalName` :
+  /// - réaligne l'`id` sur l'objet canonique existant (préservant sa baseline),
+  /// - fusionne additivement ses attributs/relations/cycle de vie existants,
+  /// - remappe les références (`referenceObjectId` / `relations[].targetObjectId`)
+  ///   dans le reste du patch vers l'`id` canonique.
+  static List<BusinessObjectSpec> _reconcileIncomingBusinessObjects({
+    required List<BusinessObjectSpec> existing,
+    required List<BusinessObjectSpec> incoming,
+    required Set<String> removeIds,
+    required Map<String, FeatureObjectSyncBaseline> syncBaselines,
+  }) {
+    if (incoming.isEmpty || existing.isEmpty) return incoming;
+    final activeExisting = <BusinessObjectSpec>[
+      for (final o in existing)
+        if (!removeIds.contains(o.id)) o,
+    ];
+    final existingById = <String, BusinessObjectSpec>{
+      for (final o in activeExisting) o.id: o,
+    };
+    final existingByTechLower = <String, BusinessObjectSpec>{
+      for (final o in activeExisting) o.technicalName.trim().toLowerCase(): o,
+    };
+
+    final idRemap = <String, String>{};
+    final reconciled = <BusinessObjectSpec>[];
+
+    for (final item in incoming) {
+      if (existingById.containsKey(item.id)) {
+        reconciled.add(item);
+        continue;
+      }
+      final matched =
+          existingByTechLower[item.technicalName.trim().toLowerCase()];
+      if (matched == null) {
+        reconciled.add(item);
+        continue;
+      }
+      idRemap[item.id] = matched.id;
+
+      // Préserve les attributs existants de l'objet canonique en fusionnant par
+      // nom (insensible à la casse) afin qu'une recréation partielle par l'IA
+      // n'efface jamais les attributs déjà importés.
+      final incomingByAttrName = <String, BusinessAttribute>{
+        for (final a in item.attributes) a.name.trim().toLowerCase(): a,
+      };
+      final mergedAttrs = <BusinessAttribute>[];
+      final seenAttrNames = <String>{};
+      for (final baseAttr in matched.attributes) {
+        final key = baseAttr.name.trim().toLowerCase();
+        seenAttrNames.add(key);
+        final replacement = incomingByAttrName[key];
+        mergedAttrs.add(
+          replacement != null
+              ? replacement.copyWith(id: baseAttr.id)
+              : baseAttr,
+        );
+      }
+      for (final newAttr in item.attributes) {
+        final key = newAttr.name.trim().toLowerCase();
+        if (seenAttrNames.add(key)) {
+          mergedAttrs.add(newAttr);
+        }
+      }
+
+      // Fusionne les relations par nom en conservant les relations importées.
+      final incomingRelByName = <String, BusinessRelation>{
+        for (final r in item.relations) r.name.trim().toLowerCase(): r,
+      };
+      final mergedRels = <BusinessRelation>[];
+      final seenRelNames = <String>{};
+      for (final baseRel in matched.relations) {
+        final key = baseRel.name.trim().toLowerCase();
+        seenRelNames.add(key);
+        final replacement = incomingRelByName[key];
+        mergedRels.add(
+          replacement != null ? replacement.copyWith(id: baseRel.id) : baseRel,
+        );
+      }
+      for (final newRel in item.relations) {
+        final key = newRel.name.trim().toLowerCase();
+        if (seenRelNames.add(key)) {
+          mergedRels.add(newRel);
+        }
+      }
+
+      final mergedStates = item.lifecycleStates.isNotEmpty
+          ? item.lifecycleStates
+          : matched.lifecycleStates;
+      final mergedTransitions = item.lifecycleTransitions.isNotEmpty
+          ? item.lifecycleTransitions
+          : matched.lifecycleTransitions;
+
+      reconciled.add(
+        item.copyWith(
+          id: matched.id,
+          name: item.name.trim().isNotEmpty ? item.name : matched.name,
+          description: item.description.trim().isNotEmpty
+              ? item.description
+              : matched.description,
+          attributes: mergedAttrs,
+          relations: mergedRels,
+          lifecycleStates: mergedStates,
+          lifecycleTransitions: mergedTransitions,
+        ),
+      );
+    }
+
+    if (idRemap.isEmpty) return reconciled;
+
+    BusinessAttribute remapAttr(BusinessAttribute attr) {
+      final mappedRef = idRemap[attr.referenceObjectId];
+      final mappedChildren = attr.children.isEmpty
+          ? attr.children
+          : [for (final c in attr.children) remapAttr(c)];
+      if (mappedRef == null &&
+          identical(mappedChildren, attr.children)) {
+        return attr;
+      }
+      return attr.copyWith(
+        referenceObjectId: mappedRef ?? attr.referenceObjectId,
+        children: mappedChildren,
+      );
+    }
+
+    return [
+      for (final obj in reconciled)
+        obj.copyWith(
+          attributes: [for (final a in obj.attributes) remapAttr(a)],
+          relations: [
+            for (final r in obj.relations)
+              idRemap.containsKey(r.targetObjectId)
+                  ? r.copyWith(targetObjectId: idRemap[r.targetObjectId]!)
+                  : r,
+          ],
+        ),
+    ];
   }
 
   static List<T> _mergeById<T>({

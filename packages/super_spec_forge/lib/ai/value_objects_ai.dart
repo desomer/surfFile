@@ -53,8 +53,10 @@ class ValueObjectsPatchResult {
 /// déterministe des patches JSON pour le Catalogue des Value Objects
 /// (Shared Kernel ou Domaine).
 abstract final class ValueObjectsAiAgent {
-  /// Outils d'inspection en lecture seule du projet Spec actif.
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'inspect_business_object',

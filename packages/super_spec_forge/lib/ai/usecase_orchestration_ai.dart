@@ -23,8 +23,10 @@ import 'spec_prompt_builder.dart';
 /// Orchestre les instructions système, la construction du contexte projet/domaine
 /// et la fusion des patches JSON pour la page « Cas d’usage & orchestration ».
 abstract final class UseCaseOrchestrationAiAgent {
-  /// Outils d'inspection en lecture seule du projet Spec actif.
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',

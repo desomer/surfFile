@@ -51,8 +51,13 @@ class SystemsServicesPatchResult {
 /// Orchestre les instructions système, la construction du contexte projet/domaine
 /// et la fusion déterministe des patches JSON pour « Systèmes & Services ».
 abstract final class SystemsServicesAiAgent {
-  /// Outils d'inspection en lecture seule du projet Spec actif.
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames =
+      SpecForgeToolRegistry.systemsCapabilitiesToolNames;
+
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
+    ...workspaceToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -310,7 +315,19 @@ Valeurs exactes autorisées pour `kind` :
     }
 
     final currentSnapshot = const JsonEncoder.withIndent('  ').convert({
-      'systems': [for (final s in domainSystems) s.toJson()],
+      'systems': [
+        for (final s in domainSystems)
+          <String, Object?>{
+            ...s.toJson()
+              ..remove('capabilitiesChat')
+              ..remove('capabilities'),
+            if (s.capabilities.isNotEmpty)
+              'capabilitiesSummary': [
+                for (final c in s.capabilities)
+                  '${c.name} (${c.code}, ${c.subCapabilities.length} sous-cap.)',
+              ],
+          },
+      ],
     });
     buf
       ..writeln()
@@ -384,6 +401,9 @@ Valeurs exactes autorisées pour `kind` :
           );
         }
         working.removeAt(idx);
+        for (var i = 0; i < working.length; i++) {
+          working[i] = working[i].withoutLinkedSystemReference(target.id);
+        }
         removed++;
       }
     }
@@ -485,7 +505,10 @@ Valeurs exactes autorisées pour `kind` :
           description: description,
           isActive: isActive,
           techStackId: resolvedStackId,
+          promptsExportDirectory: existing?.promptsExportDirectory,
           vendor: vendor,
+          capabilities: existing?.capabilities ?? const [],
+          capabilitiesChat: existing?.capabilitiesChat ?? const [],
         );
         candidate.validate();
 
@@ -496,7 +519,13 @@ Valeurs exactes autorisées pour `kind` :
         if (duplicateIdx >= 0) {
           // Fusionne sur l'entrée existante portant déjà ce serviceCode.
           final prev = working[duplicateIdx];
-          final merged = candidate.copyWith(id: prev.id);
+          final merged = candidate.copyWith(
+            id: prev.id,
+            promptsExportDirectory:
+                candidate.promptsExportDirectory ?? prev.promptsExportDirectory,
+            capabilities: prev.capabilities,
+            capabilitiesChat: prev.capabilitiesChat,
+          );
           if (merged != prev) {
             working[duplicateIdx] = merged;
             updated++;

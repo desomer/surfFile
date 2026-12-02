@@ -714,5 +714,99 @@ erDiagram
       expect((seedRow['profile'] as Map)['website'], 'https://example.com');
       expect(JsonSchemaValidator.validate(seed, schema).isValid, isTrue);
     });
+
+    test(
+      'SpecSchemaDslBridge échappe en YAML les valeurs par défaut contenant # (ex. #3B82F6), des espaces # ou : et assure le round-trip',
+      () {
+        final base = buildSampleProject();
+        final project = base.copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_server_tag',
+              name: 'ServerTag',
+              technicalName: 'ServerTag',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_color',
+                  name: 'colorHex',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  defaultValue: '#3B82F6',
+                ),
+                BusinessAttribute(
+                  id: 'a_note',
+                  name: 'note',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  defaultValue: 'tag # principal',
+                ),
+                BusinessAttribute(
+                  id: 'a_label',
+                  name: 'label',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                  defaultValue: 'clé: valeur',
+                ),
+                BusinessAttribute(
+                  id: 'a_active',
+                  name: 'isActive',
+                  type: BusinessAttributeType.boolean,
+                  required: true,
+                  defaultValue: 'true',
+                ),
+                BusinessAttribute(
+                  id: 'a_count',
+                  name: 'noteCount',
+                  type: BusinessAttributeType.integer,
+                  required: true,
+                  defaultValue: '0',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final yaml = SpecSchemaDslBridge.toYamlLight(project);
+        expect(yaml, contains('colorHex: string! = "#3B82F6"'));
+        expect(yaml, contains('isActive: bool! = true'));
+        expect(yaml, contains('noteCount: int! = 0'));
+
+        // buildTreeNodes & fromYamlLight parsent sans FormatException et conservent les valeurs exactes.
+        final treeNodes = SpecSchemaDslBridge.buildTreeNodes(project);
+        expect(treeNodes, hasLength(1));
+
+        final reparsed = SpecSchemaDslBridge.fromYamlLight(
+          yaml,
+          existing: project.businessObjects,
+        );
+        final tag = reparsed.single;
+        expect(
+          tag.attributes.firstWhere((a) => a.name == 'colorHex').defaultValue,
+          '#3B82F6',
+        );
+        expect(
+          tag.attributes.firstWhere((a) => a.name == 'note').defaultValue,
+          'tag # principal',
+        );
+        expect(
+          tag.attributes.firstWhere((a) => a.name == 'label').defaultValue,
+          'clé: valeur',
+        );
+        expect(
+          tag.attributes.firstWhere((a) => a.name == 'isActive').defaultValue,
+          'true',
+        );
+        expect(
+          tag.attributes.firstWhere((a) => a.name == 'noteCount').defaultValue,
+          '0',
+        );
+      },
+    );
   });
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
 void main() {
@@ -20,20 +21,24 @@ void main() {
       expect(SpecStorageSlug.slugify('   ', fallback: 'project'), 'project');
     });
 
-    test('résout les collisions de noms de fichiers de manière déterministe', () {
-      final assigned = SpecStorageSlug.assignUniqueJsonFiles<({String id, String name})>(
-        [
-          (id: 'id_alpha_1', name: 'Commande'),
-          (id: 'id_beta_2', name: 'Commande'),
-        ],
-        labelFor: (e) => e.name,
-        idFor: (e) => e.id,
-      );
-      expect(assigned.keys.toList(), [
-        'commande.json',
-        'commande__idbeta2.json',
-      ]);
-    });
+    test(
+      'résout les collisions de noms de fichiers de manière déterministe',
+      () {
+        final assigned =
+            SpecStorageSlug.assignUniqueJsonFiles<({String id, String name})>(
+              [
+                (id: 'id_alpha_1', name: 'Commande'),
+                (id: 'id_beta_2', name: 'Commande'),
+              ],
+              labelFor: (e) => e.name,
+              idFor: (e) => e.id,
+            );
+        expect(assigned.keys.toList(), [
+          'commande.json',
+          'commande__idbeta2.json',
+        ]);
+      },
+    );
 
     test('encodePrettyJson garantit LF sans CRLF et newline finale', () {
       final encoded = SpecStorageIo.encodePrettyJson({
@@ -81,10 +86,7 @@ void main() {
         idea: 'Suivi de flotte',
         name: 'Flotte Auto',
         id: 'proj_flotte',
-      ).copyWith(
-        businessObjects: [obj2, obj1],
-        businessRules: [rule1, rule2],
-      );
+      ).copyWith(businessObjects: [obj2, obj1], businessRules: [rule1, rule2]);
 
       await store.saveProject(project);
 
@@ -110,7 +112,10 @@ void main() {
       // L'ordre initial [obj2, obj1] est préservé au rechargement grâce à _order.json.
       final loaded = await store.loadProject('proj_flotte');
       expect(loaded, isNotNull);
-      expect(loaded!.businessObjects.map((o) => o.id).toList(), ['obj_2', 'obj_1']);
+      expect(loaded!.businessObjects.map((o) => o.id).toList(), [
+        'obj_2',
+        'obj_1',
+      ]);
       expect(loaded.businessRules.map((r) => r.id).toList(), ['r_1', 'r_2']);
 
       // Modification d'un seul objet : l'autre fichier objet et les règles ne sont pas réécrits.
@@ -168,10 +173,7 @@ void main() {
       final termA = CompanyGlossaryTerm(id: 'cg_a', term: 'Bon de livraison');
       final termB = CompanyGlossaryTerm(id: 'cg_b', term: 'Avoir client');
       await glossaryStore.saveGlossary(
-        CompanyGlossary(
-          terms: [termA, termB],
-          conventions: const ['EUR HT'],
-        ),
+        CompanyGlossary(terms: [termA, termB], conventions: const ['EUR HT']),
       );
 
       final termAFile = File(
@@ -193,7 +195,10 @@ void main() {
 
       await glossaryStore.saveGlossary(
         CompanyGlossary(
-          terms: [termA.copyWith(definition: 'Remise au client'), termB],
+          terms: [
+            termA.copyWith(definition: 'Remise au client'),
+            termB,
+          ],
           conventions: const ['EUR HT'],
         ),
       );
@@ -249,17 +254,15 @@ void main() {
         await SpecWorkspaceStore.metadataFileFor(gitRepoDir).exists(),
         isTrue,
       );
-      final gitignore = await SpecWorkspaceStore.gitignoreFileFor(
-        gitRepoDir,
-      ).readAsString();
+      final gitignore = await SpecWorkspaceStore.gitignoreFileFor(gitRepoDir)
+          .readAsString();
       expect(gitignore, contains('.local/'));
       expect(gitignore, contains('exports/'));
       expect(gitignore.contains('\r\n'), isFalse);
 
       // Ne pas écraser un .gitignore personnalisé existant.
-      await SpecWorkspaceStore.gitignoreFileFor(
-        gitRepoDir,
-      ).writeAsString('# custom\n.local/\n');
+      await SpecWorkspaceStore.gitignoreFileFor(gitRepoDir)
+          .writeAsString('# custom\n.local/\n');
       await wsStore.openWorkspace(gitRepoDir);
       expect(
         await SpecWorkspaceStore.gitignoreFileFor(gitRepoDir).readAsString(),
@@ -332,95 +335,211 @@ void main() {
       expect(controller.companyGlossary.terms.single.term, 'Terme A');
     });
 
-    testWidgets('SpecWorkspaceSelectorDialog permet de créer et ouvrir un workspace via pickDirectory', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(1400, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+    testWidgets(
+      'SpecWorkspaceSelectorDialog permet de créer et ouvrir un workspace via pickDirectory',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final sep = Platform.pathSeparator;
-      late Directory tempDir;
-      late Directory wsInitial;
-      late Directory wsNew;
-      late SpecForgeController controller;
+        final sep = Platform.pathSeparator;
+        late Directory tempDir;
+        late Directory wsInitial;
+        late Directory wsNew;
+        late SpecForgeController controller;
 
-      await tester.runAsync(() async {
-        tempDir = await Directory.systemTemp.createTemp('ssf_ui_ws_');
-        wsInitial = Directory('${tempDir.path}${sep}ws-initial');
-        wsNew = Directory('${tempDir.path}${sep}ws-nouveau');
-        controller = SpecForgeController(
-          workspaceStore: SpecWorkspaceStore(
-            fallbackRootDirectory: wsInitial,
-            usePreferences: false,
+        await tester.runAsync(() async {
+          tempDir = await Directory.systemTemp.createTemp('ssf_ui_ws_');
+          wsInitial = Directory('${tempDir.path}${sep}ws-initial');
+          wsNew = Directory('${tempDir.path}${sep}ws-nouveau');
+          controller = SpecForgeController(
+            workspaceStore: SpecWorkspaceStore(
+              fallbackRootDirectory: wsInitial,
+              usePreferences: false,
+            ),
+          );
+          await controller.initialize(restoreLastProject: false);
+        });
+        addTearDown(() async {
+          controller.dispose();
+          await tester.runAsync(() async {
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          });
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgeShell(
+              controller: controller,
+              pickDirectory: (_) async => wsNew.path,
+            ),
           ),
         );
-        await controller.initialize(restoreLastProject: false);
-      });
-      addTearDown(() async {
-        controller.dispose();
+        await tester.pumpAndSettle();
+
+        final catalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'sales', domainCode: 'sales', name: 'Ventes'),
+          ],
+        );
+        await tester.runAsync(() => controller.updateDomainCatalog(catalog));
+        await tester.tap(find.text('Design'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('design-link-domain_management')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('domain-item-sales')));
+        await tester.pumpAndSettle();
+        Finder title(String value) => find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text(value),
+        );
+        expect(title('Gestion des domaines › Ventes'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('spec-workspace-selector-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Dossier Workspace (dépôt Git)'), findsOneWidget);
+
+        await tester.tap(find.text('Nouveau'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('workspace-create-name-field')),
+          'Nouveau Dépôt',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-create-browse-btn')),
+        );
+        await tester.pumpAndSettle();
+
         await tester.runAsync(() async {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
+          await tester.tap(
+            find.byKey(const ValueKey('workspace-create-submit-btn')),
+          );
+          final deadline = DateTime.now().add(const Duration(seconds: 5));
+          while (controller.workspaceDirectory.path != wsNew.path &&
+              DateTime.now().isBefore(deadline)) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
           }
         });
-      });
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SpecForgeShell(
-            controller: controller,
-            pickDirectory: (_) async => wsNew.path,
+        expect(controller.workspaceDirectory.path, wsNew.path);
+        expect(controller.workspaceMetadata?.name, 'Nouveau Dépôt');
+        // Même identifiant dans le nouveau workspace, mais aucune fiche ouverte.
+        await tester.runAsync(() => controller.updateDomainCatalog(catalog));
+        await tester.pumpAndSettle();
+        expect(title('Design › Gestion des domaines'), findsOneWidget);
+        expect(SpecWorkspaceStore.gitignoreFileFor(wsNew).existsSync(), isTrue);
+      },
+    );
+
+    testWidgets(
+      'SpecWorkspaceSelectorDialog permet d’ouvrir le dossier actif et les récents dans l’explorateur OS',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final sep = Platform.pathSeparator;
+        late Directory tempDir;
+        late Directory wsA;
+        late Directory wsB;
+        late SpecForgeController controller;
+
+        await tester.runAsync(() async {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          tempDir = await Directory.systemTemp.createTemp('ssf_ui_explorer_');
+          wsA = Directory('${tempDir.path}${sep}ws-alpha');
+          wsB = Directory('${tempDir.path}${sep}ws-beta');
+          controller = SpecForgeController(
+            workspaceStore: SpecWorkspaceStore(
+              fallbackRootDirectory: wsA,
+              usePreferences: true,
+            ),
+          );
+          await controller.initialize(restoreLastProject: false);
+          await controller.createWorkspace(wsB, name: 'Beta');
+        });
+        addTearDown(() async {
+          controller.dispose();
+          await tester.runAsync(() async {
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          });
+        });
+
+        final openedPaths = <String>[];
+        var shouldFail = false;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgeShell(
+              controller: controller,
+              openInFileExplorer: (path) async {
+                if (shouldFail) {
+                  throw const FileSystemException('Dossier introuvable.');
+                }
+                openedPaths.add(path);
+              },
+            ),
           ),
-        ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('spec-workspace-selector-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // Bouton sur le dossier actif.
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-open-in-explorer-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(openedPaths, [wsB.path]);
+
+        // Bouton sur un workspace récent (wsA est dans la liste des récents).
+        final recentIndex = controller.recentWorkspaces.indexWhere(
+          (entry) => entry.path.toLowerCase() == wsA.path.toLowerCase(),
+        );
+        expect(recentIndex, isNot(-1));
+        await tester.tap(
+          find.byKey(ValueKey('workspace-recent-explorer-btn-$recentIndex')),
+        );
+        await tester.pumpAndSettle();
+        expect(openedPaths, [wsB.path, wsA.path]);
+
+        // Affichage de l'erreur si l'ouverture échoue.
+        shouldFail = true;
+        await tester.tap(
+          find.byKey(const ValueKey('workspace-open-in-explorer-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            'Impossible d’ouvrir le dossier dans l’explorateur',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    test('openDirectoryInOsFileExplorer rejette un chemin vide ou inexistant', () async {
+      await expectLater(
+        () => openDirectoryInOsFileExplorer('   '),
+        throwsA(isA<FileSystemException>()),
       );
-      await tester.pumpAndSettle();
-
-      final catalog = DomainCatalog(domains: const [
-        FunctionalDomain(id: 'sales', domainCode: 'sales', name: 'Ventes'),
-      ]);
-      await tester.runAsync(() => controller.updateDomainCatalog(catalog));
-      await tester.tap(find.text('Design'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('design-link-domain_management')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('domain-item-sales')));
-      await tester.pumpAndSettle();
-      Finder title(String value) =>
-          find.descendant(of: find.byType(AppBar), matching: find.text(value));
-      expect(title('Gestion des domaines › Ventes'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('spec-workspace-selector-btn')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Dossier Workspace (dépôt Git)'), findsOneWidget);
-
-      await tester.tap(find.text('Nouveau'));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('workspace-create-name-field')),
-        'Nouveau Dépôt',
-      );
-      await tester.tap(find.byKey(const ValueKey('workspace-create-browse-btn')));
-      await tester.pumpAndSettle();
-
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('workspace-create-submit-btn')));
-        final deadline = DateTime.now().add(const Duration(seconds: 5));
-        while (controller.workspaceDirectory.path != wsNew.path &&
-            DateTime.now().isBefore(deadline)) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      });
-      await tester.pumpAndSettle();
-
-      expect(controller.workspaceDirectory.path, wsNew.path);
-      expect(controller.workspaceMetadata?.name, 'Nouveau Dépôt');
-      // Même identifiant dans le nouveau workspace, mais aucune fiche ouverte.
-      await tester.runAsync(() => controller.updateDomainCatalog(catalog));
-      await tester.pumpAndSettle();
-      expect(title('Design › Gestion des domaines'), findsOneWidget);
-      expect(
-        SpecWorkspaceStore.gitignoreFileFor(wsNew).existsSync(),
-        isTrue,
+      final missingPath =
+          '${Directory.systemTemp.path}${Platform.pathSeparator}ssf_missing_${DateTime.now().microsecondsSinceEpoch}';
+      await expectLater(
+        () => openDirectoryInOsFileExplorer(missingPath),
+        throwsA(isA<FileSystemException>()),
       );
     });
   });

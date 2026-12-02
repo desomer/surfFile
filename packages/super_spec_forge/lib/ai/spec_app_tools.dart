@@ -27,6 +27,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_origin_baseline.dart';
+import '../models/system_capability.dart';
 import '../models/value_object_spec.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
@@ -88,14 +89,24 @@ abstract final class SpecForgeToolRegistry {
     'focus_adr',
   };
 
+  /// Ensemble des outils d'inspection du catalogue Design Systèmes, Services &
+  /// Capabilities (disponibles même sans projet Spec actif).
+  static const Set<String> systemsCapabilitiesToolNames = <String>{
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
+  };
+
   /// Ensemble des outils du wizard de spécification métier.
   static const Set<String> specToolNames = <String>{
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
+    'get_impact_analysis',
     'inspect_business_object',
     'list_sibling_features_business_objects',
     'list_design_domain_models',
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_example_mapping',
     'get_business_rules',
     'get_debug_entries',
@@ -125,6 +136,8 @@ abstract final class SpecForgeToolRegistry {
     'inspect_business_object',
     'list_sibling_features_business_objects',
     'list_design_domain_models',
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_business_rules',
     'run_coherence_audit',
     'get_debug_entries',
@@ -152,6 +165,8 @@ abstract final class SpecForgeToolRegistry {
     'inspect_business_object',
     'list_sibling_features_business_objects',
     'list_design_domain_models',
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_example_mapping',
     'get_business_rules',
     'run_coherence_audit',
@@ -184,6 +199,8 @@ abstract final class SpecForgeToolRegistry {
     'inspect_business_object',
     'list_sibling_features_business_objects',
     'list_design_domain_models',
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_example_mapping',
     'get_business_rules',
     'get_ux_overview',
@@ -209,6 +226,10 @@ abstract final class SpecForgeToolRegistry {
       'lit les Bounded Contexts et flux Event Storming (événements domaine, commandes, acteurs, agrégats, politiques, read models et hotspots).',
     ),
     (
+      'get_impact_analysis',
+      'lit l\'analyse d\'impact (impacts sur domaines, services, capacités et objets métiers existants, similitudes d\'architecture et risques).',
+    ),
+    (
       'inspect_business_object',
       'lit le détail complet d\'un objet métier (sous-objets, attributs, compteur N/200, tableaux, relations, cycle de vie, YAML Light).',
     ),
@@ -219,6 +240,14 @@ abstract final class SpecForgeToolRegistry {
     (
       'list_design_domain_models',
       'liste et inspecte en lecture seule les modèles et objets métiers déjà conçus dans les domaines fonctionnels actifs de l\'espace Design (attributs projetés au format Spec, Value Objects référencés, cycle de vie et origine Spec).',
+    ),
+    (
+      'list_domain_systems_and_capabilities',
+      'liste en lecture seule les systèmes et services (applications externes, outils open-source, fronts, BFF, microservices, monolithes) par domaine Design ainsi que leurs capabilities et sous-capabilities (filtrables par domaine, catégorie, type stratégique, maturité ou recherche texte).',
+    ),
+    (
+      'inspect_system_capabilities',
+      'inspecte en détail l\'arbre complet des capabilities et sous-capabilities d\'un système/service précis (descriptions, classification Core/Supporting/Generic, maturité, équipe responsable et systèmes liés résolus).',
     ),
     (
       'get_example_mapping',
@@ -390,6 +419,23 @@ abstract final class SpecForgeToolRegistry {
       },
     ),
     VibeToolDeclaration(
+      name: 'get_impact_analysis',
+      description: 'Consulte les constats de Recherche d’impact (domaines, services, capacités, objets métiers existants), les similitudes d’architecture proposées et les risques de la feature active.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'targetKind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par catégorie de cible (domain, service, capability, businessObject).',
+          },
+          'status': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par statut de décision (proposed, accepted, rejected).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
       name: 'inspect_business_object',
       description: 'Retourne le détail complet d’un objet métier (sous-objets, compteur N/200 attributs, tableaux imbriqués, relations, cycle de vie et YAML Light optionnel), ou la liste synthétique si objectIdOrName est omis.',
       parametersSchema: <String, Object?>{
@@ -448,6 +494,69 @@ abstract final class SpecForgeToolRegistry {
           'includeFullAttributes': <String, Object?>{
             'type': 'boolean',
             'description': 'Inclut les attributs complets projetés au format Spec, le cycle de vie, le type/version Design, le résumé specOrigin et les ValueObjectSpec référencés (true par défaut lorsque query est non vide, false sinon).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_domain_systems_and_capabilities',
+      description: 'Liste en lecture seule les systèmes et services du catalogue Design (applications externes, Tools openSource, Fronts Web/Mobile, BFF, microservices, monolithes) par domaine ainsi que leurs capabilities et sous-capabilities.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur un domaine par son id, domainCode ou nom.',
+          },
+          'kind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par catégorie de système (externalApp, openSourceTool, webFront, mobileApp, bff, microservice, monolith).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle dans le nom/code/fournisseur/description des systèmes ou dans le nom/code/owner/description des capabilities et sous-capabilities.',
+          },
+          'strategicType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur les capabilities par type stratégique DDD (core, supporting, generic).',
+          },
+          'maturity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur les capabilities par maturité (target, existing, evolving, decommissioning).',
+          },
+          'includeCapabilities': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut la liste des capabilities et sous-capabilities de chaque système (true par défaut).',
+          },
+          'includeInactive': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les domaines, systèmes et capabilities inactifs (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_system_capabilities',
+      description: 'Lit l’arbre détaillé des capabilities et sous-capabilities d’un système/service du catalogue Design (descriptions complètes, type stratégique Core/Supporting/Generic, maturité, owner et systèmes liés résolus).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'required': <String>['serviceIdOrCode'],
+        'properties': <String, Object?>{
+          'serviceIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, serviceCode ou nom du système/service à inspecter.',
+          },
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur le domaine parent pour lever toute ambiguïté.',
+          },
+          'capabilityIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel pour ne détailler qu’une capability précise (par id, code ou nom) et ses sous-capabilities.',
+          },
+          'includeInactive': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les capabilities et sous-capabilities inactives (true par défaut).',
           },
         },
       },
@@ -566,7 +675,7 @@ abstract final class SpecForgeToolRegistry {
         'properties': <String, Object?>{
           'stage': <String, Object?>{
             'type': 'string',
-            'description': 'Nom de l’étape (lexicon, vision, specifications, eventStorming, businessObjects, exampleMapping, businessRules, reviewExport).',
+            'description': 'Nom de l’étape (lexicon, vision, specifications, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, reviewExport).',
           },
           'objectId': <String, Object?>{
             'type': 'string',
@@ -1335,6 +1444,53 @@ abstract final class SpecForgeToolRegistry {
           },
         );
       },
+      'get_impact_analysis': (call) async {
+        final project = readProject();
+        if (project == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message: 'Aucun projet actif.',
+          );
+        }
+        final impact = project.impactAnalysis;
+        final kindFilter = (call.arguments['targetKind'] as String?)
+            ?.trim()
+            .toLowerCase();
+        final statusFilter = (call.arguments['status'] as String?)
+            ?.trim()
+            .toLowerCase();
+        final findings = [
+          for (final f in impact.findings)
+            if ((kindFilter == null ||
+                    kindFilter.isEmpty ||
+                    f.targetKind.name.toLowerCase() == kindFilter) &&
+                (statusFilter == null ||
+                    statusFilter.isEmpty ||
+                    f.status.name.toLowerCase() == statusFilter))
+              f.toJson(),
+        ];
+        final similarities = [
+          for (final s in impact.similarities)
+            if (statusFilter == null ||
+                statusFilter.isEmpty ||
+                s.status.name.toLowerCase() == statusFilter)
+              s.toJson(),
+        ];
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'summary': impact.summary,
+            'findingCount': findings.length,
+            'similarityCount': similarities.length,
+            'riskCount': impact.risks.length,
+            'findings': findings,
+            'similarities': similarities,
+            'risks': impact.risks,
+          },
+        );
+      },
       'get_event_storming': (call) async {
         final project = readProject();
         if (project == null) {
@@ -1468,6 +1624,20 @@ abstract final class SpecForgeToolRegistry {
           project: project,
           catalog: catalog,
           modelPreferences: modelPrefs,
+          call: call,
+        );
+      },
+      'list_domain_systems_and_capabilities': (call) async {
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        return _executeListDomainSystemsAndCapabilities(
+          catalog: catalog,
+          call: call,
+        );
+      },
+      'inspect_system_capabilities': (call) async {
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        return _executeInspectSystemCapabilities(
+          catalog: catalog,
           call: call,
         );
       },
@@ -3945,6 +4115,8 @@ abstract final class SpecForgeToolRegistry {
         return '${data['functionalRequirementCount'] ?? 0} EXF, ${data['useCaseCount'] ?? 0} cas d’usage';
       case 'get_event_storming':
         return '${data['documentCount'] ?? 0} contexte(s), ${data['totalStepCount'] ?? 0} étape(s), ${data['openHotspotCount'] ?? 0} hotspot(s) ouvert(s)';
+      case 'get_impact_analysis':
+        return '${data['findingCount'] ?? 0} impact(s), ${data['similarityCount'] ?? 0} similitude(s)';
       case 'inspect_business_object':
         if (data['object'] is Map) {
           final obj = data['object'] as Map;
@@ -3961,6 +4133,18 @@ abstract final class SpecForgeToolRegistry {
             ? 'domaines'
             : 'domaine';
         return '$modelCount modèle(s) Design trouvé(s) dans $domainCount $domainSuffix';
+      case 'list_domain_systems_and_capabilities':
+        final sysCount = data['systemCount'] ?? 0;
+        final capCount = data['capabilityCount'] ?? 0;
+        final subCount = data['subCapabilityCount'] ?? 0;
+        final domCount = data['domainCount'] ?? 0;
+        return '$sysCount système(s), $capCount cap. ($subCount sous-cap.) dans $domCount domaine(s)';
+      case 'inspect_system_capabilities':
+        if (data['system'] is Map) {
+          final sys = data['system'] as Map;
+          return '${sys['name'] ?? sys['serviceCode'] ?? 'Système'} (${data['capabilityCount'] ?? 0} cap., ${data['subCapabilityCount'] ?? 0} sous-cap.)';
+        }
+        return '${data['capabilityCount'] ?? 0} capability(ies)';
       case 'get_example_mapping':
         return '${data['storyCount'] ?? 0} story(ies), ${data['exampleCount'] ?? 0} exemple(s), ${data['openQuestionCount'] ?? 0} question(s) ouverte(s)';
       case 'get_business_rules':
@@ -4483,6 +4667,415 @@ abstract final class SpecForgeToolRegistry {
   static String _toCamel(String pascal) => pascal.isEmpty
       ? 'parent'
       : '${pascal[0].toLowerCase()}${pascal.substring(1)}';
+
+  static VibeToolResult _executeListDomainSystemsAndCapabilities({
+    required DomainCatalog catalog,
+    required VibeToolCall call,
+  }) {
+    final domainFilter =
+        (call.arguments['domainCodeOrId'] as String?)?.trim() ?? '';
+    final kindRaw = (call.arguments['kind'] as String?)?.trim() ?? '';
+    final query = (call.arguments['query'] as String?)?.trim() ?? '';
+    final strategicRaw =
+        (call.arguments['strategicType'] as String?)?.trim() ?? '';
+    final maturityRaw = (call.arguments['maturity'] as String?)?.trim() ?? '';
+    final includeCapabilities =
+        call.arguments['includeCapabilities'] is bool
+            ? call.arguments['includeCapabilities'] as bool
+            : true;
+    final includeInactive = call.arguments['includeInactive'] == true;
+
+    DomainSystemKind? kindFilter;
+    if (kindRaw.isNotEmpty) {
+      try {
+        kindFilter = DomainSystemKind.fromJson(kindRaw);
+      } on FormatException catch (e) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message: e.message,
+        );
+      }
+    }
+
+    CapabilityStrategicType? strategicFilter;
+    if (strategicRaw.isNotEmpty) {
+      try {
+        strategicFilter = CapabilityStrategicType.fromJson(strategicRaw);
+      } on FormatException catch (e) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message: e.message,
+        );
+      }
+    }
+
+    CapabilityMaturity? maturityFilter;
+    if (maturityRaw.isNotEmpty) {
+      try {
+        maturityFilter = CapabilityMaturity.fromJson(maturityRaw);
+      } on FormatException catch (e) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message: e.message,
+        );
+      }
+    }
+
+    final domainNeedle = domainFilter.toLowerCase();
+    final queryFolded = _foldLatinAccentsLower(query);
+
+    bool matchesText(String text) =>
+        queryFolded.isEmpty ||
+        _foldLatinAccentsLower(text).contains(queryFolded);
+
+    final serializedDomains = <Map<String, Object?>>[];
+    var totalSystems = 0;
+    var totalCaps = 0;
+    var totalSubs = 0;
+
+    for (final domain in catalog.domains) {
+      if (!includeInactive && !domain.isActive) continue;
+      if (domainNeedle.isNotEmpty &&
+          domain.id.toLowerCase() != domainNeedle &&
+          domain.domainCode.toLowerCase() != domainNeedle &&
+          domain.name.toLowerCase() != domainNeedle &&
+          !domain.name.toLowerCase().contains(domainNeedle)) {
+        continue;
+      }
+
+      final domainServices = catalog.microservices
+          .where((s) => s.domainId == domain.id)
+          .toList();
+      final serviceById = <String, Microservice>{
+        for (final s in domainServices) s.id: s,
+      };
+      final serializedSystems = <Map<String, Object?>>[];
+
+      for (final svc in domainServices) {
+        if (!includeInactive && !svc.isActive) continue;
+        if (kindFilter != null && svc.kind != kindFilter) continue;
+
+        final systemMatchesQuery =
+            queryFolded.isEmpty ||
+            matchesText(svc.name) ||
+            matchesText(svc.serviceCode) ||
+            matchesText(svc.vendor) ||
+            matchesText(svc.description);
+
+        final matchingCaps = <Map<String, Object?>>[];
+        var svcSubCount = 0;
+
+        for (final cap in svc.capabilities) {
+          if (!includeInactive && !cap.isActive) continue;
+
+          final visibleSubs = <SystemSubCapability>[
+            for (final sub in cap.subCapabilities)
+              if (includeInactive || sub.isActive) sub,
+          ];
+          final matchingSubs = <SystemSubCapability>[
+            for (final sub in visibleSubs)
+              if ((strategicFilter == null ||
+                      sub.strategicType == strategicFilter) &&
+                  (maturityFilter == null || sub.maturity == maturityFilter) &&
+                  (systemMatchesQuery ||
+                      matchesText(sub.name) ||
+                      matchesText(sub.code) ||
+                      matchesText(sub.owner) ||
+                      matchesText(sub.description)))
+                sub,
+          ];
+
+          final capMatchesFilters =
+              (strategicFilter == null ||
+                  cap.strategicType == strategicFilter) &&
+              (maturityFilter == null || cap.maturity == maturityFilter);
+          final capMatchesQuery =
+              systemMatchesQuery ||
+              matchesText(cap.name) ||
+              matchesText(cap.code) ||
+              matchesText(cap.owner) ||
+              matchesText(cap.description);
+
+          if ((capMatchesFilters && capMatchesQuery) ||
+              matchingSubs.isNotEmpty) {
+            final subsToEmit =
+                (strategicFilter != null ||
+                    maturityFilter != null ||
+                    (!systemMatchesQuery && queryFolded.isNotEmpty))
+                ? (matchingSubs.isNotEmpty ? matchingSubs : visibleSubs)
+                : visibleSubs;
+            svcSubCount += subsToEmit.length;
+            matchingCaps.add(<String, Object?>{
+              'id': cap.id,
+              'code': cap.code,
+              'name': cap.name,
+              'strategicType': cap.strategicType.name,
+              'maturity': cap.maturity.name,
+              if (cap.owner.isNotEmpty) 'owner': cap.owner,
+              'isActive': cap.isActive,
+              if (cap.linkedSystemIds.isNotEmpty)
+                'linkedSystems': [
+                  for (final linkedId in cap.linkedSystemIds)
+                    if (serviceById[linkedId] != null)
+                      <String, Object?>{
+                        'id': linkedId,
+                        'serviceCode': serviceById[linkedId]!.serviceCode,
+                        'name': serviceById[linkedId]!.name,
+                      },
+                ],
+              'subCapabilityCount': subsToEmit.length,
+              'subCapabilities': [
+                for (final sub in subsToEmit)
+                  <String, Object?>{
+                    'id': sub.id,
+                    'code': sub.code,
+                    'name': sub.name,
+                    'strategicType': sub.strategicType.name,
+                    'maturity': sub.maturity.name,
+                    'isActive': sub.isActive,
+                  },
+              ],
+            });
+          }
+        }
+
+        final hasCapabilityFilter =
+            strategicFilter != null || maturityFilter != null;
+        if (hasCapabilityFilter && matchingCaps.isEmpty) continue;
+        if (!systemMatchesQuery && matchingCaps.isEmpty) continue;
+
+        final stack = catalog.techStackForService(svc);
+        totalSystems++;
+        totalCaps += matchingCaps.length;
+        totalSubs += svcSubCount;
+        serializedSystems.add(<String, Object?>{
+          'id': svc.id,
+          'serviceCode': svc.serviceCode,
+          'name': svc.name,
+          'kind': svc.kind.name,
+          'kindLabel': svc.kind.label,
+          if (svc.vendor.isNotEmpty) 'vendor': svc.vendor,
+          if (stack != null)
+            'techStack': <String, Object?>{
+              'id': stack.id,
+              'code': stack.code,
+              'name': stack.name,
+            },
+          if (svc.description.isNotEmpty) 'description': svc.description,
+          'isActive': svc.isActive,
+          'capabilityCount': matchingCaps.length,
+          'subCapabilityCount': svcSubCount,
+          if (includeCapabilities) 'capabilities': matchingCaps,
+        });
+      }
+
+      if (serializedSystems.isNotEmpty ||
+          (queryFolded.isEmpty &&
+              kindFilter == null &&
+              strategicFilter == null &&
+              maturityFilter == null)) {
+        serializedDomains.add(<String, Object?>{
+          'id': domain.id,
+          'domainCode': domain.domainCode,
+          'name': domain.name,
+          'isActive': domain.isActive,
+          'systemCount': serializedSystems.length,
+          'systems': serializedSystems,
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'domainCount': serializedDomains.length,
+        'systemCount': totalSystems,
+        'capabilityCount': totalCaps,
+        'subCapabilityCount': totalSubs,
+        if (domainFilter.isNotEmpty) 'domainCodeOrId': domainFilter,
+        if (kindFilter != null) 'kind': kindFilter.name,
+        if (strategicFilter != null) 'strategicType': strategicFilter.name,
+        if (maturityFilter != null) 'maturity': maturityFilter.name,
+        if (query.isNotEmpty) 'query': query,
+        'domains': serializedDomains,
+      },
+    );
+  }
+
+  static VibeToolResult _executeInspectSystemCapabilities({
+    required DomainCatalog catalog,
+    required VibeToolCall call,
+  }) {
+    final serviceQuery =
+        (call.arguments['serviceIdOrCode'] as String?)?.trim() ?? '';
+    if (serviceQuery.isEmpty) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Le paramètre "serviceIdOrCode" est requis.',
+      );
+    }
+    final domainFilter =
+        (call.arguments['domainCodeOrId'] as String?)?.trim() ?? '';
+    final capFilter =
+        (call.arguments['capabilityIdOrCode'] as String?)?.trim() ?? '';
+    final includeInactive = call.arguments['includeInactive'] is bool
+        ? call.arguments['includeInactive'] as bool
+        : true;
+
+    final domainNeedle = domainFilter.toLowerCase();
+    final matchedDomains = domainNeedle.isEmpty
+        ? catalog.domains
+        : catalog.domains
+              .where(
+                (d) =>
+                    d.id.toLowerCase() == domainNeedle ||
+                    d.domainCode.toLowerCase() == domainNeedle ||
+                    d.name.toLowerCase() == domainNeedle,
+              )
+              .toList();
+    final allowedDomainIds = matchedDomains.map((d) => d.id).toSet();
+
+    final needleLower = serviceQuery.toLowerCase();
+    final needleFolded = _foldLatinAccentsLower(serviceQuery);
+    final candidates = catalog.microservices
+        .where((s) => allowedDomainIds.contains(s.domainId))
+        .toList();
+
+    Microservice? target = candidates
+        .where(
+          (s) =>
+              s.id == serviceQuery ||
+              s.serviceCode.toLowerCase() == needleLower ||
+              s.name.toLowerCase() == needleLower,
+        )
+        .firstOrNull;
+    target ??= candidates
+        .where(
+          (s) =>
+              _foldLatinAccentsLower(s.name).contains(needleFolded) ||
+              s.serviceCode.toLowerCase().contains(needleLower),
+        )
+        .firstOrNull;
+
+    if (target == null) {
+      final available = candidates
+          .take(20)
+          .map((s) => '${s.serviceCode} (${s.name})')
+          .join(', ');
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message:
+            'Système ou service introuvable pour "$serviceQuery". '
+            '${available.isEmpty ? 'Aucun système déclaré.' : 'Disponibles : $available.'}',
+      );
+    }
+
+    final domain = catalog.domains.firstWhere((d) => d.id == target!.domainId);
+    final siblingById = <String, Microservice>{
+      for (final s in catalog.microservices)
+        if (s.domainId == domain.id) s.id: s,
+    };
+    final stack = catalog.techStackForService(target);
+
+    List<Map<String, Object?>> resolveLinked(List<String> ids) => [
+      for (final id in ids)
+        if (siblingById[id] != null)
+          <String, Object?>{
+            'id': id,
+            'serviceCode': siblingById[id]!.serviceCode,
+            'name': siblingById[id]!.name,
+            'kind': siblingById[id]!.kind.name,
+          },
+    ];
+
+    final capNeedle = capFilter.toLowerCase();
+    final serializedCaps = <Map<String, Object?>>[];
+    var subTotal = 0;
+
+    for (final cap in target.capabilities) {
+      if (!includeInactive && !cap.isActive) continue;
+      if (capNeedle.isNotEmpty &&
+          cap.id.toLowerCase() != capNeedle &&
+          cap.code.toLowerCase() != capNeedle &&
+          cap.name.toLowerCase() != capNeedle &&
+          !cap.name.toLowerCase().contains(capNeedle)) {
+        continue;
+      }
+      final subs = [
+        for (final sub in cap.subCapabilities)
+          if (includeInactive || sub.isActive) sub,
+      ];
+      subTotal += subs.length;
+      serializedCaps.add(<String, Object?>{
+        'id': cap.id,
+        'code': cap.code,
+        'name': cap.name,
+        'description': cap.description,
+        'strategicType': cap.strategicType.name,
+        'strategicTypeLabel': cap.strategicType.label,
+        'maturity': cap.maturity.name,
+        'maturityLabel': cap.maturity.label,
+        'owner': cap.owner,
+        'isActive': cap.isActive,
+        'linkedSystems': resolveLinked(cap.linkedSystemIds),
+        'subCapabilityCount': subs.length,
+        'subCapabilities': [
+          for (final sub in subs)
+            <String, Object?>{
+              'id': sub.id,
+              'code': sub.code,
+              'name': sub.name,
+              'description': sub.description,
+              'strategicType': sub.strategicType.name,
+              'strategicTypeLabel': sub.strategicType.label,
+              'maturity': sub.maturity.name,
+              'maturityLabel': sub.maturity.label,
+              'owner': sub.owner,
+              'isActive': sub.isActive,
+              'linkedSystems': resolveLinked(sub.linkedSystemIds),
+            },
+        ],
+      });
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'domain': <String, Object?>{
+          'id': domain.id,
+          'domainCode': domain.domainCode,
+          'name': domain.name,
+          if (domain.description.isNotEmpty) 'description': domain.description,
+        },
+        'system': <String, Object?>{
+          'id': target.id,
+          'serviceCode': target.serviceCode,
+          'name': target.name,
+          'kind': target.kind.name,
+          'kindLabel': target.kind.label,
+          if (target.vendor.isNotEmpty) 'vendor': target.vendor,
+          if (stack != null)
+            'techStack': <String, Object?>{
+              'id': stack.id,
+              'code': stack.code,
+              'name': stack.name,
+            },
+          if (target.description.isNotEmpty) 'description': target.description,
+          'isActive': target.isActive,
+        },
+        'capabilityCount': serializedCaps.length,
+        'subCapabilityCount': subTotal,
+        'capabilities': serializedCaps,
+      },
+    );
+  }
 
   static VibeToolResult _executeListSiblingFeaturesBusinessObjects(
     SpecForgeProject project,

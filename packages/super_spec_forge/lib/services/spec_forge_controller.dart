@@ -34,6 +34,7 @@ import '../ai/spec_patch_applier.dart';
 import '../ai/spec_prompt_builder.dart';
 import '../ai/spec_stage_agent.dart';
 import '../ai/spec_stream_parser.dart';
+import '../ai/system_capabilities_ai.dart';
 import '../ai/systems_services_ai.dart';
 import '../ai/usecase_js_preview_ai.dart';
 import '../ai/usecase_orchestration_ai.dart';
@@ -69,6 +70,7 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
+import '../models/system_capability.dart';
 import '../models/technical_modeling_rule.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/ux/ux_coherence_issue.dart';
@@ -92,6 +94,7 @@ import 'exporters/qa_tdd_prompt_exporter.dart';
 import 'feature_object_sync_engine.dart';
 import 'frontend_design_promoter.dart';
 import 'frontend_mockup_store.dart';
+import 'impact_analysis_engine.dart';
 import 'model_dictionary_store.dart';
 import 'project_audit_analyzer.dart';
 import 'qa_coherence_analyzer.dart';
@@ -313,6 +316,9 @@ class SpecForgeController extends ChangeNotifier {
 
   /// `domainId` dont le tour IA « Systèmes & Services » est en cours.
   String? _sendingSystemsServicesDomainId;
+
+  /// Clé `<domainId>:<serviceId>` dont le tour IA « Capabilities » est en cours.
+  String? _sendingSystemCapabilitiesKey;
 
   /// Clé de portée (`shared` ou `domain:<domainId>`) dont le tour IA Value Objects est en cours.
   String? _sendingValueObjectsKey;
@@ -630,6 +636,31 @@ class SpecForgeController extends ChangeNotifier {
   /// Vrai lorsqu'un tour IA « Systèmes & Services » est en cours pour [domainId].
   bool isSendingSystemsServices(String domainId) =>
       _isSending && _sendingSystemsServicesDomainId == domainId;
+
+  static String _systemCapabilitiesKey(String domainId, String serviceId) =>
+      '$domainId:$serviceId';
+
+  static String _systemCapabilitiesContextKey(
+    String domainId,
+    String serviceId,
+  ) => 'systemCapabilities:$domainId:$serviceId';
+
+  /// Historique du chat IA « Capabilities » d'un système [serviceId] dans [domainId].
+  List<SpecChatMessage> systemCapabilitiesChat(
+    String domainId,
+    String serviceId,
+  ) =>
+      _domainCatalog.microservices
+          .where((s) => s.domainId == domainId && s.id == serviceId)
+          .firstOrNull
+          ?.capabilitiesChat ??
+      const <SpecChatMessage>[];
+
+  /// Vrai lorsqu'un tour IA « Capabilities » est en cours pour [domainId]/[serviceId].
+  bool isSendingSystemCapabilities(String domainId, String serviceId) =>
+      _isSending &&
+      _sendingSystemCapabilitiesKey ==
+          _systemCapabilitiesKey(domainId, serviceId);
 
   /// Filtre de catégorie actif sur la page « Systèmes & Services » de [domainId].
   DomainSystemKind? systemsServicesActiveFilter(String domainId) =>
@@ -1387,6 +1418,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingUseCaseDomainId = null;
     _systemsServicesActiveFilter.clear();
     _sendingSystemsServicesDomainId = null;
+    _sendingSystemCapabilitiesKey = null;
     _sendingValueObjectsKey = null;
     _sendingFrontendDesignKey = null;
     _sendingPortfolio = false;
@@ -2364,6 +2396,80 @@ class SpecForgeController extends ChangeNotifier {
     return added.length;
   }
 
+  /// Calcule l'inventaire des actifs existants (domaines, services, capacités,
+  /// objets métiers Design/features sœurs et Value Objects) pour la recherche d'impact.
+  ImpactWorkspaceInventory computeImpactWorkspaceInventory() {
+    final current = _project;
+    if (current == null) {
+      return const ImpactWorkspaceInventory(
+        activeDomainsCount: 0,
+        activeServicesCount: 0,
+        activeCapabilitiesCount: 0,
+        designObjectsCount: 0,
+        siblingFeatureObjectsCount: 0,
+        valueObjectsCount: 0,
+      );
+    }
+    return ImpactAnalysisEngine.computeInventory(
+      project: current,
+      domainCatalog: _domainCatalog,
+    );
+  }
+
+  /// Exécute la recherche déterministe d'impact et de similitudes d'architecture
+  /// sur les domaines, services, capacités et objets métiers existants, puis
+  /// fusionne le résultat dans le projet actif en préservant les décisions utilisateur.
+  Future<ImpactAnalysisScanResult?> runImpactAnalysisScan() async {
+    final current = _project;
+    if (current == null) return null;
+    final result = ImpactAnalysisEngine.analyze(
+      project: current,
+      domainCatalog: _domainCatalog,
+    );
+    var next = current.copyWith(impactAnalysis: result.spec);
+    final stageState = next.stageStateFor(SpecForgeStage.impactAnalysis);
+    if (stageState.status == SpecStageStatus.notStarted &&
+        result.spec.hasContent) {
+      next = next.withStageState(
+        stageState.copyWith(status: SpecStageStatus.inProgress),
+      );
+    }
+    await updateProject(next);
+    return result;
+  }
+
+  /// Importe / synchronise en 1 clic dans l'étape 6 (Objets métiers) les constats
+  /// `businessObject` validés (`accepted`) de l'étape 5 (Recherche d'impact).
+  Future<ImpactBusinessObjectSyncResult?>
+  applyAcceptedImpactObjectsToBusinessObjects() async {
+    final current = _project;
+    if (current == null) return null;
+    final result = ImpactAnalysisEngine.applyAcceptedBusinessObjectsToSpec(
+      project: current,
+      domainCatalog: _domainCatalog,
+    );
+    if (result.totalAppliedCount == 0 &&
+        result.updatedProject == current) {
+      return result;
+    }
+    var next = result.updatedProject;
+    final objStageState = next.stageStateFor(SpecForgeStage.businessObjects);
+    if (objStageState.status == SpecStageStatus.notStarted &&
+        next.businessObjects.isNotEmpty) {
+      next = next.withStageState(
+        objStageState.copyWith(status: SpecStageStatus.inProgress),
+      );
+    }
+    await updateProject(next);
+    return ImpactBusinessObjectSyncResult(
+      updatedProject: next,
+      importedObjectIds: result.importedObjectIds,
+      mergedObjectIds: result.mergedObjectIds,
+      createdStubObjectIds: result.createdStubObjectIds,
+      skippedFindingNames: result.skippedFindingNames,
+    );
+  }
+
   /// Initialise des documents Event Storming DSL v1.0 (1 par Bounded Context)
   /// depuis le Cahier des charges et retourne le nombre de documents et d'étapes ajoutés.
   Future<({int addedDocumentsCount, int addedStepsCount})>
@@ -2705,10 +2811,12 @@ class SpecForgeController extends ChangeNotifier {
           'Démarrer le cahier des charges à partir du cadrage et du lexique.',
         SpecForgeStage.eventStorming =>
           'Lancer l’atelier Event Storming à partir du cahier des charges.',
+        SpecForgeStage.impactAnalysis =>
+          'Lancer la recherche d’impact parmi les domaines, services, capacités et objets métiers existants et proposer des similitudes d’architecture.',
         SpecForgeStage.businessObjects =>
           current.isStageEnabled(SpecForgeStage.eventStorming)
-              ? 'Modéliser les objets métiers à partir de l’Event Storming et du cahier des charges.'
-              : 'Modéliser les objets métiers à partir du cahier des charges.',
+              ? 'Modéliser les objets métiers à partir de l’Event Storming, de la recherche d’impact et du cahier des charges.'
+              : 'Modéliser les objets métiers à partir du cahier des charges et de la recherche d’impact.',
         SpecForgeStage.exampleMapping => 'Lancer l’Example Mapping pour affiner les objets métiers par des exemples concrets.',
         SpecForgeStage.businessRules =>
           'Formaliser les règles de gestion sur les objets métiers.',
@@ -5363,7 +5471,10 @@ class SpecForgeController extends ChangeNotifier {
                 !SpecForgeToolRegistry.uxToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.qaToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.costToolNames.contains(decl.name) &&
-                !SpecForgeToolRegistry.adrToolNames.contains(decl.name)))
+                !SpecForgeToolRegistry.adrToolNames.contains(decl.name) &&
+                !SpecForgeToolRegistry.systemsCapabilitiesToolNames.contains(
+                  decl.name,
+                )))
           decl,
     ];
   }
@@ -7774,18 +7885,20 @@ class SpecForgeController extends ChangeNotifier {
         _updateUseCaseOrchestrationChat(domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? UseCaseOrchestrationAiAgent.toolNames
+        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: UseCaseOrchestrationAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingUseCaseDomainId = domainId;
@@ -7830,9 +7943,7 @@ class SpecForgeController extends ChangeNotifier {
             systemInstructionOverride:
                 UseCaseOrchestrationAiAgent.systemInstruction,
             staticGuideOverride: UseCaseOrchestrationAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? UseCaseOrchestrationAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _useCaseContextKey(domainId),
             contextTitle: 'Architecte Use Cases · ${initialDomain.name}',
           );
@@ -8166,18 +8277,20 @@ class SpecForgeController extends ChangeNotifier {
         _updateInboundEndpointsChat(domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? InboundEndpointsAiAgent.toolNames
+        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: InboundEndpointsAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingInboundDomainId = domainId;
@@ -8222,9 +8335,7 @@ class SpecForgeController extends ChangeNotifier {
             systemInstructionOverride:
                 InboundEndpointsAiAgent.systemInstruction,
             staticGuideOverride: InboundEndpointsAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? InboundEndpointsAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _inboundContextKey(domainId),
             contextTitle: 'Architecte API · ${initialDomain.name}',
           );
@@ -8542,18 +8653,20 @@ class SpecForgeController extends ChangeNotifier {
         _updateOutboundMappingsChat(domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? OutboundMappingsAiAgent.toolNames
+        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: OutboundMappingsAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingOutboundDomainId = domainId;
@@ -8598,9 +8711,7 @@ class SpecForgeController extends ChangeNotifier {
             systemInstructionOverride:
                 OutboundMappingsAiAgent.systemInstruction,
             staticGuideOverride: OutboundMappingsAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? OutboundMappingsAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _outboundContextKey(domainId),
             contextTitle: 'Architecte Outbound & ACL · ${initialDomain.name}',
           );
@@ -8915,18 +9026,20 @@ class SpecForgeController extends ChangeNotifier {
         _updateSystemsServicesChat(domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? SystemsServicesAiAgent.toolNames
+        : SystemsServicesAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: SystemsServicesAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingSystemsServicesDomainId = domainId;
@@ -8970,9 +9083,7 @@ class SpecForgeController extends ChangeNotifier {
             patchStatus: 'Mise à jour des Systèmes & Services…',
             systemInstructionOverride: SystemsServicesAiAgent.systemInstruction,
             staticGuideOverride: SystemsServicesAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? SystemsServicesAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _systemsServicesContextKey(domainId),
             contextTitle: 'Architecte Urbaniste · ${initialDomain.name}',
           );
@@ -9106,6 +9217,507 @@ class SpecForgeController extends ChangeNotifier {
       _streamingToolTraces = const <VibeToolTrace>[];
       notifyListeners();
     }
+  }
+
+  Future<bool> _updateSystemCapabilitiesChat(
+    String domainId,
+    String serviceId,
+    List<SpecChatMessage> Function(List<SpecChatMessage> current) update,
+  ) async {
+    final service = _domainCatalog.microservices
+        .where((s) => s.domainId == domainId && s.id == serviceId)
+        .firstOrNull;
+    if (service == null) return false;
+    final nextMessages = update(service.capabilitiesChat);
+    await updateDomainCatalog(
+      _domainCatalog.copyWith(
+        microservices: [
+          for (final item in _domainCatalog.microservices)
+            if (item.id == serviceId && item.domainId == domainId)
+              item.copyWith(capabilitiesChat: nextMessages)
+            else
+              item,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+    return true;
+  }
+
+  /// Envoie un message à l'agent IA « Capabilities & Sous-capabilities » pour
+  /// le système [serviceId] du domaine [domainId].
+  Future<void> sendSystemCapabilitiesMessage(
+    String domainId,
+    String serviceId,
+    String text, {
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour affiner les capabilities et sous-capabilities de ce système.'
+              : 'Analyse les pièces jointes et complète les capabilities et sous-capabilities de ce système.');
+    await _runSystemCapabilitiesTurn(
+      domainId,
+      serviceId,
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat « Capabilities ».
+  Future<void> submitSystemCapabilitiesAskUserAnswers(
+    String domainId,
+    String serviceId,
+    String messageId,
+    Map<String, Object?> answers, {
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = systemCapabilitiesChat(domainId, serviceId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runSystemCapabilitiesTurn(
+      domainId,
+      serviceId,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat « Capabilities » avec les valeurs par défaut.
+  Future<void> skipSystemCapabilitiesAskUser(
+    String domainId,
+    String serviceId,
+    String messageId,
+  ) async {
+    if (_isSending) return;
+    final target = systemCapabilitiesChat(domainId, serviceId)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runSystemCapabilitiesTurn(
+      domainId,
+      serviceId,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat « Capabilities ».
+  Future<void> retryLastSystemCapabilitiesTurn(
+    String domainId,
+    String serviceId,
+  ) async {
+    if (_isSending) return;
+    final lastUser = systemCapabilitiesChat(domainId, serviceId).lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et complète les capabilities et sous-capabilities.',
+      ),
+    );
+    await _runSystemCapabilitiesTurn(
+      domainId,
+      serviceId,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA « Capabilities » pour [serviceId].
+  Future<void> clearSystemCapabilitiesChat(
+    String domainId,
+    String serviceId,
+  ) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(
+      _systemCapabilitiesContextKey(domainId, serviceId),
+    );
+    await _updateSystemCapabilitiesChat(domainId, serviceId, (_) => const []);
+  }
+
+  Future<void> _runSystemCapabilitiesTurn(
+    String domainId,
+    String serviceId, {
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    final initialDomain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    final initialService = _domainCatalog.microservices
+        .where((s) => s.domainId == domainId && s.id == serviceId)
+        .firstOrNull;
+    if (initialDomain == null || initialService == null) return;
+
+    String buildPrompt(
+      FunctionalDomain domain,
+      Microservice service, {
+      required bool afterReply,
+    }) => SystemCapabilitiesAiAgent.buildTurnPrompt(
+      domain: domain,
+      service: service,
+      catalog: _domainCatalog,
+      history: service.capabilitiesChat,
+      userInput: promptInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: afterReply,
+      forceFollowUpQuestions: forceFollowUpQuestions,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+
+    var currentPrompt = buildPrompt(
+      initialDomain,
+      initialService,
+      afterReply: afterAskUserReply,
+    );
+    final userMessage = SpecChatMessage(
+      id: 'capmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<bool> append(SpecChatMessage message) =>
+        _updateSystemCapabilitiesChat(
+          domainId,
+          serviceId,
+          (chat) => [...chat, message],
+        );
+
+    final activeProject = _project;
+    final activeTools = activeProject != null
+        ? SystemCapabilitiesAiAgent.toolNames
+        : SystemCapabilitiesAiAgent.workspaceToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
+
+    _isSending = true;
+    _sendingSystemCapabilitiesKey = _systemCapabilitiesKey(domainId, serviceId);
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus =
+        'Cartographie des capabilities (${initialService.name})…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final started = await _updateSystemCapabilitiesChat(
+        domainId,
+        serviceId,
+        (chat) => [
+          for (final message in chat)
+            if (message.id == answered?.id) answered! else message,
+          userMessage,
+        ],
+      );
+      if (!started) return;
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour des capabilities…',
+            systemInstructionOverride:
+                SystemCapabilitiesAiAgent.systemInstruction,
+            staticGuideOverride: SystemCapabilitiesAiAgent.staticGuide,
+            allowedToolNames: activeTools,
+            contextScopeKey: _systemCapabilitiesContextKey(domainId, serviceId),
+            contextTitle: 'Architecte Capacitaire · ${initialService.name}',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'capmsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var nextCatalog = _domainCatalog;
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = SystemCapabilitiesAiAgent.applyPatch(
+              nextCatalog,
+              domainId: domainId,
+              serviceId: serviceId,
+              patch: patch,
+            );
+            nextCatalog = applied.catalog;
+            patchSummary = applied.summary;
+          }
+          final assistantMessage = SpecChatMessage(
+            id: 'capmsg_${shortid.generate()}',
+            isUser: false,
+            text: response.message,
+            toolTraces: traces,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+          );
+          await updateDomainCatalog(
+            nextCatalog.copyWith(
+              microservices: [
+                for (final item in nextCatalog.microservices)
+                  if (item.id == serviceId && item.domainId == domainId)
+                    item.copyWith(
+                      capabilitiesChat: [
+                        ...item.capabilitiesChat,
+                        assistantMessage,
+                      ],
+                    )
+                  else
+                    item,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Capabilities IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          final latestDomain = _domainCatalog.domains
+              .where((d) => d.id == domainId)
+              .firstOrNull;
+          final latestService = _domainCatalog.microservices
+              .where((s) => s.domainId == domainId && s.id == serviceId)
+              .firstOrNull;
+          if (attempt < maxRecoveryAttempts - 1 &&
+              isValidationError &&
+              latestDomain != null &&
+              latestService != null) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: latestService.name,
+                  name: latestService.name,
+                  id: 'cap_retry_$serviceId',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(
+                latestDomain,
+                latestService,
+                afterReply: afterAskUserReply,
+              ),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'capmsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de l’appel à l’assistant Capabilities '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingSystemCapabilitiesKey = null;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Interroge l'IA pour proposer des Capabilities et/ou Sous-capabilities
+  /// sélectionnables sans modifier le catalogue tant que l'utilisateur n'a pas validé.
+  Future<CapabilityDiscoveryResult> discoverSystemCapabilitiesProposals(
+    String domainId,
+    String serviceId, {
+    String? parentCapabilityId,
+    String? userGuidance,
+    ValueChanged<String>? onStatus,
+  }) async {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    final service = _domainCatalog.microservices
+        .where((s) => s.domainId == domainId && s.id == serviceId)
+        .firstOrNull;
+    if (domain == null || service == null) {
+      throw const FormatException('Domaine ou système introuvable.');
+    }
+    final parentCap = parentCapabilityId == null
+        ? null
+        : service.capabilities
+              .where((c) => c.id == parentCapabilityId)
+              .firstOrNull;
+
+    final prompt = SystemCapabilitiesAiAgent.buildDiscoveryPrompt(
+      domain: domain,
+      service: service,
+      catalog: _domainCatalog,
+      parentCapability: parentCap,
+      userGuidance: userGuidance,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+
+    onStatus?.call(
+      parentCap == null
+          ? 'Analyse de « ${service.name} » et proposition de capabilities…'
+          : 'Proposition de sous-capabilities pour « ${parentCap.name} »…',
+    );
+
+    final stream = _aiService.streamTurn(
+      stage: SpecForgeStage.specifications,
+      prompt: prompt,
+      speedMode: _speedMode,
+      enforceJsonResponse: true,
+      systemInstructionOverride:
+          SystemCapabilitiesAiAgent.discoverySystemInstruction,
+      staticGuideOverride: SystemCapabilitiesAiAgent.discoverySchemaGuide,
+    );
+
+    var accumulated = '';
+    await for (final event in stream) {
+      if (event.accumulatedText.isNotEmpty) {
+        accumulated = event.accumulatedText;
+      } else if (event.deltaText.isNotEmpty) {
+        accumulated += event.deltaText;
+      }
+      if (accumulated.isNotEmpty) {
+        onStatus?.call('Structuration des propositions IA…');
+      }
+    }
+
+    return SystemCapabilitiesAiAgent.parseDiscoveryResponse(
+      accumulated,
+      catalog: _domainCatalog,
+      domainId: domainId,
+      serviceId: serviceId,
+      parentCapabilityId: parentCap?.id,
+    );
+  }
+
+  /// Applique et persiste les [selectedProposals] validées par l'utilisateur.
+  Future<SystemCapabilitiesPatchResult> applySystemCapabilityProposals(
+    String domainId,
+    String serviceId,
+    List<CapabilityProposal> selectedProposals,
+  ) async {
+    final applied = SystemCapabilitiesAiAgent.applyProposals(
+      _domainCatalog,
+      domainId: domainId,
+      serviceId: serviceId,
+      selectedProposals: selectedProposals,
+    );
+    if (applied.hasChanges) {
+      await updateDomainCatalog(applied.catalog);
+    }
+    return applied;
   }
 
   static String _valueObjectsScopeKey(
@@ -10160,6 +10772,7 @@ class SpecForgeController extends ChangeNotifier {
             ? SpecForgeToolRegistry.build(
                 readProject: () => _project,
                 readCompanyGlossary: () => _companyGlossary,
+                readDomainCatalog: () => _domainCatalog,
                 readModelPreferences: () => _modelPreferences,
                 onUpdateProject: (_) async {},
                 onNavigateStage: (_) async {},
@@ -12106,17 +12719,61 @@ class SpecForgeController extends ChangeNotifier {
       adrCatalog: _adrCatalog,
     );
     final tools = _previewToolDeclarations(
-      toolNames: SystemsServicesAiAgent.toolNames,
+      toolNames: _project != null
+          ? SystemsServicesAiAgent.toolNames
+          : SystemsServicesAiAgent.workspaceToolNames,
       allowedToolNames: _project != null
           ? SystemsServicesAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+          : SystemsServicesAiAgent.workspaceToolNames,
     );
     return _buildInspection(
       scopeKey: _systemsServicesContextKey(domainId),
       title: 'Architecte Urbaniste · ${domain.name}',
       systemInstruction: SystemsServicesAiAgent.systemInstruction,
       staticGuide: SystemsServicesAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat « Capabilities » d'un système.
+  SpecAiContextInspection? inspectSystemCapabilitiesAiContext(
+    String domainId,
+    String serviceId,
+  ) {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    final service = _domainCatalog.microservices
+        .where((s) => s.domainId == domainId && s.id == serviceId)
+        .firstOrNull;
+    if (domain == null || service == null) return null;
+    final prompt = SystemCapabilitiesAiAgent.buildTurnPrompt(
+      domain: domain,
+      service: service,
+      catalog: _domainCatalog,
+      history: service.capabilitiesChat,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: _project != null
+          ? SystemCapabilitiesAiAgent.toolNames
+          : SystemCapabilitiesAiAgent.workspaceToolNames,
+      allowedToolNames: _project != null
+          ? SystemCapabilitiesAiAgent.toolNames
+          : SystemCapabilitiesAiAgent.workspaceToolNames,
+    );
+    return _buildInspection(
+      scopeKey: _systemCapabilitiesContextKey(domainId, serviceId),
+      title: 'Architecte Capacitaire · ${service.name}',
+      systemInstruction: SystemCapabilitiesAiAgent.systemInstruction,
+      staticGuide: SystemCapabilitiesAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

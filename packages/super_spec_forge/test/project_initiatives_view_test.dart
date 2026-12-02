@@ -631,11 +631,11 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Étapes de spécification (8/8 actives)'),
+        find.text('Étapes de spécification (9/9 actives)'),
         findsOneWidget,
       );
 
-      // 2. Désactive Event Storming puis Example Mapping sur feat_a.
+      // 2. Désactive Event Storming, Recherche d'impact puis Example Mapping sur feat_a.
       await tester.tap(
         find.byKey(
           const ValueKey('portfolio-feature-stage-toggle-eventStorming'),
@@ -643,7 +643,18 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Étapes de spécification (7/8 actives)'),
+        find.text('Étapes de spécification (8/9 actives)'),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey('portfolio-feature-stage-toggle-impactAnalysis'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Étapes de spécification (7/9 actives)'),
         findsOneWidget,
       );
 
@@ -654,12 +665,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.text('Étapes de spécification (6/8 actives)'),
+        find.text('Étapes de spécification (6/9 actives)'),
         findsOneWidget,
       );
       expect(
         controller.project!.featureById('feat_a')!.disabledSpecStages,
-        const {SpecForgeStage.eventStorming, SpecForgeStage.exampleMapping},
+        const {
+          SpecForgeStage.eventStorming,
+          SpecForgeStage.impactAnalysis,
+          SpecForgeStage.exampleMapping,
+        },
       );
       expect(
         controller.project!.featureById('feat_b')!.disabledSpecStages,
@@ -689,7 +704,7 @@ void main() {
         SpecForgeStage.eventStorming,
       });
       expect(
-        find.text('Étapes de spécification (7/8 actives)'),
+        find.text('Étapes de spécification (8/9 actives)'),
         findsOneWidget,
       );
 

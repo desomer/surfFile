@@ -12,6 +12,52 @@ import '../services/spec_workspace_store.dart';
 
 enum _WorkspaceDialogMode { recent, openPath, create }
 
+/// Signature injectable permettant d'ouvrir un dossier dans l'explorateur de
+/// fichiers du système d'exploitation.
+typedef DirectoryExplorerLauncher = Future<void> Function(String directoryPath);
+
+/// Ouvre [directoryPath] dans l'explorateur de fichiers natif du système
+/// d'exploitation (Explorateur Windows, Finder macOS ou gestionnaire XDG Linux).
+Future<void> openDirectoryInOsFileExplorer(String directoryPath) async {
+  final trimmed = directoryPath.trim();
+  if (trimmed.isEmpty) {
+    throw const FileSystemException('Chemin de dossier vide.');
+  }
+  final directory = Directory(trimmed);
+  if (!await directory.exists()) {
+    throw FileSystemException('Dossier introuvable.', trimmed);
+  }
+  var resolvedPath = directory.absolute.path;
+  if (Platform.isWindows) {
+    resolvedPath = resolvedPath.replaceAll('/', r'\');
+    await Process.start(
+      'explorer.exe',
+      <String>[resolvedPath],
+      mode: ProcessStartMode.detached,
+    );
+    return;
+  }
+  if (Platform.isMacOS) {
+    await Process.start(
+      'open',
+      <String>[resolvedPath],
+      mode: ProcessStartMode.detached,
+    );
+    return;
+  }
+  if (Platform.isLinux) {
+    await Process.start(
+      'xdg-open',
+      <String>[resolvedPath],
+      mode: ProcessStartMode.detached,
+    );
+    return;
+  }
+  throw UnsupportedError(
+    'Ouverture dans l’explorateur non prise en charge sur cette plateforme.',
+  );
+}
+
 /// Dialogue permettant de basculer vers un autre dossier Workspace Git
 /// ou d'en initialiser un nouveau.
 class SpecWorkspaceSelectorDialog extends StatefulWidget {
@@ -19,6 +65,7 @@ class SpecWorkspaceSelectorDialog extends StatefulWidget {
   const SpecWorkspaceSelectorDialog({
     required this.controller,
     this.pickDirectory,
+    this.openInFileExplorer,
     super.key,
   });
 
@@ -28,11 +75,15 @@ class SpecWorkspaceSelectorDialog extends StatefulWidget {
   /// Sélecteur de dossier injectable (Windows natif par défaut si `null`).
   final DirectoryPickerCallback? pickDirectory;
 
+  /// Lanceur injectable de l'explorateur de fichiers OS (natif par défaut).
+  final DirectoryExplorerLauncher? openInFileExplorer;
+
   /// Ouvre le dialogue modal et retourne `true` si le workspace a changé.
   static Future<bool> show(
     BuildContext context, {
     required SpecForgeController controller,
     DirectoryPickerCallback? pickDirectory,
+    DirectoryExplorerLauncher? openInFileExplorer,
   }) async {
     final result = await showDialog<bool>(
       context: context,
@@ -40,6 +91,7 @@ class SpecWorkspaceSelectorDialog extends StatefulWidget {
       builder: (_) => SpecWorkspaceSelectorDialog(
         controller: controller,
         pickDirectory: pickDirectory,
+        openInFileExplorer: openInFileExplorer,
       ),
     );
     return result == true;
@@ -182,6 +234,30 @@ class _SpecWorkspaceSelectorDialogState
     _createPathController.text = '$parentPath${Platform.pathSeparator}$slug';
   }
 
+  Future<void> _openInOsFileExplorer(String path) async {
+    if (_busy) return;
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = 'Aucun dossier à ouvrir dans l’explorateur.');
+      return;
+    }
+    setState(() {
+      _error = null;
+      _pendingNonEmptyConfirm = false;
+    });
+    final launcher = widget.openInFileExplorer ?? openDirectoryInOsFileExplorer;
+    try {
+      await launcher(trimmed);
+    } catch (err) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Impossible d’ouvrir le dossier dans l’explorateur : $err',
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -215,11 +291,39 @@ class _SpecWorkspaceSelectorDialogState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Dossier actif : $currentName',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Dossier actif : $currentName',
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message:
+                            'Ouvrir ce dossier dans l’explorateur de fichiers',
+                        child: OutlinedButton.icon(
+                          key: const ValueKey(
+                            'workspace-open-in-explorer-btn',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () => _openInOsFileExplorer(currentDir.path),
+                          icon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 15,
+                          ),
+                          label: const Text('Ouvrir dans l’explorateur'),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   SelectableText(
@@ -305,9 +409,27 @@ class _SpecWorkspaceSelectorDialogState
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: isCurrent
-                            ? const Chip(label: Text('Actif'))
-                            : TextButton(
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: ValueKey(
+                                'workspace-recent-explorer-btn-$index',
+                              ),
+                              tooltip:
+                                  'Ouvrir dans l’explorateur de fichiers',
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 18,
+                              onPressed: _busy
+                                  ? null
+                                  : () => _openInOsFileExplorer(entry.path),
+                              icon: const Icon(Icons.open_in_new_rounded),
+                            ),
+                            const SizedBox(width: 4),
+                            if (isCurrent)
+                              const Chip(label: Text('Actif'))
+                            else
+                              TextButton(
                                 onPressed: _busy
                                     ? null
                                     : () => _openDirectory(
@@ -315,6 +437,8 @@ class _SpecWorkspaceSelectorDialogState
                                       ),
                                 child: const Text('Ouvrir'),
                               ),
+                          ],
+                        ),
                       );
                     },
                   ),

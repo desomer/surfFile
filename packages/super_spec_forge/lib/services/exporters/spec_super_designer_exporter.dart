@@ -541,10 +541,50 @@ abstract final class SpecSuperDesignerExporter {
       base = '$base?';
     }
     if (attr.defaultValue != null && attr.defaultValue!.trim().isNotEmpty) {
-      base = '$base = ${attr.defaultValue!.trim()}';
+      base = '$base = ${_formatYamlDefaultValue(attr, attr.defaultValue!.trim())}';
+    }
+    if (_needsOuterYamlQuoting(base)) {
+      return "'${base.replaceAll("'", "''")}'";
     }
     return base;
   }
+
+  static final RegExp _safePlainDefaultRegex = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9._/+@-]*$',
+  );
+  static final RegExp _outerYamlCommentOrMapRegex = RegExp(
+    r'(?:\s#)|(?::(?:\s|$))|[\r\n]',
+  );
+
+  static String _formatYamlDefaultValue(BusinessAttribute attr, String raw) {
+    final lower = raw.toLowerCase();
+    if (lower == 'null') {
+      return attr.nullable ? 'null' : jsonEncode(raw);
+    }
+    if (attr.type == BusinessAttributeType.boolean &&
+        (raw == 'true' || raw == 'false')) {
+      return raw;
+    }
+    if (lower == 'true' || lower == 'false') {
+      return jsonEncode(raw);
+    }
+    if ((attr.type == BusinessAttributeType.integer ||
+            attr.type == BusinessAttributeType.number) &&
+        num.tryParse(raw) != null) {
+      return raw;
+    }
+    if (attr.type == BusinessAttributeType.json &&
+        !_outerYamlCommentOrMapRegex.hasMatch(raw)) {
+      return raw;
+    }
+    if (_safePlainDefaultRegex.hasMatch(raw)) {
+      return raw;
+    }
+    return jsonEncode(raw);
+  }
+
+  static bool _needsOuterYamlQuoting(String dslExpr) =>
+      _outerYamlCommentOrMapRegex.hasMatch(dslExpr);
 
   /// Construit le JSON Schema Draft 2020-12 complet d'un [ValueObjectSpec].
   static Map<String, Object?> valueObjectToJsonSchema(

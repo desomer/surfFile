@@ -24,8 +24,10 @@ import 'spec_prompt_builder.dart';
 /// (notamment les Use Cases & Sagas de l'étape précédente) et la fusion des
 /// patches JSON pour les « Points d’entrée entrants ».
 abstract final class InboundEndpointsAiAgent {
-  /// Outils d'inspection en lecture seule du projet Spec actif.
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
+    'list_domain_systems_and_capabilities',
+    'inspect_system_capabilities',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',

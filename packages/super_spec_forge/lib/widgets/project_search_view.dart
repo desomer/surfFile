@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/domain_catalog.dart';
 import '../models/feature_object_sync_baseline.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
@@ -225,6 +226,12 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
           if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
               baseline.sourceDomainId.trim().isNotEmpty) {
             targetSet.add(baseline.sourceDomainId.trim());
+          }
+        }
+        for (final finding in feature.impactAnalysis.findings) {
+          if (finding.status != ImpactDecisionStatus.rejected &&
+              finding.targetDomainId.trim().isNotEmpty) {
+            targetSet.add(finding.targetDomainId.trim());
           }
         }
         for (final doc in feature.eventStorming.documents) {

@@ -284,6 +284,43 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
           ),
       ];
 
+    case SpecForgeStage.impactAnalysis:
+      final hasFindings = project.impactAnalysis.findings.isNotEmpty;
+      return <SpecChatQuickAction>[
+        SpecChatQuickAction(
+          id: 'spec-chat-impactAnalysis-scan-action',
+          label: 'Analyser impacts & similitudes',
+          tooltip:
+              'Rechercher les domaines, services, capacités et objets métiers existants impactés et proposer des similitudes d’architecture',
+          icon: Icons.radar_rounded,
+          isPrimary: true,
+          onPressed: () => onSendPrompt(
+            'Effectue une recherche d’impact complète$featureSuffix parmi les domaines, services/systèmes, capacités et objets métiers existants dans le workspace, puis propose des similitudes concrètes dans le design d’architecture avant l’étape Objets métiers.',
+          ),
+        ),
+        SpecChatQuickAction(
+          id: 'spec-chat-impactAnalysis-reuse-action',
+          label: 'Proposer réutilisations Design',
+          tooltip:
+              'Identifier les modèles, Value Objects, capacités et patterns d’intégration existants à réutiliser',
+          icon: Icons.architecture_rounded,
+          onPressed: () => onSendPrompt(
+            'Identifie les similitudes dans le design d’architecture$featureSuffix : quels modèles Design, Value Objects, capacités existantes et patterns d’intégration (endpoints, ACL, sagas) pouvons-nous réutiliser ou reproduire ?',
+          ),
+        ),
+        if (hasFindings)
+          SpecChatQuickAction(
+            id: 'spec-chat-impactAnalysis-risks-action',
+            label: 'Évaluer risques & couplages',
+            tooltip:
+                'Analyser les impacts forts, risques de couplage, capacités en décommissionnement et features validées',
+            icon: Icons.warning_amber_rounded,
+            onPressed: () => onSendPrompt(
+              'Évalue les risques d’architecture et de couplage liés aux impacts identifiés$featureSuffix (évolutions cassantes sur features validées, capacités à décommissionner, dépendances inter-domaines) et propose des arbitrages.',
+            ),
+          ),
+      ];
+
     case SpecForgeStage.businessObjects:
       final hasObjects = project.businessObjects.isNotEmpty;
       return <SpecChatQuickAction>[

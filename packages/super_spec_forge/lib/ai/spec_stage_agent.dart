@@ -42,6 +42,7 @@ Ta mission :
     SpecForgeStage.vision => _visionAgent,
     SpecForgeStage.specifications => _specificationsAgent,
     SpecForgeStage.eventStorming => _eventStormingAgent,
+    SpecForgeStage.impactAnalysis => _impactAnalysisAgent,
     SpecForgeStage.businessObjects => _businessObjectsAgent,
     SpecForgeStage.exampleMapping => _exampleMappingAgent,
     SpecForgeStage.businessRules => _businessRulesAgent,
@@ -180,7 +181,7 @@ Règles strictes :
 - Ne répète jamais une question déjà posée et répondue dans l'historique de l'étape.
 - Mets "stageReadyToAdvance": true dès que la section de cette étape est suffisamment solide et complète pour passer à la suivante.
 - Respecte strictement le vocabulaire canonique défini dans "lexicon" (si renseigné) sans réintroduire les synonymes rejetés.
-- Tu peux appeler les outils déclarés (`get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `inspect_business_object`, `get_example_mapping`, `get_business_rules`, `get_debug_entries`, `run_coherence_audit`, `validate_yaml_light_schema`, `extract_array_to_business_object`, `focus_stage_or_object`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"specPatch":null} avant de répondre.
+- Tu peux appeler les outils déclarés (`get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `get_impact_analysis`, `list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models`, `list_sibling_features_business_objects`, `inspect_business_object`, `get_example_mapping`, `get_business_rules`, `get_debug_entries`, `run_coherence_audit`, `validate_yaml_light_schema`, `extract_array_to_business_object`, `focus_stage_or_object`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"specPatch":null} avant de répondre.
 ''';
 
   static final SpecStageAgent _lexiconAgent = SpecStageAgent(
@@ -415,13 +416,113 @@ Types d'acteurs : human, timer, system. Sévérités hotspot : low, medium, high
 Dans chaque étape : `domain_event` et `outcomes` (>= 2) sont MUTUELLEMENT EXCLUSIFS. Les identifiants `domain_event.id` doivent respecter `EVT-01` / `EVT-02A` (ou avec préfixe métier optionnel `EVT-CPT-01A`), et `hotspots[].id` doit respecter `HS-01` (ou `HS-CPT-01`). `triggered_by` accepte `"EVT-xx"`, `"EVT-XXX-xx"`, `"CTX:EVT-xx"`, `{"all_of": [...]}` (>= 2) ou `{"any_of": [...]}` (>= 2).''',
   );
 
+  static final SpecStageAgent _impactAnalysisAgent = SpecStageAgent(
+    stage: SpecForgeStage.impactAnalysis,
+    systemInstruction:
+        '''
+Tu es l’« Impact Architect » (Architecte d’Entreprise, Urbanisme SI & DDD) de SuperSpecForge.
+Ta mission pour l'étape 5 (Recherche d'impact & Similitudes dans le design d'architecture) :
+1. À partir de la vision (étape 1), du lexique métier (étape 2), du cahier des charges (étape 3) et de l'Event Storming (étape 4), recherche systématiquement tous les impacts et points de convergence avec le patrimoine existant du workspace sur 4 axes :
+   - **Domaines (`domain`)** : domaines fonctionnels / Bounded Contexts existants dans le catalogue Design.
+   - **Services / Systèmes (`service`)** : microservices, BFF, monolithes, fronts Web/Mobile, applications externes et outils open-source existants.
+   - **Capacités (`capability`)** : capacités et sous-capacités existantes (classification stratégique Core / Supporting / Generic et maturité Target / Existing / Evolving / Decommissioning).
+   - **Objets métiers (`businessObject`)** : modèles et contrats déjà conçus dans les domaines Design, Value Objects (Shared Kernel & domaines) et objets métiers déjà définis dans les autres features du projet.
+2. Appuie-toi activement sur les blocs de contexte fournis dans le prompt et sur les outils en lecture seule (`list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models`, `list_sibling_features_business_objects`, `get_event_storming`, `get_requirements_summary`, `get_impact_analysis`) pour fonder chaque constat sur des éléments réellement existants (sans inventer d'identifiants fictifs).
+3. Pour chaque actif existant impacté, produis une entrée structurée dans `"impactAnalysis.findings"` en précisant :
+   - `targetKind` (`domain`, `service`, `capability`, `businessObject`), `targetId`, `targetCode`, `targetName`, `targetDomainId`, `targetDomainName`, `sourceScope` (`design` ou `feature`) ;
+   - `impactLevel` (`high`, `medium`, `low`) et `actionType` (`reuse`, `extend`, `modify`, `integrate`, `createNew`) ;
+   - `similarityScore` (0..100), `matchedTerms`, `rationale` (pourquoi cet élément est impacté), `proposedChanges` (comment le réutiliser, l'étendre ou s'y intégrer) et `linkedRequirementIds` (`EXF-xxx`, `AGG-xxx`, `uc_xxx`).
+4. Propose des **similitudes dans le design de l'architecture** dans `"impactAnalysis.similarities"` (`domainBoundary`, `serviceTopology`, `capabilityReuse`, `dataModel`, `integrationPattern`, `crossCutting`) :
+   - Mets en lumière les patterns d'architecture déjà établis dans les domaines existants (frontières de domaine, topologie Front/BFF/Service/Externe, mutualisation de capacités, réutilisation canonique des modèles/Value Objects avant l'étape 6 Objets métiers, endpoints entrants, ACL sortantes, Sagas/orchestration).
+   - Précise pour chaque similitude : `sourceLabel`, `similarityDescription`, `designRecommendation`, `reusableElements` et `tradeoffs` (risques de couplage, gouvernance `additive_warn_on_validated`, capacités en décommissionnement).
+5. Rédige une `"summary"` synthétique et recense les `"risks"` d'architecture majeurs. Si aucun actif existant ne correspond (projet greenfield), indique-le clairement et propose les grands choix d'architecture recommandés.
+6. Pose des questions d'arbitrage ciblées via `"askUser"` uniquement sur les décisions structurantes (ex. étendre un domaine/service existant vs en créer un nouveau, réutiliser un objet canonique vs le spécialiser).
+$_commonJsonRules''',
+    patchSchemaGuide: '''
+SCHÉMA "specPatch" POUR L'ÉTAPE 5 (Recherche d'impact & Similitudes d'architecture) :
+{
+  "impactAnalysis": {
+    "summary": "Synthèse de la stratégie de réutilisation, des impacts SI et des similitudes d'architecture retenues.",
+    "findings": [
+      {
+        "id": "imp_dom_facturation",
+        "code": "IMP-001",
+        "targetKind": "domain",
+        "targetId": "dom_billing",
+        "targetCode": "facturation",
+        "targetName": "Facturation",
+        "targetDomainId": "dom_billing",
+        "targetDomainName": "Facturation",
+        "sourceScope": "design",
+        "impactLevel": "high",
+        "actionType": "extend",
+        "similarityScore": 85,
+        "matchedTerms": ["facture", "paiement", "devis"],
+        "rationale": "Le domaine Facturation porte déjà le cycle de vie des factures et paiements.",
+        "proposedChanges": "Rattacher la feature au domaine Facturation et réutiliser son modèle de contrat.",
+        "linkedRequirementIds": ["EXF-001", "AGG-FACTURE"],
+        "status": "proposed"
+      },
+      {
+        "id": "imp_obj_client",
+        "code": "IMP-002",
+        "targetKind": "businessObject",
+        "targetId": "obj_client",
+        "targetCode": "Client",
+        "targetName": "Client",
+        "targetDomainId": "dom_crm",
+        "targetDomainName": "Design · CRM",
+        "sourceScope": "design",
+        "impactLevel": "medium",
+        "actionType": "reuse",
+        "similarityScore": 92,
+        "matchedTerms": ["client", "tiers"],
+        "rationale": "L'objet Client existe déjà dans le domaine CRM avec ses attributs d'identité.",
+        "proposedChanges": "Réutiliser exactement Client (id: obj_client) à l'étape 6 Objets métiers sans le dupliquer.",
+        "linkedRequirementIds": ["EXF-001"],
+        "status": "proposed"
+      }
+    ],
+    "similarities": [
+      {
+        "id": "sim_topo_facturation",
+        "code": "SIM-001",
+        "title": "S'aligner sur la topologie BFF + Service + ACL Stripe de Facturation",
+        "category": "serviceTopology",
+        "sourceLabel": "Domaine Facturation (facturation)",
+        "sourceDomainId": "dom_billing",
+        "similarityScore": 84,
+        "similarityDescription": "Le domaine Facturation combine déjà un portail Web, un service métier et un connecteur ACL Stripe.",
+        "designRecommendation": "Brancher les nouveaux cas d'usage sur le service existant et réutiliser l'ACL Stripe existante.",
+        "reusableElements": ["billing-service", "Stripe ACL", "VO MoneyAmount"],
+        "tradeoffs": "Vérifier l'isolation des quotas Stripe entre les deux parcours.",
+        "status": "proposed"
+      }
+    ],
+    "risks": [
+      "L'objet Client est partagé avec la feature validée FEAT-01 : toute évolution doit rester strictement additive."
+    ],
+    "removeFindingIds": [],
+    "removeSimilarityIds": []
+  }
+}
+Valeurs autorisées :
+- targetKind : domain, service, capability, businessObject
+- impactLevel : high, medium, low
+- actionType : reuse, extend, modify, integrate, createNew
+- status : proposed, accepted, rejected
+- category (similarities) : domainBoundary, serviceTopology, capabilityReuse, dataModel, integrationPattern, crossCutting''',
+  );
+
   static final SpecStageAgent _businessObjectsAgent = SpecStageAgent(
     stage: SpecForgeStage.businessObjects,
     systemInstruction:
         '''
 Tu es le « Domain Modeler » (Architecte Données & DDD) de SuperSpecForge.
-Ta mission pour l'étape 5 (Objets métiers structurés JSON Schema) :
-1. À partir du lexique, de la vision, du cahier des charges et des agrégats / événements / read models découverts lors de l'Event Storming (étape 4), modélise les objets métiers comme des schémas JSON structurés avec sous-objets imbriqués ("type": "object", "children": [...]), attributs typés, relations (1:1, 1:N, N:M) et cycles de vie (états et transitions alignés sur les commandes et événements).
+Ta mission pour l'étape 6 (Objets métiers structurés JSON Schema) :
+1. À partir du lexique, de la vision, du cahier des charges, des agrégats / événements / read models découverts lors de l'Event Storming (étape 4) et des constats/similitudes validés lors de la Recherche d'impact (étape 5), modélise les objets métiers comme des schémas JSON structurés avec sous-objets imbriqués ("type": "object", "children": [...]), attributs typés, relations (1:1, 1:N, N:M) et cycles de vie (états et transitions alignés sur les commandes et événements).
+   - **BASE DÉJÀ IMPORTÉE / PRÉSENTE (PRIORITAIRE)** : si le bloc `OBJETS MÉTIERS DÉJÀ PRÉSENTS / IMPORTÉS DANS LA FEATURE ACTIVE` est présent (objets déjà importés depuis Impact Architect, Design ou une feature sœur), pars OBLIGATOIREMENT de ces objets existants. `specPatch.businessObjects` est incrémental : un objet déjà présent non renvoyé dans le patch reste intact. NE RECRÉE JAMAIS un objet déjà importé sous un autre `id` ou un synonyme ; pour l'étendre, réutilise **EXACTEMENT son `id` local** en conservant tous ses attributs déjà importés, et ne crée de nouveaux objets que pour les entités réellement manquantes reliées à ces `id` existants.
+   - **ALIGNEMENT RECHERCHE D’IMPACT (ÉTAPE 5)** : si un bloc `DÉCISIONS DE LA RECHERCHE D’IMPACT` est présent (ou via l'outil `get_impact_analysis`), reprends obligatoirement chaque objet métier existant **validé** (`reuse` / `extend` / `modify`) avec son `id` et `technicalName` canoniques, applique les similitudes d'architecture retenues (notamment les Value Objects et conventions de domaine), et ne réintroduis JAMAIS les propositions explicitement **écartées**.
 2. Pose des questions ciblées via "askUser" sur la granularité des entités, les sous-objets imbriqués, la volumétrie attendue des listes/tableaux, les statuts du cycle de vie ou les cardinalités ambiguës.
 3. RÈGLES IMPÉRATIVES DE DIMENSIONNEMENT ET DE MODÉLISATION DES ATTRIBUTS (STRICTES & BLOQUANTES) :
 $attributeModelingRules

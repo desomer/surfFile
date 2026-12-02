@@ -22,9 +22,51 @@ import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
 import 'adr_management_view.dart' show adrStatusColor;
 import 'design_domain_breadcrumb.dart';
+import 'system_capabilities_view.dart';
 import 'systems_services_chat_pane.dart';
 
 final RegExp _kebabCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
+
+/// Contrôleur permettant au shell parent de piloter et observer le niveau
+/// courant de [SystemsServicesView] pour le bouton retour de l'`AppBar`.
+class SystemsServicesNavigationController extends ChangeNotifier {
+  int _level = 0;
+  VoidCallback? _backCallback;
+  Object? _owner;
+
+  /// Niveau courant du fil d'Ariane (`0` = liste systèmes, `1` = capabilities d'un système).
+  int get level => _level;
+
+  void _attach(Object owner, int level, VoidCallback backCallback) {
+    _owner = owner;
+    _level = level;
+    _backCallback = backCallback;
+  }
+
+  void _detach(Object owner) {
+    if (_owner != owner) return;
+    _owner = null;
+    _backCallback = null;
+    _level = 0;
+  }
+
+  void _updateLevel(int level) {
+    if (_level == level) return;
+    _level = level;
+    notifyListeners();
+  }
+
+  /// Réinitialise le niveau mémorisé sans notifier.
+  void reset() {
+    _level = 0;
+  }
+
+  /// Remonte d'un niveau dans [SystemsServicesView], ou revient au menu Design
+  /// si l'écran est déjà au niveau 0.
+  void goBack() {
+    _backCallback?.call();
+  }
+}
 
 IconData _iconForSystemKind(DomainSystemKind kind) => switch (kind) {
   DomainSystemKind.externalApp => Icons.public_rounded,
@@ -50,6 +92,7 @@ class SystemsServicesView extends StatefulWidget {
     this.onDomainChanged,
     this.onOpenEventStorming,
     this.onOpenAdr,
+    this.navigationController,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -78,6 +121,9 @@ class SystemsServicesView extends StatefulWidget {
   /// Callback optionnelle ouvrant l'atelier ADR ciblé sur [domainId] et [adrId].
   final void Function(String domainId, String? adrId)? onOpenAdr;
 
+  /// Contrôleur optionnel exposant le niveau courant (0 = systèmes, 1 = capabilities) à l'`AppBar`.
+  final SystemsServicesNavigationController? navigationController;
+
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
@@ -93,15 +139,19 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
 
   final GlobalKey _splitKey = GlobalKey();
   final TextEditingController _searchCtrl = TextEditingController();
+  final PageController _pages = PageController();
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
   String? _selectedDomainId;
+  String? _openServiceId;
+  int _level = 0;
   String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _selectedDomainId = widget.initialDomainId;
+    widget.navigationController?._attach(this, _level, _handleBackFromShell);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final selected = _resolveSelectedDomain();
@@ -112,9 +162,60 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   }
 
   @override
+  void didUpdateWidget(SystemsServicesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.navigationController != widget.navigationController) {
+      oldWidget.navigationController?._detach(this);
+      widget.navigationController?._attach(this, _level, _handleBackFromShell);
+    }
+    if (widget.initialDomainId != null &&
+        widget.initialDomainId != oldWidget.initialDomainId) {
+      _selectedDomainId = widget.initialDomainId;
+      _level = 0;
+      _openServiceId = null;
+      widget.navigationController?._attach(this, _level, _handleBackFromShell);
+      if (_pages.hasClients) {
+        _pages.jumpToPage(0);
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    widget.navigationController?._detach(this);
+    _pages.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _handleBackFromShell() {
+    _goTo(_level - 1);
+  }
+
+  void _goTo(int level, {String? serviceId}) {
+    if (level < 0) return widget.onBack();
+    setState(() {
+      _level = level;
+      if (level == 0) {
+        _openServiceId = null;
+      } else if (serviceId != null) {
+        _openServiceId = serviceId;
+      }
+    });
+    widget.navigationController?._updateLevel(level);
+    if (_pages.hasClients) {
+      unawaited(
+        _pages.animateToPage(
+          level,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  void _openServiceCapabilities(Microservice service) {
+    _goTo(1, serviceId: service.id);
   }
 
   FunctionalDomain? _resolveSelectedDomain() {
@@ -126,11 +227,23 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   }
 
   void _selectDomain(FunctionalDomain domain) {
-    if (domain.id == _selectedDomainId &&
-        widget.controller.activeDesignDomainId == domain.id) {
+    final changed = domain.id != _selectedDomainId;
+    if (!changed && widget.controller.activeDesignDomainId == domain.id) {
       return;
     }
-    setState(() => _selectedDomainId = domain.id);
+    if (changed && _pages.hasClients) {
+      _pages.jumpToPage(0);
+    }
+    setState(() {
+      _selectedDomainId = domain.id;
+      if (changed) {
+        _level = 0;
+        _openServiceId = null;
+      }
+    });
+    if (changed) {
+      widget.navigationController?._updateLevel(0);
+    }
     widget.controller.setActiveDesignDomainId(domain.id);
     widget.onDomainChanged?.call(domain.id);
   }
@@ -259,11 +372,12 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       action: DomainAuditAction.delete,
       details: '${service.kind.label} « ${service.name} » supprimé.',
     );
+    if (_openServiceId == service.id && _level > 0) {
+      _goTo(0);
+    }
     await _saveCatalog(
       catalog.copyWith(
-        microservices: catalog.microservices
-            .where((s) => s.id != service.id)
-            .toList(),
+        microservices: catalog.microservicesWithout(service.id),
         auditLog: [...catalog.auditLog, audit],
         updatedAt: audit.recordedAt,
       ),
@@ -319,6 +433,17 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
         final catalog = widget.controller.domainCatalog;
         final domains = catalog.domains;
         final selected = _resolveSelectedDomain();
+        final domainSystems = selected == null
+            ? const <Microservice>[]
+            : catalog.microservices
+                  .where((s) => s.domainId == selected.id)
+                  .toList();
+        final openedService = _level >= 1 && _openServiceId != null
+            ? domainSystems
+                  .where((s) => s.id == _openServiceId)
+                  .firstOrNull
+            : null;
+        final effectiveLevel = openedService != null ? 1 : 0;
 
         return Column(
           key: const ValueKey('systems-services-view'),
@@ -328,17 +453,69 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
               domains: domains,
               selectedDomain: selected,
               onDomainSelected: _selectDomain,
-              segments: const [
+              segments: [
                 DesignBreadcrumbSegment(
-                  key: ValueKey('systems-services-crumb'),
+                  key: const ValueKey('systems-services-crumb'),
                   label: 'Systèmes & Services',
+                  isParent: effectiveLevel > 0,
+                  onTap: effectiveLevel > 0 ? () => _goTo(0) : null,
                 ),
+                if (openedService != null) ...[
+                  DesignBreadcrumbSegment(
+                    key: const ValueKey('systems-services-service-crumb'),
+                    label: openedService.name,
+                    icon: _iconForSystemKind(openedService.kind),
+                    badge: openedService.kind.shortLabel,
+                    isParent: true,
+                    tooltip: 'Changer de système / service',
+                    menuOptions: [
+                      for (final item in domainSystems)
+                        DesignBreadcrumbMenuOption(
+                          key: ValueKey(
+                            'systems-services-crumb-option-${item.id}',
+                          ),
+                          label: item.name,
+                          icon: _iconForSystemKind(item.kind),
+                          tooltip: '${item.name} (${item.serviceCode})',
+                          selected: item.id == openedService.id,
+                          onSelected: () =>
+                              setState(() => _openServiceId = item.id),
+                        ),
+                    ],
+                  ),
+                  const DesignBreadcrumbSegment(
+                    key: ValueKey('systems-services-capabilities-crumb'),
+                    label: 'Capabilities',
+                    icon: Icons.account_tree_rounded,
+                    isAccent: true,
+                  ),
+                ],
               ],
             ),
             Expanded(
               child: selected == null
                   ? _buildEmptyDomainsState(context)
-                  : _buildDomainWorkspace(context, catalog, selected),
+                  : PageView(
+                      controller: _pages,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        _buildDomainWorkspace(context, catalog, selected),
+                        openedService == null
+                            ? const SizedBox.shrink()
+                            : SystemCapabilitiesView(
+                                key: ValueKey(
+                                  '${selected.id}:${openedService.id}',
+                                ),
+                                controller: widget.controller,
+                                domain: selected,
+                                service: openedService,
+                                pickAttachments: widget.pickAttachments,
+                                pasteAttachments: widget.pasteAttachments,
+                                hasClipboardMedia: widget.hasClipboardMedia,
+                                pasteClipboardMedia: widget.pasteClipboardMedia,
+                              ),
+                      ],
+                    ),
             ),
           ],
         );
@@ -1060,6 +1237,39 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                           label: Text('$envConfigCount var.'),
                           labelStyle: theme.textTheme.labelSmall,
                         ),
+                      ActionChip(
+                        key: ValueKey(
+                          'systems-services-capabilities-btn-${service.id}',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        avatar: Icon(
+                          Icons.account_tree_rounded,
+                          size: 14,
+                          color: colors.primary,
+                        ),
+                        backgroundColor: service.capabilities.isEmpty
+                            ? colors.surfaceContainerHighest.withValues(
+                                alpha: 0.7,
+                              )
+                            : colors.tertiaryContainer.withValues(alpha: 0.55),
+                        label: Text(
+                          service.capabilities.isEmpty
+                              ? 'Capabilities'
+                              : (service.totalSubCapabilitiesCount > 0
+                                    ? '${service.capabilities.length} cap. · ${service.totalSubCapabilitiesCount} sous-cap.'
+                                    : '${service.capabilities.length} cap.'),
+                        ),
+                        labelStyle: theme.textTheme.labelSmall?.copyWith(
+                          color: service.capabilities.isEmpty
+                              ? colors.primary
+                              : colors.onTertiaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        tooltip:
+                            'Ouvrir et gérer les Capabilities & Sous-capabilities de ${service.name}',
+                        onPressed: () => _openServiceCapabilities(service),
+                      ),
                       if (impactingAdrs.isNotEmpty)
                         ActionChip(
                           key: ValueKey(
@@ -1413,7 +1623,10 @@ class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
         description: _descCtrl.text.trim(),
         isActive: _isActive,
         techStackId: _kind.isOffTheShelf ? null : _techStackId,
+        promptsExportDirectory: widget.existing?.promptsExportDirectory,
         vendor: _vendorCtrl.text.trim(),
+        capabilities: widget.existing?.capabilities ?? const [],
+        capabilitiesChat: widget.existing?.capabilitiesChat ?? const [],
       ),
     );
   }

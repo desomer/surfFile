@@ -414,15 +414,15 @@ SpecForgeProject _buildSampleProject({
 
 void main() {
   group('Event Storming DSL v1.0 : YAML, Schéma, Validation & Migration', () {
-    test('SpecForgeStage compte 8 étapes avec eventStorming en étape 4', () {
-      expect(SpecForgeStage.values.length, 8);
+    test('SpecForgeStage compte 9 étapes avec eventStorming en étape 4', () {
+      expect(SpecForgeStage.values.length, 9);
       expect(SpecForgeStage.eventStorming.stepNumber, 4);
       expect(SpecForgeStage.specifications.next, SpecForgeStage.eventStorming);
       expect(
         SpecForgeStage.eventStorming.previous,
         SpecForgeStage.specifications,
       );
-      expect(SpecForgeStage.eventStorming.next, SpecForgeStage.businessObjects);
+      expect(SpecForgeStage.eventStorming.next, SpecForgeStage.impactAnalysis);
     });
 
     test(

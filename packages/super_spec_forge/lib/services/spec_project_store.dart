@@ -46,6 +46,7 @@ import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/feature_object_sync_baseline.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_fixture_spec.dart';
@@ -384,6 +385,10 @@ class SpecProjectStore {
 
   File _cahierDesChargesFile(Directory projectDir) => File(
     '${_specDir(projectDir).path}${Platform.pathSeparator}cahier_des_charges.json',
+  );
+
+  File _impactAnalysisFile(Directory projectDir) => File(
+    '${_specDir(projectDir).path}${Platform.pathSeparator}impact_analysis.json',
   );
 
   File _modelPreferencesFile(Directory projectDir) => File(
@@ -1048,6 +1053,25 @@ class SpecProjectStore {
 
     if (prev == null || prev.eventStorming != feature.eventStorming) {
       writes.add(_syncEventStorming(baseDir, feature.eventStorming));
+    }
+
+    if (prev == null || prev.impactAnalysis != feature.impactAnalysis) {
+      final impactFile = _impactAnalysisFile(baseDir);
+      if (feature.impactAnalysis.hasContent) {
+        writes.add(
+          _writeJson(impactFile, <String, Object?>{
+            'format': 'super_spec_forge.impact_analysis',
+            'version': storageVersion,
+            'data': feature.impactAnalysis.toJson(),
+          }),
+        );
+      } else if (await impactFile.exists()) {
+        writes.add(() async {
+          try {
+            await impactFile.delete();
+          } catch (_) {}
+        }());
+      }
     }
 
     if (prev == null ||
@@ -2129,6 +2153,9 @@ class SpecProjectStore {
     final visionFuture = _readOptionalJsonMap(_visionFile(baseDir));
     final cdcFuture = _readOptionalJsonMap(_cahierDesChargesFile(baseDir));
     final eventStormingFuture = _loadEventStorming(baseDir);
+    final impactAnalysisFuture = _readOptionalJsonMap(
+      _impactAnalysisFile(baseDir),
+    );
     final objectsFuture = _loadSplitEntities<BusinessObjectSpec>(
       _businessObjectsDir(baseDir),
       parseItem: BusinessObjectSpec.fromJson,
@@ -2226,6 +2253,7 @@ class SpecProjectStore {
       visionFuture,
       cdcFuture,
       eventStormingFuture,
+      impactAnalysisFuture,
       objectsFuture,
       exampleMapsFuture,
       rulesFuture,
@@ -2255,6 +2283,7 @@ class SpecProjectStore {
     final visionMap = await visionFuture;
     final cdcMap = await cdcFuture;
     final eventStorming = await eventStormingFuture;
+    final impactAnalysisMap = await impactAnalysisFuture;
     final businessObjects = await objectsFuture;
     final exampleMappings = await exampleMapsFuture;
     final businessRules = await rulesFuture;
@@ -2512,6 +2541,9 @@ class SpecProjectStore {
       vision: SpecVision.fromJson(visionMap?['data']),
       cahierDesCharges: SpecCahierDesCharges.fromJson(cdcMap?['data']),
       eventStorming: eventStorming,
+      impactAnalysis: ImpactAnalysisSpec.fromJson(
+        impactAnalysisMap?['data'] ?? manifestFallback?['impactAnalysis'],
+      ),
       businessObjects: businessObjects,
       objectSyncBaselines: parsedSyncBaselines,
       exampleMappings: exampleMappings,
@@ -3087,11 +3119,16 @@ class SpecProjectStore {
       (sum, f) => sum + f.businessRules.length,
     );
     final impactedDomains = <String>{
-      for (final f in allFeats)
+      for (final f in allFeats) ...[
         for (final baseline in f.objectSyncBaselines.values)
           if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
               baseline.sourceDomainId.trim().isNotEmpty)
             baseline.sourceDomainId.trim(),
+        for (final finding in f.impactAnalysis.findings)
+          if (finding.status != ImpactDecisionStatus.rejected &&
+              finding.targetDomainId.trim().isNotEmpty)
+            finding.targetDomainId.trim(),
+      ],
     }.toList()..sort();
     return <String, Object?>{
       'format': manifestFormat,

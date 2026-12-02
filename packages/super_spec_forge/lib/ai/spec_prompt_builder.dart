@@ -10,6 +10,7 @@ import '../models/business_object_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/event_storming_spec.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
@@ -91,6 +92,7 @@ abstract final class SpecPromptBuilder {
   /// Étapes du wizard Spec dans lesquelles le catalogue d'objets des features sœurs est injecté à chaque tour.
   static const Set<SpecForgeStage> _siblingObjectsTurnStages = <SpecForgeStage>{
     SpecForgeStage.eventStorming,
+    SpecForgeStage.impactAnalysis,
     SpecForgeStage.businessObjects,
     SpecForgeStage.exampleMapping,
     SpecForgeStage.businessRules,
@@ -352,11 +354,15 @@ abstract final class SpecPromptBuilder {
     final hasEventStorming = project.isStageEnabled(
       SpecForgeStage.eventStorming,
     );
+    final hasImpactAnalysis = project.isStageEnabled(
+      SpecForgeStage.impactAnalysis,
+    );
     final hasExampleMapping = project.isStageEnabled(
       SpecForgeStage.exampleMapping,
     );
     final includeCatalogs =
         stage == SpecForgeStage.eventStorming ||
+        stage == SpecForgeStage.impactAnalysis ||
         stage == SpecForgeStage.businessObjects;
     final siblingDirective = includeCatalogs
         ? buildSiblingFeaturesObjectsDirective(project)
@@ -364,7 +370,19 @@ abstract final class SpecPromptBuilder {
     final designDirective = includeCatalogs
         ? buildDesignDomainsObjectsDirective(project, domainCatalog)
         : '';
+    final landscapeDirective = stage == SpecForgeStage.impactAnalysis
+        ? buildArchitectureLandscapeBlock(domainCatalog)
+        : '';
+    final existingObjectsDirective = stage == SpecForgeStage.businessObjects
+        ? buildExistingFeatureObjectsDirective(project)
+        : '';
+    final impactDecisionsDirective = stage == SpecForgeStage.businessObjects
+        ? buildImpactDecisionsDirective(project)
+        : '';
     final catalogSuffix = [
+      if (landscapeDirective.isNotEmpty) landscapeDirective,
+      if (existingObjectsDirective.isNotEmpty) existingObjectsDirective,
+      if (impactDecisionsDirective.isNotEmpty) impactDecisionsDirective,
       if (siblingDirective.isNotEmpty) siblingDirective,
       if (designDirective.isNotEmpty) designDirective,
     ].map((block) => '\n\n$block').join();
@@ -396,10 +414,27 @@ abstract final class SpecPromptBuilder {
         'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier des charges (modules, exigences et cas d’usage), '
             'modélise un document par Bounded Context (`dsl_version: "1.0"`, `meta`, `catalog` avec `ACT-*`/`AGG-*`/`EXT-*`, `flow[]` chronologique) : '
             'commandes à l’infinitif (bleu), événements au passé composé (orange) ou `outcomes` exclusifs, politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$catalogSuffix',
+      SpecForgeStage.impactAnalysis =>
+        'Nous passons à l’étape $step (Recherche d’impact & Similitudes d’architecture). En t’appuyant sur le cadrage, le lexique, le cahier des charges'
+            '${hasEventStorming ? ' et l’Event Storming' : ''}, '
+            'recherche les impacts parmi les domaines, services/systèmes, capacités et objets métiers existants dans le workspace et propose des similitudes concrètes dans le design d’architecture '
+            '(frontières de domaine, topologie de services, mutualisation de capacités, réutilisation des modèles/Value Objects et patterns d’intégration) avant d’aborder les Objets métiers.$catalogSuffix',
       SpecForgeStage.businessObjects =>
-        'Nous passons à l’étape $step (Objets métiers). En t’appuyant sur le lexique, le cadrage, le cahier des charges${hasEventStorming ? ' et les agrégats/événements de l’Event Storming' : ''}, '
-            'pose les questions nécessaires pour modéliser les entités métiers, leurs sous-objets, leurs attributs typés, leurs relations et leurs cycles de vie.\n\n'
-            '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix',
+        project.businessObjects.isNotEmpty
+            ? 'Nous passons à l’étape $step (Objets métiers). '
+                  'ATTENTION : ${project.businessObjects.length} objet(s) métier(s) sont DÉJÀ présents/importés dans cette feature '
+                  '(${project.businessObjects.map((o) => '${o.technicalName} [id: ${o.id}]').join(', ')}). '
+                  'Pars IMPÉRATIVEMENT de cette base existante (ne recrée aucun de ces objets sous un nouvel id ni synonyme ; étends-les de manière additive si nécessaire en conservant leurs id et attributs existants) '
+                  'et ne propose/modélise que les nouveaux objets métiers réellement manquants en les reliant aux objets déjà importés, '
+                  'en t’appuyant sur le lexique, le cadrage, le cahier des charges'
+                  '${hasEventStorming ? ', l’Event Storming' : ''}'
+                  '${hasImpactAnalysis && project.impactAnalysis.hasContent ? ' et les décisions de la Recherche d’impact' : ''}.\n\n'
+                  '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix'
+            : 'Nous passons à l’étape $step (Objets métiers). En t’appuyant sur le lexique, le cadrage, le cahier des charges'
+                  '${hasEventStorming ? ', les agrégats/événements de l’Event Storming' : ''}'
+                  '${hasImpactAnalysis && project.impactAnalysis.hasContent ? ' et les constats/similitudes de la Recherche d’impact' : ''}, '
+                  'pose les questions nécessaires pour modéliser les entités métiers, leurs sous-objets, leurs attributs typés, leurs relations et leurs cycles de vie.\n\n'
+                  '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix',
       SpecForgeStage.exampleMapping =>
         'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les cas d’usage du cahier des charges, '
             'explore avec l’utilisateur les règles (cartes bleues), exemples concrets et cas aux limites (cartes vertes) et zones d’ombre (cartes rouges) '
@@ -416,6 +451,7 @@ abstract final class SpecPromptBuilder {
         'Nous passons à l’étape $step (Revue globale & Cohérence). Audite l’ensemble du projet ('
             'lexique métier, cadrage, cahier des charges'
             '${hasEventStorming ? ', Event Storming' : ''}'
+            '${hasImpactAnalysis ? ', Recherche d’impact' : ''}'
             ', objets métiers'
             '${hasExampleMapping ? ', Example Mapping' : ''}'
             ' et règles de gestion), '
@@ -521,6 +557,7 @@ abstract final class SpecPromptBuilder {
     }
 
     if (stage == SpecForgeStage.eventStorming ||
+        stage == SpecForgeStage.impactAnalysis ||
         stage == SpecForgeStage.reviewExport) {
       final focusedDoc =
           (focusedEventStormFlowId != null &&
@@ -535,6 +572,36 @@ abstract final class SpecPromptBuilder {
         buffer
           ..writeln()
           ..writeln(systemsBlock);
+      }
+    }
+
+    if (stage == SpecForgeStage.impactAnalysis) {
+      final landscapeBlock = buildArchitectureLandscapeBlock(domainCatalog);
+      if (landscapeBlock.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(landscapeBlock);
+      }
+    }
+
+    if (stage == SpecForgeStage.businessObjects) {
+      final existingObjectsBlock = buildExistingFeatureObjectsDirective(
+        project,
+      );
+      if (existingObjectsBlock.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(existingObjectsBlock);
+      }
+    }
+
+    if (stage.index > SpecForgeStage.impactAnalysis.index &&
+        project.isStageEnabled(SpecForgeStage.impactAnalysis)) {
+      final impactDecisions = buildImpactDecisionsDirective(project);
+      if (impactDecisions.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(impactDecisions);
       }
     }
 
@@ -606,6 +673,299 @@ abstract final class SpecPromptBuilder {
         .convert(companyGlossary.toPromptContextJson());
     return 'GLOSSAIRE D’ENTREPRISE (RÉFÉRENTIEL PRIORITAIRE — respecte les termes validés et évite les "forbiddenTerms") :\n'
         '$glossaryJson';
+  }
+
+  /// Construit le bloc prioritaire listant les objets métiers DÉJÀ présents ou
+  /// importés (ex. depuis la Recherche d'impact, Design ou une feature sœur)
+  /// dans la feature active afin que l'agent `Domain Modeler` parte de cette
+  /// base existante au lieu de les recréer.
+  static String buildExistingFeatureObjectsDirective(SpecForgeProject project) {
+    final existing = project.businessObjects;
+    if (existing.isEmpty) return '';
+
+    final buf = StringBuffer()
+      ..writeln(
+        'OBJETS MÉTIERS DÉJÀ PRÉSENTS / IMPORTÉS DANS LA FEATURE ACTIVE (${existing.length} objet(s) — BASE OBLIGATOIRE À CONSERVER) :',
+      );
+
+    for (final obj in existing) {
+      final baseline = project.activeFeature.syncBaselineFor(obj.id);
+      final originLabel = baseline == null
+          ? 'local à la feature'
+          : 'importé/synchronisé depuis ${baseline.sourceDisplayLabel}';
+      final attrs = obj.attributes;
+      final shownAttrs = attrs.length <= maxSiblingCatalogAttributesPerObject
+          ? attrs
+          : attrs.sublist(0, maxSiblingCatalogAttributesPerObject);
+      final attrSummary = shownAttrs.isEmpty
+          ? 'aucun attribut'
+          : [
+              for (final a in shownAttrs) _formatCompactSiblingAttribute(a),
+              if (attrs.length > shownAttrs.length)
+                '… (+${attrs.length - shownAttrs.length})',
+            ].join(', ');
+      final stateSummary = obj.lifecycleStates.isEmpty
+          ? ''
+          : ' — états : [${obj.lifecycleStates.map((s) => s.name).join(', ')}]';
+
+      buf.writeln(
+        '- `${obj.technicalName}` (id EXACT : `${obj.id}`, nom : « ${obj.name} », origine : $originLabel) '
+        '— attributs actuels : [$attrSummary]$stateSummary',
+      );
+    }
+
+    buf
+      ..writeln()
+      ..writeln('RÈGLES IMPÉRATIVES SUR CETTE BASE EXISTANTE :')
+      ..writeln(
+        '1. **NE RECRÉE JAMAIS** un objet déjà listé ci-dessus sous un nouvel `id` ou un nom synonyme.',
+      )
+      ..writeln(
+        '2. **Patch incrémental** : tout objet déjà présent que tu n’as pas besoin de modifier reste automatiquement conservé si tu ne le répètes pas dans `specPatch.businessObjects`.',
+      )
+      ..writeln(
+        '3. **Enrichissement additif** : si un objet déjà importé doit être complété pour cette feature, réutilise **EXACTEMENT son `id` ci-dessus** et conserve tous ses attributs/relations/états existants en y ajoutant uniquement les nouveautés.',
+      )
+      ..write(
+        '4. **Nouveaux objets** : ne crée de nouveaux objets métiers que pour les concepts réellement absents de la liste ci-dessus, et relie-les par `referenceObjectId` / `relations[].targetObjectId` aux `id` exacts des objets déjà présents.',
+      );
+
+    return buf.toString();
+  }
+
+  /// Construit le bloc « DÉCISIONS DE LA RECHERCHE D’IMPACT (ÉTAPE 5) »
+  /// destiné aux étapes aval (en priorité Étape 6 Objets métiers) :
+  /// met en avant les impacts et similitudes **validés (`accepted`)**, rappelle
+  /// les risques et liste les propositions **écartées (`rejected`)** à ne pas réintroduire.
+  static String buildImpactDecisionsDirective(SpecForgeProject project) {
+    final impact = project.impactAnalysis;
+    if (!impact.hasContent) return '';
+
+    final acceptedFindings = impact.acceptedFindings;
+    final proposedFindings = [
+      for (final f in impact.findings)
+        if (f.status == ImpactDecisionStatus.proposed) f,
+    ];
+    final rejectedFindings = [
+      for (final f in impact.findings)
+        if (f.status == ImpactDecisionStatus.rejected) f,
+    ];
+
+    final acceptedSims = impact.acceptedSimilarities;
+    final proposedSims = [
+      for (final s in impact.similarities)
+        if (s.status == ImpactDecisionStatus.proposed) s,
+    ];
+    final rejectedSims = [
+      for (final s in impact.similarities)
+        if (s.status == ImpactDecisionStatus.rejected) s,
+    ];
+
+    final buf = StringBuffer()
+      ..writeln(
+        'DÉCISIONS DE LA RECHERCHE D’IMPACT (ÉTAPE 5 — CONSIGNES PRIORITAIRES POUR LES OBJETS MÉTIERS & LE DESIGN) :',
+      );
+
+    if (impact.summary.trim().isNotEmpty) {
+      buf.writeln('- Synthèse retenue : ${impact.summary.trim()}');
+    }
+
+    if (acceptedFindings.isNotEmpty) {
+      final acceptedObjects = [
+        for (final f in acceptedFindings)
+          if (f.targetKind == ImpactTargetKind.businessObject) f,
+      ];
+      final acceptedArch = [
+        for (final f in acceptedFindings)
+          if (f.targetKind != ImpactTargetKind.businessObject) f,
+      ];
+      if (acceptedObjects.isNotEmpty) {
+        buf.writeln(
+          '1. Objets métiers existants VALIDÉS à l’étape 5 :',
+        );
+        for (final f in acceptedObjects) {
+          final existingLocal = project.businessObjects.where((o) {
+            final idMatch =
+                f.targetId.isNotEmpty &&
+                o.id.trim().toLowerCase() == f.targetId.trim().toLowerCase();
+            final techMatch =
+                f.targetCode.isNotEmpty &&
+                o.technicalName.trim().toLowerCase() ==
+                    f.targetCode.trim().toLowerCase();
+            final nameMatch =
+                o.name.trim().toLowerCase() ==
+                f.targetName.trim().toLowerCase();
+            return idMatch || techMatch || nameMatch;
+          }).firstOrNull;
+          if (existingLocal != null) {
+            buf.writeln(
+              '   - [${existingLocal.technicalName}] — **DÉJÀ IMPORTÉ** dans la feature active '
+              '(id local EXACT : `${existingLocal.id}`, nom : « ${existingLocal.name} », action : **${f.actionType.label}**) '
+              '— NE PAS recréer ; conserver tel quel ou étendre additivement via l’id `${existingLocal.id}`'
+              '${f.proposedChanges.isEmpty ? '' : ' — consigne : ${f.proposedChanges}'}',
+            );
+          } else {
+            final idHint = f.targetId.isNotEmpty ? 'id: `${f.targetId}`, ' : '';
+            final codeHint = f.targetCode.isNotEmpty
+                ? 'technicalName: `${f.targetCode}`'
+                : f.targetName;
+            buf.writeln(
+              '   - [$codeHint] (${idHint}nom: « ${f.targetName} », source: ${f.targetDomainName.isEmpty ? f.sourceScope : f.targetDomainName}) '
+              '— pas encore importé — action : **${f.actionType.label}**'
+              '${f.proposedChanges.isEmpty ? '' : ' — consigne : ${f.proposedChanges}'}',
+            );
+          }
+        }
+      }
+      if (acceptedArch.isNotEmpty) {
+        buf.writeln(
+          '2. Domaines, services et capacités VALIDÉS (aligner les agrégats, références et frontières) :',
+        );
+        for (final f in acceptedArch) {
+          buf.writeln(
+            '   - [${f.targetKind.label}] « ${f.targetName} »'
+            '${f.targetCode.isEmpty ? '' : ' (`${f.targetCode}`)'}'
+            '${f.targetDomainName.isEmpty ? '' : ' · ${f.targetDomainName}'}'
+            ' — action : **${f.actionType.label}**'
+            '${f.proposedChanges.isEmpty ? '' : ' — ${f.proposedChanges}'}',
+          );
+        }
+      }
+    } else if (proposedFindings.isNotEmpty) {
+      buf.writeln(
+        '1. Impacts proposés (non encore arbitrés — tenir compte des éléments les plus pertinents et demander arbitrage si besoin) :',
+      );
+      for (final f in proposedFindings.take(10)) {
+        buf.writeln(
+          '   - [${f.targetKind.label}] « ${f.targetName} »'
+          '${f.targetCode.isEmpty ? '' : ' (`${f.targetCode}`)'}'
+          ' (${f.similarityScore} %, ${f.actionType.label})'
+          '${f.proposedChanges.isEmpty ? '' : ' : ${f.proposedChanges}'}',
+        );
+      }
+    }
+
+    if (acceptedSims.isNotEmpty) {
+      buf.writeln('3. Similitudes d’architecture RETENUES à respecter :');
+      for (final s in acceptedSims) {
+        buf.writeln(
+          '   - « ${s.title} » (${s.category.label}, source: ${s.sourceLabel})'
+          '${s.designRecommendation.isEmpty ? '' : ' — ${s.designRecommendation}'}'
+          '${s.reusableElements.isEmpty ? '' : ' [Réutiliser : ${s.reusableElements.join(', ')}]'}',
+        );
+      }
+    } else if (proposedSims.isNotEmpty) {
+      buf.writeln('3. Similitudes d’architecture proposées (à considérer) :');
+      for (final s in proposedSims.take(6)) {
+        buf.writeln(
+          '   - « ${s.title} » (${s.category.label}, ${s.similarityScore} %)'
+          '${s.designRecommendation.isEmpty ? '' : ' — ${s.designRecommendation}'}',
+        );
+      }
+    }
+
+    if (impact.risks.isNotEmpty) {
+      buf.writeln('4. Risques d’architecture & points de vigilance :');
+      for (final risk in impact.risks) {
+        buf.writeln('   - $risk');
+      }
+    }
+
+    if (rejectedFindings.isNotEmpty || rejectedSims.isNotEmpty) {
+      buf.writeln(
+        '5. Propositions EXPLICITEMENT ÉCARTÉES par l’utilisateur (NE PAS réutiliser ni coupler ces éléments) :',
+      );
+      for (final f in rejectedFindings) {
+        buf.writeln(
+          '   - [${f.targetKind.label}] « ${f.targetName} »'
+          '${f.targetCode.isEmpty ? '' : ' (`${f.targetCode}`)'} — écarté',
+        );
+      }
+      for (final s in rejectedSims) {
+        buf.writeln('   - [Similitude] « ${s.title} » — écartée');
+      }
+    }
+
+    return buf.toString().trimRight();
+  }
+
+  /// Bloc « PATRIMOINE ARCHITECTURAL EXISTANT » listant les domaines actifs,
+  /// leurs services, capacités / sous-capacités, endpoints entrants, mappings ACL,
+  /// orchestrations/sagas et design patterns pour alimenter la Recherche d'impact.
+  static String buildArchitectureLandscapeBlock(DomainCatalog? domainCatalog) {
+    if (domainCatalog == null) return '';
+    final activeDomains = <FunctionalDomain>[
+      for (final d in domainCatalog.domains)
+        if (d.isActive) d,
+    ];
+    if (activeDomains.isEmpty) return '';
+
+    final buf = StringBuffer()
+      ..writeln(
+        'PATRIMOINE ARCHITECTURAL EXISTANT DU WORKSPACE (DOMAINES, SERVICES, CAPACITÉS & PATTERNS DESIGN) :',
+      );
+
+    for (final domain in activeDomains) {
+      final services = domainCatalog.microservices
+          .where((s) => s.isActive && s.domainId == domain.id)
+          .toList();
+      final inboundCount = domain.inboundEndpoints?.roots.length ?? 0;
+      final outboundCount = domain.outboundMappings?.roots.length ?? 0;
+      final ucSpec = domain.useCaseOrchestration;
+      final ucCount = ucSpec?.useCases.length ?? 0;
+      final sagaCount = ucSpec?.sagas.length ?? 0;
+      final designPatterns = <String>{
+        if (ucSpec != null) ...[
+          for (final uc in ucSpec.useCases)
+            for (final p in uc.designPatterns) p.pattern.label,
+          for (final saga in ucSpec.sagas)
+            for (final p in saga.designPatterns) p.pattern.label,
+        ],
+      }.where((p) => p.trim().isNotEmpty).toList();
+
+      buf.writeln(
+        '### Domaine « ${domain.name} » (id: `${domain.id}`, code: `${domain.domainCode}`)'
+        '${domain.description.isEmpty ? '' : ' — ${domain.description}'}',
+      );
+      final archMeta = <String>[
+        if (inboundCount > 0) '$inboundCount endpoint(s) entrant(s)',
+        if (outboundCount > 0) '$outboundCount mapping(s) ACL sortant(s)',
+        if (ucCount > 0) '$ucCount cas d’usage applicatif(s)',
+        if (sagaCount > 0) '$sagaCount saga(s)',
+        if (domain.frontendDesign?.hasContent == true) 'Design Frontend défini',
+        if (designPatterns.isNotEmpty)
+          'Patterns: ${designPatterns.take(6).join(', ')}',
+      ];
+      if (archMeta.isNotEmpty) {
+        buf.writeln('  Architecture Design : ${archMeta.join(' · ')}');
+      }
+      if (services.isEmpty) {
+        buf.writeln('  Services : aucun service actif déclaré.');
+      } else {
+        for (final svc in services) {
+          buf.writeln(
+            '  - Service [${svc.kind.label}] « ${svc.name} » (id: `${svc.id}`, code: `${svc.serviceCode}`'
+            '${svc.vendor.isEmpty ? '' : ', fournisseur: ${svc.vendor}'})'
+            '${svc.description.isEmpty ? '' : ' : ${svc.description}'}',
+          );
+          final activeCaps = svc.capabilities.where((c) => c.isActive).toList();
+          for (final cap in activeCaps) {
+            final subNames = cap.subCapabilities
+                .where((sub) => sub.isActive)
+                .map((sub) => '${sub.name} (${sub.code})')
+                .toList();
+            buf.writeln(
+              '    * Capacité « ${cap.name} » (id: `${cap.id}`, code: `${cap.code}`, '
+              '${cap.strategicType.label} / ${cap.maturity.label})'
+              '${cap.description.isEmpty ? '' : ' : ${cap.description}'}'
+              '${subNames.isEmpty ? '' : ' — sous-capacités : ${subNames.join(', ')}'}',
+            );
+          }
+        }
+      }
+    }
+
+    return buf.toString().trimRight();
   }
 
   /// Bloc « CARTOGRAPHIE SYSTÈMES & SERVICES DU WORKSPACE » destiné à assister

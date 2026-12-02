@@ -109,7 +109,7 @@ class DesignLinksView extends StatefulWidget {
           id: 'systems_services',
           label: 'Systèmes & Services',
           icon: Icons.apps_rounded,
-          subtitle: 'Fronts, BFF, services & apps externes',
+          subtitle: 'Fronts, BFF, services, apps & capabilities',
         ),
         DesignLinkItem(
           id: 'architecture_decisions',

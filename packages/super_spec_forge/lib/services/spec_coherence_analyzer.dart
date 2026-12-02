@@ -6,6 +6,7 @@ import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/event_storming_spec.dart';
+import '../models/impact_analysis_spec.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
@@ -336,10 +337,78 @@ abstract final class SpecCoherenceAnalyzer {
                       'L’agrégat « ${agg.name} » (${agg.id}) du contexte « ${doc.meta.boundedContext} » ne correspond à aucun objet métier de l’étape 5.',
                   targetRef: doc.id,
                   suggestion:
-                      'Utilisez « Générer Objets métiers » ou modélisez cet agrégat à l’étape 5.',
+                      'Utilisez « Générer Objets métiers » ou modélisez cet agrégat à l’étape 6.',
                 ),
               );
             }
+          }
+        }
+      }
+    }
+
+    // 2 ter. Contrôles de Recherche d'impact (Étape 5)
+    final impact = project.impactAnalysis;
+    if (project.isStageEnabled(SpecForgeStage.impactAnalysis) &&
+        impact.hasContent) {
+      final unreviewedHigh = [
+        for (final f in impact.findings)
+          if (f.impactLevel == ImpactLevel.high &&
+              f.status == ImpactDecisionStatus.proposed)
+            f,
+      ];
+      if (unreviewedHigh.isNotEmpty) {
+        final preview = unreviewedHigh
+            .take(3)
+            .map((f) => '${f.targetName} (${f.targetKind.label})')
+            .join(', ');
+        issues.add(
+          SpecCoherenceIssue(
+            id: 'coh_imp_unreviewed_high',
+            severity: CoherenceSeverity.warning,
+            stage: SpecForgeStage.impactAnalysis,
+            code: 'COH-IMP-001',
+            title:
+                '${unreviewedHigh.length} impact(s) fort(s) en attente d’arbitrage',
+            description:
+                'Des impacts forts sur le patrimoine existant restent au statut « Proposé » : $preview.',
+            targetRef: unreviewedHigh.first.id,
+            suggestion:
+                'Validez ou écartez chaque impact fort à l’étape Recherche d’impact avant de figer les objets métiers.',
+          ),
+        );
+      }
+
+      if (project.businessObjects.isNotEmpty) {
+        for (final f in impact.findings) {
+          if (f.targetKind != ImpactTargetKind.businessObject ||
+              f.status != ImpactDecisionStatus.accepted ||
+              (f.actionType != ImpactActionType.reuse &&
+                  f.actionType != ImpactActionType.extend)) {
+            continue;
+          }
+          final codeKey = f.targetCode.trim().toLowerCase();
+          final nameKey = f.targetName.trim().toLowerCase();
+          final idKey = f.targetId.trim().toLowerCase();
+          final found =
+              (idKey.isNotEmpty && objectsByAnyKey.containsKey(idKey)) ||
+              (codeKey.isNotEmpty && objectsByAnyKey.containsKey(codeKey)) ||
+              (nameKey.isNotEmpty && objectsByAnyKey.containsKey(nameKey));
+          if (!found) {
+            issues.add(
+              SpecCoherenceIssue(
+                id: 'coh_imp_obj_missing_${f.id}',
+                severity: CoherenceSeverity.info,
+                stage: SpecForgeStage.impactAnalysis,
+                code: 'COH-IMP-002',
+                title:
+                    'Objet métier réutilisable validé non encore repris : ${f.targetName}',
+                description:
+                    'L’impact validé « ${f.targetName} » (${f.actionType.label}) n’est pas encore repris dans l’étape Objets métiers.',
+                targetRef: f.id,
+                suggestion:
+                    'Importez ou modélisez « ${f.targetCode.isNotEmpty ? f.targetCode : f.targetName} » à l’étape Objets métiers.',
+              ),
+            );
           }
         }
       }

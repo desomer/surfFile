@@ -2265,6 +2265,8 @@ class _FeatureSpecStagesCard extends StatelessWidget {
     final hasPreservedDisabledData =
         (!feature.isStageEnabled(SpecForgeStage.eventStorming) &&
             feature.eventStorming.hasContent) ||
+        (!feature.isStageEnabled(SpecForgeStage.impactAnalysis) &&
+            feature.impactAnalysis.hasContent) ||
         (!feature.isStageEnabled(SpecForgeStage.exampleMapping) &&
             feature.exampleMappings.isNotEmpty);
 

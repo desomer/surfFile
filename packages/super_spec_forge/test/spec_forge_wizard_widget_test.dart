@@ -5590,7 +5590,7 @@ Facture:
         findsNothing,
       );
       expect(
-        find.descendant(of: reviewTile, matching: find.text('8')),
+        find.descendant(of: reviewTile, matching: find.text('9')),
         findsOneWidget,
       );
 
@@ -5617,7 +5617,7 @@ Facture:
         Border.all(color: Colors.green.shade600, width: 2.0),
       );
       expect(
-        find.descendant(of: reviewTile, matching: find.text('8')),
+        find.descendant(of: reviewTile, matching: find.text('9')),
         findsNothing,
       );
       expect(find.text('Étape clôturée'), findsNWidgets(2));

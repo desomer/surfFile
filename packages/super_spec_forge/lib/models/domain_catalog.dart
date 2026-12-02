@@ -11,6 +11,7 @@ import 'domain_iteration_snapshot.dart';
 import 'domain_outbound_mappings.dart';
 import 'frontend_design_spec.dart';
 import 'spec_stage_chat.dart';
+import 'system_capability.dart';
 import 'usecase_orchestration_spec.dart';
 import 'value_object_spec.dart';
 
@@ -715,6 +716,8 @@ class Microservice {
     this.techStackId,
     this.promptsExportDirectory,
     this.vendor = '',
+    this.capabilities = const <SystemCapability>[],
+    this.capabilitiesChat = const <SpecChatMessage>[],
   });
 
   /// Identifiant technique.
@@ -748,6 +751,61 @@ class Microservice {
   /// Fournisseur, éditeur ou propriétaire tiers optionnel (ex. `Stripe`, `SendGrid`).
   final String vendor;
 
+  /// Capabilities (et leurs sous-capabilities) portées par ce système ou service.
+  final List<SystemCapability> capabilities;
+
+  /// Historique de conversation IA dédié aux capabilities de ce système ou service.
+  final List<SpecChatMessage> capabilitiesChat;
+
+  /// Nombre total de sous-capabilities rattachées aux capabilities de ce système.
+  int get totalSubCapabilitiesCount => capabilities.fold<int>(
+    0,
+    (sum, cap) => sum + cap.subCapabilities.length,
+  );
+
+  /// Retourne une copie de ce système après retrait de [removedServiceId] de
+  /// tous les `linkedSystemIds` de ses capabilities et sous-capabilities.
+  Microservice withoutLinkedSystemReference(String removedServiceId) {
+    if (capabilities.isEmpty) return this;
+    var changed = false;
+    final nextCaps = <SystemCapability>[];
+    for (final cap in capabilities) {
+      final capHas = cap.linkedSystemIds.contains(removedServiceId);
+      var subChanged = false;
+      final nextSubs = <SystemSubCapability>[];
+      for (final sub in cap.subCapabilities) {
+        if (sub.linkedSystemIds.contains(removedServiceId)) {
+          subChanged = true;
+          nextSubs.add(
+            sub.copyWith(
+              linkedSystemIds: sub.linkedSystemIds
+                  .where((id) => id != removedServiceId)
+                  .toList(),
+            ),
+          );
+        } else {
+          nextSubs.add(sub);
+        }
+      }
+      if (capHas || subChanged) {
+        changed = true;
+        nextCaps.add(
+          cap.copyWith(
+            linkedSystemIds: capHas
+                ? cap.linkedSystemIds
+                      .where((id) => id != removedServiceId)
+                      .toList()
+                : cap.linkedSystemIds,
+            subCapabilities: subChanged ? nextSubs : cap.subCapabilities,
+          ),
+        );
+      } else {
+        nextCaps.add(cap);
+      }
+    }
+    return changed ? copyWith(capabilities: nextCaps) : this;
+  }
+
   /// Vérifie les invariants du système ou service.
   void validate() {
     if (id.trim().isEmpty || domainId.trim().isEmpty) {
@@ -768,6 +826,21 @@ class Microservice {
         'Le dossier d’export des prompts de l’applicatif dépasse 1024 caractères.',
       );
     }
+    final capIds = <String>{};
+    final capCodes = <String>{};
+    for (final cap in capabilities) {
+      cap.validate();
+      if (!capIds.add(cap.id)) {
+        throw FormatException(
+          'Identifiant de capability dupliqué dans $serviceCode : ${cap.id}',
+        );
+      }
+      if (!capCodes.add(cap.code.toLowerCase())) {
+        throw FormatException(
+          'Code de capability dupliqué dans $serviceCode : ${cap.code}',
+        );
+      }
+    }
   }
 
   /// Copie modifiée.
@@ -784,6 +857,8 @@ class Microservice {
     String? promptsExportDirectory,
     bool clearPromptsExportDirectory = false,
     String? vendor,
+    List<SystemCapability>? capabilities,
+    List<SpecChatMessage>? capabilitiesChat,
   }) => Microservice(
     id: id ?? this.id,
     domainId: domainId ?? this.domainId,
@@ -797,6 +872,12 @@ class Microservice {
         ? null
         : (promptsExportDirectory ?? this.promptsExportDirectory),
     vendor: vendor ?? this.vendor,
+    capabilities: capabilities == null
+        ? this.capabilities
+        : List<SystemCapability>.unmodifiable(capabilities),
+    capabilitiesChat: capabilitiesChat == null
+        ? this.capabilitiesChat
+        : List<SpecChatMessage>.unmodifiable(capabilitiesChat),
   );
 
   /// Sérialise le système ou service.
@@ -814,13 +895,22 @@ class Microservice {
         promptsExportDirectory!.trim().isNotEmpty)
       'promptsExportDirectory': promptsExportDirectory,
     if (vendor.trim().isNotEmpty) 'vendor': vendor,
+    if (capabilities.isNotEmpty)
+      'capabilities': [for (final cap in capabilities) cap.toJson()],
+    if (capabilitiesChat.isNotEmpty)
+      'capabilitiesChat': [for (final msg in capabilitiesChat) msg.toJson()],
   };
 
-  /// Désérialise un système ou service (rétrocompatible si `kind` est absent).
+  /// Désérialise un système ou service (rétrocompatible si `kind` ou `capabilities` sont absents).
   factory Microservice.fromJson(Object? raw) {
     if (raw is! Map) throw const FormatException('Microservice invalide.');
     final rawStackId = (raw['techStackId'] as String?)?.trim();
     final rawExportDir = (raw['promptsExportDirectory'] as String?)?.trim();
+    final rawCaps = raw['capabilities'];
+    if (rawCaps != null && rawCaps is! List) {
+      throw const FormatException('Liste de capabilities du système invalide.');
+    }
+    final rawCapsChat = raw['capabilitiesChat'];
     final item = Microservice(
       id: raw['id'] as String? ?? '',
       domainId: raw['domainId'] as String? ?? '',
@@ -836,6 +926,18 @@ class Microservice {
           ? null
           : rawExportDir,
       vendor: (raw['vendor'] as String? ?? '').trim(),
+      capabilities: rawCaps is List
+          ? List<SystemCapability>.unmodifiable(<SystemCapability>[
+              for (final cap in rawCaps) SystemCapability.fromJson(cap),
+            ])
+          : const <SystemCapability>[],
+      capabilitiesChat: rawCapsChat is List
+          ? List<SpecChatMessage>.unmodifiable(<SpecChatMessage>[
+              for (final msg in rawCapsChat)
+                if (msg is Map)
+                  SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
+            ])
+          : const <SpecChatMessage>[],
     );
     item.validate();
     return item;
@@ -854,7 +956,9 @@ class Microservice {
           other.isActive == isActive &&
           other.techStackId == techStackId &&
           other.promptsExportDirectory == promptsExportDirectory &&
-          other.vendor == vendor;
+          other.vendor == vendor &&
+          listEquals(other.capabilities, capabilities) &&
+          listEquals(other.capabilitiesChat, capabilitiesChat);
 
   @override
   int get hashCode => Object.hash(
@@ -868,6 +972,8 @@ class Microservice {
     techStackId,
     promptsExportDirectory,
     vendor,
+    Object.hashAll(capabilities),
+    Object.hashAll(capabilitiesChat),
   );
 }
 
@@ -1274,6 +1380,14 @@ class DomainCatalog {
         ),
       );
 
+  /// Retourne la liste des microservices après suppression de [removedServiceId]
+  /// et nettoyage des références `linkedSystemIds` dans les capabilities restantes.
+  List<Microservice> microservicesWithout(String removedServiceId) => [
+    for (final service in microservices)
+      if (service.id != removedServiceId)
+        service.withoutLinkedSystemReference(removedServiceId),
+  ];
+
   /// Valide l'intégrité référentielle et l'unicité de toutes les entités.
   void validate() {
     _validateUniqueIds(domains.map((e) => e.id), 'domaine');
@@ -1359,6 +1473,28 @@ class DomainCatalog {
         throw FormatException(
           'Stack technique introuvable pour le système ${service.serviceCode} : ${service.techStackId}',
         );
+      }
+      for (final cap in service.capabilities) {
+        for (final linkedId in cap.linkedSystemIds) {
+          final target = serviceById[linkedId];
+          if (target == null || target.domainId != service.domainId) {
+            throw FormatException(
+              'Système lié introuvable dans le domaine pour la capability '
+              '${cap.code} de ${service.serviceCode} : $linkedId',
+            );
+          }
+        }
+        for (final sub in cap.subCapabilities) {
+          for (final linkedId in sub.linkedSystemIds) {
+            final target = serviceById[linkedId];
+            if (target == null || target.domainId != service.domainId) {
+              throw FormatException(
+                'Système lié introuvable dans le domaine pour la sous-capability '
+                '${sub.code} de ${service.serviceCode} : $linkedId',
+              );
+            }
+          }
+        }
       }
     }
 
