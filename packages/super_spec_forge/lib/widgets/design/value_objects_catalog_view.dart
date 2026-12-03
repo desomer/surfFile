@@ -124,6 +124,13 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
   }) async {
     final available = widget.controller.domainCatalog
         .resolvedValueObjectsForDomain(domain?.id);
+    final backendServices =
+        scope == ValueObjectScope.domain && domain != null
+        ? widget.controller.domainCatalog.backendServicesForDomain(domain.id)
+        : const <Microservice>[];
+    final activeServiceId = scope == ValueObjectScope.domain
+        ? widget.controller.activeDesignBackendServiceIdFor(domain?.id)
+        : null;
     final result = await showValueObjectEditorDialog(
       context,
       existing: existing,
@@ -131,6 +138,8 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
       scopeLabel: scope == ValueObjectScope.shared
           ? 'Shared Kernel'
           : domain?.name,
+      backendServices: backendServices,
+      initialServiceId: existing?.serviceId ?? activeServiceId,
     );
     if (result == null || !mounted) return;
     try {
@@ -308,8 +317,17 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
       ),
     );
     if (chosen == null || chosen.isEmpty || !mounted) return;
+    final activeServiceId = scope == ValueObjectScope.domain
+        ? widget.controller.activeDesignBackendServiceIdFor(domain?.id)
+        : null;
+    final presetsToImport = activeServiceId == null
+        ? chosen
+        : [
+            for (final preset in chosen)
+              preset.copyWith(serviceId: activeServiceId),
+          ];
     final count = await widget.controller.importValueObjectPresets(
-      chosen,
+      presetsToImport,
       scope: scope,
       domainId: domain?.id,
     );
@@ -422,6 +440,16 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
         final catalog = widget.controller.domainCatalog;
         final domains = catalog.domains;
         final selectedDomain = _resolveSelectedDomain(catalog);
+        final backendServices = selectedDomain == null
+            ? const <Microservice>[]
+            : catalog.backendServicesForDomain(selectedDomain.id);
+        final selectedServiceId = widget.controller
+            .activeDesignBackendServiceIdFor(selectedDomain?.id);
+        final selectedService = selectedServiceId == null
+            ? null
+            : backendServices
+                  .where((s) => s.id == selectedServiceId)
+                  .firstOrNull;
         final effectiveScope =
             (_scope == ValueObjectScope.domain && selectedDomain == null)
             ? ValueObjectScope.shared
@@ -444,6 +472,18 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                 widget.onDomainChanged?.call(domain.id);
               },
               segments: [
+                if (selectedDomain != null && backendServices.isNotEmpty)
+                  buildDesignServiceBreadcrumbSegment(
+                    services: backendServices,
+                    selectedService: selectedService,
+                    onServiceSelected: (serviceId) {
+                      setState(() => _selectedVoId = null);
+                      widget.controller.setActiveDesignBackendServiceId(
+                        selectedDomain.id,
+                        serviceId,
+                      );
+                    },
+                  ),
                 const DesignBreadcrumbSegment(
                   key: ValueKey('vo-catalog-crumb'),
                   label: 'Catalogue des Value Objects',
@@ -587,9 +627,15 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final selectedServiceId = effectiveScope == ValueObjectScope.domain
+        ? widget.controller.activeDesignBackendServiceIdFor(selectedDomain?.id)
+        : null;
     final scopeVos = effectiveScope == ValueObjectScope.shared
         ? catalog.sharedValueObjects
-        : (selectedDomain?.valueObjects ?? const <ValueObjectSpec>[]);
+        : [
+            for (final vo in selectedDomain?.valueObjects ?? const <ValueObjectSpec>[])
+              if (vo.matchesService(selectedServiceId)) vo,
+          ];
 
     final query = _searchQuery.trim().toLowerCase();
     final filteredVos = [

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
+import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
@@ -224,6 +225,15 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
     final selected =
         domains.where((domain) => domain.id == effectiveId).firstOrNull ??
         domains.firstOrNull;
+    final backendServices = selected == null
+        ? const <Microservice>[]
+        : catalog.backendServicesForDomain(selected.id);
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      selected?.id,
+    );
+    final selectedService = selectedServiceId == null
+        ? null
+        : backendServices.where((s) => s.id == selectedServiceId).firstOrNull;
     final document = selected?.contracts ?? DomainContracts.empty;
     final opened = document.entryById(_openId);
     final entry = _level >= 1 ? opened : null;
@@ -285,6 +295,13 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
             }
           },
           segments: [
+            if (selected != null && backendServices.isNotEmpty)
+              buildDesignServiceBreadcrumbSegment(
+                services: backendServices,
+                selectedService: selectedService,
+                onServiceSelected: (serviceId) => widget.controller
+                    .setActiveDesignBackendServiceId(selected.id, serviceId),
+              ),
             DesignBreadcrumbSegment(
               key: const ValueKey('contracts-list-crumb'),
               label: 'Modèles et contrats',
@@ -398,6 +415,8 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                         key: ValueKey(selected.id),
                         document: document,
                         specDriftReport: specDriftReport,
+                        backendServices: backendServices,
+                        selectedServiceId: selectedServiceId,
                         onOpen: (id) =>
                             _goTo(1, domainId: selected.id, entryId: id),
                         onOpenDomainLayer: (id) =>

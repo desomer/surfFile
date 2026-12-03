@@ -228,6 +228,10 @@ class SpecForgeController extends ChangeNotifier {
   List<SpecChatMessage> _adrChatMessages = const <SpecChatMessage>[];
   List<SpecChatMessage> _runChatMessages = const <SpecChatMessage>[];
   String? _activeDesignDomainId;
+  final Map<String, String?> _activeDesignBackendServiceByDomain =
+      <String, String?>{};
+  final Map<String, String?> _activeDesignFrontendServiceByDomain =
+      <String, String?>{};
   String? _lastRunAiAffectedTaskId;
   final List<BusinessObjectModelPreferences> _modelPrefsUndoStack =
       <BusinessObjectModelPreferences>[];
@@ -763,6 +767,56 @@ class SpecForgeController extends ChangeNotifier {
         : null;
     if (_activeDesignDomainId == normalized) return;
     _activeDesignDomainId = normalized;
+    notifyListeners();
+  }
+
+  /// Retourne l'identifiant du service backend actif dans les vues Design
+  /// « Pour le concepteur backend » pour [domainId], ou `null` pour « Domaine global ».
+  String? activeDesignBackendServiceIdFor(String? domainId) {
+    if (domainId == null) return null;
+    final stored = _activeDesignBackendServiceByDomain[domainId];
+    if (stored == null) return null;
+    final services = _domainCatalog.backendServicesForDomain(domainId);
+    return services.any((s) => s.id == stored) ? stored : null;
+  }
+
+  /// Définit le service backend actif dans les vues Design pour [domainId]
+  /// (`null` pour « Domaine global »).
+  void setActiveDesignBackendServiceId(String domainId, String? serviceId) {
+    final normalized =
+        serviceId != null &&
+            _domainCatalog
+                .backendServicesForDomain(domainId)
+                .any((s) => s.id == serviceId)
+        ? serviceId
+        : null;
+    if (_activeDesignBackendServiceByDomain[domainId] == normalized) return;
+    _activeDesignBackendServiceByDomain[domainId] = normalized;
+    notifyListeners();
+  }
+
+  /// Retourne l'identifiant de l'applicatif frontend actif dans les vues Design
+  /// « Pour le concepteur frontend » pour [domainId], ou `null` pour « Tous les fronts ».
+  String? activeDesignFrontendServiceIdFor(String? domainId) {
+    if (domainId == null) return null;
+    final stored = _activeDesignFrontendServiceByDomain[domainId];
+    if (stored == null) return null;
+    final services = _domainCatalog.frontendServicesForDomain(domainId);
+    return services.any((s) => s.id == stored) ? stored : null;
+  }
+
+  /// Définit l'applicatif frontend actif dans les vues Design pour [domainId]
+  /// (`null` pour « Tous les fronts »).
+  void setActiveDesignFrontendServiceId(String domainId, String? serviceId) {
+    final normalized =
+        serviceId != null &&
+            _domainCatalog
+                .frontendServicesForDomain(domainId)
+                .any((s) => s.id == serviceId)
+        ? serviceId
+        : null;
+    if (_activeDesignFrontendServiceByDomain[domainId] == normalized) return;
+    _activeDesignFrontendServiceByDomain[domainId] = normalized;
     notifyListeners();
   }
 
@@ -1404,6 +1458,8 @@ class SpecForgeController extends ChangeNotifier {
     _focusedAdrSearchQuery = '';
     _adrFocusRevision = 0;
     _activeDesignDomainId = null;
+    _activeDesignBackendServiceByDomain.clear();
+    _activeDesignFrontendServiceByDomain.clear();
     _modelPrefsUndoStack.clear();
     _modelPrefsRedoStack.clear();
     _rateCardUndoStack.clear();
@@ -7974,11 +8030,33 @@ class SpecForgeController extends ChangeNotifier {
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
+            final previousUseCaseIds = {for (final u in nextSpec.useCases) u.id};
+            final previousSagaIds = {for (final s in nextSpec.sagas) s.id};
             final applied = UseCaseOrchestrationAiAgent.applyPatch(
               nextSpec,
               patch,
             );
-            nextSpec = applied.spec;
+            var patchedSpec = applied.spec;
+            final activeServiceId = activeDesignBackendServiceIdFor(domainId);
+            if (activeServiceId != null) {
+              patchedSpec = patchedSpec.copyWith(
+                useCases: [
+                  for (final u in patchedSpec.useCases)
+                    if (!previousUseCaseIds.contains(u.id) && u.serviceId == null)
+                      u.copyWith(serviceId: activeServiceId)
+                    else
+                      u,
+                ],
+                sagas: [
+                  for (final s in patchedSpec.sagas)
+                    if (!previousSagaIds.contains(s.id) && s.serviceId == null)
+                      s.copyWith(serviceId: activeServiceId)
+                    else
+                      s,
+                ],
+              );
+            }
+            nextSpec = patchedSpec;
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(
@@ -8365,12 +8443,30 @@ class SpecForgeController extends ChangeNotifier {
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
+            final previousEndpointIds = {
+              for (final ep in nextDoc.endpoints) ep.id,
+            };
             final applied = InboundEndpointsAiAgent.applyPatch(
               nextDoc,
               patch,
               externalTypes: _inboundExternalTypesFor(currentDomain),
             );
-            nextDoc = applied.document;
+            var patchedDoc = applied.document;
+            final activeServiceId = activeDesignBackendServiceIdFor(domainId);
+            if (activeServiceId != null) {
+              for (final ep in patchedDoc.endpoints) {
+                if (!previousEndpointIds.contains(ep.id)) {
+                  final existingDetail = patchedDoc.detailsFor(ep.id);
+                  if (existingDetail.serviceId == null) {
+                    patchedDoc = patchedDoc.withDetails(
+                      ep.id,
+                      existingDetail.copyWith(serviceId: activeServiceId),
+                    );
+                  }
+                }
+              }
+            }
+            nextDoc = patchedDoc;
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(
@@ -8741,6 +8837,7 @@ class SpecForgeController extends ChangeNotifier {
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
+            final previousCallIds = {for (final c in nextDoc.calls) c.id};
             final applied = OutboundMappingsAiAgent.applyPatch(
               nextDoc,
               patch,
@@ -8748,7 +8845,22 @@ class SpecForgeController extends ChangeNotifier {
               catalog: _domainCatalog,
               externalTypes: _inboundExternalTypesFor(currentDomain),
             );
-            nextDoc = applied.document;
+            var patchedDoc = applied.document;
+            final activeServiceId = activeDesignBackendServiceIdFor(domainId);
+            if (activeServiceId != null) {
+              for (final call in patchedDoc.calls) {
+                if (!previousCallIds.contains(call.id)) {
+                  final existingDetail = patchedDoc.detailsFor(call.id);
+                  if (existingDetail.serviceId == null) {
+                    patchedDoc = patchedDoc.withDetails(
+                      call.id,
+                      existingDetail.copyWith(serviceId: activeServiceId),
+                    );
+                  }
+                }
+              }
+            }
+            nextDoc = patchedDoc;
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(
@@ -10857,13 +10969,49 @@ class SpecForgeController extends ChangeNotifier {
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
+            final previousDomainVoIds =
+                scope == ValueObjectScope.domain && domainId != null
+                ? {
+                    for (final vo
+                        in nextCatalog.domains
+                                .where((d) => d.id == domainId)
+                                .firstOrNull
+                                ?.valueObjects ??
+                            const <ValueObjectSpec>[])
+                      vo.id,
+                  }
+                : const <String>{};
             final applied = ValueObjectsAiAgent.applyPatch(
               nextCatalog,
               scope: scope,
               domainId: domainId,
               patch: patch,
             );
-            nextCatalog = applied.catalog;
+            var patchedCatalog = applied.catalog;
+            final activeServiceId = scope == ValueObjectScope.domain
+                ? activeDesignBackendServiceIdFor(domainId)
+                : null;
+            if (activeServiceId != null && domainId != null) {
+              patchedCatalog = patchedCatalog.copyWith(
+                domains: [
+                  for (final d in patchedCatalog.domains)
+                    if (d.id == domainId)
+                      d.copyWith(
+                        valueObjects: [
+                          for (final vo in d.valueObjects)
+                            if (!previousDomainVoIds.contains(vo.id) &&
+                                vo.serviceId == null)
+                              vo.copyWith(serviceId: activeServiceId)
+                            else
+                              vo,
+                        ],
+                      )
+                    else
+                      d,
+                ],
+              );
+            }
+            nextCatalog = patchedCatalog;
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(

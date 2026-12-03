@@ -214,6 +214,15 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
     final selected =
         domains.where((d) => d.id == effectiveId).firstOrNull ??
         domains.firstOrNull;
+    final backendServices = selected == null
+        ? const <Microservice>[]
+        : catalog.backendServicesForDomain(selected.id);
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      selected?.id,
+    );
+    final selectedService = selectedServiceId == null
+        ? null
+        : backendServices.where((s) => s.id == selectedServiceId).firstOrNull;
     final document = selected?.inboundEndpoints ?? DomainInboundEndpoints.empty;
     final opened = document.endpointById(_openId);
     final endpoint = _level >= 1 ? opened : null;
@@ -243,6 +252,13 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             }
           },
           segments: [
+            if (selected != null && backendServices.isNotEmpty)
+              buildDesignServiceBreadcrumbSegment(
+                services: backendServices,
+                selectedService: selectedService,
+                onServiceSelected: (serviceId) => widget.controller
+                    .setActiveDesignBackendServiceId(selected.id, serviceId),
+              ),
             DesignBreadcrumbSegment(
               key: const ValueKey('inbound-list-crumb'),
               label: 'Points d’entrée entrants',
@@ -290,6 +306,8 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
               : _buildWorkspaceWithChat(
                   context,
                   selected: selected,
+                  backendServices: backendServices,
+                  selectedServiceId: selectedServiceId,
                   document: document,
                   opened: opened,
                   focusedEndpointId: endpoint?.id,
@@ -302,6 +320,8 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
   Widget _buildWorkspaceWithChat(
     BuildContext context, {
     required FunctionalDomain selected,
+    required List<Microservice> backendServices,
+    required String? selectedServiceId,
     required DomainInboundEndpoints document,
     required JsonNode? opened,
     required String? focusedEndpointId,
@@ -316,6 +336,8 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             key: ValueKey(selected.id),
             document: document,
             externalTypes: _externalTypesFor(selected),
+            backendServices: backendServices,
+            selectedServiceId: selectedServiceId,
             onOpen: (id) => _goTo(1, domainId: selected.id, endpointId: id),
             onSave: (next) =>
                 widget.controller.updateDomainInboundEndpoints(selected.id, next),

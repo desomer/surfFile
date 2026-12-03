@@ -8,6 +8,50 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/domain_catalog.dart';
+import '../build/build_application_selector.dart'
+    show iconForDomainSystemKind;
+
+/// Construit le segment menu déroulant de sélection du service / applicatif
+/// associé à un domaine dans un [DesignDomainBreadcrumbBar].
+DesignBreadcrumbSegment buildDesignServiceBreadcrumbSegment({
+  required List<Microservice> services,
+  required Microservice? selectedService,
+  required ValueChanged<String?> onServiceSelected,
+  Key crumbKey = const ValueKey('design-service-crumb'),
+  String optionKeyPrefix = 'design-service-option',
+  String globalLabel = 'Domaine global',
+  String globalTooltip = 'Cibler le domaine fonctionnel dans son ensemble',
+  String tooltip = 'Choisir le service associé',
+}) => DesignBreadcrumbSegment(
+  key: crumbKey,
+  icon: selectedService != null
+      ? iconForDomainSystemKind(selectedService.kind)
+      : Icons.domain_rounded,
+  label: selectedService?.name ?? globalLabel,
+  badge: selectedService?.kind.shortLabel,
+  tooltip: tooltip,
+  isAccent: selectedService != null,
+  menuOptions: <DesignBreadcrumbMenuOption>[
+    DesignBreadcrumbMenuOption(
+      key: ValueKey('$optionKeyPrefix-domain'),
+      icon: Icons.domain_rounded,
+      label: globalLabel,
+      tooltip: globalTooltip,
+      selected: selectedService == null,
+      onSelected: () => onServiceSelected(null),
+    ),
+    for (final service in services)
+      DesignBreadcrumbMenuOption(
+        key: ValueKey('$optionKeyPrefix-${service.id}'),
+        icon: iconForDomainSystemKind(service.kind),
+        label: '${service.name} (${service.kind.shortLabel})',
+        tooltip:
+            '${service.name} · ${service.serviceCode} · ${service.kind.label}',
+        selected: selectedService?.id == service.id,
+        onSelected: () => onServiceSelected(service.id),
+      ),
+  ],
+);
 
 /// Option sélectionnable dans un segment menu déroulant du fil d'Ariane.
 @immutable

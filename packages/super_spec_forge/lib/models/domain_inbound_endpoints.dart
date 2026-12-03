@@ -189,6 +189,7 @@ class EndpointDetails {
     Map<String, EndpointPropertyMeta> responsePropertyMeta = const {},
     this.environmentId,
     List<EndpointVersionEntry> versions = const [],
+    this.serviceId,
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -284,10 +285,24 @@ class EndpointDetails {
   /// Historique des versions de cet endpoint.
   final List<EndpointVersionEntry> versions;
 
+  /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
+  final String? serviceId;
+
+  /// Indique si cet endpoint est visible pour le service [targetServiceId].
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Vérifie les invariants des détails d'endpoint.
   void validate() {
     if (!ContractDetails.versionPattern.hasMatch(version)) {
       throw const FormatException('La version doit être au format x.y.z.');
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'EndpointDetails.serviceId ne peut pas être une chaîne vide.',
+      );
     }
     for (final entry in versions) {
       entry.validate();
@@ -315,6 +330,8 @@ class EndpointDetails {
     String? environmentId,
     bool clearEnvironmentId = false,
     List<EndpointVersionEntry>? versions,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => EndpointDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -336,6 +353,7 @@ class EndpointDetails {
         ? null
         : (environmentId ?? this.environmentId),
     versions: versions ?? this.versions,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise les détails d'endpoint en JSON.
@@ -368,6 +386,7 @@ class EndpointDetails {
       'environmentId': environmentId,
     if (versions.isNotEmpty)
       'versions': [for (final item in versions) item.toJson()],
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise les détails d'endpoint depuis JSON.
@@ -384,6 +403,7 @@ class EndpointDetails {
     final rawResMeta = raw['responsePropertyMeta'];
     final rawVersions = raw['versions'];
     final envId = (raw['environmentId'] as String?)?.trim();
+    final rawServiceId = (raw['serviceId'] as String?)?.trim();
     return EndpointDetails(
       title: raw['title'] as String? ?? '',
       description: raw['description'] as String? ?? '',
@@ -416,6 +436,9 @@ class EndpointDetails {
       versions: rawVersions is List
           ? [for (final item in rawVersions) EndpointVersionEntry.fromJson(item)]
           : const [],
+      serviceId: (rawServiceId == null || rawServiceId.isEmpty)
+          ? null
+          : rawServiceId,
     );
   }
 
@@ -440,10 +463,11 @@ class EndpointDetails {
           mapEquals(other.requestPropertyMeta, requestPropertyMeta) &&
           mapEquals(other.responsePropertyMeta, responsePropertyMeta) &&
           other.environmentId == environmentId &&
-          listEquals(other.versions, versions);
+          listEquals(other.versions, versions) &&
+          other.serviceId == serviceId;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     title,
     description,
     operationId,
@@ -468,7 +492,8 @@ class EndpointDetails {
     ]),
     environmentId,
     Object.hashAll(versions),
-  );
+    serviceId,
+  ]);
 }
 
 /// Source YAML DSL des points d'entrée entrants, arbre aux ID stables et
@@ -840,6 +865,7 @@ class DomainInboundEndpoints {
     String next, {
     Map<String, EndpointDetails>? details,
     Set<String> externalTypes = const {},
+    String? defaultServiceId,
   }) {
     final previousPathsById = <String, String>{
       for (final ep in endpoints) ep.id: pathOf(ep),
@@ -851,11 +877,31 @@ class DomainInboundEndpoints {
       removedNodes: removed,
     );
     _parser(externalTypes: externalTypes).patch(model, next);
+    final baseDetails = details ?? this.details;
+    final trimmedService = defaultServiceId?.trim();
+    Map<String, EndpointDetails> effectiveDetails = baseDetails;
+    if (trimmedService != null && trimmedService.isNotEmpty) {
+      final enriched = Map<String, EndpointDetails>.of(baseDetails);
+      for (final root in model.nodes) {
+        final candidates = isEndpoint(root) ? <JsonNode>[root] : root.children;
+        for (final ep in candidates) {
+          if (isEndpoint(ep) &&
+              !previousPathsById.containsKey(ep.id) &&
+              !enriched.containsKey(ep.id)) {
+            final base = isAsyncEndpoint(ep)
+                ? EndpointDetails.asyncDefaults
+                : EndpointDetails.defaults;
+            enriched[ep.id] = base.copyWith(serviceId: trimmedService);
+          }
+        }
+      }
+      effectiveDetails = enriched;
+    }
     return _publish(
       next,
       model.nodes,
       model.removedNodes,
-      details ?? this.details,
+      effectiveDetails,
       previousPathsById: previousPathsById,
       chatMessages: chatMessages,
     );

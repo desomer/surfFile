@@ -12,6 +12,7 @@ import 'package:super_container_extensions/super_container_extensions.dart'
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
 import '../spec_split_handle.dart';
@@ -146,6 +147,8 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
     required this.codeFraction,
     required this.onCodeFractionChanged,
     this.externalTypes = const <String>{},
+    this.backendServices = const <Microservice>[],
+    this.selectedServiceId,
     super.key,
   });
 
@@ -154,6 +157,12 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
 
   /// Document DSL courant du domaine.
   final DomainInboundEndpoints document;
+
+  /// Services backend du domaine disponibles pour rattacher les endpoints.
+  final List<Microservice> backendServices;
+
+  /// Identifiant du service backend sélectionné dans le fil d'Ariane (`null` = Domaine global).
+  final String? selectedServiceId;
 
   /// Types externes connus du domaine (contrats, DTO, Value Objects).
   final Set<String> externalTypes;
@@ -218,6 +227,9 @@ class _DomainInboundEndpointsEditorState
     required List<JsonNode> reqSections,
     required List<JsonNode> resSections,
   }) {
+    final detail = widget.document.detailsFor(node.id);
+    if (!detail.matchesService(widget.selectedServiceId)) return false;
+
     final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
     if (_protocolFilter == 'rest' && isAsync) return false;
     if (_protocolFilter == 'asyncapi' && !isAsync) return false;
@@ -227,8 +239,6 @@ class _DomainInboundEndpointsEditorState
 
     final query = _searchCtrl.text.trim().toLowerCase();
     if (query.isEmpty) return true;
-
-    final detail = widget.document.detailsFor(node.id);
     if (method.toLowerCase().contains(query)) return true;
     if (DomainInboundEndpoints.pathOf(node).toLowerCase().contains(query)) {
       return true;
@@ -467,7 +477,8 @@ class _DomainInboundEndpointsEditorState
   @override
   void didUpdateWidget(DomainInboundEndpointsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.document != widget.document) {
+    if (oldWidget.document != widget.document ||
+        oldWidget.selectedServiceId != widget.selectedServiceId) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));
@@ -527,7 +538,11 @@ class _DomainInboundEndpointsEditorState
       if (!mounted || revision != _sourceSyncRevision) return;
       if (source != widget.document.source) {
         await widget.onSave(
-          widget.document.patch(source, externalTypes: widget.externalTypes),
+          widget.document.patch(
+            source,
+            externalTypes: widget.externalTypes,
+            defaultServiceId: widget.selectedServiceId,
+          ),
         );
       }
       if (mounted && revision == _sourceSyncRevision) await _showError(null);
@@ -558,7 +573,11 @@ class _DomainInboundEndpointsEditorState
       final current = widget.document;
       final parsed = draft == current.source
           ? current
-          : current.patch(draft, externalTypes: widget.externalTypes);
+          : current.patch(
+              draft,
+              externalTypes: widget.externalTypes,
+              defaultServiceId: widget.selectedServiceId,
+            );
       final next = node == null
           ? parsed
           : parsed.edit(
@@ -604,6 +623,7 @@ class _DomainInboundEndpointsEditorState
       builder: (_) => _EndpointMetaForm(
         node: node,
         details: widget.document.detailsFor(node.id),
+        backendServices: widget.backendServices,
       ),
     );
     if (mounted && result != null) {
@@ -1679,10 +1699,15 @@ class _EndpointTitleTooltipCard extends StatelessWidget {
 }
 
 class _EndpointMetaForm extends StatefulWidget {
-  const _EndpointMetaForm({required this.node, required this.details});
+  const _EndpointMetaForm({
+    required this.node,
+    required this.details,
+    this.backendServices = const <Microservice>[],
+  });
 
   final JsonNode node;
   final EndpointDetails details;
+  final List<Microservice> backendServices;
 
   @override
   State<_EndpointMetaForm> createState() => _EndpointMetaFormState();
@@ -1694,6 +1719,10 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
     widget.node,
   );
   late String _method = DomainInboundEndpoints.methodOf(widget.node);
+  late String? _serviceId =
+      widget.backendServices.any((s) => s.id == widget.details.serviceId)
+      ? widget.details.serviceId
+      : null;
   late String _title = widget.details.title;
   late String _operationId = widget.details.operationId;
   late String _version = widget.details.version;
@@ -1807,6 +1836,26 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                   decoration: const InputDecoration(labelText: 'Résumé / Titre'),
                   onChanged: (value) => _title = value,
                 ),
+                if (widget.backendServices.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    key: const ValueKey('inbound-meta-service-dropdown'),
+                    initialValue: _serviceId,
+                    decoration: const InputDecoration(
+                      labelText: 'Service associé',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Domaine global (partagé)'),
+                      ),
+                      for (final svc in widget.backendServices)
+                        DropdownMenuItem<String?>(
+                          value: svc.id,
+                          child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _serviceId = value),
+                  ),
                 TextFormField(
                   initialValue: _operationId,
                   decoration: InputDecoration(
@@ -1901,6 +1950,9 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                 correlationId: _isAsync ? _correlationId : '',
                 deprecated: _deprecated,
                 states: _states,
+                serviceId: _serviceId,
+                clearServiceId:
+                    widget.backendServices.isNotEmpty && _serviceId == null,
               ),
             ));
           },

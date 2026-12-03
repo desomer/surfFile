@@ -3841,5 +3841,421 @@ void main() {
         );
       },
     );
+
+    test(
+      'Rattachement serviceId (Backend & Frontend) : sérialisation JSON, patch DSL par défaut et filtrage BuildDomainDesignItems par service',
+      () {
+        const svcBillingApi = Microservice(
+          id: 'svc_billing_api',
+          domainId: 'dom_budget',
+          serviceCode: 'billing-api',
+          name: 'Billing API',
+          kind: DomainSystemKind.microservice,
+        );
+        const svcReportingApi = Microservice(
+          id: 'svc_reporting_api',
+          domainId: 'dom_budget',
+          serviceCode: 'reporting-api',
+          name: 'Reporting API',
+          kind: DomainSystemKind.microservice,
+        );
+        const svcWebPortal = Microservice(
+          id: 'svc_budget_web',
+          domainId: 'dom_budget',
+          serviceCode: 'budget-web',
+          name: 'Portail Budget Web',
+          kind: DomainSystemKind.webFront,
+        );
+
+        // 1. Auto-affectation serviceId via patch DSL (Contrats, Inbound, Outbound) + roundtrip JSON.
+        final contractsA = DomainContracts.empty.patch(
+          'models:\n  Invoice: model\n',
+          null,
+          svcBillingApi.id,
+        );
+        final invoiceNode = contractsA.groups.first.children.single;
+        expect(contractsA.details[invoiceNode.id]?.serviceId, svcBillingApi.id);
+
+        final contractsAB = contractsA.patch(
+          'models:\n  Invoice: model\n  BudgetReport: model\n  SharedLedger: model\n',
+          null,
+          svcReportingApi.id,
+        );
+        final reportNode = contractsAB.groups.first.children.firstWhere(
+          (n) => n.name == 'BudgetReport',
+        );
+        final sharedNode = contractsAB.groups.first.children.firstWhere(
+          (n) => n.name == 'SharedLedger',
+        );
+        final contractsFinal = contractsAB.edit(
+          sharedNode,
+          sharedNode.type,
+          ContractDetails(title: 'Grand livre partagé'),
+        );
+        expect(
+          contractsFinal.details[invoiceNode.id]?.serviceId,
+          svcBillingApi.id,
+        );
+        expect(
+          contractsFinal.details[reportNode.id]?.serviceId,
+          svcReportingApi.id,
+        );
+        expect(contractsFinal.details[sharedNode.id]?.serviceId, isNull);
+
+        // Roundtrip JSON des détails Backend.
+        final rehydratedDetail = ContractDetails.fromJson(
+          contractsFinal.details[invoiceNode.id]!.toJson(),
+        );
+        expect(rehydratedDetail.serviceId, svcBillingApi.id);
+
+        final inboundPatched = DomainInboundEndpoints.empty.patch(
+          'invoices:\n  GET /invoices:\n',
+          defaultServiceId: svcBillingApi.id,
+        );
+        final epId = inboundPatched.endpoints.single.id;
+        expect(inboundPatched.detailsFor(epId).serviceId, svcBillingApi.id);
+        expect(
+          EndpointDetails.fromJson(
+            inboundPatched.detailsFor(epId).toJson(),
+          ).serviceId,
+          svcBillingApi.id,
+        );
+
+        final outboundPatched = DomainOutboundMappings.empty.patch(
+          'stripe:\n  POST /v1/charges:\n',
+          defaultServiceId: svcBillingApi.id,
+        );
+        final callId = outboundPatched.calls.single.id;
+        expect(outboundPatched.detailsFor(callId).serviceId, svcBillingApi.id);
+        expect(
+          OutboundCallDetails.fromJson(
+            outboundPatched.detailsFor(callId).toJson(),
+          ).serviceId,
+          svcBillingApi.id,
+        );
+
+        // 2. Projection BuildDomainDesignItems filtrée par service Backend vs Frontend vs Domaine global.
+        final voBilling = ValueObjectSpec(
+          id: 'vo_inv_num',
+          technicalName: 'InvoiceNumber',
+          name: 'Numéro facture',
+          serviceId: svcBillingApi.id,
+        );
+        final voReporting = ValueObjectSpec(
+          id: 'vo_fiscal_yr',
+          technicalName: 'FiscalYear',
+          name: 'Année fiscale',
+          serviceId: svcReportingApi.id,
+        );
+        final ucBilling = ApplicationUseCaseSpec(
+          id: 'uc_issue_inv',
+          code: 'UC-001',
+          name: 'IssueInvoice',
+          serviceId: svcBillingApi.id,
+        );
+        final ucReporting = ApplicationUseCaseSpec(
+          id: 'uc_export_rep',
+          code: 'UC-002',
+          name: 'ExportReport',
+          serviceId: svcReportingApi.id,
+        );
+        final sagaBilling = OrchestrationSagaSpec(
+          id: 'saga_billing',
+          code: 'SAGA-001',
+          name: 'InvoiceSettlementSaga',
+          serviceId: svcBillingApi.id,
+        );
+        final webScreen = FrontendScreenDesignSpec(
+          id: 'scr_budget_dash',
+          code: 'SCR-001',
+          technicalName: 'BudgetDashboardScreen',
+          name: 'Tableau de bord Budget',
+          routePath: '/budget',
+          applicationId: svcWebPortal.id,
+        );
+
+        // Vérifie le roundtrip JSON sur VO, UseCase et Saga.
+        expect(ValueObjectSpec.fromJson(voBilling.toJson()).serviceId, svcBillingApi.id);
+        expect(ApplicationUseCaseSpec.fromJson(ucBilling.toJson()).serviceId, svcBillingApi.id);
+        expect(OrchestrationSagaSpec.fromJson(sagaBilling.toJson()).serviceId, svcBillingApi.id);
+
+        final domain = FunctionalDomain(
+          id: 'dom_budget',
+          domainCode: 'budget',
+          name: 'Budget IT',
+          contracts: contractsFinal,
+          valueObjects: <ValueObjectSpec>[voBilling, voReporting],
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: <ApplicationUseCaseSpec>[ucBilling, ucReporting],
+            sagas: <OrchestrationSagaSpec>[sagaBilling],
+          ),
+          inboundEndpoints: inboundPatched,
+          outboundMappings: outboundPatched,
+          frontendDesign: FrontendDesignSpec(
+            screens: <FrontendScreenDesignSpec>[webScreen],
+          ),
+        );
+        final catalog = DomainCatalog(
+          domains: <FunctionalDomain>[domain],
+          microservices: const <Microservice>[
+            svcBillingApi,
+            svcReportingApi,
+            svcWebPortal,
+          ],
+        );
+
+        // Filtre Billing API (backend) -> inclut Billing API + partagés, exclut Reporting API & Front Web.
+        final billingProjection = BuildDomainDesignItems.fromDomain(
+          domain,
+          catalog: catalog,
+          targetApplicationId: svcBillingApi.id,
+        );
+        expect(
+          billingProjection.models.map((i) => i.name),
+          unorderedEquals(<String>['Invoice', 'SharedLedger']),
+        );
+        expect(
+          billingProjection.models
+              .firstWhere((i) => i.name == 'Invoice')
+              .serviceName,
+          'Billing API',
+        );
+        expect(
+          billingProjection.valueObjects.map((i) => i.name),
+          equals(<String>['InvoiceNumber']),
+        );
+        expect(
+          billingProjection.useCases.map((i) => i.name),
+          equals(<String>['IssueInvoice']),
+        );
+        expect(
+          billingProjection.sagas.map((i) => i.name),
+          equals(<String>['InvoiceSettlementSaga']),
+        );
+        expect(billingProjection.frontScreens, isEmpty);
+
+        // Filtre Reporting API (backend) -> exclut Billing API & Front Web.
+        final reportingProjection = BuildDomainDesignItems.fromDomain(
+          domain,
+          catalog: catalog,
+          targetApplicationId: svcReportingApi.id,
+        );
+        expect(
+          reportingProjection.models.map((i) => i.name),
+          unorderedEquals(<String>['BudgetReport', 'SharedLedger']),
+        );
+        expect(
+          reportingProjection.useCases.map((i) => i.name),
+          equals(<String>['ExportReport']),
+        );
+        expect(reportingProjection.sagas, isEmpty);
+        expect(reportingProjection.frontScreens, isEmpty);
+
+        // Filtre Portail Budget Web (frontend) -> affiche les écrans Front et masque les artefacts Backend.
+        final webProjection = BuildDomainDesignItems.fromDomain(
+          domain,
+          catalog: catalog,
+          targetApplicationId: svcWebPortal.id,
+        );
+        expect(
+          webProjection.frontScreens.map((i) => i.name),
+          equals(<String>['BudgetDashboardScreen']),
+        );
+        expect(webProjection.models, isEmpty);
+        expect(webProjection.useCases, isEmpty);
+
+        // Domaine global (null) -> affiche tous les items Backend + Frontend.
+        final globalProjection = BuildDomainDesignItems.fromDomain(
+          domain,
+          catalog: catalog,
+        );
+        expect(globalProjection.models, hasLength(3));
+        expect(globalProjection.useCases, hasLength(2));
+        expect(globalProjection.frontScreens, hasLength(1));
+      },
+    );
+
+    testWidgets(
+      'Design › Concepteur Backend (breadcrumb service) affecte le serviceId puis Build › Prompts filtre les cartes via le breadcrumb existant',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1500, 920));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const svcBillingApi = Microservice(
+          id: 'svc_billing_api',
+          domainId: 'dom_budget',
+          serviceCode: 'billing-api',
+          name: 'Billing API',
+          kind: DomainSystemKind.microservice,
+        );
+        const svcReportingApi = Microservice(
+          id: 'svc_reporting_api',
+          domainId: 'dom_budget',
+          serviceCode: 'reporting-api',
+          name: 'Reporting API',
+          kind: DomainSystemKind.microservice,
+        );
+        const svcWebPortal = Microservice(
+          id: 'svc_budget_web',
+          domainId: 'dom_budget',
+          serviceCode: 'budget-web',
+          name: 'Portail Budget Web',
+          kind: DomainSystemKind.webFront,
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_budget',
+          domainCode: 'budget',
+          name: 'Budget IT',
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: <ApplicationUseCaseSpec>[
+              ApplicationUseCaseSpec(
+                id: 'uc_reporting',
+                code: 'UC-001',
+                name: 'GenerateBudgetReport',
+                serviceId: svcReportingApi.id,
+              ),
+            ],
+          ),
+          frontendDesign: FrontendDesignSpec(
+            screens: <FrontendScreenDesignSpec>[
+              FrontendScreenDesignSpec(
+                id: 'scr_web_budget',
+                code: 'SCR-001',
+                technicalName: 'BudgetPortalScreen',
+                name: 'Portail Budget',
+                routePath: '/budget',
+                applicationId: svcWebPortal.id,
+              ),
+            ],
+          ),
+        );
+
+        final controller = _createController(
+          DomainCatalog(
+            domains: <FunctionalDomain>[domain],
+            microservices: const <Microservice>[
+              svcBillingApi,
+              svcReportingApi,
+              svcWebPortal,
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        // 1. Ouvre Design › Cas d'usage & orchestration, sélectionne Billing API via le breadcrumb
+        // et crée un Use Case : il hérite automatiquement de serviceId = svc_billing_api.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UseCaseOrchestrationView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final designServiceCrumb = find.byKey(
+          const ValueKey('design-service-crumb'),
+        );
+        expect(designServiceCrumb, findsOneWidget);
+        await tester.tap(designServiceCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey('design-service-option-svc_billing_api'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          controller.activeDesignBackendServiceIdFor('dom_budget'),
+          svcBillingApi.id,
+        );
+
+        // Bascule sur l'onglet Use Cases : uc_reporting (Reporting API) est masqué.
+        await tester.tap(find.byKey(const ValueKey('usecase-tab-useCases')));
+        await tester.pumpAndSettle();
+        expect(find.text('GenerateBudgetReport'), findsNothing);
+
+        // Ajoute un Use Case : le formulaire est pré-rempli avec Billing API.
+        await tester.tap(find.byKey(const ValueKey('usecase-add-usecase-btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('usecase-form-name')),
+          'ApproveBudgetLine',
+        );
+        await tester.tap(find.byKey(const ValueKey('usecase-form-save-btn')));
+        await tester.pumpAndSettle();
+
+        final createdUc = controller
+            .useCaseOrchestrationOf('dom_budget')
+            .useCases
+            .firstWhere((u) => u.name == 'ApproveBudgetLine');
+        expect(createdUc.serviceId, svcBillingApi.id);
+
+        // 2. Passe sur Build › Prompts agentiques et filtre les cartes avec le breadcrumb existant.
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: BuildDesignItemsView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Par défaut, le 1er service interne (Billing API) est sélectionné :
+        // seule la carte ApproveBudgetLine est visible (GenerateBudgetReport & BudgetPortalScreen masqués).
+        expect(find.text('ApproveBudgetLine'), findsOneWidget);
+        expect(find.text('GenerateBudgetReport'), findsNothing);
+        expect(find.text('BudgetPortalScreen'), findsNothing);
+        expect(
+          find.byKey(ValueKey('build-item-service-useCase-${createdUc.id}')),
+          findsOneWidget,
+        );
+
+        // Bascule sur Reporting API dans le breadcrumb Build.
+        final buildAppCrumb = find.byKey(
+          const ValueKey('build-application-crumb'),
+        );
+        await tester.tap(buildAppCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey('build-application-option-svc_reporting_api'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('GenerateBudgetReport'), findsOneWidget);
+        expect(find.text('ApproveBudgetLine'), findsNothing);
+
+        // Bascule sur Portail Budget Web dans le breadcrumb Build.
+        await tester.tap(buildAppCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(
+            const ValueKey('build-application-option-svc_budget_web'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('BudgetPortalScreen'), findsOneWidget);
+        expect(find.text('ApproveBudgetLine'), findsNothing);
+        expect(find.text('GenerateBudgetReport'), findsNothing);
+
+        // Bascule sur Domaine global : les 3 cartes sont visibles.
+        await tester.tap(buildAppCrumb);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-application-option-domain')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('ApproveBudgetLine'), findsOneWidget);
+        expect(find.text('GenerateBudgetReport'), findsOneWidget);
+        expect(find.text('BudgetPortalScreen'), findsOneWidget);
+      },
+    );
   });
 }

@@ -208,6 +208,15 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
     final selected =
         domains.where((d) => d.id == effectiveId).firstOrNull ??
         domains.firstOrNull;
+    final backendServices = selected == null
+        ? const <Microservice>[]
+        : catalog.backendServicesForDomain(selected.id);
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      selected?.id,
+    );
+    final selectedService = selectedServiceId == null
+        ? null
+        : backendServices.where((s) => s.id == selectedServiceId).firstOrNull;
     final document = selected?.outboundMappings ?? DomainOutboundMappings.empty;
     final opened = document.callById(_openId);
     final activeCall = _level >= 1 ? opened : null;
@@ -235,6 +244,13 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             }
           },
           segments: [
+            if (selected != null && backendServices.isNotEmpty)
+              buildDesignServiceBreadcrumbSegment(
+                services: backendServices,
+                selectedService: selectedService,
+                onServiceSelected: (serviceId) => widget.controller
+                    .setActiveDesignBackendServiceId(selected.id, serviceId),
+              ),
             DesignBreadcrumbSegment(
               key: const ValueKey('outbound-list-crumb'),
               label: 'Mapping sortant',
@@ -283,6 +299,8 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
                   context,
                   selected: selected,
                   catalog: catalog,
+                  backendServices: backendServices,
+                  selectedServiceId: selectedServiceId,
                   document: document,
                   opened: opened,
                   focusedCallId: activeCall?.id,
@@ -296,6 +314,8 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
     BuildContext context, {
     required FunctionalDomain selected,
     required DomainCatalog catalog,
+    required List<Microservice> backendServices,
+    required String? selectedServiceId,
     required DomainOutboundMappings document,
     required JsonNode? opened,
     required String? focusedCallId,
@@ -312,6 +332,8 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             domain: selected,
             catalog: catalog,
             externalTypes: _externalTypesFor(selected),
+            backendServices: backendServices,
+            selectedServiceId: selectedServiceId,
             onOpen: (id) => _goTo(1, domainId: selected.id, callId: id),
             onSave: (next) =>
                 widget.controller.updateDomainOutboundMappings(selected.id, next),

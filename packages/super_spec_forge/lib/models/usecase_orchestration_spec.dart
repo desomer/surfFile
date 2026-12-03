@@ -683,6 +683,7 @@ class ApplicationUseCaseSpec {
         const <AppliedDesignPattern>[],
     Map<ContractStage, ContractStatus> states =
         const <ContractStage, ContractStatus>{},
+    this.serviceId,
   }) : triggerInputs = List<UseCaseFieldSpec>.unmodifiable(triggerInputs),
        businessRules = List<String>.unmodifiable(_dedupStrings(businessRules)),
        outboundPorts = List<String>.unmodifiable(_dedupStrings(outboundPorts)),
@@ -779,6 +780,15 @@ class ApplicationUseCaseSpec {
   /// Avancement des 4 phases (`Conception`, `Validation`, `Code`, `Livraison`).
   final Map<ContractStage, ContractStatus> states;
 
+  /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
+  final String? serviceId;
+
+  /// Indique si ce Use Case est visible pour le service [targetServiceId].
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Vérifie les invariants du Use Case.
   void validate() {
     if (id.trim().isEmpty) {
@@ -792,6 +802,11 @@ class ApplicationUseCaseSpec {
     if (!ContractDetails.versionPattern.hasMatch(version)) {
       throw const FormatException(
         'La version du Use Case doit être au format x.y.z.',
+      );
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'ApplicationUseCaseSpec.serviceId ne peut pas être une chaîne vide.',
       );
     }
     for (final input in triggerInputs) {
@@ -834,6 +849,8 @@ class ApplicationUseCaseSpec {
     List<String>? linkedSpecRefs,
     List<AppliedDesignPattern>? designPatterns,
     Map<ContractStage, ContractStatus>? states,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => ApplicationUseCaseSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -860,6 +877,7 @@ class ApplicationUseCaseSpec {
     linkedSpecRefs: linkedSpecRefs ?? this.linkedSpecRefs,
     designPatterns: designPatterns ?? this.designPatterns,
     states: states ?? this.states,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise le Use Case.
@@ -890,6 +908,7 @@ class ApplicationUseCaseSpec {
       'designPatterns': [for (final p in designPatterns) p.toJson()],
     if (states.isNotEmpty)
       'states': {for (final e in states.entries) e.key.name: e.value.name},
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise un Use Case depuis JSON.
@@ -958,6 +977,9 @@ class ApplicationUseCaseSpec {
         raw['designPatterns'] ?? raw['patterns'],
       ),
       states: _parseContractStates(raw['states']),
+      serviceId: ((raw['serviceId'] as String?)?.trim().isEmpty ?? true)
+          ? null
+          : (raw['serviceId'] as String).trim(),
     );
     item.validate();
     return item;
@@ -990,7 +1012,8 @@ class ApplicationUseCaseSpec {
           other.concurrencyAndIdempotency == concurrencyAndIdempotency &&
           listEquals(other.linkedSpecRefs, linkedSpecRefs) &&
           listEquals(other.designPatterns, designPatterns) &&
-          mapEquals(other.states, states);
+          mapEquals(other.states, states) &&
+          other.serviceId == serviceId;
 
   @override
   int get hashCode => Object.hashAll([
@@ -1020,6 +1043,7 @@ class ApplicationUseCaseSpec {
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
+    serviceId,
   ]);
 }
 
@@ -1187,6 +1211,7 @@ class OrchestrationSagaSpec {
         const <AppliedDesignPattern>[],
     Map<ContractStage, ContractStatus> states =
         const <ContractStage, ContractStatus>{},
+    this.serviceId,
   }) : boundedContexts = List<String>.unmodifiable(
          _dedupStrings(boundedContexts),
        ),
@@ -1240,6 +1265,15 @@ class OrchestrationSagaSpec {
   /// Avancement des 4 phases (`Conception`, `Validation`, `Code`, `Livraison`).
   final Map<ContractStage, ContractStatus> states;
 
+  /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
+  final String? serviceId;
+
+  /// Indique si cette Saga est visible pour le service [targetServiceId].
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Vérifie les invariants de la Saga.
   void validate() {
     if (id.trim().isEmpty) {
@@ -1253,6 +1287,11 @@ class OrchestrationSagaSpec {
     if (!ContractDetails.versionPattern.hasMatch(version)) {
       throw const FormatException(
         'La version de la Saga doit être au format x.y.z.',
+      );
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'OrchestrationSagaSpec.serviceId ne peut pas être une chaîne vide.',
       );
     }
     for (final row in compensationMatrix) {
@@ -1279,6 +1318,8 @@ class OrchestrationSagaSpec {
     List<SagaCompensationRow>? compensationMatrix,
     List<AppliedDesignPattern>? designPatterns,
     Map<ContractStage, ContractStatus>? states,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => OrchestrationSagaSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -1296,6 +1337,7 @@ class OrchestrationSagaSpec {
     compensationMatrix: compensationMatrix ?? this.compensationMatrix,
     designPatterns: designPatterns ?? this.designPatterns,
     states: states ?? this.states,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise la Saga.
@@ -1316,6 +1358,7 @@ class OrchestrationSagaSpec {
       'designPatterns': [for (final p in designPatterns) p.toJson()],
     if (states.isNotEmpty)
       'states': {for (final e in states.entries) e.key.name: e.value.name},
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise une Saga depuis JSON.
@@ -1361,6 +1404,9 @@ class OrchestrationSagaSpec {
         raw['designPatterns'] ?? raw['patterns'],
       ),
       states: _parseContractStates(raw['states']),
+      serviceId: ((raw['serviceId'] as String?)?.trim().isEmpty ?? true)
+          ? null
+          : (raw['serviceId'] as String).trim(),
     );
     saga.validate();
     return saga;
@@ -1383,7 +1429,8 @@ class OrchestrationSagaSpec {
           other.mermaidDiagram == mermaidDiagram &&
           listEquals(other.compensationMatrix, compensationMatrix) &&
           listEquals(other.designPatterns, designPatterns) &&
-          mapEquals(other.states, states);
+          mapEquals(other.states, states) &&
+          other.serviceId == serviceId;
 
   @override
   int get hashCode => Object.hash(
@@ -1403,6 +1450,7 @@ class OrchestrationSagaSpec {
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
+    serviceId,
   );
 }
 

@@ -199,10 +199,15 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
       .where((s) => s.domainId == domain.id && s.kind.isFrontend)
       .toList(growable: false);
 
-  String? _effectiveTargetAppId(List<Microservice> frontApps) =>
-      frontApps.any((a) => a.id == _targetApplicationId)
-      ? _targetApplicationId
-      : null;
+  String? _effectiveTargetAppId(
+    FunctionalDomain? domain,
+    List<Microservice> frontApps,
+  ) {
+    final candidate =
+        _targetApplicationId ??
+        widget.controller.activeDesignFrontendServiceIdFor(domain?.id);
+    return frontApps.any((a) => a.id == candidate) ? candidate : null;
+  }
 
   void _syncStatesControllersIfNeeded(FrontendScreenDesignSpec? screen) {
     if (screen == null) {
@@ -1088,7 +1093,10 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
         final frontApps = selectedDomain == null
             ? const <Microservice>[]
             : _frontApplicationsFor(catalog, selectedDomain);
-        final effectiveAppId = _effectiveTargetAppId(frontApps);
+        final effectiveAppId = _effectiveTargetAppId(selectedDomain, frontApps);
+        final selectedFrontApp = effectiveAppId == null
+            ? null
+            : frontApps.where((a) => a.id == effectiveAppId).firstOrNull;
         final canPromoteUx =
             selectedDomain != null &&
             widget.controller.project != null &&
@@ -1102,8 +1110,29 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
               domains: domains,
               selectedDomain: selectedDomain,
               onDomainSelected: _selectDomain,
-              segments: const [
-                DesignBreadcrumbSegment(
+              segments: [
+                if (selectedDomain != null && frontApps.isNotEmpty)
+                  buildDesignServiceBreadcrumbSegment(
+                    crumbKey: const ValueKey('frontend-app-scope-selector'),
+                    optionKeyPrefix: 'frontend-app-scope-option',
+                    services: frontApps,
+                    selectedService: selectedFrontApp,
+                    globalLabel: 'Tous les fronts',
+                    globalTooltip:
+                        'Afficher et rattacher les écrans partagés sur tous les fronts du domaine',
+                    tooltip: 'Choisir l’applicatif Frontend associé',
+                    onServiceSelected: (nextAppId) {
+                      setState(() {
+                        _targetApplicationId = nextAppId;
+                        _selectedScreenId = null;
+                      });
+                      widget.controller.setActiveDesignFrontendServiceId(
+                        selectedDomain.id,
+                        nextAppId,
+                      );
+                    },
+                  ),
+                const DesignBreadcrumbSegment(
                   key: ValueKey('front-screens-crumb'),
                   label: 'Écrans, Vues & Formulaires',
                   icon: Icons.dashboard_customize_outlined,
@@ -1111,38 +1140,19 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
               ],
               trailing: selectedDomain == null
                   ? null
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 8,
-                      children: [
-                        if (frontApps.isNotEmpty)
-                          FrontendApplicationScopeSelector(
-                            applications: frontApps,
-                            selectedApplicationId: effectiveAppId,
-                            onChanged: (nextAppId) => setState(() {
-                              _targetApplicationId = nextAppId;
-                              _selectedScreenId = null;
-                            }),
-                          ),
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('front-screens-promote-ux-btn'),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            minimumSize: const Size(0, 30),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: canPromoteUx
-                              ? () =>
-                                    _promoteFromUx(selectedDomain, effectiveAppId)
-                              : null,
-                          icon: const Icon(
-                            Icons.auto_fix_high_outlined,
-                            size: 15,
-                          ),
-                          label: const Text('Importer depuis Spec UX'),
-                        ),
-                      ],
+                  : FilledButton.tonalIcon(
+                      key: const ValueKey('front-screens-promote-ux-btn'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: canPromoteUx
+                          ? () => _promoteFromUx(selectedDomain, effectiveAppId)
+                          : null,
+                      icon: const Icon(Icons.auto_fix_high_outlined, size: 15),
+                      label: const Text('Importer depuis Spec UX'),
                     ),
             ),
             if (selectedDomain != null)

@@ -143,4 +143,94 @@ void main() {
       expect(decoration.color, lightTheme.colorScheme.surfaceContainerLow);
     },
   );
+
+  testWidgets(
+    'buildDesignServiceBreadcrumbSegment permet de sélectionner un service associé ou Domaine global',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const services = <Microservice>[
+        Microservice(
+          id: 'svc_orders_api',
+          domainId: 'dom_sales',
+          serviceCode: 'orders-api',
+          name: 'Orders API',
+          kind: DomainSystemKind.microservice,
+        ),
+        Microservice(
+          id: 'svc_orders_bff',
+          domainId: 'dom_sales',
+          serviceCode: 'orders-bff',
+          name: 'Orders BFF',
+          kind: DomainSystemKind.bff,
+        ),
+      ];
+      String? selectedServiceId;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              final selectedSvc = selectedServiceId == null
+                  ? null
+                  : services
+                        .where((s) => s.id == selectedServiceId)
+                        .firstOrNull;
+              return Scaffold(
+                body: DesignDomainBreadcrumbBar(
+                  domains: domains,
+                  selectedDomain: domains.first,
+                  onDomainSelected: (_) {},
+                  segments: [
+                    buildDesignServiceBreadcrumbSegment(
+                      services: services,
+                      selectedService: selectedSvc,
+                      onServiceSelected: (id) =>
+                          setState(() => selectedServiceId = id),
+                    ),
+                    const DesignBreadcrumbSegment(
+                      key: ValueKey('page-crumb'),
+                      label: 'Points d’entrée entrants',
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final serviceCrumb = find.byKey(const ValueKey('design-service-crumb'));
+      expect(serviceCrumb, findsOneWidget);
+      expect(
+        find.descendant(of: serviceCrumb, matching: find.text('Domaine global')),
+        findsOneWidget,
+      );
+
+      // Ouvre le menu et sélectionne Orders API.
+      await tester.tap(serviceCrumb);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('design-service-option-svc_orders_api')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(selectedServiceId, 'svc_orders_api');
+      expect(
+        find.descendant(of: serviceCrumb, matching: find.text('Orders API')),
+        findsOneWidget,
+      );
+
+      // Revient à Domaine global.
+      await tester.tap(serviceCrumb);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('design-service-option-domain')),
+      );
+      await tester.pumpAndSettle();
+      expect(selectedServiceId, isNull);
+    },
+  );
 }

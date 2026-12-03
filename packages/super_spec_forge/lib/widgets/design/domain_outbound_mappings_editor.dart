@@ -78,6 +78,8 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
     required this.codeFraction,
     required this.onCodeFractionChanged,
     this.externalTypes = const <String>{},
+    this.backendServices = const <Microservice>[],
+    this.selectedServiceId,
     super.key,
   });
 
@@ -86,6 +88,12 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
 
   /// Document DSL courant du domaine.
   final DomainOutboundMappings document;
+
+  /// Services backend du domaine propriétaires des appels sortants.
+  final List<Microservice> backendServices;
+
+  /// Identifiant du service backend sélectionné dans le fil d'Ariane (`null` = Domaine global).
+  final String? selectedServiceId;
 
   /// Domaine fonctionnel propriétaire (pour résoudre modèles & ports).
   final FunctionalDomain domain;
@@ -200,6 +208,9 @@ class _DomainOutboundMappingsEditorState
   }
 
   bool _matchesCall(JsonNode node, {String? groupName}) {
+    final detail = widget.document.detailsFor(node.id);
+    if (!detail.matchesService(widget.selectedServiceId)) return false;
+
     final isAsync = DomainOutboundMappings.isAsyncCall(node);
     if (_protocolFilter == 'rest' && isAsync) return false;
     if (_protocolFilter == 'asyncapi' && !isAsync) return false;
@@ -207,7 +218,6 @@ class _DomainOutboundMappingsEditorState
     final method = DomainOutboundMappings.methodOf(node);
     if (_methodFilter != null && method != _methodFilter) return false;
 
-    final detail = widget.document.detailsFor(node.id);
     final svc = _serviceFor(detail, groupName);
     if (_serviceFilterId != null && svc?.id != _serviceFilterId) {
       return false;
@@ -377,7 +387,8 @@ class _DomainOutboundMappingsEditorState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document != widget.document ||
         oldWidget.catalog != widget.catalog ||
-        oldWidget.domain != widget.domain) {
+        oldWidget.domain != widget.domain ||
+        oldWidget.selectedServiceId != widget.selectedServiceId) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));
@@ -437,7 +448,11 @@ class _DomainOutboundMappingsEditorState
       if (!mounted || revision != _sourceSyncRevision) return;
       if (source != widget.document.source) {
         await widget.onSave(
-          widget.document.patch(source, externalTypes: widget.externalTypes),
+          widget.document.patch(
+            source,
+            externalTypes: widget.externalTypes,
+            defaultServiceId: widget.selectedServiceId,
+          ),
         );
       }
       if (mounted && revision == _sourceSyncRevision) await _showError(null);
@@ -468,7 +483,11 @@ class _DomainOutboundMappingsEditorState
       final current = widget.document;
       final parsed = draft == current.source
           ? current
-          : current.patch(draft, externalTypes: widget.externalTypes);
+          : current.patch(
+              draft,
+              externalTypes: widget.externalTypes,
+              defaultServiceId: widget.selectedServiceId,
+            );
       final next = node == null
           ? parsed
           : parsed.edit(
@@ -518,6 +537,7 @@ class _DomainOutboundMappingsEditorState
             node: node,
             details: widget.document.detailsFor(node.id),
             services: _availableServices,
+            backendServices: widget.backendServices,
           ),
         );
     if (mounted && result != null) {
@@ -1434,11 +1454,13 @@ class _OutboundQuickMetaDialog extends StatefulWidget {
     required this.node,
     required this.details,
     required this.services,
+    this.backendServices = const <Microservice>[],
   });
 
   final JsonNode node;
   final OutboundCallDetails details;
   final List<Microservice> services;
+  final List<Microservice> backendServices;
 
   @override
   State<_OutboundQuickMetaDialog> createState() =>
@@ -1450,6 +1472,10 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
   late final bool _isAsync = DomainOutboundMappings.isAsyncCall(widget.node);
   late String _method = DomainOutboundMappings.methodOf(widget.node);
   late String _title = widget.details.title;
+  late String? _ownerServiceId =
+      widget.backendServices.any((s) => s.id == widget.details.serviceId)
+      ? widget.details.serviceId
+      : null;
   late String? _serviceId = widget.details.targetServiceId;
   late String _portName = widget.details.outboundPortName;
   late String _portMethod = widget.details.outboundPortMethod;
@@ -1495,6 +1521,26 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                     if (v != null) _method = v;
                   },
                 ),
+                if (widget.backendServices.isNotEmpty)
+                  DropdownButtonFormField<String?>(
+                    key: const ValueKey('outbound-meta-owner-service-dropdown'),
+                    initialValue: _ownerServiceId,
+                    decoration: const InputDecoration(
+                      labelText: 'Service associé (émetteur)',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Domaine global (partagé)'),
+                      ),
+                      for (final svc in widget.backendServices)
+                        DropdownMenuItem<String?>(
+                          value: svc.id,
+                          child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _ownerServiceId = v),
+                  ),
                 DropdownButtonFormField<String>(
                   initialValue:
                       widget.services.any((s) => s.id == _serviceId)
@@ -1599,6 +1645,10 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                 title: _title.trim(),
                 targetServiceId: _serviceId,
                 clearTargetServiceId: _serviceId == null,
+                serviceId: _ownerServiceId,
+                clearServiceId:
+                    widget.backendServices.isNotEmpty &&
+                    _ownerServiceId == null,
                 outboundPortName: _portName,
                 outboundPortMethod: _portMethod,
                 version: _version,

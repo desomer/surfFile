@@ -179,10 +179,15 @@ class _FrontendNavigationGuardsViewState
       .where((s) => s.domainId == domain.id && s.kind.isFrontend)
       .toList(growable: false);
 
-  String? _effectiveTargetAppId(List<Microservice> frontApps) =>
-      frontApps.any((a) => a.id == _targetApplicationId)
-      ? _targetApplicationId
-      : null;
+  String? _effectiveTargetAppId(
+    FunctionalDomain? domain,
+    List<Microservice> frontApps,
+  ) {
+    final candidate =
+        _targetApplicationId ??
+        widget.controller.activeDesignFrontendServiceIdFor(domain?.id);
+    return frontApps.any((a) => a.id == candidate) ? candidate : null;
+  }
 
   void _selectDomain(FunctionalDomain domain) {
     if (domain.id == _selectedDomainId &&
@@ -1900,7 +1905,10 @@ class _FrontendNavigationGuardsViewState
         final frontApps = selectedDomain == null
             ? const <Microservice>[]
             : _frontApplicationsFor(catalog, selectedDomain);
-        final effectiveAppId = _effectiveTargetAppId(frontApps);
+        final effectiveAppId = _effectiveTargetAppId(selectedDomain, frontApps);
+        final selectedFrontApp = effectiveAppId == null
+            ? null
+            : frontApps.where((a) => a.id == effectiveAppId).firstOrNull;
         final canPromoteUx =
             selectedDomain != null &&
             widget.controller.project != null &&
@@ -1914,8 +1922,29 @@ class _FrontendNavigationGuardsViewState
               domains: domains,
               selectedDomain: selectedDomain,
               onDomainSelected: _selectDomain,
-              segments: const [
-                DesignBreadcrumbSegment(
+              segments: [
+                if (selectedDomain != null && frontApps.isNotEmpty)
+                  buildDesignServiceBreadcrumbSegment(
+                    crumbKey: const ValueKey('frontend-app-scope-selector'),
+                    optionKeyPrefix: 'frontend-app-scope-option',
+                    services: frontApps,
+                    selectedService: selectedFrontApp,
+                    globalLabel: 'Tous les fronts',
+                    globalTooltip:
+                        'Afficher et rattacher la navigation partagée sur tous les fronts du domaine',
+                    tooltip: 'Choisir l’applicatif Frontend associé',
+                    onServiceSelected: (id) {
+                      setState(() {
+                        _targetApplicationId = id;
+                        _selectedRouteId = null;
+                      });
+                      widget.controller.setActiveDesignFrontendServiceId(
+                        selectedDomain.id,
+                        id,
+                      );
+                    },
+                  ),
+                const DesignBreadcrumbSegment(
                   key: ValueKey('front-nav-crumb'),
                   label: 'Navigation, Shell & Guards',
                   icon: Icons.alt_route_rounded,
@@ -1923,36 +1952,19 @@ class _FrontendNavigationGuardsViewState
               ],
               trailing: selectedDomain == null
                   ? null
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 8,
-                      children: [
-                        if (frontApps.isNotEmpty)
-                          FrontendApplicationScopeSelector(
-                            applications: frontApps,
-                            selectedApplicationId: effectiveAppId,
-                            onChanged: (id) => setState(() {
-                              _targetApplicationId = id;
-                              _selectedRouteId = null;
-                            }),
-                          ),
-                        Tooltip(
-                          message: canPromoteUx
-                              ? 'Promouvoir non destructivement la navigation Spec UX (shell, routes, guards initiaux)'
-                              : 'Ouvrez un projet avec une Spec UX renseignée pour promouvoir',
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('front-nav-promote-ux-btn'),
-                            onPressed: canPromoteUx
-                                ? () => _promoteFromUx(
-                                    selectedDomain,
-                                    effectiveAppId,
-                                  )
-                                : null,
-                            icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                            label: const Text('Promouvoir Spec UX'),
-                          ),
-                        ),
-                      ],
+                  : Tooltip(
+                      message: canPromoteUx
+                          ? 'Promouvoir non destructivement la navigation Spec UX (shell, routes, guards initiaux)'
+                          : 'Ouvrez un projet avec une Spec UX renseignée pour promouvoir',
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('front-nav-promote-ux-btn'),
+                        onPressed: canPromoteUx
+                            ? () =>
+                                  _promoteFromUx(selectedDomain, effectiveAppId)
+                            : null,
+                        icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
+                        label: const Text('Promouvoir Spec UX'),
+                      ),
                     ),
             ),
             const Divider(height: 1, thickness: 1),

@@ -24,6 +24,7 @@ class ContractDetails {
     this.version = '0.0.1',
     Map<ContractStage, ContractStatus> states = const {},
     this.specOrigin,
+    this.serviceId,
   }) : states = Map.unmodifiable(states) {
     validate();
   }
@@ -48,10 +49,27 @@ class ContractDetails {
   /// Photographie d'origine Spec optionnelle lorsque l'entrée provient d'une promotion.
   final SpecOriginBaseline? specOrigin;
 
+  /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine).
+  final String? serviceId;
+
+  /// Indique si cette entrée est visible pour le service [targetServiceId].
+  ///
+  /// Retourne `true` lorsque [targetServiceId] est `null` (« Domaine global »),
+  /// lorsque [serviceId] est `null` (entrée partagée), ou lorsqu'ils sont égaux.
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Vérifie les invariants des métadonnées du contrat.
   void validate() {
     if (!versionPattern.hasMatch(version)) {
       throw const FormatException('La version doit être au format x.y.z.');
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'ContractDetails.serviceId ne peut pas être une chaîne vide.',
+      );
     }
     specOrigin?.validate();
   }
@@ -63,11 +81,14 @@ class ContractDetails {
     Map<ContractStage, ContractStatus>? states,
     SpecOriginBaseline? specOrigin,
     bool clearSpecOrigin = false,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => ContractDetails(
     title: title ?? this.title,
     version: version ?? this.version,
     states: states ?? this.states,
     specOrigin: clearSpecOrigin ? null : (specOrigin ?? this.specOrigin),
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise les métadonnées du contrat en JSON.
@@ -76,6 +97,7 @@ class ContractDetails {
     'version': version,
     'states': contractStatesToJson(states),
     if (specOrigin != null) 'specOrigin': specOrigin!.toJson(),
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise les métadonnées du contrat depuis JSON.
@@ -87,6 +109,7 @@ class ContractDetails {
     }) {
       final parsed = parseContractStatesJson(states, strict: true);
       final rawSpecOrigin = raw['specOrigin'];
+      final rawServiceId = (raw['serviceId'] as String?)?.trim();
       return ContractDetails(
         title: title,
         version: version,
@@ -94,6 +117,9 @@ class ContractDetails {
         specOrigin: rawSpecOrigin != null
             ? SpecOriginBaseline.fromJson(rawSpecOrigin)
             : null,
+        serviceId: (rawServiceId == null || rawServiceId.isEmpty)
+            ? null
+            : rawServiceId,
       );
     }
     throw const FormatException('Métadonnées du contrat invalides.');
@@ -106,7 +132,8 @@ class ContractDetails {
           other.title == title &&
           other.version == version &&
           mapEquals(other.states, states) &&
-          other.specOrigin == specOrigin;
+          other.specOrigin == specOrigin &&
+          other.serviceId == serviceId;
 
   @override
   int get hashCode => Object.hash(
@@ -116,6 +143,7 @@ class ContractDetails {
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
     specOrigin,
+    serviceId,
   );
 }
 
@@ -304,7 +332,15 @@ class DomainContracts {
   /// dans une autre rubrique, renommée, retypée ou recollée garde son ID et
   /// ses métadonnées. Parse entièrement avant de publier : une saisie
   /// invalide lève une [FormatException] sans modifier ce document.
-  DomainContracts patch(String next, [Map<String, ContractDetails>? details]) {
+  DomainContracts patch(
+    String next, [
+    Map<String, ContractDetails>? details,
+    String? defaultServiceId,
+  ]) {
+    final previousIds = <String>{
+      for (final group in groups)
+        for (final child in group.children) child.id,
+    };
     final model = JsonModel(
       name: 'contracts',
       json: null,
@@ -312,11 +348,27 @@ class DomainContracts {
       removedNodes: removed,
     );
     _parser.patch(model, next);
+    final baseDetails = details ?? this.details;
+    final trimmedDefaultService = defaultServiceId?.trim();
+    Map<String, ContractDetails> effectiveDetails = baseDetails;
+    if (trimmedDefaultService != null && trimmedDefaultService.isNotEmpty) {
+      final enriched = Map<String, ContractDetails>.of(baseDetails);
+      for (final group in model.nodes) {
+        for (final child in group.children) {
+          if (!previousIds.contains(child.id) && !enriched.containsKey(child.id)) {
+            enriched[child.id] = ContractDetails(
+              serviceId: trimmedDefaultService,
+            );
+          }
+        }
+      }
+      effectiveDetails = enriched;
+    }
     return _publish(
       next,
       model.nodes,
       model.removedNodes,
-      details ?? this.details,
+      effectiveDetails,
       objects,
       chats,
       domainLayers,

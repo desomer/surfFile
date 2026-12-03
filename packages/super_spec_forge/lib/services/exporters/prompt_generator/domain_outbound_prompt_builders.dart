@@ -21,6 +21,7 @@ BuildHexaPromptSpec buildDomainOutboundImplementationPrompt({
   required PromptMetadataDates dates,
   DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   PromptEvolutionDecision evolutionDecision =
@@ -72,6 +73,7 @@ BuildHexaPromptSpec buildDomainOutboundImplementationPrompt({
     domain: domain,
     catalog: catalog,
     techStack: techStack,
+    targetService: targetService,
     glossary: glossary,
     modelPreferences: modelPreferences,
     evolutionDecision: evolutionDecision,
@@ -97,6 +99,7 @@ BuildHexaPromptSpec buildDomainOutboundUnitTestPrompt({
   required PromptMetadataDates dates,
   DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
 }) {
@@ -147,6 +150,7 @@ BuildHexaPromptSpec buildDomainOutboundUnitTestPrompt({
     domain: domain,
     catalog: catalog,
     techStack: techStack,
+    targetService: targetService,
     evolutionDecision: evolutionDecision,
   );
 
@@ -169,7 +173,10 @@ BuildHexaPromptSpec buildDomainOutboundUnitTestPrompt({
   List<String> emittedEvents,
   List<String> messageContracts,
 })
-_collectOutboundContext(FunctionalDomain domain) {
+_collectOutboundContext(
+  FunctionalDomain domain, {
+  String? targetServiceId,
+}) {
   final ports = <String>{};
   final events = <String>{};
   final messages = <String>{};
@@ -177,6 +184,7 @@ _collectOutboundContext(FunctionalDomain domain) {
   final orchestration = domain.useCaseOrchestration;
   if (orchestration != null) {
     for (final uc in orchestration.useCases) {
+      if (!uc.matchesService(targetServiceId)) continue;
       for (final p in uc.outboundPorts) {
         final trimmed = p.trim();
         if (trimmed.isNotEmpty &&
@@ -194,6 +202,8 @@ _collectOutboundContext(FunctionalDomain domain) {
   if (contracts != null) {
     for (final group in contracts.groups) {
       for (final node in group.children) {
+        final detail = contracts.details[node.id];
+        if (detail != null && !detail.matchesService(targetServiceId)) continue;
         if (node.type == 'eventxpayloaddto' ||
             node.type == 'eventxenvelopedto') {
           messages.add('${node.name} (`${node.type}`)');
@@ -217,13 +227,23 @@ String _formatImplementationBody({
   required FunctionalDomain domain,
   DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   required PromptEvolutionDecision evolutionDecision,
 }) {
-  final ctx = _collectOutboundContext(domain);
+  final ctx = _collectOutboundContext(
+    domain,
+    targetServiceId: targetService?.id,
+  );
   final outboundDoc = domain.outboundMappings;
-  final outboundCalls = outboundDoc?.calls ?? const [];
+  final outboundCalls = outboundDoc == null
+      ? const []
+      : [
+          for (final call in outboundDoc.calls)
+            if (outboundDoc.detailsFor(call.id).matchesService(targetService?.id))
+              call,
+        ];
   final buf = StringBuffer()
     ..writeln(
       '# Adaptateurs Outbound — Domaine `${domain.domainCode}`',
@@ -379,11 +399,21 @@ String _formatUnitTestBody({
   required FunctionalDomain domain,
   DomainCatalog? catalog,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   required PromptEvolutionDecision evolutionDecision,
 }) {
-  final ctx = _collectOutboundContext(domain);
+  final ctx = _collectOutboundContext(
+    domain,
+    targetServiceId: targetService?.id,
+  );
   final outboundDoc = domain.outboundMappings;
-  final outboundCalls = outboundDoc?.calls ?? const [];
+  final outboundCalls = outboundDoc == null
+      ? const []
+      : [
+          for (final call in outboundDoc.calls)
+            if (outboundDoc.detailsFor(call.id).matchesService(targetService?.id))
+              call,
+        ];
   final buf = StringBuffer()
     ..writeln(
       '# Tests Unitaires Outbound — Domaine `${domain.domainCode}`',

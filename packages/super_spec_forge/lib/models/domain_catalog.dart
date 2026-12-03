@@ -1380,6 +1380,29 @@ class DomainCatalog {
         ),
       );
 
+  /// Retourne les services backend internes (BFF, Microservice, Monolithe) du domaine [domainId].
+  List<Microservice> backendServicesForDomain(String domainId) =>
+      List<Microservice>.unmodifiable(
+        microservices.where(
+          (service) => service.domainId == domainId && service.kind.isBackend,
+        ),
+      );
+
+  /// Retourne les applicatifs frontend internes (Front Web, App Mobile) du domaine [domainId].
+  List<Microservice> frontendServicesForDomain(String domainId) =>
+      List<Microservice>.unmodifiable(
+        microservices.where(
+          (service) => service.domainId == domainId && service.kind.isFrontend,
+        ),
+      );
+
+  /// Recherche un système ou service du catalogue par son identifiant [serviceId].
+  Microservice? serviceById(String? serviceId) {
+    final trimmed = serviceId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return microservices.where((s) => s.id == trimmed).firstOrNull;
+  }
+
   /// Retourne la liste des microservices après suppression de [removedServiceId]
   /// et nettoyage des références `linkedSystemIds` dans les capabilities restantes.
   List<Microservice> microservicesWithout(String removedServiceId) => [

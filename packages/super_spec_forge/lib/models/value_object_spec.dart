@@ -209,6 +209,7 @@ class ValueObjectSpec {
     List<ValueObjectExample> examples = const <ValueObjectExample>[],
     Map<ContractStage, ContractStatus> states =
         const <ContractStage, ContractStatus>{},
+    this.serviceId,
   }) : enumValues = List<String>.unmodifiable(enumValues),
        schemaConstraints = schemaConstraints ?? JsonSchemaConstraints.empty,
        normalizationRules = List<String>.unmodifiable(normalizationRules),
@@ -297,6 +298,15 @@ class ValueObjectSpec {
   /// États d'avancement par étape ([ContractStage]) du Value Object.
   final Map<ContractStage, ContractStatus> states;
 
+  /// Identifiant optionnel du service backend propriétaire (`null` = partagé sur tout le domaine ou Shared Kernel).
+  final String? serviceId;
+
+  /// Indique si ce Value Object est visible pour le service [targetServiceId].
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Retourne le statut de l'étape [stage] ([ContractStatus.pending] par défaut).
   ContractStatus statusOf(ContractStage stage) =>
       states[stage] ?? ContractStatus.pending;
@@ -351,6 +361,11 @@ class ValueObjectSpec {
     if (!versionPattern.hasMatch(version)) {
       throw FormatException(
         'La version du Value Object « $technicalName » doit être au format x.y.z.',
+      );
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'ValueObjectSpec.serviceId ne peut pas être une chaîne vide.',
       );
     }
     if (isScalar) {
@@ -458,6 +473,8 @@ class ValueObjectSpec {
     List<String>? crossFieldRules,
     List<ValueObjectExample>? examples,
     Map<ContractStage, ContractStatus>? states,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => ValueObjectSpec(
     id: id ?? this.id,
     technicalName: technicalName ?? this.technicalName,
@@ -475,6 +492,7 @@ class ValueObjectSpec {
     crossFieldRules: crossFieldRules ?? this.crossFieldRules,
     examples: examples ?? this.examples,
     states: states ?? this.states,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise le Value Object en JSON.
@@ -499,6 +517,7 @@ class ValueObjectSpec {
     if (examples.isNotEmpty)
       'examples': [for (final e in examples) e.toJson()],
     if (states.isNotEmpty) 'states': contractStatesToJson(states),
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise un Value Object depuis JSON.
@@ -593,6 +612,9 @@ class ValueObjectSpec {
       crossFieldRules: _cleanStringList(raw['crossFieldRules']),
       examples: parsedExamples,
       states: parseContractStatesJson(raw['states']),
+      serviceId: ((raw['serviceId'] as String?)?.trim().isEmpty ?? true)
+          ? null
+          : (raw['serviceId'] as String).trim(),
     );
     item.validate();
     return item;
@@ -617,7 +639,8 @@ class ValueObjectSpec {
           listEquals(other.fields, fields) &&
           listEquals(other.crossFieldRules, crossFieldRules) &&
           listEquals(other.examples, examples) &&
-          mapEquals(other.states, states);
+          mapEquals(other.states, states) &&
+          other.serviceId == serviceId;
 
   @override
   int get hashCode => Object.hash(
@@ -639,6 +662,7 @@ class ValueObjectSpec {
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
+    serviceId,
   );
 }
 

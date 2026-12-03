@@ -8,6 +8,7 @@ import 'package:shortid/shortid.dart';
 
 import '../../models/business_object_spec.dart';
 import '../../models/contract_stage.dart';
+import '../../models/domain_catalog.dart';
 import '../../models/json_schema_constraints.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
@@ -40,12 +41,16 @@ Future<ValueObjectSpec?> showValueObjectEditorDialog(
   ValueObjectSpec? existing,
   List<ResolvedValueObject> availableValueObjects = const <ResolvedValueObject>[],
   String? scopeLabel,
+  List<Microservice> backendServices = const <Microservice>[],
+  String? initialServiceId,
 }) => showDialog<ValueObjectSpec>(
   context: context,
   builder: (_) => _ValueObjectEditorDialog(
     existing: existing,
     availableValueObjects: availableValueObjects,
     scopeLabel: scopeLabel,
+    backendServices: backendServices,
+    initialServiceId: initialServiceId,
   ),
 );
 
@@ -73,11 +78,15 @@ class _ValueObjectEditorDialog extends StatefulWidget {
     required this.existing,
     required this.availableValueObjects,
     required this.scopeLabel,
+    this.backendServices = const <Microservice>[],
+    this.initialServiceId,
   });
 
   final ValueObjectSpec? existing;
   final List<ResolvedValueObject> availableValueObjects;
   final String? scopeLabel;
+  final List<Microservice> backendServices;
+  final String? initialServiceId;
 
   @override
   State<_ValueObjectEditorDialog> createState() =>
@@ -104,6 +113,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
   late final TextEditingController _xMaskCtrl;
 
   late String _category;
+  late String? _serviceId;
   late ValueObjectKind _kind;
   late BusinessAttributeType _primitiveType;
   late List<BusinessAttribute> _fields;
@@ -115,6 +125,12 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
   void initState() {
     super.initState();
     final ex = widget.existing;
+    final candidateServiceId = ex != null
+        ? ex.serviceId
+        : widget.initialServiceId;
+    _serviceId = widget.backendServices.any((s) => s.id == candidateServiceId)
+        ? candidateServiceId
+        : null;
     final sc = ex?.schemaConstraints ?? JsonSchemaConstraints.empty;
     _techNameCtrl = TextEditingController(text: ex?.technicalName ?? '');
     _nameCtrl = TextEditingController(text: ex?.name ?? '');
@@ -382,6 +398,10 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
             : const <String>[],
         examples: _examples,
         states: _states,
+        serviceId: _serviceId ??
+            (widget.backendServices.isEmpty
+                ? widget.existing?.serviceId
+                : null),
       );
       spec.validate();
       Navigator.pop(context, spec);
@@ -539,6 +559,27 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
               ),
             ],
           ),
+          if (widget.backendServices.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              key: const ValueKey('vo-editor-service'),
+              initialValue: _serviceId,
+              decoration: const InputDecoration(
+                labelText: 'Service associé',
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Domaine global (partagé)'),
+                ),
+                for (final svc in widget.backendServices)
+                  DropdownMenuItem<String?>(
+                    value: svc.id,
+                    child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _serviceId = v),
+            ),
           SegmentedButton<ValueObjectKind>(
             key: const ValueKey('vo-editor-kind-segment'),
             segments: const [

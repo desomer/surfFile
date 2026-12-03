@@ -35,7 +35,6 @@ import '../design/iteration_snapshot_dialogs.dart'
         EvolutionDriftBadge,
         SemVerBumpActionChip;
 import '../workspace/markdown_viewer_dialog.dart';
-import 'build_application_selector.dart';
 import 'build_prompts_selection_view.dart';
 import 'build_tech_stacks_dialog.dart';
 
@@ -610,35 +609,14 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           onDomainSelected: (domain) => _selectDomain(domain, selected),
           segments: [
             if (selected != null && availableServices.isNotEmpty)
-              DesignBreadcrumbSegment(
-                key: const ValueKey('build-application-crumb'),
-                icon: targetService != null
-                    ? iconForDomainSystemKind(targetService.kind)
-                    : Icons.domain_rounded,
-                label: targetService?.name ?? 'Domaine global',
-                badge: targetService?.kind.shortLabel,
+              buildDesignServiceBreadcrumbSegment(
+                crumbKey: const ValueKey('build-application-crumb'),
+                optionKeyPrefix: 'build-application-option',
+                services: availableServices,
+                selectedService: targetService,
                 tooltip: 'Choisir l’applicatif cible du domaine',
-                isAccent: targetService != null,
-                menuOptions: <DesignBreadcrumbMenuOption>[
-                  DesignBreadcrumbMenuOption(
-                    key: const ValueKey('build-application-option-domain'),
-                    icon: Icons.domain_rounded,
-                    label: 'Domaine global',
-                    tooltip: 'Cibler le domaine fonctionnel dans son ensemble',
-                    selected: targetService == null,
-                    onSelected: () => _selectService(selected.id, null),
-                  ),
-                  for (final service in availableServices)
-                    DesignBreadcrumbMenuOption(
-                      key: ValueKey('build-application-option-${service.id}'),
-                      icon: iconForDomainSystemKind(service.kind),
-                      label: '${service.name} (${service.kind.shortLabel})',
-                      tooltip:
-                          '${service.name} · ${service.serviceCode} · ${service.kind.label}',
-                      selected: targetService?.id == service.id,
-                      onSelected: () => _selectService(selected.id, service.id),
-                    ),
-                ],
+                onServiceSelected: (serviceId) =>
+                    _selectService(selected.id, serviceId),
               ),
             DesignBreadcrumbSegment(
               key: const ValueKey('build-items-crumb'),
@@ -690,6 +668,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   void _selectService(String domainId, String? serviceId) {
     setState(() {
       _selectedServiceIdByDomain[domainId] = serviceId;
+      _kindFilter = null;
     });
   }
 
@@ -842,9 +821,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     final projection = BuildDomainDesignItems.fromDomain(
       domain,
       catalog: catalog,
-      targetApplicationId: targetService?.kind.isFrontend == true
-          ? targetService!.id
-          : null,
+      targetApplicationId: targetService?.id,
     );
     final selectedItems = _selectedItemsOf(projection);
     final promptGroups = _level >= 1
@@ -937,10 +914,31 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     );
   }
 
+  static bool _isFrontendKind(BuildDesignItemKind kind) =>
+      kind == BuildDesignItemKind.uiComponent ||
+      kind == BuildDesignItemKind.frontScreen ||
+      kind == BuildDesignItemKind.frontRoute ||
+      kind == BuildDesignItemKind.frontGuard;
+
   List<BuildDesignItemKind> _availableKinds(
     FunctionalDomain domain,
     BuildDomainDesignItems projection,
+    Microservice? targetService,
   ) {
+    if (targetService != null) {
+      if (targetService.kind.isFrontend) {
+        return <BuildDesignItemKind>[
+          for (final kind in BuildDesignItemKind.values)
+            if (_isFrontendKind(kind)) kind,
+        ];
+      }
+      if (targetService.kind.isBackend) {
+        return <BuildDesignItemKind>[
+          for (final kind in BuildDesignItemKind.values)
+            if (!_isFrontendKind(kind)) kind,
+        ];
+      }
+    }
     final hasFrontend =
         (domain.frontendDesign?.hasContent ?? false) ||
         projection.uiComponents.isNotEmpty ||
@@ -949,13 +947,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         projection.frontGuards.isNotEmpty;
     return <BuildDesignItemKind>[
       for (final kind in BuildDesignItemKind.values)
-        if (hasFrontend ||
-            _kindFilter == kind ||
-            (kind != BuildDesignItemKind.uiComponent &&
-                kind != BuildDesignItemKind.frontScreen &&
-                kind != BuildDesignItemKind.frontRoute &&
-                kind != BuildDesignItemKind.frontGuard))
-          kind,
+        if (hasFrontend || _kindFilter == kind || !_isFrontendKind(kind)) kind,
     ];
   }
 
@@ -976,7 +968,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         : null;
     final effectiveActionableOnly =
         projection.hasBaseline && _actionableOnlyFilter;
-    final availableKinds = _availableKinds(domain, projection);
+    final availableKinds = _availableKinds(domain, projection, targetService);
 
     final filteredByKind = <BuildDesignItemKind, List<BuildDesignItem>>{
       for (final kind in availableKinds)
@@ -1028,7 +1020,12 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           ),
         Expanded(
           child: projection.isEmpty
-              ? _buildEmptyDomainItemsState(theme, colors, domain)
+              ? _buildEmptyDomainItemsState(
+                  theme,
+                  colors,
+                  domain,
+                  targetService: targetService,
+                )
               : (hasEffectiveFilters && totalFiltered == 0)
               ? _buildFilteredEmptyState(theme, colors)
               : Align(
@@ -1155,7 +1152,11 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                     visualDensity: VisualDensity.compact,
                     onSelected: (_) => setState(() => _kindFilter = null),
                   ),
-                  for (final kind in _availableKinds(domain, projection))
+                  for (final kind in _availableKinds(
+                    domain,
+                    projection,
+                    targetService,
+                  ))
                     ChoiceChip(
                       key: ValueKey('build-filter-kind-${kind.name}'),
                       avatar: Icon(_iconForKind(kind), size: 15),
@@ -1309,8 +1310,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   Widget _buildEmptyDomainItemsState(
     ThemeData theme,
     ColorScheme colors,
-    FunctionalDomain domain,
-  ) {
+    FunctionalDomain domain, {
+    Microservice? targetService,
+  }) {
     return Center(
       key: const ValueKey('build-domain-empty-state'),
       child: Padding(
@@ -1325,26 +1327,45 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               color: colors.onSurfaceVariant,
             ),
             Text(
-              'Aucun élément de design dans le domaine « ${domain.name} ».',
+              targetService == null
+                  ? 'Aucun élément de design dans le domaine « ${domain.name} ».'
+                  : 'Aucun élément de design rattaché à « ${targetService.name} » dans « ${domain.name} ».',
               textAlign: TextAlign.center,
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
             ),
             Text(
-              'Définissez vos modèles & contrats, cas d’usage ou sagas dans l’espace Design pour suivre leur avancement ici.\n'
-              'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt (Boilerplate, Dev Tools, Playground, adaptateurs…).',
+              targetService == null
+                  ? 'Définissez vos modèles & contrats, cas d’usage ou sagas dans l’espace Design pour suivre leur avancement ici.\n'
+                        'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt (Boilerplate, Dev Tools, Playground, adaptateurs…).'
+                  : 'Affectez des éléments à « ${targetService.name} » depuis l’espace Design (via le fil d’Ariane) ou basculez sur « Domaine global ».\n'
+                        'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 4),
-            FilledButton.tonalIcon(
-              key: const ValueKey('build-empty-next-prompts-btn'),
-              onPressed: () => _goToLevel(1),
-              icon: const Icon(Icons.terminal_rounded, size: 17),
-              label: const Text('Accéder aux Prompts IA'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (targetService != null)
+                  OutlinedButton.icon(
+                    key: const ValueKey('build-empty-switch-global-btn'),
+                    onPressed: () => _selectService(domain.id, null),
+                    icon: const Icon(Icons.domain_rounded, size: 17),
+                    label: const Text('Voir le Domaine global'),
+                  ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('build-empty-next-prompts-btn'),
+                  onPressed: () => _goToLevel(1),
+                  icon: const Icon(Icons.terminal_rounded, size: 17),
+                  label: const Text('Accéder aux Prompts IA'),
+                ),
+              ],
             ),
           ],
         ),
@@ -1967,6 +1988,17 @@ class _BuildDesignItemCardState extends State<_BuildDesignItemCard> {
                                       label: item.primaryBadge,
                                       background: primaryBg,
                                       foreground: primaryFg,
+                                    ),
+                                  if (item.serviceName != null &&
+                                      item.serviceName!.isNotEmpty)
+                                    _CompactBadge(
+                                      key: ValueKey(
+                                        'build-item-service-${item.kind.name}-${item.id}',
+                                      ),
+                                      label: item.serviceName!,
+                                      background: colors.tertiaryContainer
+                                          .withValues(alpha: 0.72),
+                                      foreground: colors.onTertiaryContainer,
                                     ),
                                   if (item.kind ==
                                           BuildDesignItemKind.valueObject &&

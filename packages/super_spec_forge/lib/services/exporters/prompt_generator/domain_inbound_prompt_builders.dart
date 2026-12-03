@@ -18,6 +18,7 @@ BuildHexaPromptSpec buildDomainInboundImplementationPrompt({
   required FunctionalDomain domain,
   required PromptMetadataDates dates,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   PromptEvolutionDecision evolutionDecision =
@@ -68,6 +69,7 @@ BuildHexaPromptSpec buildDomainInboundImplementationPrompt({
   final body = _formatImplementationBody(
     domain: domain,
     techStack: techStack,
+    targetService: targetService,
     glossary: glossary,
     modelPreferences: modelPreferences,
     evolutionDecision: evolutionDecision,
@@ -92,6 +94,7 @@ BuildHexaPromptSpec buildDomainInboundUnitTestPrompt({
   required FunctionalDomain domain,
   required PromptMetadataDates dates,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   PromptEvolutionDecision evolutionDecision =
       const PromptEvolutionDecision.none(),
 }) {
@@ -141,6 +144,7 @@ BuildHexaPromptSpec buildDomainInboundUnitTestPrompt({
   final body = _formatUnitTestBody(
     domain: domain,
     techStack: techStack,
+    targetService: targetService,
     evolutionDecision: evolutionDecision,
   );
 
@@ -159,14 +163,16 @@ BuildHexaPromptSpec buildDomainInboundUnitTestPrompt({
 }
 
 ({List<String> useCaseEntries, List<String> dtoContracts}) _collectInboundContext(
-  FunctionalDomain domain,
-) {
+  FunctionalDomain domain, {
+  String? targetServiceId,
+}) {
   final useCases = <String>[];
   final dtos = <String>[];
 
   final orchestration = domain.useCaseOrchestration;
   if (orchestration != null) {
     for (final uc in orchestration.useCases) {
+      if (!uc.matchesService(targetServiceId)) continue;
       final inbound = uc.inboundPort.trim().isNotEmpty
           ? uc.inboundPort.trim()
           : '${uc.name}UseCase';
@@ -187,6 +193,8 @@ BuildHexaPromptSpec buildDomainInboundUnitTestPrompt({
     };
     for (final group in contracts.groups) {
       for (final node in group.children) {
+        final detail = contracts.details[node.id];
+        if (detail != null && !detail.matchesService(targetServiceId)) continue;
         if (dtoTypes.contains(node.type)) {
           dtos.add('${node.name} (`${node.type}`)');
         }
@@ -200,11 +208,15 @@ BuildHexaPromptSpec buildDomainInboundUnitTestPrompt({
 String _formatImplementationBody({
   required FunctionalDomain domain,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   CompanyGlossary? glossary,
   BusinessObjectModelPreferences? modelPreferences,
   required PromptEvolutionDecision evolutionDecision,
 }) {
-  final ctx = _collectInboundContext(domain);
+  final ctx = _collectInboundContext(
+    domain,
+    targetServiceId: targetService?.id,
+  );
   final buf = StringBuffer()
     ..writeln(
       '# Points d’Entrée Inbound — Domaine `${domain.domainCode}`',
@@ -276,9 +288,13 @@ String _formatImplementationBody({
 String _formatUnitTestBody({
   required FunctionalDomain domain,
   BuildTechStackProfile? techStack,
+  Microservice? targetService,
   required PromptEvolutionDecision evolutionDecision,
 }) {
-  final ctx = _collectInboundContext(domain);
+  final ctx = _collectInboundContext(
+    domain,
+    targetServiceId: targetService?.id,
+  );
   final buf = StringBuffer()
     ..writeln(
       '# Tests Unitaires Inbound — Domaine `${domain.domainCode}`',

@@ -104,6 +104,8 @@ class BuildDesignItem {
         const <ContractStage, ContractStatus>{},
     this.valueObjectScope,
     this.evolution,
+    this.serviceId,
+    this.serviceName,
   }) : states = Map<ContractStage, ContractStatus>.unmodifiable(states);
 
   /// Identifiant du domaine fonctionnel propriétaire.
@@ -142,6 +144,12 @@ class BuildDesignItem {
 
   /// Rapport d'évolution et d'impact vis-à-vis du jalon d'itération actif.
   final ArtifactEvolutionReport? evolution;
+
+  /// Identifiant optionnel du service ou applicatif propriétaire (`null` = Domaine global / partagé).
+  final String? serviceId;
+
+  /// Libellé lisible du service propriétaire (résolu depuis le catalogue lorsque disponible).
+  final String? serviceName;
 
   /// État d'évolution de l'item par rapport au jalon actif ([ArtifactEvolutionState.noBaseline] par défaut).
   ArtifactEvolutionState get evolutionState =>
@@ -195,7 +203,8 @@ class BuildDesignItem {
         groupName.toLowerCase().contains(q) ||
         kind.sectionTitle.toLowerCase().contains(q) ||
         kind.shortLabel.toLowerCase().contains(q) ||
-        (valueObjectScope?.label.toLowerCase().contains(q) ?? false);
+        (valueObjectScope?.label.toLowerCase().contains(q) ?? false) ||
+        (serviceName?.toLowerCase().contains(q) ?? false);
   }
 
   /// Indique si l'item satisfait le filtre combiné [stage] / [status].
@@ -245,6 +254,10 @@ class BuildDesignItem {
     bool clearValueObjectScope = false,
     ArtifactEvolutionReport? evolution,
     bool clearEvolution = false,
+    String? serviceId,
+    bool clearServiceId = false,
+    String? serviceName,
+    bool clearServiceName = false,
   }) => BuildDesignItem(
     domainId: domainId ?? this.domainId,
     id: id ?? this.id,
@@ -260,6 +273,8 @@ class BuildDesignItem {
         ? null
         : (valueObjectScope ?? this.valueObjectScope),
     evolution: clearEvolution ? null : (evolution ?? this.evolution),
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    serviceName: clearServiceName ? null : (serviceName ?? this.serviceName),
   );
 
   @override
@@ -277,6 +292,8 @@ class BuildDesignItem {
           other.groupName == groupName &&
           other.valueObjectScope == valueObjectScope &&
           other.evolution == evolution &&
+          other.serviceId == serviceId &&
+          other.serviceName == serviceName &&
           mapEquals(other.states, states);
 
   @override
@@ -292,6 +309,8 @@ class BuildDesignItem {
     groupName,
     valueObjectScope,
     evolution,
+    serviceId,
+    serviceName,
     Object.hashAllUnordered([
       for (final e in states.entries) Object.hash(e.key, e.value),
     ]),
@@ -349,47 +368,66 @@ class BuildDomainDesignItems {
           baselineOverride: baselineOverride,
         );
 
-    final resolvedVos = _resolveVisibleValueObjects(domain, catalog);
+    final resolvedTargetService = targetApplicationId == null
+        ? null
+        : catalog?.serviceById(targetApplicationId);
+    final includeBackend =
+        resolvedTargetService == null || resolvedTargetService.kind.isBackend;
+    final includeFrontend =
+        resolvedTargetService == null || resolvedTargetService.kind.isFrontend;
+    String? resolveServiceName(String? id) => catalog?.serviceById(id)?.name;
+
+    final resolvedVos = includeBackend
+        ? _resolveVisibleValueObjects(domain, catalog)
+        : const <ResolvedValueObject>[];
     final valueObjects = <BuildDesignItem>[
       for (final resolved in resolvedVos)
-        () {
-          final vo = resolved.spec;
-          final scope = resolved.scope;
-          final trimmedLabel = vo.name.trim();
-          final category = vo.category.trim().isEmpty
-              ? 'Domaine'
-              : vo.category.trim();
-          return BuildDesignItem(
-            domainId: domain.id,
-            id: vo.id,
-            kind: BuildDesignItemKind.valueObject,
-            name: vo.technicalName,
-            subtitle: trimmedLabel.isNotEmpty && trimmedLabel != vo.technicalName
-                ? trimmedLabel
-                : '',
-            version: vo.version,
-            primaryBadge: vo.isComposite
-                ? 'composite'
-                : vo.primitiveType.dslKeyword,
-            secondaryBadge: scope == ValueObjectScope.shared
-                ? 'Shared Kernel · v${vo.version}'
-                : 'v${vo.version}',
-            groupName: scope == ValueObjectScope.shared
-                ? 'Shared Kernel · $category'
-                : category,
-            states: vo.states,
-            valueObjectScope: scope,
-            evolution: effectiveEvolution.valueObjects[vo.id],
-          );
-        }(),
+        if (resolved.scope == ValueObjectScope.shared ||
+            resolved.spec.matchesService(targetApplicationId))
+          () {
+            final vo = resolved.spec;
+            final scope = resolved.scope;
+            final trimmedLabel = vo.name.trim();
+            final category = vo.category.trim().isEmpty
+                ? 'Domaine'
+                : vo.category.trim();
+            return BuildDesignItem(
+              domainId: domain.id,
+              id: vo.id,
+              kind: BuildDesignItemKind.valueObject,
+              name: vo.technicalName,
+              subtitle:
+                  trimmedLabel.isNotEmpty && trimmedLabel != vo.technicalName
+                  ? trimmedLabel
+                  : '',
+              version: vo.version,
+              primaryBadge: vo.isComposite
+                  ? 'composite'
+                  : vo.primitiveType.dslKeyword,
+              secondaryBadge: scope == ValueObjectScope.shared
+                  ? 'Shared Kernel · v${vo.version}'
+                  : 'v${vo.version}',
+              groupName: scope == ValueObjectScope.shared
+                  ? 'Shared Kernel · $category'
+                  : category,
+              states: vo.states,
+              valueObjectScope: scope,
+              evolution: effectiveEvolution.valueObjects[vo.id],
+              serviceId: scope == ValueObjectScope.shared ? null : vo.serviceId,
+              serviceName: scope == ValueObjectScope.shared
+                  ? null
+                  : resolveServiceName(vo.serviceId),
+            );
+          }(),
     ];
 
     final contracts = domain.contracts;
     final models = <BuildDesignItem>[];
-    if (contracts != null) {
+    if (includeBackend && contracts != null) {
       for (final group in contracts.groups) {
         for (final node in group.children) {
           final detail = contracts.details[node.id] ?? ContractDetails.defaults;
+          if (!detail.matchesService(targetApplicationId)) continue;
           final trimmedTitle = detail.title.trim();
           models.add(
             BuildDesignItem(
@@ -404,6 +442,8 @@ class BuildDomainDesignItems {
               groupName: group.name,
               states: detail.states,
               evolution: effectiveEvolution.models[node.id],
+              serviceId: detail.serviceId,
+              serviceName: resolveServiceName(detail.serviceId),
             ),
           );
         }
@@ -412,53 +452,62 @@ class BuildDomainDesignItems {
 
     final orchestration = domain.useCaseOrchestration;
     final useCases = <BuildDesignItem>[
-      if (orchestration != null)
+      if (includeBackend && orchestration != null)
         for (final uc in orchestration.useCases)
-          BuildDesignItem(
-            domainId: domain.id,
-            id: uc.id,
-            kind: BuildDesignItemKind.useCase,
-            name: uc.name.trim().isNotEmpty ? uc.name.trim() : uc.title.trim(),
-            subtitle:
-                uc.title.trim().isNotEmpty && uc.title.trim() != uc.name.trim()
-                ? uc.title.trim()
-                : '',
-            version: uc.version,
-            primaryBadge: uc.code,
-            secondaryBadge: '${uc.cqrsType.label} · v${uc.version}',
-            groupName: uc.boundedContext,
-            states: uc.states,
-            evolution: effectiveEvolution.useCases[uc.id],
-          ),
+          if (uc.matchesService(targetApplicationId))
+            BuildDesignItem(
+              domainId: domain.id,
+              id: uc.id,
+              kind: BuildDesignItemKind.useCase,
+              name: uc.name.trim().isNotEmpty
+                  ? uc.name.trim()
+                  : uc.title.trim(),
+              subtitle:
+                  uc.title.trim().isNotEmpty && uc.title.trim() != uc.name.trim()
+                  ? uc.title.trim()
+                  : '',
+              version: uc.version,
+              primaryBadge: uc.code,
+              secondaryBadge: '${uc.cqrsType.label} · v${uc.version}',
+              groupName: uc.boundedContext,
+              states: uc.states,
+              evolution: effectiveEvolution.useCases[uc.id],
+              serviceId: uc.serviceId,
+              serviceName: resolveServiceName(uc.serviceId),
+            ),
     ];
 
     final sagas = <BuildDesignItem>[
-      if (orchestration != null)
+      if (includeBackend && orchestration != null)
         for (final saga in orchestration.sagas)
-          BuildDesignItem(
-            domainId: domain.id,
-            id: saga.id,
-            kind: BuildDesignItemKind.saga,
-            name: saga.name.trim().isNotEmpty
-                ? saga.name.trim()
-                : saga.title.trim(),
-            subtitle:
-                saga.title.trim().isNotEmpty &&
-                    saga.title.trim() != saga.name.trim()
-                ? saga.title.trim()
-                : '',
-            version: saga.version,
-            primaryBadge: saga.code,
-            secondaryBadge: '${saga.coordinationMode.label} · v${saga.version}',
-            groupName: saga.boundedContexts.join(', '),
-            states: saga.states,
-            evolution: effectiveEvolution.sagas[saga.id],
-          ),
+          if (saga.matchesService(targetApplicationId))
+            BuildDesignItem(
+              domainId: domain.id,
+              id: saga.id,
+              kind: BuildDesignItemKind.saga,
+              name: saga.name.trim().isNotEmpty
+                  ? saga.name.trim()
+                  : saga.title.trim(),
+              subtitle:
+                  saga.title.trim().isNotEmpty &&
+                      saga.title.trim() != saga.name.trim()
+                  ? saga.title.trim()
+                  : '',
+              version: saga.version,
+              primaryBadge: saga.code,
+              secondaryBadge:
+                  '${saga.coordinationMode.label} · v${saga.version}',
+              groupName: saga.boundedContexts.join(', '),
+              states: saga.states,
+              evolution: effectiveEvolution.sagas[saga.id],
+              serviceId: saga.serviceId,
+              serviceName: resolveServiceName(saga.serviceId),
+            ),
     ];
 
     final frontendDesign = domain.frontendDesign;
     final uiComponents = <BuildDesignItem>[
-      if (frontendDesign != null)
+      if (includeFrontend && frontendDesign != null)
         for (final comp in frontendDesign.componentsForApplication(
           targetApplicationId,
         ))
@@ -475,11 +524,13 @@ class BuildDomainDesignItems {
                 : 'v${comp.version}',
             groupName: 'Design System',
             states: comp.states,
+            serviceId: comp.applicationId,
+            serviceName: resolveServiceName(comp.applicationId),
           ),
     ];
 
     final frontScreens = <BuildDesignItem>[
-      if (frontendDesign != null)
+      if (includeFrontend && frontendDesign != null)
         for (final scr in frontendDesign.screensForApplication(
           targetApplicationId,
         ))
@@ -494,11 +545,13 @@ class BuildDomainDesignItems {
             secondaryBadge: scr.routePath,
             groupName: scr.pattern.label,
             states: scr.states,
+            serviceId: scr.applicationId,
+            serviceName: resolveServiceName(scr.applicationId),
           ),
     ];
 
     final frontRoutes = <BuildDesignItem>[
-      if (frontendDesign != null)
+      if (includeFrontend && frontendDesign != null)
         for (final route in frontendDesign.navigation.routesForApplication(
           targetApplicationId,
         ))
@@ -515,11 +568,13 @@ class BuildDomainDesignItems {
                 frontendDesign.navigation.shellById(route.shellId)?.name ??
                 'Navigation',
             states: route.states,
+            serviceId: route.applicationId,
+            serviceName: resolveServiceName(route.applicationId),
           ),
     ];
 
     final frontGuards = <BuildDesignItem>[
-      if (frontendDesign != null)
+      if (includeFrontend && frontendDesign != null)
         for (final guard in frontendDesign.navigation.guardsForApplication(
           targetApplicationId,
         ))
@@ -534,6 +589,8 @@ class BuildDomainDesignItems {
             secondaryBadge: 'P${guard.priority} · ${guard.failureAction.label}',
             groupName: 'Navigation · Guards',
             states: guard.states,
+            serviceId: guard.applicationId,
+            serviceName: resolveServiceName(guard.applicationId),
           ),
     ];
 

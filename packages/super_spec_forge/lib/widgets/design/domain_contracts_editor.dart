@@ -11,9 +11,11 @@ import 'package:super_container_extensions/super_container_extensions.dart'
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../services/spec_design_drift_analyzer.dart';
+import '../build/build_application_selector.dart' show iconForDomainSystemKind;
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 
@@ -29,6 +31,8 @@ class DomainContractsEditor extends StatefulWidget {
     required this.onCodeFractionChanged,
     this.onOpenDomainLayer,
     this.specDriftReport,
+    this.backendServices = const <Microservice>[],
+    this.selectedServiceId,
     super.key,
   });
 
@@ -36,6 +40,12 @@ class DomainContractsEditor extends StatefulWidget {
   static const defaultCodeFraction = 0.30;
 
   final DomainContracts document;
+
+  /// Services backend du domaine disponibles pour rattacher les contrats.
+  final List<Microservice> backendServices;
+
+  /// Identifiant du service backend sélectionné dans le fil d'Ariane (`null` = Domaine global).
+  final String? selectedServiceId;
 
   /// Part de la largeur occupée par le volet DSL ; conservée par la page
   /// pour survivre au changement de domaine.
@@ -83,15 +93,25 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
 
   List<Map<String, Object?>> _tree() {
     _byPath.clear();
+    final filterServiceId = widget.selectedServiceId;
     Map<String, Object?> row(JsonNode node, String path) {
       _byPath[path] = node;
+      final children = node.parent == null && filterServiceId != null
+          ? [
+              for (final child in node.children)
+                if ((widget.document.details[child.id] ??
+                        ContractDetails.defaults)
+                    .matchesService(filterServiceId))
+                  child,
+            ]
+          : node.children;
       return {
         'name': node.name,
         'type': node.type,
         if (node.parent != null)
           'detail': widget.document.details[node.id]?.toJson(),
         'children': [
-          for (final (i, child) in node.children.indexed)
+          for (final (i, child) in children.indexed)
             row(child, '$path.children[$i]'),
         ],
       };
@@ -124,7 +144,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
     if (oldWidget.specDriftReport != widget.specDriftReport) {
       _specDriftNotifier.value = widget.specDriftReport;
     }
-    if (oldWidget.document != widget.document) {
+    if (oldWidget.document != widget.document ||
+        oldWidget.selectedServiceId != widget.selectedServiceId) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
     }
   }
@@ -167,7 +188,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       final source = (await _store.readAttribute(_source)).text;
       if (!mounted || revision != _sourceSyncRevision) return;
       if (source != widget.document.source) {
-        await widget.onSave(widget.document.patch(source));
+        await widget.onSave(
+          widget.document.patch(source, null, widget.selectedServiceId),
+        );
       }
       if (mounted && revision == _sourceSyncRevision) await _showError(null);
     } on StateError catch (error) {
@@ -195,7 +218,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       final draft = (await _store.readAttribute(_source)).text;
       if (!mounted) return;
       final current = widget.document;
-      final parsed = draft == current.source ? current : current.patch(draft);
+      final parsed = draft == current.source
+          ? current
+          : current.patch(draft, null, widget.selectedServiceId);
       final next = node == null
           ? parsed
           : parsed.edit(
@@ -240,6 +265,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       builder: (_) => _ContractForm(
         node: node,
         details: widget.document.details[node.id] ?? ContractDetails.defaults,
+        backendServices: widget.backendServices,
       ),
     );
     if (mounted && result != null) {
@@ -492,6 +518,52 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                   ],
                                 ),
                               ),
+                              if (detail.serviceId != null)
+                                () {
+                                  final svc = widget.backendServices
+                                      .where((s) => s.id == detail.serviceId)
+                                      .firstOrNull;
+                                  if (svc == null) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: theme
+                                          .colorScheme
+                                          .tertiaryContainer
+                                          .withValues(alpha: 0.7),
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      spacing: 4,
+                                      children: [
+                                        Icon(
+                                          iconForDomainSystemKind(svc.kind),
+                                          size: 11,
+                                          color: theme
+                                              .colorScheme
+                                              .onTertiaryContainer,
+                                        ),
+                                        Text(
+                                          svc.name,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: theme
+                                                    .colorScheme
+                                                    .onTertiaryContainer,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                }(),
                               for (final stage in ContractStage.values)
                                 Tooltip(
                                   message:
@@ -1004,9 +1076,14 @@ class _ContractTooltipPill extends StatelessWidget {
 }
 
 class _ContractForm extends StatefulWidget {
-  const _ContractForm({required this.node, required this.details});
+  const _ContractForm({
+    required this.node,
+    required this.details,
+    this.backendServices = const <Microservice>[],
+  });
   final JsonNode node;
   final ContractDetails details;
+  final List<Microservice> backendServices;
 
   @override
   State<_ContractForm> createState() => _ContractFormState();
@@ -1017,6 +1094,10 @@ class _ContractFormState extends State<_ContractForm> {
   late String _type = widget.node.type;
   late String _title = widget.details.title;
   late String _version = widget.details.version;
+  late String? _serviceId =
+      widget.backendServices.any((s) => s.id == widget.details.serviceId)
+      ? widget.details.serviceId
+      : null;
   late final _states = Map.of(widget.details.states);
 
   @override
@@ -1039,6 +1120,26 @@ class _ContractFormState extends State<_ContractForm> {
                 ],
                 onChanged: (value) => _type = value!,
               ),
+              if (widget.backendServices.isNotEmpty)
+                DropdownButtonFormField<String?>(
+                  key: const ValueKey('contract-form-service-dropdown'),
+                  initialValue: _serviceId,
+                  decoration: const InputDecoration(
+                    labelText: 'Service associé',
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('Domaine global (partagé)'),
+                    ),
+                    for (final svc in widget.backendServices)
+                      DropdownMenuItem<String?>(
+                        value: svc.id,
+                        child: Text('${svc.name} (${svc.kind.shortLabel})'),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _serviceId = value),
+                ),
               TextFormField(
                 initialValue: _title,
                 decoration: const InputDecoration(labelText: 'Titre'),
@@ -1089,6 +1190,10 @@ class _ContractFormState extends State<_ContractForm> {
                 version: _version,
                 states: _states,
                 specOrigin: widget.details.specOrigin,
+                serviceId: _serviceId ??
+                    (widget.backendServices.isEmpty
+                        ? widget.details.serviceId
+                        : null),
               ),
             ));
           }

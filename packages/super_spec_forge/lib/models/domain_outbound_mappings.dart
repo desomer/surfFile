@@ -568,6 +568,7 @@ class OutboundCallDetails {
     OutboundResiliencePolicy? resilience,
     this.environmentId,
     List<EndpointVersionEntry> versions = const [],
+    this.serviceId,
   }) : states = Map.unmodifiable(states),
        tags = List.unmodifiable(tags),
        requestPropertyMeta = Map.unmodifiable({
@@ -683,6 +684,15 @@ class OutboundCallDetails {
   /// Journal des versions.
   final List<EndpointVersionEntry> versions;
 
+  /// Identifiant optionnel du service backend propriétaire émettant cet appel (`null` = partagé sur tout le domaine).
+  final String? serviceId;
+
+  /// Indique si cet appel sortant est visible pour le service [targetServiceId].
+  bool matchesService(String? targetServiceId) =>
+      targetServiceId == null ||
+      serviceId == null ||
+      serviceId == targetServiceId;
+
   /// Nombre total de règles de mapping définies (aller + retour + erreurs).
   int get totalMappingsCount =>
       requestMappings.length + responseMappings.length + errorMappings.length;
@@ -722,12 +732,18 @@ class OutboundCallDetails {
     responsePropertyMeta: responsePropertyMeta,
     environmentId: environmentId,
     versions: versions,
+    serviceId: serviceId,
   );
 
   /// Vérifie les invariants.
   void validate() {
     if (!ContractDetails.versionPattern.hasMatch(version)) {
       throw const FormatException('La version doit être au format x.y.z.');
+    }
+    if (serviceId != null && serviceId!.trim().isEmpty) {
+      throw const FormatException(
+        'OutboundCallDetails.serviceId ne peut pas être une chaîne vide.',
+      );
     }
     for (final rule in requestMappings) {
       rule.validate();
@@ -776,6 +792,8 @@ class OutboundCallDetails {
     String? environmentId,
     bool clearEnvironmentId = false,
     List<EndpointVersionEntry>? versions,
+    String? serviceId,
+    bool clearServiceId = false,
   }) => OutboundCallDetails(
     title: title ?? this.title,
     description: description ?? this.description,
@@ -811,6 +829,7 @@ class OutboundCallDetails {
         ? null
         : (environmentId ?? this.environmentId),
     versions: versions ?? this.versions,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
   );
 
   /// Sérialise les détails en JSON.
@@ -858,6 +877,7 @@ class OutboundCallDetails {
       'environmentId': environmentId,
     if (versions.isNotEmpty)
       'versions': [for (final v in versions) v.toJson()],
+    if (serviceId != null) 'serviceId': serviceId,
   };
 
   /// Désérialise depuis JSON.
@@ -940,6 +960,7 @@ class OutboundCallDetails {
       versions: rawVersions is List
           ? [for (final v in rawVersions) EndpointVersionEntry.fromJson(v)]
           : const [],
+      serviceId: nonEmptyString(raw['serviceId']),
     );
   }
 
@@ -972,7 +993,8 @@ class OutboundCallDetails {
           listEquals(other.errorMappings, errorMappings) &&
           other.resilience == resilience &&
           other.environmentId == environmentId &&
-          listEquals(other.versions, versions);
+          listEquals(other.versions, versions) &&
+          other.serviceId == serviceId;
 
   @override
   int get hashCode => Object.hashAll([
@@ -1008,6 +1030,7 @@ class OutboundCallDetails {
     resilience,
     environmentId,
     Object.hashAll(versions),
+    serviceId,
   ]);
 }
 
@@ -1140,6 +1163,7 @@ class DomainOutboundMappings {
     String next, {
     Map<String, OutboundCallDetails>? details,
     Set<String> externalTypes = const {},
+    String? defaultServiceId,
   }) {
     final previousPathsById = <String, String>{
       for (final call in calls) call.id: pathOf(call),
@@ -1151,11 +1175,31 @@ class DomainOutboundMappings {
       removedNodes: removed,
     );
     _parser(externalTypes: externalTypes).patch(model, next);
+    final baseDetails = details ?? this.details;
+    final trimmedService = defaultServiceId?.trim();
+    Map<String, OutboundCallDetails> effectiveDetails = baseDetails;
+    if (trimmedService != null && trimmedService.isNotEmpty) {
+      final enriched = Map<String, OutboundCallDetails>.of(baseDetails);
+      for (final root in model.nodes) {
+        final candidates = isCall(root) ? <JsonNode>[root] : root.children;
+        for (final call in candidates) {
+          if (isCall(call) &&
+              !previousPathsById.containsKey(call.id) &&
+              !enriched.containsKey(call.id)) {
+            final base = isAsyncCall(call)
+                ? OutboundCallDetails.asyncDefaults
+                : OutboundCallDetails.defaults;
+            enriched[call.id] = base.copyWith(serviceId: trimmedService);
+          }
+        }
+      }
+      effectiveDetails = enriched;
+    }
     return _publish(
       next,
       model.nodes,
       model.removedNodes,
-      details ?? this.details,
+      effectiveDetails,
       previousPathsById: previousPathsById,
       chatMessages: chatMessages,
     );

@@ -369,6 +369,15 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     final catalog = widget.controller.domainCatalog;
     final domains = catalog.domains;
     final selected = _resolveSelectedDomain();
+    final backendServices = selected == null
+        ? const <Microservice>[]
+        : catalog.backendServicesForDomain(selected.id);
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      selected?.id,
+    );
+    final selectedService = selectedServiceId == null
+        ? null
+        : backendServices.where((s) => s.id == selectedServiceId).firstOrNull;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -377,8 +386,15 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           domains: domains,
           selectedDomain: selected,
           onDomainSelected: _selectDomain,
-          segments: const [
-            DesignBreadcrumbSegment(
+          segments: [
+            if (selected != null && backendServices.isNotEmpty)
+              buildDesignServiceBreadcrumbSegment(
+                services: backendServices,
+                selectedService: selectedService,
+                onServiceSelected: (serviceId) => widget.controller
+                    .setActiveDesignBackendServiceId(selected.id, serviceId),
+              ),
+            const DesignBreadcrumbSegment(
               key: ValueKey('usecase-orchestration-crumb'),
               label: 'Cas d’usage & orchestration',
             ),
@@ -864,13 +880,20 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     FunctionalDomain domain,
     UseCaseOrchestrationSpec spec,
   ) {
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      domain.id,
+    );
+    final visibleUseCases = [
+      for (final uc in spec.useCases)
+        if (uc.matchesService(selectedServiceId)) uc,
+    ];
     final allCollapsed =
-        spec.useCases.isNotEmpty &&
-        spec.useCases.every((uc) => _collapsedUseCaseIds.contains(uc.id));
+        visibleUseCases.isNotEmpty &&
+        visibleUseCases.every((uc) => _collapsedUseCaseIds.contains(uc.id));
     final anyCollapsed =
-        spec.useCases.any((uc) => _collapsedUseCaseIds.contains(uc.id)) ||
+        visibleUseCases.any((uc) => _collapsedUseCaseIds.contains(uc.id)) ||
         _collapsedUseCaseSectionKeys.any(
-          (k) => spec.useCases.any((uc) => k.startsWith('${uc.id}:')),
+          (k) => visibleUseCases.any((uc) => k.startsWith('${uc.id}:')),
         );
     final domainEvolution = widget.controller.analyzeDomainEvolution(domain.id);
     final activeProject = widget.controller.project;
@@ -890,7 +913,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           addButtonKey: const ValueKey('usecase-add-usecase-btn'),
           addLabel: 'Ajouter un Use Case',
           onAdd: () => _editUseCase(context, domain, spec),
-          extraActions: spec.useCases.isEmpty
+          extraActions: visibleUseCases.isEmpty
               ? const []
               : [
                   TextButton.icon(
@@ -899,7 +922,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         ? null
                         : () => setState(() {
                             _collapsedUseCaseIds.addAll(
-                              spec.useCases.map((u) => u.id),
+                              visibleUseCases.map((u) => u.id),
                             );
                           }),
                     icon: const Icon(Icons.unfold_less_rounded, size: 17),
@@ -909,7 +932,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     key: const ValueKey('usecase-expand-all-btn'),
                     onPressed: anyCollapsed
                         ? () => setState(() {
-                            for (final uc in spec.useCases) {
+                            for (final uc in visibleUseCases) {
                               _collapsedUseCaseIds.remove(uc.id);
                               _collapsedUseCaseSectionKeys.removeWhere(
                                 (k) => k.startsWith('${uc.id}:'),
@@ -924,7 +947,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
         ),
         const Divider(height: 1),
         Expanded(
-          child: spec.useCases.isEmpty
+          child: visibleUseCases.isEmpty
               ? _EmptyTabPlaceholder(
                   icon: Icons.rule_folder_outlined,
                   title: 'Aucun Use Case spécifié pour « ${domain.name} »',
@@ -935,10 +958,10 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 )
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: spec.useCases.length,
+                  itemCount: visibleUseCases.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
                   itemBuilder: (context, index) {
-                    final uc = spec.useCases[index];
+                    final uc = visibleUseCases[index];
                     final ucEvolution = domainEvolution.useCases[uc.id];
                     final ucSpecRefDrifts =
                         specDriftReport?.driftsForUseCase(uc.id) ??
@@ -1020,13 +1043,20 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     FunctionalDomain domain,
     UseCaseOrchestrationSpec spec,
   ) {
+    final selectedServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      domain.id,
+    );
+    final visibleSagas = [
+      for (final s in spec.sagas)
+        if (s.matchesService(selectedServiceId)) s,
+    ];
     final allCollapsed =
-        spec.sagas.isNotEmpty &&
-        spec.sagas.every((s) => _collapsedSagaIds.contains(s.id));
+        visibleSagas.isNotEmpty &&
+        visibleSagas.every((s) => _collapsedSagaIds.contains(s.id));
     final anyCollapsed =
-        spec.sagas.any((s) => _collapsedSagaIds.contains(s.id)) ||
+        visibleSagas.any((s) => _collapsedSagaIds.contains(s.id)) ||
         _collapsedSagaSectionKeys.any(
-          (k) => spec.sagas.any((s) => k.startsWith('${s.id}:')),
+          (k) => visibleSagas.any((s) => k.startsWith('${s.id}:')),
         );
     final domainEvolution = widget.controller.analyzeDomainEvolution(domain.id);
 
@@ -1038,7 +1068,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
           addButtonKey: const ValueKey('usecase-add-saga-btn'),
           addLabel: 'Ajouter une Saga',
           onAdd: () => _editSaga(context, domain, spec),
-          extraActions: spec.sagas.isEmpty
+          extraActions: visibleSagas.isEmpty
               ? const []
               : [
                   TextButton.icon(
@@ -1047,7 +1077,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         ? null
                         : () => setState(() {
                             _collapsedSagaIds.addAll(
-                              spec.sagas.map((s) => s.id),
+                              visibleSagas.map((s) => s.id),
                             );
                           }),
                     icon: const Icon(Icons.unfold_less_rounded, size: 17),
@@ -1057,7 +1087,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     key: const ValueKey('usecase-sagas-expand-all-btn'),
                     onPressed: anyCollapsed
                         ? () => setState(() {
-                            for (final s in spec.sagas) {
+                            for (final s in visibleSagas) {
                               _collapsedSagaIds.remove(s.id);
                               _collapsedSagaSectionKeys.removeWhere(
                                 (k) => k.startsWith('${s.id}:'),
@@ -1072,7 +1102,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
         ),
         const Divider(height: 1),
         Expanded(
-          child: spec.sagas.isEmpty
+          child: visibleSagas.isEmpty
               ? _EmptyTabPlaceholder(
                   icon: Icons.account_tree_outlined,
                   title: 'Aucune Saga modélisée pour « ${domain.name} »',
@@ -1082,10 +1112,10 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 )
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
-                  itemCount: spec.sagas.length,
+                  itemCount: visibleSagas.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 14),
                   itemBuilder: (context, index) {
-                    final saga = spec.sagas[index];
+                    final saga = visibleSagas[index];
                     final sagaEvolution = domainEvolution.sagas[saga.id];
                     return _SagaCard(
                       key: ValueKey('usecase-saga-card-${saga.id}'),
@@ -1401,6 +1431,16 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     final versionCtrl = TextEditingController(
       text: existing?.version ?? '0.0.1',
     );
+    final backendServices = widget.controller.domainCatalog
+        .backendServicesForDomain(domain.id);
+    final activeServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      domain.id,
+    );
+    var selectedServiceId = existing != null
+        ? (backendServices.any((s) => s.id == existing.serviceId)
+              ? existing.serviceId
+              : null)
+        : activeServiceId;
     var cqrsType = existing?.cqrsType ?? UseCaseCqrsType.command;
     var designPatterns = List<AppliedDesignPattern>.from(
       existing?.designPatterns ?? const <AppliedDesignPattern>[],
@@ -1527,6 +1567,29 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       ),
                     ],
                   ),
+                  if (backendServices.isNotEmpty)
+                    DropdownButtonFormField<String?>(
+                      key: const ValueKey('usecase-form-service'),
+                      initialValue: selectedServiceId,
+                      decoration: const InputDecoration(
+                        labelText: 'Service associé',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Domaine global (partagé)'),
+                        ),
+                        for (final svc in backendServices)
+                          DropdownMenuItem<String?>(
+                            value: svc.id,
+                            child: Text(
+                              '${svc.name} (${svc.kind.shortLabel})',
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => selectedServiceId = value),
+                    ),
                   Row(
                     spacing: 10,
                     children: [
@@ -1735,6 +1798,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                     linkedSpecRefs: _splitCommasOrLines(refsCtrl.text),
                     designPatterns: designPatterns,
                     states: states,
+                    serviceId: selectedServiceId ??
+                        (backendServices.isEmpty ? existing?.serviceId : null),
                   ),
                 );
               },
@@ -1788,6 +1853,16 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
     final mermaidCtrl = TextEditingController(
       text: existing?.mermaidDiagram ?? '',
     );
+    final backendServices = widget.controller.domainCatalog
+        .backendServicesForDomain(domain.id);
+    final activeServiceId = widget.controller.activeDesignBackendServiceIdFor(
+      domain.id,
+    );
+    var selectedServiceId = existing != null
+        ? (backendServices.any((s) => s.id == existing.serviceId)
+              ? existing.serviceId
+              : null)
+        : activeServiceId;
     var mode =
         existing?.coordinationMode ?? SagaCoordinationMode.orchestration;
     var designPatterns = List<AppliedDesignPattern>.from(
@@ -1904,6 +1979,29 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       ),
                     ],
                   ),
+                  if (backendServices.isNotEmpty)
+                    DropdownButtonFormField<String?>(
+                      key: const ValueKey('usecase-saga-form-service'),
+                      initialValue: selectedServiceId,
+                      decoration: const InputDecoration(
+                        labelText: 'Service associé',
+                      ),
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Domaine global (partagé)'),
+                        ),
+                        for (final svc in backendServices)
+                          DropdownMenuItem<String?>(
+                            value: svc.id,
+                            child: Text(
+                              '${svc.name} (${svc.kind.shortLabel})',
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) =>
+                          setDialogState(() => selectedServiceId = value),
+                    ),
                   TextFormField(
                     controller: contextsCtrl,
                     decoration: const InputDecoration(
@@ -2032,6 +2130,8 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                         existing?.compensationMatrix ?? const [],
                     designPatterns: designPatterns,
                     states: states,
+                    serviceId: selectedServiceId ??
+                        (backendServices.isEmpty ? existing?.serviceId : null),
                   ),
                 );
               },
