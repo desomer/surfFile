@@ -368,7 +368,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Aide syntaxe YAML DSL (yaml2jsonSchemas)'),
         content: SizedBox(
-          width: 520,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2868,7 +2868,7 @@ class _PropertyMetaDialogState extends State<_PropertyMetaDialog> {
     return AlertDialog(
       title: Text('${widget.nodePath} (${widget.nodeType})'),
       content: SizedBox(
-        width: 420,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

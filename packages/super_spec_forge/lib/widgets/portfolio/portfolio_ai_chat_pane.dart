@@ -4,9 +4,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/spec_forge_page_visibility.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Préfixe des clés de widgets du chat IA de portefeuille.
 const String portfolioChatKeyPrefix = 'portfolio-chat';
@@ -77,6 +79,12 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
     final messages = project.portfolioChatMessages;
     final sending = widget.controller.isSending;
     final sendingPortfolio = widget.controller.isSendingPortfolio;
+    final prism = SpecForgePrismScope.of(context);
+    final showContextInspector = SpecForgePageVisibilityScope.isNotionVisible(
+      context,
+      descriptor: SpecForgePageVisibilityCatalog.initiatives,
+      notionId: InitiativesPageNotions.aiContextInspector,
+    );
 
     if (messages.length != _lastRenderedMessageCount || sendingPortfolio) {
       _lastRenderedMessageCount = messages.length;
@@ -140,6 +148,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                             : () => widget.controller.sendPortfolioMessage(
                                 '',
                                 requestsMoreQuestions: true,
+                                prism: prism,
                               ),
                         icon: const Icon(Icons.quiz_outlined),
                       ),
@@ -169,28 +178,30 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  alignment: WrapAlignment.end,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    SpecChatContextButton(
-                      keyPrefix: portfolioChatKeyPrefix,
-                      onPressed: () {
-                        final inspection = widget.controller
-                            .inspectPortfolioAiContext();
-                        if (inspection != null) {
-                          showSpecAiContextDialog(
-                            context,
-                            inspection: inspection,
-                          );
-                        }
-                      },
-                    ),
-                  ],
-                ),
+                if (showContextInspector) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SpecChatContextButton(
+                        keyPrefix: portfolioChatKeyPrefix,
+                        onPressed: () {
+                          final inspection = widget.controller
+                              .inspectPortfolioAiContext(prism: prism);
+                          if (inspection != null) {
+                            showSpecAiContextDialog(
+                              context,
+                              inspection: inspection,
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -244,7 +255,11 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
             hintText:
                 'Décrivez les lots souhaités, ajoutez une initiative ou demandez un découpage…',
             onSend: (text, attachments) => widget.controller
-                .sendPortfolioMessage(text, attachments: attachments),
+                .sendPortfolioMessage(
+                  text,
+                  attachments: attachments,
+                  prism: prism,
+                ),
             onStop: widget.controller.stopAiGeneration,
             pickAttachments: widget.pickAttachments,
             pasteAttachments: widget.pasteAttachments,
@@ -309,6 +324,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                       ? null
                       : () => widget.controller.sendPortfolioMessage(
                           'Analyse l’idée du projet et propose un découpage structuré en Initiatives (INIT-xx) et Features fonctionnelles verticales (FEAT-xx) avec priorités MoSCoW et lot MVP.',
+                          prism: SpecForgePrismScope.of(context),
                         ),
                   icon: const Icon(Icons.bolt_rounded, size: 18),
                   label: const Text('Proposer le découpage initial'),

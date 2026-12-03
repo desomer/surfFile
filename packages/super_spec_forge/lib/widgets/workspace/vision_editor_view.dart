@@ -4,9 +4,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Vue structurée et éditable du cadrage ([SpecVision]).
 class VisionEditorView extends StatelessWidget {
@@ -23,6 +25,95 @@ class VisionEditorView extends StatelessWidget {
     final vision = project.vision;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
+    final showConstraintsAndOutOfScope =
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.specWizard,
+          notionId: SpecWizardNotions.visionConstraintsOutOfScope,
+        );
+
+    final constraintsAndOutOfScope = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: _SectionCard(
+            title: 'Contraintes (${vision.constraints.length})',
+            trailing: canEdit
+                ? IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    onPressed: () => _addStringItem(
+                      context,
+                      title: 'Nouvelle contrainte',
+                      onSave: (val) => controller.updateProject(
+                        project.copyWith(
+                          vision: vision.copyWith(
+                            constraints: [...vision.constraints, val],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            child: _StringBulletList(
+              items: vision.constraints,
+              emptyText: 'Aucune contrainte.',
+              onRemove: canEdit
+                  ? (idx) {
+                      final next = List<String>.from(vision.constraints)
+                        ..removeAt(idx);
+                      controller.updateProject(
+                        project.copyWith(
+                          vision: vision.copyWith(constraints: next),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: _SectionCard(
+            title: 'Hors périmètre (${vision.outOfScope.length})',
+            trailing: canEdit
+                ? IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    onPressed: () => _addStringItem(
+                      context,
+                      title: 'Élément hors périmètre',
+                      onSave: (val) => controller.updateProject(
+                        project.copyWith(
+                          vision: vision.copyWith(
+                            outOfScope: [...vision.outOfScope, val],
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
+            child: _StringBulletList(
+              items: vision.outOfScope,
+              emptyText: 'Rien d’exclu explicitement.',
+              onRemove: canEdit
+                  ? (idx) {
+                      final next = List<String>.from(vision.outOfScope)
+                        ..removeAt(idx);
+                      controller.updateProject(
+                        project.copyWith(
+                          vision: vision.copyWith(outOfScope: next),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
+          ),
+        ),
+      ],
+    );
 
     return ListView(
       padding: const EdgeInsets.all(20),
@@ -37,13 +128,38 @@ class VisionEditorView extends StatelessWidget {
                 ),
               ),
             ),
-            OutlinedButton.icon(
-              onPressed: () => _editVisionSummaryDialog(context, project),
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              label: const Text('Éditer la synthèse'),
-            ),
+            if (canEdit)
+              OutlinedButton.icon(
+                onPressed: () => _editVisionSummaryDialog(context, project),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Éditer la synthèse'),
+              ),
           ],
         ),
+        if (isExpert) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            key: const ValueKey('vision-expert-meta-bar'),
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Chip(
+                visualDensity: VisualDensity.compact,
+                label: Text('Projet: ${project.id}'),
+              ),
+              Chip(
+                visualDensity: VisualDensity.compact,
+                label: Text('Feature: ${project.activeFeatureId}'),
+              ),
+              Chip(
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  '${vision.objectives.length} obj. · ${vision.personas.length} personas · ${vision.constraints.length} contraintes · ${vision.outOfScope.length} hors périmètre',
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 14),
         _SectionCard(
           title: 'Vision produit',
@@ -73,21 +189,23 @@ class VisionEditorView extends StatelessWidget {
         const SizedBox(height: 14),
         _SectionCard(
           title: 'Objectifs (${vision.objectives.length})',
-          trailing: IconButton(
-            tooltip: 'Ajouter un objectif',
-            icon: const Icon(Icons.add_circle_outline_rounded),
-            onPressed: () => _addStringItem(
-              context,
-              title: 'Nouvel objectif',
-              onSave: (val) => controller.updateProject(
-                project.copyWith(
-                  vision: vision.copyWith(
-                    objectives: [...vision.objectives, val],
+          trailing: canEdit
+              ? IconButton(
+                  tooltip: 'Ajouter un objectif',
+                  icon: const Icon(Icons.add_circle_outline_rounded),
+                  onPressed: () => _addStringItem(
+                    context,
+                    title: 'Nouvel objectif',
+                    onSave: (val) => controller.updateProject(
+                      project.copyWith(
+                        vision: vision.copyWith(
+                          objectives: [...vision.objectives, val],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
-          ),
+                )
+              : null,
           child: vision.objectives.isEmpty
               ? Text(
                   'Aucun objectif défini pour le moment.',
@@ -103,18 +221,21 @@ class VisionEditorView extends StatelessWidget {
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.flag_outlined, size: 18),
                         title: Text(vision.objectives[i]),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          onPressed: () {
-                            final next = List<String>.from(vision.objectives)
-                              ..removeAt(i);
-                            controller.updateProject(
-                              project.copyWith(
-                                vision: vision.copyWith(objectives: next),
-                              ),
-                            );
-                          },
-                        ),
+                        trailing: canEdit
+                            ? IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () {
+                                  final next = List<String>.from(
+                                    vision.objectives,
+                                  )..removeAt(i);
+                                  controller.updateProject(
+                                    project.copyWith(
+                                      vision: vision.copyWith(objectives: next),
+                                    ),
+                                  );
+                                },
+                              )
+                            : null,
                       ),
                   ],
                 ),
@@ -122,11 +243,13 @@ class VisionEditorView extends StatelessWidget {
         const SizedBox(height: 14),
         _SectionCard(
           title: 'Acteurs & Personas (${vision.personas.length})',
-          trailing: FilledButton.tonalIcon(
-            onPressed: () => _editPersonaDialog(context, project),
-            icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
-            label: const Text('Ajouter'),
-          ),
+          trailing: canEdit
+              ? FilledButton.tonalIcon(
+                  onPressed: () => _editPersonaDialog(context, project),
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                  label: const Text('Ajouter'),
+                )
+              : null,
           child: vision.personas.isEmpty
               ? Text(
                   'Aucun persona identifié pour le moment.',
@@ -137,140 +260,140 @@ class VisionEditorView extends StatelessWidget {
               : Column(
                   children: [
                     for (final persona in vision.personas)
-                      Card(
-                        elevation: 0,
-                        margin: const EdgeInsets.only(bottom: 8),
-                        color: colors.surfaceContainerLow,
-                        child: ListTile(
-                          title: Text(
-                            persona.name,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (persona.role.isNotEmpty) Text(persona.role),
-                              if (persona.goals.isNotEmpty)
-                                Text(
-                                  'Objectifs : ${persona.goals.join(' · ')}',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              if (persona.painPoints.isNotEmpty)
-                                Text(
-                                  'Irritants : ${persona.painPoints.join(' · ')}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                onPressed: () => _editPersonaDialog(
-                                  context,
-                                  project,
-                                  existing: persona,
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                ),
-                                onPressed: () {
-                                  final next = vision.personas
-                                      .where((p) => p.id != persona.id)
-                                      .toList();
-                                  controller.updateProject(
-                                    project.copyWith(
-                                      vision: vision.copyWith(personas: next),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
+                      PrismCardExpertScope(
+                        toggleKey: ValueKey(
+                          'prism-card-expert-persona-${persona.id}',
                         ),
+                        builder: (cardCtx, expertToggle, isLocalExpert) {
+                          final cardPrism = SpecForgePrismScope.of(cardCtx);
+                          final cardIsLight = cardPrism.infoLevel.isLight;
+                          final cardIsExpert = cardPrism.infoLevel.isExpert;
+                          return Card(
+                            elevation: 0,
+                            margin: const EdgeInsets.only(bottom: 8),
+                            color: colors.surfaceContainerLow,
+                            shape: isLocalExpert
+                                ? RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: colors.primary.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                            child: ListTile(
+                              title: Text(
+                                persona.name,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (persona.role.isNotEmpty)
+                                    Text(persona.role),
+                                  if (!cardIsLight && persona.goals.isNotEmpty)
+                                    Text(
+                                      'Objectifs : ${persona.goals.join(' · ')}',
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  if (!cardIsLight &&
+                                      persona.painPoints.isNotEmpty)
+                                    Text(
+                                      'Irritants : ${persona.painPoints.join(' · ')}',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  if (cardIsExpert)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        'id=${persona.id} · ${persona.goals.length} obj. · ${persona.painPoints.length} irritant(s)',
+                                        key: ValueKey(
+                                          'vision-persona-expert-meta-${persona.id}',
+                                        ),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                              fontSize: 10.5,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  expertToggle,
+                                  if (cardPrism.canEdit) ...[
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 18,
+                                      ),
+                                      onPressed: () => _editPersonaDialog(
+                                        context,
+                                        project,
+                                        existing: persona,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () {
+                                        final next = vision.personas
+                                            .where((p) => p.id != persona.id)
+                                            .toList();
+                                        controller.updateProject(
+                                          project.copyWith(
+                                            vision: vision.copyWith(
+                                              personas: next,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
         ),
-        const SizedBox(height: 14),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: _SectionCard(
-                title: 'Contraintes (${vision.constraints.length})',
-                trailing: IconButton(
-                  icon: const Icon(Icons.add_circle_outline_rounded),
-                  onPressed: () => _addStringItem(
-                    context,
-                    title: 'Nouvelle contrainte',
-                    onSave: (val) => controller.updateProject(
-                      project.copyWith(
-                        vision: vision.copyWith(
-                          constraints: [...vision.constraints, val],
-                        ),
-                      ),
-                    ),
+        if (showConstraintsAndOutOfScope) ...[
+          const SizedBox(height: 14),
+          if (isLight)
+            Card(
+              key: const ValueKey('vision-light-details-collapsible'),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: colors.outlineVariant),
+              ),
+              child: ExpansionTile(
+                title: Text(
+                  'Contraintes & Hors périmètre (${vision.constraints.length + vision.outOfScope.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                child: _StringBulletList(
-                  items: vision.constraints,
-                  emptyText: 'Aucune contrainte.',
-                  onRemove: (idx) {
-                    final next = List<String>.from(vision.constraints)
-                      ..removeAt(idx);
-                    controller.updateProject(
-                      project.copyWith(
-                        vision: vision.copyWith(constraints: next),
-                      ),
-                    );
-                  },
-                ),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [constraintsAndOutOfScope],
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _SectionCard(
-                title: 'Hors périmètre (${vision.outOfScope.length})',
-                trailing: IconButton(
-                  icon: const Icon(Icons.add_circle_outline_rounded),
-                  onPressed: () => _addStringItem(
-                    context,
-                    title: 'Élément hors périmètre',
-                    onSave: (val) => controller.updateProject(
-                      project.copyWith(
-                        vision: vision.copyWith(
-                          outOfScope: [...vision.outOfScope, val],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                child: _StringBulletList(
-                  items: vision.outOfScope,
-                  emptyText: 'Rien d’exclu explicitement.',
-                  onRemove: (idx) {
-                    final next = List<String>.from(vision.outOfScope)
-                      ..removeAt(idx);
-                    controller.updateProject(
-                      project.copyWith(
-                        vision: vision.copyWith(outOfScope: next),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
+            )
+          else
+            constraintsAndOutOfScope,
+        ],
       ],
     );
   }
@@ -291,7 +414,7 @@ class VisionEditorView extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('Éditer la synthèse de cadrage'),
         content: SizedBox(
-          width: 520,
+          width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -404,7 +527,7 @@ class VisionEditorView extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: Text(existing == null ? 'Nouvel acteur' : 'Modifier l’acteur'),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -588,7 +711,7 @@ class _StringBulletList extends StatelessWidget {
 
   final List<String> items;
   final String emptyText;
-  final ValueChanged<int> onRemove;
+  final ValueChanged<int>? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -609,10 +732,11 @@ class _StringBulletList extends StatelessWidget {
             children: [
               const Text('• '),
               Expanded(child: Text(items[i])),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 16),
-                onPressed: () => onRemove(i),
-              ),
+              if (onRemove != null)
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  onPressed: () => onRemove!(i),
+                ),
             ],
           ),
       ],

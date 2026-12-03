@@ -18,6 +18,7 @@ class VibeAskUserCard extends StatefulWidget {
     required this.onSkip,
     this.onAskMore,
     this.allowRejectQuestion = false,
+    this.onExplainQuestion,
     this.speechTranscriber,
     this.onSpeechError,
     super.key,
@@ -40,6 +41,10 @@ class VibeAskUserCard extends StatefulWidget {
 
   /// Autorise l'utilisateur à rejeter individuellement une ou plusieurs questions proposées par l'IA.
   final bool allowRejectQuestion;
+
+  /// Callback optionnel permettant d'ouvrir une aide détaillée sur une question
+  /// et l'impact de ses réponses.
+  final ValueChanged<VibeAskUserQuestion>? onExplainQuestion;
 
   /// Service optionnel de dictée vocale (Speech-to-Text) pour les champs texte.
   final VibeSpeechTranscriber? speechTranscriber;
@@ -629,6 +634,27 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
                             ),
                           ),
                         ),
+                        if (widget.onExplainQuestion != null) ...[
+                          const SizedBox(width: 4),
+                          IconButton(
+                            key: ValueKey('vibe-ask-explain-${q.id}'),
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 16,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 24,
+                              height: 24,
+                            ),
+                            tooltip:
+                                'Mieux comprendre la question et l’impact des réponses',
+                            onPressed: () => widget.onExplainQuestion!(q),
+                            icon: Icon(
+                              Icons.help_outline_rounded,
+                              size: 16,
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ],
                         if (widget.allowRejectQuestion) ...[
                           const SizedBox(width: 6),
                           if (isRejected)

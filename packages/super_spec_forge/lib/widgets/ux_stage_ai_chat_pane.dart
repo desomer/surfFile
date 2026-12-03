@@ -150,6 +150,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
                       keyPrefix: uxChatKeyPrefix,
                       message: msg,
                       sending: widget.controller.isSending,
+                      aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
                           .submitUxAskUserAnswers(msg.id, answers),
                       onAskMore: (answers) =>

@@ -23,6 +23,7 @@ Future<BusinessAttribute?> showBusinessAttributeEditorDialog(
   bool isSubAttribute = false,
   List<ResolvedValueObject> availableValueObjects =
       const <ResolvedValueObject>[],
+  bool showTechnicalInfo = true,
 }) => showDialog<BusinessAttribute>(
   context: context,
   builder: (ctx) => _BusinessAttributeEditorDialog(
@@ -30,6 +31,7 @@ Future<BusinessAttribute?> showBusinessAttributeEditorDialog(
     existing: existing,
     isSubAttribute: isSubAttribute,
     availableValueObjects: availableValueObjects,
+    showTechnicalInfo: showTechnicalInfo,
   ),
 );
 
@@ -165,12 +167,14 @@ class _BusinessAttributeEditorDialog extends StatefulWidget {
     required this.existing,
     required this.isSubAttribute,
     required this.availableValueObjects,
+    required this.showTechnicalInfo,
   });
 
   final SpecForgeProject project;
   final BusinessAttribute? existing;
   final bool isSubAttribute;
   final List<ResolvedValueObject> availableValueObjects;
+  final bool showTechnicalInfo;
 
   @override
   State<_BusinessAttributeEditorDialog> createState() =>
@@ -406,9 +410,14 @@ class _BusinessAttributeEditorDialogState
     if (rawName.isEmpty) {
       throw const FormatException('Le nom de l’attribut est obligatoire.');
     }
-    final cleanedName = rawName
-        .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
-        .replaceAll(RegExp(r'^@+'), '');
+    final cleanedName = widget.showTechnicalInfo
+        ? rawName
+              .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
+              .replaceAll(RegExp(r'^@+'), '')
+        : BusinessAttribute.normalizeDslIdentifier(rawName);
+    final effectiveTitle = _titleCtrl.text.trim().isNotEmpty
+        ? _titleCtrl.text.trim()
+        : (!widget.showTechnicalInfo && rawName != cleanedName ? rawName : '');
 
     final advRawText = _advancedJsonCtrl.text.trim();
     var advMap = <String, Object?>{};
@@ -507,7 +516,7 @@ class _BusinessAttributeEditorDialogState
       if (_readOnly) 'readOnly': true,
       if (_writeOnly) 'writeOnly': true,
       if (_deprecated) 'deprecated': true,
-      if (_titleCtrl.text.trim().isNotEmpty) 'title': _titleCtrl.text.trim(),
+      if (effectiveTitle.isNotEmpty) 'title': effectiveTitle,
       if (_commentCtrl.text.trim().isNotEmpty)
         r'$comment': _commentCtrl.text.trim(),
     };
@@ -567,59 +576,93 @@ class _BusinessAttributeEditorDialogState
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final screen = MediaQuery.sizeOf(context);
-    final title = widget.existing == null
+    final showTech = widget.showTechnicalInfo;
+    final existingLabel = widget.existing == null
+        ? null
+        : (!showTech &&
+                  (widget.existing!.schemaConstraints.title
+                          ?.trim()
+                          .isNotEmpty ??
+                      false)
+              ? widget.existing!.schemaConstraints.title!.trim()
+              : widget.existing!.name);
+    final title = existingLabel == null
         ? (widget.isSubAttribute
               ? 'Nouveau sous-attribut'
               : 'Nouvel attribut / sous-objet')
-        : 'Modifier ${widget.existing!.name}';
+        : 'Modifier $existingLabel';
 
     return AlertDialog(
       insetPadding: const EdgeInsets.all(20),
       title: Text(title),
       content: SizedBox(
-        width: (screen.width * 0.72).clamp(620.0, 940.0),
-        height: (screen.height * 0.76).clamp(460.0, 720.0),
-        child: DefaultTabController(
-          length: 3,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const TabBar(
-                tabs: [
-                  Tab(text: 'Général'),
-                  Tab(text: 'Contraintes JSON Schema'),
-                  Tab(text: 'Avancé (Composition / JSON)'),
-                ],
-              ),
-              if (_validationError != null)
-                Container(
-                  key: const ValueKey('spec-attr-validation-error'),
-                  margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _validationError!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colors.onErrorContainer,
-                    ),
-                  ),
-                ),
-              Expanded(
-                child: TabBarView(
+        width: double.maxFinite,
+        height: (screen.height * (showTech ? 0.76 : 0.64)).clamp(420.0, 720.0),
+        child: showTech
+            ? DefaultTabController(
+                length: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildGeneralTab(),
-                    _buildTypedConstraintsTab(),
-                    _buildAdvancedJsonTab(colors),
+                    const TabBar(
+                      tabs: [
+                        Tab(text: 'Général'),
+                        Tab(text: 'Contraintes JSON Schema'),
+                        Tab(text: 'Avancé (Composition / JSON)'),
+                      ],
+                    ),
+                    if (_validationError != null)
+                      Container(
+                        key: const ValueKey('spec-attr-validation-error'),
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: colors.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _validationError!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.onErrorContainer,
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: TabBarView(
+                        children: [
+                          _buildGeneralTab(),
+                          _buildTypedConstraintsTab(),
+                          _buildAdvancedJsonTab(colors),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_validationError != null)
+                    Container(
+                      key: const ValueKey('spec-attr-validation-error'),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: colors.errorContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _validationError!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  Expanded(child: _buildGeneralTab()),
+                ],
               ),
-            ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -636,17 +679,31 @@ class _BusinessAttributeEditorDialogState
   }
 
   Widget _buildGeneralTab() {
+    final showTech = widget.showTechnicalInfo;
     return SingleChildScrollView(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!showTech) ...[
+            TextField(
+              key: const ValueKey('spec-attr-title-business-field'),
+              controller: _titleCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Libellé métier (affiché dans l’arbre)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           TextField(
             key: const ValueKey('spec-attr-name-field'),
             controller: _nameCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Nom technique (camelCase / snake_case) *',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: showTech
+                  ? 'Nom technique (camelCase / snake_case) *'
+                  : 'Nom du champ *',
+              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 10),
@@ -661,7 +718,9 @@ class _BusinessAttributeEditorDialogState
               for (final t in BusinessAttributeType.values)
                 DropdownMenuItem(
                   value: t,
-                  child: Text('${t.label} (${t.dslKeyword})'),
+                  child: Text(
+                    showTech ? '${t.label} (${t.dslKeyword})' : t.label,
+                  ),
                 ),
             ],
             onChanged: (v) {
@@ -769,24 +828,27 @@ class _BusinessAttributeEditorDialogState
             key: const ValueKey('spec-attr-examples-field'),
             controller: _examplesCtrl,
             maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Exemples JSON Schema (un exemple par ligne)',
+            decoration: InputDecoration(
+              labelText: showTech
+                  ? 'Exemples JSON Schema (un exemple par ligne)'
+                  : 'Exemples (un exemple par ligne)',
               hintText: 'Ex.\nCMD-2026-0001\nCMD-2026-0042',
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Obligatoire (!)'),
+            title: Text(showTech ? 'Obligatoire (!)' : 'Obligatoire'),
             value: _requiredFlag,
             onChanged: (v) => setState(() => _requiredFlag = v ?? false),
           ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Nullable (?)'),
-            value: _nullableFlag,
-            onChanged: (v) => setState(() => _nullableFlag = v ?? false),
-          ),
+          if (showTech)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Nullable (?)'),
+              value: _nullableFlag,
+              onChanged: (v) => setState(() => _nullableFlag = v ?? false),
+            ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Unique'),
@@ -795,11 +857,15 @@ class _BusinessAttributeEditorDialogState
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Tableau imbriqué ([], max 200 lignes)'),
+            title: Text(
+              showTech
+                  ? 'Tableau imbriqué ([], max 200 lignes)'
+                  : 'Liste / valeurs multiples',
+            ),
             value: _isArray,
             onChanged: (v) => setState(() => _isArray = v ?? false),
           ),
-          if (_isArray) ...[
+          if (showTech && _isArray) ...[
             const SizedBox(height: 6),
             TextField(
               controller: _maxRowsCtrl,

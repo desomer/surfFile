@@ -1377,7 +1377,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           ],
         ),
         content: SizedBox(
-          width: 600,
+          width: double.maxFinite,
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: adrs.length,
@@ -1849,7 +1849,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             existing == null ? 'Nouveau domaine' : 'Modifier le domaine',
           ),
           content: SizedBox(
-            width: 440,
+            width: double.maxFinite,
             child: Form(
               key: formKey,
               child: ListView(
@@ -2068,7 +2068,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   : 'Modifier l’environnement',
             ),
             content: SizedBox(
-              width: 440,
+              width: double.maxFinite,
               child: Form(
                 key: formKey,
                 child: ListView(
@@ -2239,7 +2239,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         child: AlertDialog(
           title: Text('Cloner ${source.name}'),
           content: SizedBox(
-            width: 380,
+            width: double.maxFinite,
             child: Form(
               key: formKey,
               child: Column(
@@ -2417,7 +2417,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     : 'Modifier « ${existing.name} »',
               ),
               content: SizedBox(
-                width: 480,
+                width: double.maxFinite,
                 child: Form(
                   key: formKey,
                   child: SingleChildScrollView(
@@ -2739,7 +2739,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   : 'Modifier ${existing.configKey}',
             ),
             content: SizedBox(
-              width: 480,
+              width: double.maxFinite,
               child: Form(
                 key: formKey,
                 child: ListView(
@@ -3028,7 +3028,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             key: const ValueKey('domain-export-design-spec-dialog'),
             title: Text('Exporter Spec Design · ${domain.domainCode}'),
             content: SizedBox(
-              width: 520,
+              width: double.maxFinite,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3169,7 +3169,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       builder: (dialogContext) => AlertDialog(
         title: Text('Export .env · ${environment.environmentCode}'),
         content: SizedBox(
-          width: 600,
+          width: double.maxFinite,
           child: SelectableText(
             text.isEmpty ? 'Aucune variable à exporter.' : text,
             key: const ValueKey('domain-env-export-content'),

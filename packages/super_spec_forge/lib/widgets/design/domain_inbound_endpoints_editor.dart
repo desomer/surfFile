@@ -646,7 +646,7 @@ class _DomainInboundEndpointsEditorState
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1748,7 +1748,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
     return AlertDialog(
       title: Text(widget.node.name),
       content: SizedBox(
-        width: 420,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Form(
             key: _form,

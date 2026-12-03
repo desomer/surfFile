@@ -10,6 +10,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Vue interactive de l'étape 5 (Recherche d'impact) connectée au [SpecForgeController].
 class ImpactAnalysisEditorView extends StatefulWidget {
@@ -924,70 +925,98 @@ class _ImpactFindingCard extends StatelessWidget {
     final levelColor = _colorForLevel(finding.impactLevel, colors);
     final statusColor = _colorForDecision(finding.status, colors);
 
-    return Opacity(
-      opacity: isRejected ? 0.62 : 1.0,
-      child: Card(
-        key: ValueKey('impact-finding-card-${finding.id}'),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: finding.status == ImpactDecisionStatus.accepted
-                ? Colors.green.shade600
-                : colors.outlineVariant,
-            width: finding.status == ImpactDecisionStatus.accepted ? 1.5 : 1.0,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-impact-${finding.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        return Opacity(
+          opacity: isRejected ? 0.62 : 1.0,
+          child: Card(
+            key: ValueKey('impact-finding-card-${finding.id}'),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: isLocalExpert
+                    ? colors.primary
+                    : (finding.status == ImpactDecisionStatus.accepted
+                          ? Colors.green.shade600
+                          : colors.outlineVariant),
+                width:
+                    (isLocalExpert ||
+                        finding.status == ImpactDecisionStatus.accepted)
+                    ? 1.5
+                    : 1.0,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: colors.primaryContainer,
-                    child: Icon(
-                      _iconForKind(finding.targetKind),
-                      size: 16,
-                      color: colors.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (finding.code.isNotEmpty)
-                              Text(
-                                finding.code,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.primary,
-                                ),
-                              ),
-                            Text(
-                              finding.targetName,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (finding.targetCode.isNotEmpty)
-                              Text(
-                                '(${finding.targetCode})',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 16,
+                        backgroundColor: colors.primaryContainer,
+                        child: Icon(
+                          _iconForKind(finding.targetKind),
+                          size: 16,
+                          color: colors.onPrimaryContainer,
                         ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (finding.code.isNotEmpty)
+                                  Text(
+                                    finding.code,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.primary,
+                                        ),
+                                  ),
+                                Text(
+                                  finding.targetName,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                if (finding.targetCode.isNotEmpty)
+                                  Text(
+                                    '(${finding.targetCode})',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (cardIsExpert)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  'id=${finding.id} · kind=${finding.targetKind.name}'
+                                  '${finding.targetId.isNotEmpty ? ' · targetId=${finding.targetId}' : ''}',
+                                  key: ValueKey(
+                                    'impact-finding-expert-meta-${finding.id}',
+                                  ),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
                         const SizedBox(height: 4),
                         Wrap(
                           spacing: 6,
@@ -1081,31 +1110,36 @@ class _ImpactFindingCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (finding.status != ImpactDecisionStatus.accepted)
-                    TextButton.icon(
-                      key: ValueKey('impact-accept-finding-${finding.id}'),
-                      onPressed: onAccept,
-                      icon: const Icon(Icons.check_rounded, size: 16),
-                      label: const Text('Valider'),
-                    ),
-                  if (finding.status != ImpactDecisionStatus.rejected)
-                    TextButton.icon(
-                      key: ValueKey('impact-reject-finding-${finding.id}'),
-                      onPressed: onReject,
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Écarter'),
-                    ),
-                  if (finding.status != ImpactDecisionStatus.proposed)
-                    TextButton(
-                      onPressed: onReset,
-                      child: const Text('Remettre proposé'),
-                    ),
+                  expertToggle,
+                  if (cardPrism.canEdit) ...[
+                    if (finding.status != ImpactDecisionStatus.accepted)
+                      TextButton.icon(
+                        key: ValueKey('impact-accept-finding-${finding.id}'),
+                        onPressed: onAccept,
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Valider'),
+                      ),
+                    if (finding.status != ImpactDecisionStatus.rejected)
+                      TextButton.icon(
+                        key: ValueKey('impact-reject-finding-${finding.id}'),
+                        onPressed: onReject,
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Écarter'),
+                      ),
+                    if (finding.status != ImpactDecisionStatus.proposed)
+                      TextButton(
+                        onPressed: onReset,
+                        child: const Text('Remettre proposé'),
+                      ),
+                  ],
                 ],
               ),
             ],
           ),
         ),
       ),
+    );
+      },
     );
   }
 }
@@ -1134,65 +1168,90 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
     final isRejected = similarity.status == ImpactDecisionStatus.rejected;
     final statusColor = _colorForDecision(similarity.status, colors);
 
-    return Opacity(
-      opacity: isRejected ? 0.62 : 1.0,
-      child: Card(
-        key: ValueKey('impact-similarity-card-${similarity.id}'),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: similarity.status == ImpactDecisionStatus.accepted
-                ? Colors.green.shade600
-                : colors.outlineVariant,
-            width: similarity.status == ImpactDecisionStatus.accepted
-                ? 1.5
-                : 1.0,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-sim-${similarity.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        return Opacity(
+          opacity: isRejected ? 0.62 : 1.0,
+          child: Card(
+            key: ValueKey('impact-similarity-card-${similarity.id}'),
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: isLocalExpert
+                    ? colors.primary
+                    : (similarity.status == ImpactDecisionStatus.accepted
+                          ? Colors.green.shade600
+                          : colors.outlineVariant),
+                width:
+                    (isLocalExpert ||
+                        similarity.status == ImpactDecisionStatus.accepted)
+                    ? 1.5
+                    : 1.0,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 16,
-                    backgroundColor: colors.tertiaryContainer,
-                    child: Icon(
-                      Icons.architecture_rounded,
-                      size: 16,
-                      color: colors.onTertiaryContainer,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 16,
+                        backgroundColor: colors.tertiaryContainer,
+                        child: Icon(
+                          Icons.architecture_rounded,
+                          size: 16,
+                          color: colors.onTertiaryContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (similarity.code.isNotEmpty)
-                              Text(
-                                similarity.code,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.tertiary,
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (similarity.code.isNotEmpty)
+                                  Text(
+                                    similarity.code,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.tertiary,
+                                        ),
+                                  ),
+                                Text(
+                                  similarity.title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (cardIsExpert)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: Text(
+                                  'id=${similarity.id} · category=${similarity.category.name} · score=${similarity.similarityScore}%',
+                                  key: ValueKey(
+                                    'impact-sim-expert-meta-${similarity.id}',
+                                  ),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10.5,
+                                    color: colors.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
-                            Text(
-                              similarity.title,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
                         const SizedBox(height: 4),
                         Wrap(
                           spacing: 6,
@@ -1283,31 +1342,36 @@ class _ArchitectureSimilarityCard extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (similarity.status != ImpactDecisionStatus.accepted)
-                    TextButton.icon(
-                      key: ValueKey('impact-accept-sim-${similarity.id}'),
-                      onPressed: onAccept,
-                      icon: const Icon(Icons.check_rounded, size: 16),
-                      label: const Text('Retenir'),
-                    ),
-                  if (similarity.status != ImpactDecisionStatus.rejected)
-                    TextButton.icon(
-                      key: ValueKey('impact-reject-sim-${similarity.id}'),
-                      onPressed: onReject,
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      label: const Text('Écarter'),
-                    ),
-                  if (similarity.status != ImpactDecisionStatus.proposed)
-                    TextButton(
-                      onPressed: onReset,
-                      child: const Text('Remettre proposé'),
-                    ),
+                  expertToggle,
+                  if (cardPrism.canEdit) ...[
+                    if (similarity.status != ImpactDecisionStatus.accepted)
+                      TextButton.icon(
+                        key: ValueKey('impact-accept-sim-${similarity.id}'),
+                        onPressed: onAccept,
+                        icon: const Icon(Icons.check_rounded, size: 16),
+                        label: const Text('Retenir'),
+                      ),
+                    if (similarity.status != ImpactDecisionStatus.rejected)
+                      TextButton.icon(
+                        key: ValueKey('impact-reject-sim-${similarity.id}'),
+                        onPressed: onReject,
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: const Text('Écarter'),
+                      ),
+                    if (similarity.status != ImpactDecisionStatus.proposed)
+                      TextButton(
+                        onPressed: onReset,
+                        child: const Text('Remettre proposé'),
+                      ),
+                  ],
                 ],
               ),
             ],
           ),
         ),
       ),
+    );
+      },
     );
   }
 }
@@ -1393,7 +1457,7 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
     return AlertDialog(
       title: Text(isEdit ? 'Modifier le constat d’impact' : 'Ajouter un constat d’impact'),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1617,7 +1681,7 @@ class _ArchitectureSimilarityDialogState
             : 'Ajouter une similitude d’architecture',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

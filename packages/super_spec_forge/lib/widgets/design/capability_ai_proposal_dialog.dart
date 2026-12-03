@@ -302,7 +302,7 @@ class _CapabilityAiProposalDialogState
         ],
       ),
       content: SizedBox(
-        width: 760,
+        width: double.maxFinite,
         height: 540,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

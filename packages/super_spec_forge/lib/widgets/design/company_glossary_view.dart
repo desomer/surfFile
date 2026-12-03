@@ -14,7 +14,9 @@ import '../../models/spec_stage_chat.dart';
 import '../../services/exporters/company_glossary_codec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
+import '../spec_ask_user_explain_dialog.dart';
 import '../spec_chat_widgets.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
 /// Éditeur complet du glossaire terminologique d'entreprise avec assistant IA,
@@ -602,7 +604,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text('Importer vers « ${project.name} »'),
           content: SizedBox(
-            width: 500,
+            width: double.maxFinite,
             height: 380,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -844,7 +846,7 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
             : 'Modifier « ${existing.term} »',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1079,200 +1081,221 @@ class _CompanyGlossaryTermCard extends StatelessWidget {
       ),
     };
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-glossary-${term.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        return Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            term.term,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              decoration:
+                                  term.status ==
+                                      CompanyGlossaryStatus.deprecated
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              term.status.label,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: statusFg,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (term.domain.isNotEmpty)
+                            Chip(
+                              label: Text(term.domain),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          if (term.technicalNameHint.isNotEmpty)
+                            Chip(
+                              avatar: const Icon(Icons.code_rounded, size: 14),
+                              label: Text(term.technicalNameHint),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          if (term.owner.isNotEmpty)
+                            Chip(
+                              avatar: const Icon(
+                                Icons.person_outline_rounded,
+                                size: 14,
+                              ),
+                              label: Text(term.owner),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ),
+                    expertToggle,
+                    if (cardPrism.canEdit) ...[
+                      IconButton(
+                        key: ValueKey('company-glossary-edit-${term.id}'),
+                        tooltip: 'Modifier',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: onEdit,
+                      ),
+                      IconButton(
+                        key: ValueKey('company-glossary-delete-${term.id}'),
+                        tooltip: 'Supprimer',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: onDelete,
+                      ),
+                    ],
+                  ],
+                ),
+                if (term.definition.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(term.definition),
+                ],
+                if (!cardIsLight && term.synonyms.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        term.term,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          decoration:
-                              term.status == CompanyGlossaryStatus.deprecated
-                              ? TextDecoration.lineThrough
-                              : null,
+                        'Synonymes tolérés :',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusBg,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          term.status.label,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: statusFg,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (term.domain.isNotEmpty)
+                      for (final s in term.synonyms)
                         Chip(
-                          label: Text(term.domain),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      if (term.technicalNameHint.isNotEmpty)
-                        Chip(
-                          avatar: const Icon(Icons.code_rounded, size: 14),
-                          label: Text(term.technicalNameHint),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      if (term.owner.isNotEmpty)
-                        Chip(
-                          avatar: const Icon(
-                            Icons.person_outline_rounded,
-                            size: 14,
-                          ),
-                          label: Text(term.owner),
+                          label: Text(s),
                           visualDensity: VisualDensity.compact,
                         ),
                     ],
                   ),
-                ),
-                IconButton(
-                  key: ValueKey('company-glossary-edit-${term.id}'),
-                  tooltip: 'Modifier',
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: onEdit,
-                ),
-                IconButton(
-                  key: ValueKey('company-glossary-delete-${term.id}'),
-                  tooltip: 'Supprimer',
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  onPressed: onDelete,
-                ),
+                ],
+                if (term.forbiddenTerms.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'À proscrire :',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colors.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      for (final f in term.forbiddenTerms)
+                        Chip(
+                          backgroundColor: colors.errorContainer.withValues(
+                            alpha: 0.55,
+                          ),
+                          label: Text(
+                            f,
+                            style: TextStyle(color: colors.onErrorContainer),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                ],
+                if (!cardIsLight && term.examples.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  for (final ex in term.examples)
+                    Text(
+                      '• $ex',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+                if (term.createdAt != null || term.updatedAt != null) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    key: ValueKey('company-glossary-dates-${term.id}'),
+                    spacing: 14,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (term.createdAt != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_circle_outline_rounded,
+                              size: 13,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Ajouté le ${_formatGlossaryDateTime(term.createdAt!)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      if (term.updatedAt != null)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.update_rounded,
+                              size: 13,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Modifié le ${_formatGlossaryDateTime(term.updatedAt!)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
-            if (term.definition.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(term.definition),
-            ],
-            if (term.synonyms.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Synonymes tolérés :',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  for (final s in term.synonyms)
-                    Chip(label: Text(s), visualDensity: VisualDensity.compact),
-                ],
-              ),
-            ],
-            if (term.forbiddenTerms.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'À proscrire :',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  for (final f in term.forbiddenTerms)
-                    Chip(
-                      backgroundColor: colors.errorContainer.withValues(
-                        alpha: 0.55,
-                      ),
-                      label: Text(
-                        f,
-                        style: TextStyle(color: colors.onErrorContainer),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-            ],
-            if (term.examples.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              for (final ex in term.examples)
-                Text(
-                  '• $ex',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-            ],
-            if (term.createdAt != null || term.updatedAt != null) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                key: ValueKey('company-glossary-dates-${term.id}'),
-                spacing: 14,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (term.createdAt != null)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.add_circle_outline_rounded,
-                          size: 13,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Ajouté le ${_formatGlossaryDateTime(term.createdAt!)}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  if (term.updatedAt != null)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.update_rounded,
-                          size: 13,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Modifié le ${_formatGlossaryDateTime(term.updatedAt!)}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1831,6 +1854,11 @@ class _GlossaryMessageBubble extends StatelessWidget {
               request: message.askUser!,
               sending: sending,
               allowRejectQuestion: true,
+              onExplainQuestion: (question) => showSpecAskUserExplainDialog(
+                context,
+                question: question,
+                assistantMessage: message.text,
+              ),
               onSubmit: onSubmitAskUser,
               onSkip: onSkipAskUser,
             ),
@@ -1951,7 +1979,7 @@ class _GlossaryImportExportDialogState
     return AlertDialog(
       title: const Text('Importer / Exporter le glossaire d’entreprise'),
       content: SizedBox(
-        width: 680,
+        width: double.maxFinite,
         height: 470,
         child: DefaultTabController(
           length: 2,

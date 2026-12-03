@@ -561,7 +561,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
           'Suggestions Value Objects — ${widget.entry.name} (${suggestions.length})',
         ),
         content: SizedBox(
-          width: 600,
+          width: double.maxFinite,
           height: 380,
           child: ListView.builder(
             itemCount: suggestions.length,
@@ -645,7 +645,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
       builder: (dialogContext) => AlertDialog(
         title: Text('Description de ${widget.entry.name}'),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: TextField(
             key: const ValueKey('contract-model-description-field'),
             controller: input,

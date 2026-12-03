@@ -854,7 +854,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
             : 'Modifier ${widget.existing!.path}',
       ),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -356,7 +356,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                 : 'Modifier ${existing.technicalName}',
           ),
           content: SizedBox(
-            width: 560,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -626,7 +626,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                 : 'Modifier le slot « ${existing.title} »',
           ),
           content: SizedBox(
-            width: 500,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -851,7 +851,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                 : 'Modifier le champ ${existing.name}',
           ),
           content: SizedBox(
-            width: 520,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

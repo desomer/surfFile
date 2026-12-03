@@ -1398,7 +1398,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
           ],
         ),
         content: SizedBox(
-          width: 640,
+          width: double.maxFinite,
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: adrs.length,
@@ -1643,7 +1643,7 @@ class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
             : 'Modifier « ${widget.existing!.name} »',
       ),
       content: SizedBox(
-        width: 480,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(

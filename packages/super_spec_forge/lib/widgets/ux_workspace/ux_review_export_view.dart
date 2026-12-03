@@ -320,7 +320,7 @@ class _UxExportOptionsDialogState extends State<_UxExportOptionsDialog> {
     return AlertDialog(
       title: const Text('Exporter les livrables UX & SuperDesigner'),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

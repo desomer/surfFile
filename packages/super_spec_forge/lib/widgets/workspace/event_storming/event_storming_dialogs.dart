@@ -211,7 +211,7 @@ Future<EventStormDocument?> showEventStormDocumentDialog(
               : 'Métadonnées — ${document.fileName}',
         ),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -342,7 +342,7 @@ Future<EventStormCatalogItem?> showEventStormCatalogItemDialog(
               : 'Modifier ${item.id}',
         ),
         content: SizedBox(
-          width: 460,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -557,7 +557,7 @@ Future<List<EventStormCatalogItem>?> showEventStormImportSystemsDialog(
         return AlertDialog(
           title: const Text('Importer depuis Systèmes & Services'),
           content: SizedBox(
-            width: 520,
+            width: double.maxFinite,
             child: candidates.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -794,7 +794,7 @@ Future<EventStormStep?> showEventStormStepDialog(
           ],
         ),
         content: SizedBox(
-          width: 620,
+          width: double.maxFinite,
           height: 580,
           child: SingleChildScrollView(
             child: Column(
@@ -1472,7 +1472,7 @@ Future<String?> showEventStormYamlImportDialog(
       builder: (ctx, setLocal) => AlertDialog(
         title: Text(title),
         content: SizedBox(
-          width: 640,
+          width: double.maxFinite,
           height: 460,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1544,7 +1544,7 @@ Future<void> showEventStormSchemaDialog(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Schéma JSON — es-dsl.schema.json (DSL v1.0)'),
       content: SizedBox(
-        width: 640,
+        width: double.maxFinite,
         height: 480,
         child: Container(
           padding: const EdgeInsets.all(12),
@@ -1717,7 +1717,7 @@ Future<void> showEventStormCardsHelpDialog(BuildContext context) async {
           ],
         ),
         content: SizedBox(
-          width: 720,
+          width: double.maxFinite,
           height: 540,
           child: SingleChildScrollView(
             child: Column(

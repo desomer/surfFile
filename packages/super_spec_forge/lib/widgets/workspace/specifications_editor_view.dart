@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/spec_cahier_des_charges.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import 'specifications_use_cases_tab.dart';
 
 /// Vue structurée à onglets pour éditer modules, exigences MoSCoW, cas d'usage et ENF.
@@ -22,9 +24,17 @@ class SpecificationsEditorView extends StatelessWidget {
     final project = controller.project;
     if (project == null) return const SizedBox.shrink();
     final cdc = project.cahierDesCharges;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
+    final showNfrTab = SpecForgePageVisibilityScope.isNotionVisible(
+      context,
+      descriptor: SpecForgePageVisibilityCatalog.specWizard,
+      notionId: SpecWizardNotions.cdcNfrTab,
+    );
+    final tabCount = showNfrTab ? 4 : 3;
 
     return DefaultTabController(
-      length: 4,
+      key: ValueKey('spec-cdc-tabs-$tabCount'),
+      length: tabCount,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -40,11 +50,12 @@ class SpecificationsEditorView extends StatelessWidget {
                     ),
                   ),
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: () => _addRequirementDialog(context, project),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Ajouter EXF'),
-                ),
+                if (canEdit)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _addRequirementDialog(context, project),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Ajouter EXF'),
+                  ),
               ],
             ),
           ),
@@ -55,7 +66,12 @@ class SpecificationsEditorView extends StatelessWidget {
               ),
               Tab(text: 'Modules (${cdc.modules.length})'),
               Tab(text: 'Cas d’usage (${cdc.useCases.length})'),
-              Tab(text: 'Non fonctionnel (${cdc.nonFunctionalRequirements.length})'),
+              if (showNfrTab)
+                Tab(
+                  key: const ValueKey('spec-cdc-nfr-tab'),
+                  text:
+                      'Non fonctionnel (${cdc.nonFunctionalRequirements.length})',
+                ),
             ],
           ),
           Expanded(
@@ -72,7 +88,7 @@ class SpecificationsEditorView extends StatelessWidget {
                   project: project,
                   controller: controller,
                 ),
-                _NfrTab(project: project, controller: controller),
+                if (showNfrTab) _NfrTab(project: project, controller: controller),
               ],
             ),
           ),
@@ -108,7 +124,7 @@ class SpecificationsEditorView extends StatelessWidget {
                 : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 520,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -275,67 +291,117 @@ class _RequirementsTab extends StatelessWidget {
       itemCount: reqs.length,
       itemBuilder: (context, index) {
         final req = reqs[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: ListTile(
-            title: Row(
-              children: [
-                Chip(
-                  label: Text('${req.code} · ${req.priority.code}'),
-                  visualDensity: VisualDensity.compact,
+        return PrismCardExpertScope(
+          toggleKey: ValueKey('prism-card-expert-req-${req.id}'),
+          builder: (cardCtx, expertToggle, isLocalExpert) {
+            final cardPrism = SpecForgePrismScope.of(cardCtx);
+            final cardIsLight = cardPrism.infoLevel.isLight;
+            final cardIsExpert = cardPrism.infoLevel.isExpert;
+            final cardShowCriteria =
+                !cardIsLight &&
+                SpecForgePageVisibilityScope.isNotionVisible(
+                  cardCtx,
+                  descriptor: SpecForgePageVisibilityCatalog.specWizard,
+                  notionId: SpecWizardNotions.cdcAcceptanceCriteria,
+                );
+            final colors = Theme.of(cardCtx).colorScheme;
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isLocalExpert
+                      ? colors.primary.withValues(alpha: 0.65)
+                      : colors.outlineVariant,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    req.title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
+              ),
+              child: ListTile(
+                title: Row(
+                  children: [
+                    Chip(
+                      label: Text('${req.code} · ${req.priority.code}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        req.title,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (req.description.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(req.description),
-                ],
-                if (req.acceptanceCriteria.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  for (final c in req.acceptanceCriteria) Text('✓ $c'),
-                ],
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: () => onEdit(req),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  onPressed: () {
-                    final next = reqs.where((r) => r.id != req.id).toList();
-                    controller.updateProject(
-                      project.copyWith(
-                        cahierDesCharges: project.cahierDesCharges.copyWith(
-                          functionalRequirements: next,
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (req.description.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        req.description,
+                        maxLines: cardIsLight ? 2 : null,
+                        overflow: cardIsLight ? TextOverflow.ellipsis : null,
+                      ),
+                    ],
+                    if (req.acceptanceCriteria.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      if (!cardShowCriteria)
+                        Text(
+                          '${req.acceptanceCriteria.length} critère(s) d’acceptation',
+                          style: Theme.of(cardCtx).textTheme.labelSmall
+                              ?.copyWith(color: colors.onSurfaceVariant),
+                        )
+                      else
+                        for (final c in req.acceptanceCriteria) Text('✓ $c'),
+                    ],
+                    if (cardIsExpert) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'id=${req.id}'
+                        '${req.moduleId.isNotEmpty ? ' · module=${req.moduleId}' : ''}'
+                        ' · acteurs=${req.actorIds.length}',
+                        key: ValueKey('spec-req-expert-meta-${req.id}'),
+                        style: Theme.of(cardCtx).textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          color: colors.onSurfaceVariant,
                         ),
                       ),
-                    );
-                  },
+                    ],
+                  ],
                 ),
-              ],
-            ),
-          ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    expertToggle,
+                    if (cardPrism.canEdit) ...[
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: () => onEdit(req),
+                      ),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () {
+                          final next = reqs
+                              .where((r) => r.id != req.id)
+                              .toList();
+                          controller.updateProject(
+                            project.copyWith(
+                              cahierDesCharges: project.cahierDesCharges
+                                  .copyWith(functionalRequirements: next),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -359,36 +425,78 @@ class _ModulesTab extends StatelessWidget {
       itemCount: modules.length,
       itemBuilder: (context, index) {
         final m = modules[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: ListTile(
-            leading: const Icon(Icons.widgets_outlined),
-            title: Text(
-              m.name,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            subtitle: m.description.isEmpty ? null : Text(m.description),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              onPressed: () {
-                final next = modules.where((x) => x.id != m.id).toList();
-                controller.updateProject(
-                  project.copyWith(
-                    cahierDesCharges: project.cahierDesCharges.copyWith(
-                      modules: next,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
+        return PrismCardExpertScope(
+          toggleKey: ValueKey('prism-card-expert-module-${m.id}'),
+          builder: (cardCtx, expertToggle, isLocalExpert) {
+            final cardPrism = SpecForgePrismScope.of(cardCtx);
+            final colors = Theme.of(cardCtx).colorScheme;
+            final linkedCount = project.cahierDesCharges.functionalRequirements
+                .where((r) => r.moduleId == m.id)
+                .length;
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isLocalExpert
+                      ? colors.primary.withValues(alpha: 0.65)
+                      : colors.outlineVariant,
+                ),
+              ),
+              child: ListTile(
+                leading: const Icon(Icons.widgets_outlined),
+                title: Text(
+                  m.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (m.description.isNotEmpty) Text(m.description),
+                    if (cardPrism.infoLevel.isExpert)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'id=${m.id} · $linkedCount EXF rattachée(s)',
+                          key: ValueKey('spec-module-expert-meta-${m.id}'),
+                          style: Theme.of(cardCtx).textTheme.labelSmall
+                              ?.copyWith(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                color: colors.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    expertToggle,
+                    if (cardPrism.canEdit)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () {
+                          final next = modules
+                              .where((x) => x.id != m.id)
+                              .toList();
+                          controller.updateProject(
+                            project.copyWith(
+                              cahierDesCharges: project.cahierDesCharges
+                                  .copyWith(modules: next),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -414,37 +522,79 @@ class _NfrTab extends StatelessWidget {
       itemCount: nfrs.length,
       itemBuilder: (context, index) {
         final enf = nfrs[index];
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 10),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: ListTile(
-            title: Text('${enf.code} · ${enf.title} (${enf.category.label})'),
-            subtitle: Text(
-              [
-                if (enf.description.isNotEmpty) enf.description,
-                if (enf.targetMetric.isNotEmpty) 'Cible : ${enf.targetMetric}',
-              ].join('\n'),
-            ),
-            trailing: IconButton(
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              onPressed: () {
-                final next = nfrs.where((x) => x.id != enf.id).toList();
-                controller.updateProject(
-                  project.copyWith(
-                    cahierDesCharges: project.cahierDesCharges.copyWith(
-                      nonFunctionalRequirements: next,
+        return PrismCardExpertScope(
+          toggleKey: ValueKey('prism-card-expert-nfr-${enf.id}'),
+          builder: (cardCtx, expertToggle, isLocalExpert) {
+            final cardPrism = SpecForgePrismScope.of(cardCtx);
+            final colors = Theme.of(cardCtx).colorScheme;
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: isLocalExpert
+                      ? colors.primary.withValues(alpha: 0.65)
+                      : colors.outlineVariant,
+                ),
+              ),
+              child: ListTile(
+                title: Text(
+                  '${enf.code} · ${enf.title} (${enf.category.label})',
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      [
+                        if (enf.description.isNotEmpty) enf.description,
+                        if (enf.targetMetric.isNotEmpty)
+                          'Cible : ${enf.targetMetric}',
+                      ].join('\n'),
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
+                    if (cardPrism.infoLevel.isExpert)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'id=${enf.id} · category=${enf.category.name}',
+                          key: ValueKey('spec-nfr-expert-meta-${enf.id}'),
+                          style: Theme.of(cardCtx).textTheme.labelSmall
+                              ?.copyWith(
+                                fontFamily: 'monospace',
+                                fontSize: 10.5,
+                                color: colors.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    expertToggle,
+                    if (cardPrism.canEdit)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        onPressed: () {
+                          final next = nfrs
+                              .where((x) => x.id != enf.id)
+                              .toList();
+                          controller.updateProject(
+                            project.copyWith(
+                              cahierDesCharges: project.cahierDesCharges
+                                  .copyWith(nonFunctionalRequirements: next),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );

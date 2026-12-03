@@ -150,6 +150,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
                       keyPrefix: qaChatKeyPrefix,
                       message: msg,
                       sending: widget.controller.isSending,
+                      aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
                           .submitQaAskUserAnswers(msg.id, answers),
                       onAskMore: (answers) =>

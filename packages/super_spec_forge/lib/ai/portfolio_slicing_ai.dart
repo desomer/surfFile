@@ -8,6 +8,7 @@ import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/spec_cahier_des_charges.dart';
+import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
@@ -106,11 +107,17 @@ Règles de fusion :
     required bool afterAskUserReply,
     bool forceFollowUpQuestions = false,
     int maxHistoryEntries = 10,
+    SpecForgePrism? prism,
   }) {
     final portfolioSnapshot = <String, Object?>{
       'projectId': project.id,
       'projectName': project.name,
       'initialIdea': project.initialIdea,
+      if (project.briefDocuments.isNotEmpty)
+        'briefDocuments': [
+          for (final doc in project.briefDocuments)
+            <String, Object?>{'name': doc.name, 'mimeType': doc.mimeType},
+        ],
       'hasSingleDefaultPlaceholder':
           project.hasSingleDefaultFeature &&
           project.activeFeature.isUntouchedPlaceholder(project.initialIdea),
@@ -192,7 +199,27 @@ Règles de fusion :
     final buf = StringBuffer()
       ..writeln(
         'CONTEXTE : DÉCOUPAGE PRODUIT (INITIATIVES & FEATURES) DU PROJET « ${project.name} »',
-      )
+      );
+    if (prism != null) {
+      final roleDirective = switch (prism.role) {
+        SpecForgeRole.product =>
+          'Adopte un vocabulaire orienté valeur métier, parcours utilisateurs, MVP et priorités MoSCoW ; évite le jargon technique superflu.',
+        SpecForgeRole.architect =>
+          'Inclus les enjeux d’urbanisation, frontières de domaines, dépendances inter-features et cohérence transversale.',
+        SpecForgeRole.dev =>
+          'Précise les impacts techniques, contrats de données, capacités système et découpage incrémental implémentable.',
+      };
+      final levelDirective = switch (prism.roleLevel) {
+        SpecForgeRoleLevel.intermediate =>
+          'Reste pédagogique, concis et guidé (évite de surcharger avec des concepts avancés non demandés).',
+        SpecForgeRoleLevel.expert =>
+          'Sois précis, exhaustif et direct avec un niveau d’exigence expert.',
+      };
+      buf.writeln(
+        'PROFIL UTILISATEUR ACTIF (${prism.role.label} · ${prism.roleLevel.label}) : $roleDirective $levelDirective',
+      );
+    }
+    buf
       ..writeln(questioningRule)
       ..writeln()
       ..writeln('ÉTAT ACTUEL DU PORTEFEUILLE PROJET (JSON) :')

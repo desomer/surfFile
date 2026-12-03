@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
@@ -53,6 +54,10 @@ class RunLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'run_operations_tasks',
         title: 'Tâches récurrentes & Résolution IT',
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'run_recurring_tasks',
@@ -69,6 +74,10 @@ class RunLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'run_execution',
         title: 'Exécution & Déploiement',
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'run_environments',
@@ -97,6 +106,10 @@ class RunLinksView extends StatelessWidget {
       const DesignLinkSection(
         id: 'run_operations',
         title: 'Observabilité & Opérations',
+        roles: <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'run_observability',
@@ -115,6 +128,10 @@ class RunLinksView extends StatelessWidget {
             tooltip:
                 'Comparer la consommation cloud et IA réelle aux prévisions Run & OPEX',
             isComingSoon: true,
+            roles: <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
         ],
       ),

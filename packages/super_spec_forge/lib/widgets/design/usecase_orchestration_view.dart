@@ -1286,7 +1286,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                 : 'Modifier ${existing.boundedContext}',
           ),
           content: SizedBox(
-            width: 480,
+            width: double.maxFinite,
             child: Form(
               key: formKey,
               child: ListView(
@@ -1481,7 +1481,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   : 'Modifier ${existing.code} · ${existing.name}',
             ),
             content: SizedBox(
-              width: 600,
+              width: double.maxFinite,
               child: Form(
                 key: formKey,
                 child: ListView(
@@ -1894,7 +1894,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   : 'Modifier ${existing.code} · ${existing.name}',
             ),
             content: SizedBox(
-              width: 580,
+              width: double.maxFinite,
               child: Form(
                 key: formKey,
                 child: ListView(
@@ -2194,7 +2194,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   : 'Modifier l’étape « ${existing.step} »',
             ),
             content: SizedBox(
-              width: 500,
+              width: double.maxFinite,
               child: Form(
                 key: formKey,
                 child: ListView(

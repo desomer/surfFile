@@ -64,6 +64,7 @@ Future<void> showSpecAiContextDialog(
 enum _ContextTab {
   full,
   system,
+  audience,
   staticGuide,
   prompt,
   tools,
@@ -100,6 +101,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
   List<_ContextTab> get _availableTabs => [
     _ContextTab.full,
     _ContextTab.system,
+    _ContextTab.audience,
     _ContextTab.staticGuide,
     _ContextTab.prompt,
     _ContextTab.tools,
@@ -145,6 +147,10 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
         s.systemInstruction.trim().isEmpty
             ? '(Aucune instruction système)'
             : s.systemInstruction,
+      _ContextTab.audience =>
+        s.audienceDirective.trim().isEmpty
+            ? '(Aucun profil métier / niveau configuré)'
+            : s.audienceDirective,
       _ContextTab.staticGuide =>
         s.staticGuide.trim().isEmpty ? '(Aucun guide statique)' : s.staticGuide,
       _ContextTab.prompt =>
@@ -178,6 +184,8 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
     return switch (tab) {
       _ContextTab.full => 'Complet',
       _ContextTab.system => 'System (${_formatCompactCount(s.systemChars)})',
+      _ContextTab.audience =>
+        'Métier / Niveau (${_formatCompactCount(s.audienceDirectiveChars)})',
       _ContextTab.staticGuide =>
         'Guide statique (${_formatCompactCount(s.staticGuideChars)})',
       _ContextTab.prompt =>
@@ -190,6 +198,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
   String _tabKeySuffix(_ContextTab tab) => switch (tab) {
     _ContextTab.full => 'full',
     _ContextTab.system => 'system',
+    _ContextTab.audience => 'audience',
     _ContextTab.staticGuide => 'guide',
     _ContextTab.prompt => 'prompt',
     _ContextTab.tools => 'tools',

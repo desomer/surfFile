@@ -239,7 +239,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                 : 'Modifier l’exemple',
           ),
           content: SizedBox(
-            width: 460,
+            width: double.maxFinite,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -424,7 +424,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
       insetPadding: const EdgeInsets.all(20),
       title: Text(title),
       content: SizedBox(
-        width: (screen.width * 0.72).clamp(640.0, 920.0),
+        width: double.maxFinite,
         height: (screen.height * 0.78).clamp(480.0, 740.0),
         child: DefaultTabController(
           length: 3,
@@ -1065,7 +1065,7 @@ class _PromoteToValueObjectDialogState
     return AlertDialog(
       title: Text('Promouvoir « ${widget.attribute.name} » en Value Object'),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

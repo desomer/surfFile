@@ -34,6 +34,7 @@ import '../design/iteration_snapshot_dialogs.dart'
         DomainIterationSnapshotBar,
         EvolutionDriftBadge,
         SemVerBumpActionChip;
+import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'build_prompts_selection_view.dart';
 import 'build_tech_stacks_dialog.dart';
@@ -631,7 +632,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               ),
           ],
         ),
-        if (selected != null)
+        if (selected != null && !SpecForgePrismScope.of(context).infoLevel.isLight)
           DomainIterationSnapshotBar(
             controller: widget.controller,
             domain: selected,
@@ -863,7 +864,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           onManageTechStacks: () =>
               unawaited(_openTechStacksDialog(context, domain, targetService)),
           onBackToItems: () => _goToLevel(0),
-          onStageTap: widget.editableIndicators
+          onStageTap:
+              (widget.editableIndicators &&
+                  SpecForgePrismScope.of(context).canEdit)
               ? (item, stage) => unawaited(_cycleItemStage(domain, item, stage))
               : null,
           onCopiedPrompt: widget.onCopiedPrompt,
@@ -1635,7 +1638,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                                 selected: _isItemSelected(domain.id, item),
                                 onTap: () =>
                                     _toggleItemSelection(domain.id, item),
-                                onStageTap: widget.editableIndicators
+                                onStageTap:
+                                    (widget.editableIndicators &&
+                                        SpecForgePrismScope.of(context).canEdit)
                                     ? (stage) => unawaited(
                                         _cycleItemStage(domain, item, stage),
                                       )
@@ -1649,17 +1654,25 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                                           baselineLabel: projection
                                               .baselineSnapshot
                                               ?.label,
-                                          onApplyRecommendedVersion: (v) =>
-                                              unawaited(
-                                                _applyItemVersionBump(
-                                                  domain,
-                                                  item,
-                                                  v,
-                                                ),
-                                              ),
+                                          onApplyRecommendedVersion:
+                                              SpecForgePrismScope.of(
+                                                context,
+                                              ).canEdit
+                                              ? (v) => unawaited(
+                                                  _applyItemVersionBump(
+                                                    domain,
+                                                    item,
+                                                    v,
+                                                  ),
+                                                )
+                                              : null,
                                         ),
                                       ),
-                                onApplyVersionBump: item.evolution == null
+                                onApplyVersionBump:
+                                    (item.evolution == null ||
+                                        !SpecForgePrismScope.of(
+                                          context,
+                                        ).canEdit)
                                     ? null
                                     : (v) => unawaited(
                                         _applyItemVersionBump(domain, item, v),
@@ -2040,7 +2053,8 @@ class _BuildDesignItemCardState extends State<_BuildDesignItemCard> {
                             ),
                           ],
                         ),
-                        if (_hasVisibleEvolutionWidgets(item)) ...[
+                        if (!SpecForgePrismScope.of(context).infoLevel.isLight &&
+                            _hasVisibleEvolutionWidgets(item)) ...[
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
@@ -2075,6 +2089,24 @@ class _BuildDesignItemCardState extends State<_BuildDesignItemCard> {
                                   ),
                                 ),
                             ],
+                          ),
+                        ],
+                        if (SpecForgePrismScope.of(
+                          context,
+                        ).infoLevel.isExpert) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'id=${item.id} · kind=${item.kind.name}',
+                            key: ValueKey(
+                              'build-item-expert-meta-${item.kind.name}-${item.id}',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ],

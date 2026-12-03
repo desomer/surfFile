@@ -296,7 +296,7 @@ class _DesignPatternPickerDialogState
         ],
       ),
       content: SizedBox(
-        width: 700,
+        width: double.maxFinite,
         height: 540,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

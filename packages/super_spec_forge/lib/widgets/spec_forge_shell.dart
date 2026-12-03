@@ -7,12 +7,16 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/cost/cost_forge_stage.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/spec_forge_page_visibility.dart';
+import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/spec_forge_controller.dart';
+import '../services/spec_forge_page_visibility_controller.dart';
+import '../services/spec_forge_prism_controller.dart';
 import '../services/spec_git_service.dart';
 import '../services/spec_project_store.dart';
 import '../services/ui_scale_controller.dart';
@@ -50,6 +54,8 @@ import 'qa_workspace/qa_review_export_view.dart';
 import 'qa_workspace/qa_tdd_editor_view.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
+import 'spec_forge_prism_scope.dart';
+import 'spec_forge_prism_selector.dart';
 import 'spec_forge_settings_dialog.dart';
 import 'spec_links_view.dart';
 import 'spec_split_handle.dart';
@@ -98,6 +104,8 @@ class SpecForgeShell extends StatefulWidget {
     this.defaultSeedColor = const Color(0xFF3F51B5),
     this.onThemeSettingsChanged,
     this.uiScaleController,
+    this.prismController,
+    this.pageVisibilityController,
     this.geminiApiKeyController,
     this.aiProviderController,
     this.claudeApiKeyController,
@@ -147,6 +155,12 @@ class SpecForgeShell extends StatefulWidget {
   /// Contrôleur optionnel du facteur d'échelle IHM (`Ctrl +` / `Ctrl -` / `Ctrl 0`).
   final SpecForgeUiScaleController? uiScaleController;
 
+  /// Contrôleur optionnel du prisme de visualisation/utilisation (Rôle × Niveau).
+  final SpecForgePrismController? prismController;
+
+  /// Contrôleur optionnel de configuration de visibilité par page et par profil.
+  final SpecForgePageVisibilityController? pageVisibilityController;
+
   /// Contrôleur optionnel de la clé API Gemini de repli.
   final GeminiFallbackApiKeyController? geminiApiKeyController;
 
@@ -167,6 +181,37 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   GeminiFallbackApiKeyController? _ownedGeminiApiKeyController;
   SpecAiProviderSettingsController? _ownedAiProviderController;
   ClaudeFallbackApiKeyController? _ownedClaudeApiKeyController;
+  SpecForgePrismController? _ownedPrismController;
+  SpecForgePageVisibilityController? _ownedPageVisibilityController;
+
+  SpecForgePrismController get _effectivePrismController =>
+      widget.prismController ??
+      (_ownedPrismController ??= SpecForgePrismController(persist: false));
+
+  SpecForgePageVisibilityController get _effectivePageVisibilityController =>
+      widget.pageVisibilityController ??
+      (_ownedPageVisibilityController ??= SpecForgePageVisibilityController(
+        persist: false,
+      ));
+
+  SpecForgePageVisibilityDescriptor? _resolveCurrentPageVisibilityDescriptor() {
+    if (_selectedRailIndex == _railSpec && widget.controller.project != null) {
+      if (_activeSpecLinkId == 'wizard') {
+        return SpecForgePageVisibilityCatalog.specWizard;
+      }
+      if (_activeSpecLinkId == 'initiatives') {
+        return SpecForgePageVisibilityCatalog.initiatives;
+      }
+    }
+    return null;
+  }
+
+  bool _isSpecWizardNotionVisible(String notionId, SpecForgePrism prism) =>
+      _effectivePageVisibilityController.isVisible(
+        SpecForgePageVisibilityCatalog.specWizard,
+        notionId,
+        prism,
+      );
 
   GeminiFallbackApiKeyController get _effectiveGeminiApiKeyController =>
       widget.geminiApiKeyController ??
@@ -229,6 +274,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _ownedGeminiApiKeyController?.dispose();
     _ownedAiProviderController?.dispose();
     _ownedClaudeApiKeyController?.dispose();
+    _ownedPrismController?.dispose();
+    _ownedPageVisibilityController?.dispose();
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
@@ -570,14 +617,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     });
   }
 
-  Future<void> _openWorkspaceSelector(BuildContext context) async {
-    final changed = await SpecWorkspaceSelectorDialog.show(
-      context,
-      controller: widget.controller,
-      pickDirectory: widget.pickDirectory,
-      openInFileExplorer: widget.openInFileExplorer,
-    );
-    if (!changed || !mounted) return;
+  void _handleWorkspaceChanged() {
+    if (!mounted) return;
     setState(() {
       _gitChangesCount = 0;
       if ((_isWizardSpecLink(_activeSpecLinkId) ||
@@ -592,11 +633,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     });
   }
 
+  Future<void> _openWorkspaceSelector(BuildContext context) async {
+    final changed = await SpecWorkspaceSelectorDialog.show(
+      context,
+      controller: widget.controller,
+      pickDirectory: widget.pickDirectory,
+      openInFileExplorer: widget.openInFileExplorer,
+    );
+    if (!changed || !mounted) return;
+    _handleWorkspaceChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.controller,
+        _effectivePrismController,
+        _effectivePageVisibilityController,
         _modelsNavController,
         _inboundNavController,
         _outboundNavController,
@@ -605,11 +659,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       ]),
       builder: (context, _) {
         final project = widget.controller.project;
+        final prism = _effectivePrismController.value;
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
-        final workspaceLabel =
-            widget.controller.workspaceMetadata?.name ??
-            widget.controller.workspaceDirectory.path;
         final backAction = _resolveBackAction();
         final effectiveTheme = theme.snackBarTheme.showCloseIcon == null
             ? theme.copyWith(
@@ -619,9 +671,39 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               )
             : theme;
 
-        return Theme(
-          data: effectiveTheme,
-          child: Scaffold(
+        bool isPrimaryRailTab(int railIndex) => switch (prism.role) {
+          SpecForgeRole.product => railIndex == _railSpec,
+          SpecForgeRole.architect => true,
+          SpecForgeRole.dev =>
+            railIndex == _railDesign ||
+                railIndex == _railBuild ||
+                railIndex == _railTest ||
+                railIndex == _railRun,
+        };
+
+        NavigationRailDestination buildRailDestination({
+          required int railIndex,
+          required IconData icon,
+          required IconData selectedIcon,
+          required String label,
+        }) {
+          final isPrimary = isPrimaryRailTab(railIndex);
+          final isSelected = _selectedRailIndex == railIndex;
+          final opacity = isPrimary || isSelected ? 1.0 : 0.52;
+          return NavigationRailDestination(
+            icon: Opacity(opacity: opacity, child: Icon(icon)),
+            selectedIcon: Icon(selectedIcon),
+            label: Opacity(opacity: opacity, child: Text(label)),
+          );
+        }
+
+        return SpecForgePrismScope(
+          controller: _effectivePrismController,
+          child: SpecForgePageVisibilityScope(
+            controller: _effectivePageVisibilityController,
+            child: Theme(
+              data: effectiveTheme,
+              child: Scaffold(
           appBar: AppBar(
             toolbarHeight: Theme.of(context).appBarTheme.toolbarHeight ?? 40,
             automaticallyImplyLeading: false,
@@ -685,69 +767,53 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               if (_selectedRailIndex == 0 &&
                   project != null &&
                   _isWizardSpecLink(_activeSpecLinkId)) ...[
-                _ActiveFeatureAppBarMenu(
-                  project: project,
-                  disabled: widget.controller.isSending,
-                  onManagePortfolio: () => setState(() {
-                    _activeSpecLinkId = 'initiatives';
-                    _wizardOpenedFromInitiatives = false;
-                    _lexiconReturnSpecLinkId = null;
-                  }),
-                  onSelectFeature: widget.controller.selectActiveFeature,
-                ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message: 'Ouvrir le référentiel transverse « Lexique du projet » (sans changer l’étape active)',
-                  child: TextButton.icon(
-                    key: const ValueKey('spec-appbar-project-lexicon-btn'),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: widget.controller.isSending
-                        ? null
-                        : () => _openProjectLexicon(
-                            returnToLinkId: _activeSpecLinkId,
-                          ),
-                    icon: const Icon(Icons.menu_book_outlined, size: 16),
-                    label: Text('Lexique (${project.lexicon.terms.length})'),
+                if (_activeSpecLinkId != 'wizard' ||
+                    _isSpecWizardNotionVisible(
+                      SpecWizardNotions.appbarFeatureSwitcher,
+                      prism,
+                    )) ...[
+                  _ActiveFeatureAppBarMenu(
+                    project: project,
+                    disabled: widget.controller.isSending,
+                    onManagePortfolio: () => setState(() {
+                      _activeSpecLinkId = 'initiatives';
+                      _wizardOpenedFromInitiatives = false;
+                      _lexiconReturnSpecLinkId = null;
+                    }),
+                    onSelectFeature: widget.controller.selectActiveFeature,
                   ),
-                ),
-                const SizedBox(width: 6),
+                  const SizedBox(width: 4),
+                ],
+                if (_activeSpecLinkId != 'wizard' ||
+                    _isSpecWizardNotionVisible(
+                      SpecWizardNotions.appbarLexicon,
+                      prism,
+                    )) ...[
+                  Tooltip(
+                    message:
+                        'Ouvrir le référentiel transverse « Lexique du projet » (sans changer l’étape active)',
+                    child: TextButton.icon(
+                      key: const ValueKey('spec-appbar-project-lexicon-btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: widget.controller.isSending
+                          ? null
+                          : () => _openProjectLexicon(
+                              returnToLinkId: _activeSpecLinkId,
+                            ),
+                      icon: const Icon(Icons.menu_book_outlined, size: 16),
+                      label: Text('Lexique (${project.lexicon.terms.length})'),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                ],
               ],
-              Tooltip(
-                message:
-                    'Workspace Git actif : ${widget.controller.workspaceDirectory.path}',
-                child: TextButton.icon(
-                  key: const ValueKey('spec-workspace-selector-btn'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: widget.controller.isSending
-                      ? null
-                      : () => _openWorkspaceSelector(context),
-                  icon: const Icon(Icons.folder_copy_outlined, size: 16),
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 180),
-                    child: Text(
-                      workspaceLabel,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
+              _AiSettingsAppBarButton(
+                controller: widget.controller,
               ),
-              const SizedBox(width: 8),
-              _SpeedModeSelector(
-                provider: widget.controller.aiProvider,
-                mode: widget.controller.speedMode,
-                onChanged: widget.controller.setSpeedMode,
-              ),
-              const SizedBox(width: 10),
-              _QuestioningLevelControl(
-                level: widget.controller.questioningLevel,
-                onChanged: widget.controller.setQuestioningLevel,
-              ),
-              if (project != null) ...[
-                const VerticalDivider(width: 20, indent: 10, endIndent: 10),
+              if (project != null && prism.canEdit) ...[
+                const VerticalDivider(width: 12, indent: 10, endIndent: 10),
                 IconButton(
                   tooltip: 'Annuler (Undo)',
                   visualDensity: VisualDensity.compact,
@@ -767,31 +833,40 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                       : null,
                 ),
               ],
+              const SizedBox(width: 4),
+              SpecForgePrismAppBarButton(
+                controller: _effectivePrismController,
+              ),
               if (widget.uiScaleController != null)
                 SpecForgeUiScaleBadge(controller: widget.uiScaleController!),
-              if (widget.themeSettings != null &&
-                  widget.onThemeSettingsChanged != null) ...[
-                const SizedBox(width: 4),
-                IconButton(
-                  key: const ValueKey('spec-forge-settings-btn'),
-                  tooltip: 'Paramètres',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 20,
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: () => SpecForgeSettingsDialog.show(
-                    context,
-                    settingsListenable: widget.themeSettings!,
-                    defaultSeedColor: widget.defaultSeedColor,
-                    onThemeSettingsChanged: widget.onThemeSettingsChanged!,
-                    geminiApiKeyController: _effectiveGeminiApiKeyController,
-                    aiProviderController: _effectiveAiProviderController,
-                    claudeApiKeyController: _effectiveClaudeApiKeyController,
-                    onAiProviderChanged: widget.controller.setAiProvider,
-                    claudeCliClient: widget.claudeCliClient,
-                  ),
+              const SizedBox(width: 2),
+              IconButton(
+                key: const ValueKey('spec-forge-settings-btn'),
+                tooltip: 'Paramètres',
+                visualDensity: VisualDensity.compact,
+                iconSize: 20,
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => SpecForgeSettingsDialog.show(
+                  context,
+                  settingsListenable: widget.themeSettings,
+                  defaultSeedColor: widget.defaultSeedColor,
+                  onThemeSettingsChanged: widget.onThemeSettingsChanged,
+                  geminiApiKeyController: _effectiveGeminiApiKeyController,
+                  workspaceController: widget.controller,
+                  pickDirectory: widget.pickDirectory,
+                  openInFileExplorer: widget.openInFileExplorer,
+                  onWorkspaceChanged: _handleWorkspaceChanged,
+                  aiProviderController: _effectiveAiProviderController,
+                  claudeApiKeyController: _effectiveClaudeApiKeyController,
+                  onAiProviderChanged: widget.controller.setAiProvider,
+                  pageVisibilityDescriptor:
+                      _resolveCurrentPageVisibilityDescriptor(),
+                  pageVisibilityController: _effectivePageVisibilityController,
+                  prismController: _effectivePrismController,
+                  claudeCliClient: widget.claudeCliClient,
                 ),
-              ],
-              const SizedBox(width: 8),
+              ),
+              const SizedBox(width: 4),
             ],
           ),
           body: Row(
@@ -805,31 +880,36 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 labelType: NavigationRailLabelType.all,
                 minWidth: 64,
                 backgroundColor: colors.surfaceContainerLow,
-                destinations: const [
-                  NavigationRailDestination(
-                    icon: Icon(Icons.description_outlined),
-                    selectedIcon: Icon(Icons.description_rounded),
-                    label: Text('Spec'),
+                destinations: [
+                  buildRailDestination(
+                    railIndex: _railSpec,
+                    icon: Icons.description_outlined,
+                    selectedIcon: Icons.description_rounded,
+                    label: 'Spec',
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.design_services_outlined),
-                    selectedIcon: Icon(Icons.design_services_rounded),
-                    label: Text('Design'),
+                  buildRailDestination(
+                    railIndex: _railDesign,
+                    icon: Icons.design_services_outlined,
+                    selectedIcon: Icons.design_services_rounded,
+                    label: 'Design',
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.construction_outlined),
-                    selectedIcon: Icon(Icons.construction_rounded),
-                    label: Text('Build'),
+                  buildRailDestination(
+                    railIndex: _railBuild,
+                    icon: Icons.construction_outlined,
+                    selectedIcon: Icons.construction_rounded,
+                    label: 'Build',
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.science_outlined),
-                    selectedIcon: Icon(Icons.science_rounded),
-                    label: Text('Test'),
+                  buildRailDestination(
+                    railIndex: _railTest,
+                    icon: Icons.science_outlined,
+                    selectedIcon: Icons.science_rounded,
+                    label: 'Test',
                   ),
-                  NavigationRailDestination(
-                    icon: Icon(Icons.play_circle_outline_rounded),
-                    selectedIcon: Icon(Icons.play_circle_rounded),
-                    label: Text('Run'),
+                  buildRailDestination(
+                    railIndex: _railRun,
+                    icon: Icons.play_circle_outline_rounded,
+                    selectedIcon: Icons.play_circle_rounded,
+                    label: 'Run',
                   ),
                 ],
                 trailing: Expanded(
@@ -915,6 +995,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ),
             ],
           ),
+        ),
+        ),
         ),
         );
       },
@@ -1711,6 +1793,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   Widget _buildSpecWizard(SpecForgeProject project, ColorScheme colors) {
+    final prism = _effectivePrismController.value;
+    final showAiChat = _isSpecWizardNotionVisible(
+      SpecWizardNotions.aiChatPane,
+      prism,
+    );
+    final currentStageNotion = SpecWizardNotions.forStage(project.currentStage);
+    final isCurrentStageHidden =
+        currentStageNotion != null &&
+        !_isSpecWizardNotionVisible(currentStageNotion, prism);
+    final visibleStages = project.enabledSpecStages.where((stage) {
+      final notionId = SpecWizardNotions.forStage(stage);
+      return notionId == null || _isSpecWizardNotionVisible(notionId, prism);
+    }).toList();
+
     return Column(
       children: [
         SpecWizardStepper(
@@ -1725,8 +1821,54 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             validateCurrent: stage.index > project.currentStage.index,
           ),
         ),
+        if (isCurrentStageHidden)
+          Container(
+            key: const ValueKey('spec-wizard-hidden-stage-banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: colors.secondaryContainer.withValues(alpha: 0.75),
+              border: Border(
+                bottom: BorderSide(color: colors.outlineVariant),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.visibility_off_outlined,
+                  size: 16,
+                  color: colors.onSecondaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'L’étape « ${project.currentStage.title} » est masquée dans la configuration du profil ${SpecForgeProfileKey.fromPrism(prism).label}.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+                if (visibleStages.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('spec-wizard-jump-visible-stage-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: widget.controller.isSending
+                        ? null
+                        : () => widget.controller.goToStage(
+                            visibleStages.first,
+                            validateCurrent: false,
+                          ),
+                    child: Text('Aller à ${visibleStages.first.shortLabel}'),
+                  ),
+              ],
+            ),
+          ),
         Expanded(
-          child: LayoutBuilder(
+          child: !showAiChat
+              ? _buildWorkspaceForStage(project.currentStage)
+              : LayoutBuilder(
             builder: (context, constraints) {
               const dividerWidth = SpecSplitHandle.width;
               const collapsedRailWidth = 38.0;
@@ -2491,71 +2633,190 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   };
 }
 
-class _SpeedModeSelector extends StatelessWidget {
-  const _SpeedModeSelector({
-    required this.provider,
-    required this.mode,
-    required this.onChanged,
-  });
+class _AiSettingsAppBarButton extends StatefulWidget {
+  const _AiSettingsAppBarButton({required this.controller});
 
-  final SpecAiProvider provider;
-  final VibeAiSpeedMode mode;
-  final ValueChanged<VibeAiSpeedMode> onChanged;
+  final SpecForgeController controller;
+
+  @override
+  State<_AiSettingsAppBarButton> createState() =>
+      _AiSettingsAppBarButtonState();
+}
+
+class _AiSettingsAppBarButtonState extends State<_AiSettingsAppBarButton> {
+  final MenuController _menuController = MenuController();
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Profil modèle ${provider.shortLabel} : ${mode.tooltip}',
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<VibeAiSpeedMode>(
-          value: mode,
-          isDense: true,
-          items: [
-            for (final m in VibeAiSpeedMode.values)
-              DropdownMenuItem(value: m, child: Text(m.label)),
-          ],
-          onChanged: (v) {
-            if (v != null) onChanged(v);
-          },
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final provider = widget.controller.aiProvider;
+    final mode = widget.controller.speedMode;
+    final level = widget.controller.questioningLevel;
+
+    return MenuAnchor(
+      controller: _menuController,
+      alignmentOffset: const Offset(0, 6),
+      style: MenuStyle(
+        padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+          EdgeInsets.zero,
+        ),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: colors.outlineVariant),
+          ),
         ),
       ),
+      menuChildren: <Widget>[
+        _AiSettingsPopoverPanel(controller: widget.controller),
+      ],
+      builder: (context, menuController, _) {
+        return IconButton(
+          key: const ValueKey('spec-appbar-ai-settings-btn'),
+          tooltip:
+              'Réglages IA — ${provider.shortLabel} : ${mode.label} · Questionnement : ${level.label}',
+          visualDensity: VisualDensity.compact,
+          iconSize: 20,
+          icon: const Icon(Icons.auto_awesome_rounded),
+          onPressed: () {
+            if (menuController.isOpen) {
+              menuController.close();
+            } else {
+              menuController.open();
+            }
+          },
+        );
+      },
     );
   }
 }
 
-class _QuestioningLevelControl extends StatelessWidget {
-  const _QuestioningLevelControl({
-    required this.level,
-    required this.onChanged,
-  });
+class _AiSettingsPopoverPanel extends StatelessWidget {
+  const _AiSettingsPopoverPanel({required this.controller});
 
-  final VibeQuestioningLevel level;
-  final ValueChanged<VibeQuestioningLevel> onChanged;
+  final SpecForgeController controller;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Niveau de questionnement IA : ${level.tooltip}',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.help_outline_rounded, size: 16),
-          const SizedBox(width: 4),
-          SizedBox(
-            width: 110,
-            child: Slider(
-              value: level.index.toDouble(),
-              min: 0,
-              max: (VibeQuestioningLevel.values.length - 1).toDouble(),
-              divisions: VibeQuestioningLevel.values.length - 1,
-              label: level.label,
-              onChanged: (v) =>
-                  onChanged(VibeQuestioningLevel.fromSliderValue(v)),
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final provider = controller.aiProvider;
+        final mode = controller.speedMode;
+        final level = controller.questioningLevel;
+
+        return SizedBox(
+          width: 320,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 16,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Réglages IA',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      provider.shortLabel,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Niveau IA',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final m in VibeAiSpeedMode.values)
+                      Tooltip(
+                        message: m.tooltip,
+                        child: ChoiceChip(
+                          key: ValueKey('spec-ai-speed-mode-${m.name}'),
+                          label: Text(m.label),
+                          selected: m == mode,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) => controller.setSpeedMode(m),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  mode.tooltip,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                const Divider(height: 20),
+                Row(
+                  children: [
+                    const Icon(Icons.help_outline_rounded, size: 15),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Niveau de questionnement',
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      level.label,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  key: const ValueKey('spec-ai-questioning-slider'),
+                  value: level.index.toDouble(),
+                  min: 0,
+                  max: (VibeQuestioningLevel.values.length - 1).toDouble(),
+                  divisions: VibeQuestioningLevel.values.length - 1,
+                  label: level.label,
+                  onChanged: (v) => controller.setQuestioningLevel(
+                    VibeQuestioningLevel.fromSliderValue(v),
+                  ),
+                ),
+                Text(
+                  level.tooltip,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
-          Text(level.label, style: Theme.of(context).textTheme.labelMedium),
-        ],
-      ),
+        );
+      },
     );
   }
 }

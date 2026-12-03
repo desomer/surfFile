@@ -719,7 +719,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           builder: (dialogCtx, setLocal) => AlertDialog(
             title: Text('Ajouter un token — ${category.label}'),
             content: SizedBox(
-              width: 420,
+              width: double.maxFinite,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -880,7 +880,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                   : 'Modifier ${existing.technicalName}',
             ),
             content: SizedBox(
-              width: 580,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1178,7 +1178,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                 : 'Modifier la prop ${existing.name}',
           ),
           content: SizedBox(
-            width: 460,
+            width: double.maxFinite,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2613,7 +2613,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           ],
         ),
         content: SizedBox(
-          width: 620,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,

@@ -7,6 +7,7 @@ import '../models/business_object_model_preferences.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/project_audit_spec.dart';
+import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_calculator.dart';
 import '../services/project_audit_analyzer.dart';
@@ -154,12 +155,20 @@ class SpecLinksView extends StatelessWidget {
                 ? '$companyGlossaryTermsCount terme(s)'
                 : 'Référentiel partagé',
             tooltip: 'Gérer le glossaire terminologique d’entreprise partagé entre tous les projets',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
           DesignLinkItem(
             id: 'modeling_dictionary',
             label: modelingDictionaryLabel,
             icon: Icons.rule_folder_outlined,
             tooltip: 'Règles techniques (Id, Ref, Code, Number, dates, booléens) et préférences globales de modélisation',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'enterprise_rates',
@@ -169,6 +178,10 @@ class SpecLinksView extends StatelessWidget {
                 ? '$enterpriseRateCardProfilesCount profil(s) TJM'
                 : 'Profils TJM & abaques PERT',
             tooltip: 'Configurer la grille TJM d’entreprise, les abaques T-shirt (j/h) et les ratios FinOps partagés',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
         ],
       ),
@@ -211,6 +224,10 @@ class SpecLinksView extends StatelessWidget {
             tooltip: project != null
                 ? 'Gérer les initiatives et features du projet « ${project.name} » et lancer ses Wizards'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
           DesignLinkItem(
             id: 'wizard',
@@ -246,6 +263,10 @@ class SpecLinksView extends StatelessWidget {
             tooltip: project != null
                 ? 'Concevoir les parcours, la navigation et les écrans UX du projet « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
           DesignLinkItem(
             id: 'qa_wizard',
@@ -257,6 +278,10 @@ class SpecLinksView extends StatelessWidget {
             tooltip: project != null
                 ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'project_audit',
@@ -280,6 +305,10 @@ class SpecLinksView extends StatelessWidget {
             tooltip: project != null
                 ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet dans Projets',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
         ],
       ),

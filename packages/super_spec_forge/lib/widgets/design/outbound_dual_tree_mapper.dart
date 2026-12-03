@@ -1312,7 +1312,7 @@ class _FieldMappingRuleDialogState extends State<_FieldMappingRuleDialog> {
             : 'Modifier la règle de mapping',
       ),
       content: SizedBox(
-        width: 480,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1512,7 +1512,7 @@ class _ErrorMappingRuleDialogState extends State<_ErrorMappingRuleDialog> {
             : 'Modifier la traduction d’erreur',
       ),
       content: SizedBox(
-        width: 450,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -1892,7 +1892,7 @@ class _EditTechnicalRuleDialogState extends State<_EditTechnicalRuleDialog> {
             : 'Modifier « ${ex.suffixOrPattern} »',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2103,7 +2103,7 @@ class _ModelDictionaryImportExportDialogState
     return AlertDialog(
       title: const Text('Importer / Exporter le dictionnaire technique'),
       content: SizedBox(
-        width: 660,
+        width: double.maxFinite,
         height: 450,
         child: DefaultTabController(
           length: 2,

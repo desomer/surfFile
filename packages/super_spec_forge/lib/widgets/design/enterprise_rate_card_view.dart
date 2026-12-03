@@ -1708,7 +1708,7 @@ class _EditCostProfileDialogState extends State<_EditCostProfileDialog> {
     return AlertDialog(
       title: Text(isEditing ? 'Modifier le profil TJM' : 'Ajouter un profil TJM'),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1943,7 +1943,7 @@ class _EnterpriseRateCardImportExportDialogState
     return AlertDialog(
       title: const Text('Importer / Exporter la grille TJM d’entreprise'),
       content: SizedBox(
-        width: 660,
+        width: double.maxFinite,
         height: 440,
         child: DefaultTabController(
           length: 2,

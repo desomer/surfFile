@@ -293,7 +293,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
       builder: (ctx) => AlertDialog(
         title: const Text('Exporter le document HTML autonome'),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: TextField(
             key: const ValueKey('spec-md-export-html-path'),
             controller: pathCtrl,

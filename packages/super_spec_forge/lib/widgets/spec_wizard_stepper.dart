@@ -3,9 +3,11 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import 'spec_anomaly_dialog.dart';
+import 'spec_forge_prism_scope.dart';
 
 /// Affiche la progression dans les 8 étapes spécialisées et permet de naviguer entre elles.
 class SpecWizardStepper extends StatelessWidget {
@@ -63,7 +65,18 @@ class SpecWizardStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final stages = project.enabledSpecStages;
+    final stages = project.enabledSpecStages.where((stage) {
+      final notionId = SpecWizardNotions.forStage(stage);
+      if (notionId == null) return true;
+      return SpecForgePageVisibilityScope.isNotionVisible(
+        context,
+        descriptor: SpecForgePageVisibilityCatalog.specWizard,
+        notionId: notionId,
+      );
+    }).toList();
+    if (stages.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -274,6 +287,23 @@ class _StageStepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final showAgentSubtitle =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.specWizard,
+          notionId: SpecWizardNotions.stepperAgentSubtitle,
+        );
+    final showCounts =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.specWizard,
+          notionId: SpecWizardNotions.stepperCounts,
+        );
     final isValidated = status == SpecStageStatus.validated;
     final isDark = theme.brightness == Brightness.dark;
     final validatedBorderColor = isDark
@@ -303,7 +333,7 @@ class _StageStepTile extends StatelessWidget {
     return WizardStepBadge(
       badgeKey: ValueKey('spec-step-badge-${stage.name}'),
       badgeTapKey: ValueKey('spec-step-badge-tap-${stage.name}'),
-      count: itemCount,
+      count: (!showCounts && !isAlertCount) ? 0 : itemCount,
       isActive: isActive,
       isAlert: isAlertCount,
       onBadgeTap: onAlertBadgeTap,
@@ -363,14 +393,26 @@ class _StageStepTile extends StatelessWidget {
                         color: fgColor,
                       ),
                     ),
-                    Text(
-                      stage.agentTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: fgColor.withValues(alpha: 0.8),
+                    if (showAgentSubtitle)
+                      Text(
+                        stage.agentTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: fgColor.withValues(alpha: 0.8),
+                        ),
                       ),
-                    ),
+                    if (isExpert)
+                      Text(
+                        '${stage.name} · ${status.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          color: fgColor.withValues(alpha: 0.65),
+                        ),
+                      ),
                   ],
                 ),
               ),

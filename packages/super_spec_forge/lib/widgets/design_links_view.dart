@@ -8,9 +8,11 @@ import '../models/architecture_decision_record.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/feature_object_sync_baseline.dart';
+import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_spec.dart';
 import 'quote_illustrations.dart';
+import 'spec_forge_prism_scope.dart';
 
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
 @immutable
@@ -23,6 +25,9 @@ class DesignLinkItem {
     this.subtitle,
     this.tooltip,
     this.isComingSoon = false,
+    this.roles = const <SpecForgeRole>{},
+    this.minRoleLevel = SpecForgeRoleLevel.intermediate,
+    this.minLevel = SpecForgeInfoLevel.light,
   });
 
   /// Identifiant stable du lien (utilisé pour les clés de test et callbacks).
@@ -42,6 +47,15 @@ class DesignLinkItem {
 
   /// Indique si la fonctionnalité est encore à venir (carte affichée grisée).
   final bool isComingSoon;
+
+  /// Rôles principalement concernés par cette carte (vide = hérite de la section / tous rôles).
+  final Set<SpecForgeRole> roles;
+
+  /// Niveau métier minimal requis pour l'affichage principal de la carte.
+  final SpecForgeRoleLevel minRoleLevel;
+
+  /// Niveau d'information minimal requis pour l'affichage principal de la carte.
+  final SpecForgeInfoLevel minLevel;
 }
 
 /// Section repliable regroupant plusieurs [DesignLinkItem].
@@ -53,6 +67,9 @@ class DesignLinkSection {
     required this.title,
     required this.items,
     this.showSeparatorAfter = false,
+    this.roles = const <SpecForgeRole>{},
+    this.minRoleLevel = SpecForgeRoleLevel.intermediate,
+    this.minLevel = SpecForgeInfoLevel.light,
   });
 
   /// Identifiant stable de la section.
@@ -67,6 +84,15 @@ class DesignLinkSection {
   /// Indique s'il faut insérer un séparateur horizontal et un espacement accru
   /// après cette section (ex. entre une catégorie globale et les volets projet).
   final bool showSeparatorAfter;
+
+  /// Rôles principalement concernés par cette section (vide = tous rôles).
+  final Set<SpecForgeRole> roles;
+
+  /// Niveau métier minimal requis pour l'affichage principal de la section.
+  final SpecForgeRoleLevel minRoleLevel;
+
+  /// Niveau d'information minimal requis pour l'affichage principal de la section.
+  final SpecForgeInfoLevel minLevel;
 }
 
 /// Vue principale de l'onglet Design présentant des sections repliables de cartes-liens.
@@ -98,18 +124,28 @@ class DesignLinksView extends StatefulWidget {
       id: 'urban_planner_architect',
       title: 'Pour l’urbaniste & architecte',
       showSeparatorAfter: true,
+      roles: <SpecForgeRole>{SpecForgeRole.architect},
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'domain_management',
           label: 'Gestion des domaines',
           icon: Icons.domain_rounded,
           subtitle: 'Domaines, env., applicatifs & secrets',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.product,
+            SpecForgeRole.architect,
+          },
         ),
         DesignLinkItem(
           id: 'systems_services',
           label: 'Systèmes & Services',
           icon: Icons.apps_rounded,
           subtitle: 'Fronts, BFF, services, apps & capabilities',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.product,
+            SpecForgeRole.architect,
+            SpecForgeRole.dev,
+          },
         ),
         DesignLinkItem(
           id: 'architecture_decisions',
@@ -118,6 +154,7 @@ class DesignLinksView extends StatefulWidget {
           subtitle: 'Registre MADR · Transverse & domaines',
           tooltip:
               'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
+          roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
         ),
         DesignLinkItem(
           id: 'system_flow_maps',
@@ -125,12 +162,14 @@ class DesignLinksView extends StatefulWidget {
           icon: Icons.account_tree_outlined,
           subtitle: 'Flux inter-systèmes & dépendances',
           isComingSoon: true,
+          roles: <SpecForgeRole>{SpecForgeRole.architect},
         ),
       ],
     ),
     DesignLinkSection(
       id: 'backend_designer',
       title: 'Pour le concepteur backend',
+      roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'models_contracts',
@@ -176,6 +215,7 @@ class DesignLinksView extends StatefulWidget {
     DesignLinkSection(
       id: 'frontend_designer',
       title: 'Pour le concepteur frontend',
+      roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'front_presentation',
@@ -184,6 +224,11 @@ class DesignLinksView extends StatefulWidget {
           subtitle: 'Pages, formulaires & 4 états visuels',
           tooltip:
               'Structurer les écrans, sous-widgets, validations de formulaires et états loading/empty/error/data',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.product,
+            SpecForgeRole.architect,
+            SpecForgeRole.dev,
+          },
         ),
         DesignLinkItem(
           id: 'front_navigation',
@@ -192,6 +237,7 @@ class DesignLinksView extends StatefulWidget {
           subtitle: 'Routes typées, guards & deep links',
           tooltip:
               'Concevoir l’arborescence de routes typées, le shell applicatif, les guards auth/RBAC et les deep links',
+          roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
         ),
         DesignLinkItem(
           id: 'front_design_system',
@@ -200,6 +246,11 @@ class DesignLinksView extends StatefulWidget {
           subtitle: 'DESIGN.md, TOKENS.json, Figma & composants UI',
           tooltip:
               'Gérer DESIGN.md (règles UX, accessibilité, responsive), TOKENS.json (couleurs, espacements, typographie), la source Figma officielle et les composants UI',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.product,
+            SpecForgeRole.architect,
+            SpecForgeRole.dev,
+          },
         ),
         DesignLinkItem(
           id: 'front_state',
@@ -233,6 +284,7 @@ class DesignLinksView extends StatefulWidget {
     DesignLinkSection(
       id: 'bff_designer',
       title: 'Pour le concepteur BFF',
+      roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'bff_contracts',
@@ -675,18 +727,28 @@ class DesignLinksView extends StatefulWidget {
         id: 'urban_planner_architect',
         title: 'Pour l’urbaniste & architecte',
         showSeparatorAfter: true,
+        roles: const <SpecForgeRole>{SpecForgeRole.architect},
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'domain_management',
             label: 'Gestion des domaines',
             icon: Icons.domain_rounded,
             subtitle: domainSubtitle,
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+            },
           ),
           DesignLinkItem(
             id: 'systems_services',
             label: 'Systèmes & Services',
             icon: Icons.apps_rounded,
             subtitle: systemsSubtitle,
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'architecture_decisions',
@@ -695,6 +757,10 @@ class DesignLinksView extends StatefulWidget {
             subtitle: adrSubtitle,
             tooltip:
                 'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           const DesignLinkItem(
             id: 'system_flow_maps',
@@ -702,12 +768,17 @@ class DesignLinksView extends StatefulWidget {
             icon: Icons.account_tree_outlined,
             subtitle: 'Flux inter-systèmes & dépendances',
             isComingSoon: true,
+            roles: <SpecForgeRole>{SpecForgeRole.architect},
           ),
         ],
       ),
       DesignLinkSection(
         id: 'backend_designer',
         title: withProject('Pour le concepteur backend'),
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'models_contracts',
@@ -753,6 +824,10 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'frontend_designer',
         title: withProject('Pour le concepteur frontend'),
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'front_presentation',
@@ -761,6 +836,11 @@ class DesignLinksView extends StatefulWidget {
             subtitle: frontPresentationSubtitle,
             tooltip:
                 'Structurer les écrans, sous-widgets, validations de formulaires et états loading/empty/error/data',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'front_navigation',
@@ -769,6 +849,10 @@ class DesignLinksView extends StatefulWidget {
             subtitle: frontNavigationSubtitle,
             tooltip:
                 'Concevoir l’arborescence de routes typées, le shell applicatif, les guards auth/RBAC et les deep links',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'front_design_system',
@@ -777,6 +861,11 @@ class DesignLinksView extends StatefulWidget {
             subtitle: frontDesignSystemSubtitle,
             tooltip:
                 'Gérer DESIGN.md (règles UX, accessibilité, responsive), TOKENS.json (couleurs, espacements, typographie), la source Figma officielle et les composants UI',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
           ),
           DesignLinkItem(
             id: 'front_state',
@@ -810,6 +899,10 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'bff_designer',
         title: withProject('Pour le concepteur BFF'),
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'bff_contracts',
@@ -878,6 +971,8 @@ class DesignLinksView extends StatefulWidget {
 
 class _DesignLinksViewState extends State<DesignLinksView> {
   final Set<String> _collapsedSectionIds = <String>{};
+  bool _otherViewsExpanded = false;
+  SpecForgeRole? _lastRole;
 
   void _toggleSection(String sectionId) {
     setState(() {
@@ -905,24 +1000,99 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       );
   }
 
+  static Set<SpecForgeRole> _effectiveRolesFor(
+    DesignLinkSection section,
+    DesignLinkItem item,
+  ) => item.roles.isNotEmpty ? item.roles : section.roles;
+
+  static SpecForgeInfoLevel _effectiveMinLevelFor(
+    DesignLinkSection section,
+    DesignLinkItem item,
+  ) => item.minLevel.index >= section.minLevel.index
+      ? item.minLevel
+      : section.minLevel;
+
+  static SpecForgeRoleLevel _effectiveMinRoleLevelFor(
+    DesignLinkSection section,
+    DesignLinkItem item,
+  ) => item.minRoleLevel.index >= section.minRoleLevel.index
+      ? item.minRoleLevel
+      : section.minRoleLevel;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final effectiveHeader =
-        widget.header ??
-        (widget.showDefaultHeader
-            ? DesignQuoteBanner(
-                key: ValueKey('${widget.keyPrefix}-quote-banner'),
-                quoteText: DesignLinksView.quoteText,
-                quoteAuthor: DesignLinksView.quoteAuthor,
-                illustrationSvg: DesignLinksView.quoteIllustrationSvg,
-                illustrationKey: ValueKey(
-                  '${widget.keyPrefix}-quote-illustration',
-                ),
-                illustrationSemanticLabel: 'Illustration de l’étape Design',
-              )
-            : null);
+    final prism = SpecForgePrismScope.of(context);
+    if (_lastRole != prism.role) {
+      _lastRole = prism.role;
+      _otherViewsExpanded = false;
+    }
+    final isLight = prism.infoLevel.isLight;
+    final effectiveHeader = isLight
+        ? null
+        : (widget.header ??
+              (widget.showDefaultHeader
+                  ? DesignQuoteBanner(
+                      key: ValueKey('${widget.keyPrefix}-quote-banner'),
+                      quoteText: DesignLinksView.quoteText,
+                      quoteAuthor: DesignLinksView.quoteAuthor,
+                      illustrationSvg: DesignLinksView.quoteIllustrationSvg,
+                      illustrationKey: ValueKey(
+                        '${widget.keyPrefix}-quote-illustration',
+                      ),
+                      illustrationSemanticLabel:
+                          'Illustration de l’étape Design',
+                    )
+                  : null));
+
+    final primarySections = <DesignLinkSection>[];
+    final otherSections = <DesignLinkSection>[];
+    var otherItemsCount = 0;
+
+    for (final section in widget.sections) {
+      final primaryItems = <DesignLinkItem>[];
+      final secondaryItems = <DesignLinkItem>[];
+      for (final item in section.items) {
+        if (isLight && item.isComingSoon) continue;
+        final roles = _effectiveRolesFor(section, item);
+        final minRoleLevel = _effectiveMinRoleLevelFor(section, item);
+        final minLevel = _effectiveMinLevelFor(section, item);
+        if (prism.matches(
+          roles: roles,
+          minRoleLevel: minRoleLevel,
+          minLevel: minLevel,
+        )) {
+          primaryItems.add(item);
+        } else {
+          secondaryItems.add(item);
+        }
+      }
+      if (primaryItems.isNotEmpty) {
+        primarySections.add(
+          DesignLinkSection(
+            id: section.id,
+            title: section.title,
+            items: primaryItems,
+            showSeparatorAfter: section.showSeparatorAfter,
+            roles: section.roles,
+            minLevel: section.minLevel,
+          ),
+        );
+      }
+      if (secondaryItems.isNotEmpty) {
+        otherItemsCount += secondaryItems.length;
+        otherSections.add(
+          DesignLinkSection(
+            id: section.id,
+            title: section.title,
+            items: secondaryItems,
+            roles: section.roles,
+            minLevel: section.minLevel,
+          ),
+        );
+      }
+    }
 
     return Align(
       alignment: Alignment.topLeft,
@@ -935,12 +1105,12 @@ class _DesignLinksViewState extends State<DesignLinksView> {
               effectiveHeader,
               const SizedBox(height: 22),
             ],
-            for (var i = 0; i < widget.sections.length; i++) ...[
+            for (var i = 0; i < primarySections.length; i++) ...[
               if (i > 0)
-                if (widget.sections[i - 1].showSeparatorAfter)
+                if (primarySections[i - 1].showSeparatorAfter)
                   Padding(
                     key: ValueKey(
-                      '${widget.keyPrefix}-section-separator-${widget.sections[i - 1].id}',
+                      '${widget.keyPrefix}-section-separator-${primarySections[i - 1].id}',
                     ),
                     padding: const EdgeInsets.symmetric(vertical: 24),
                     child: Divider(
@@ -951,11 +1121,127 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                   )
                 else
                   const SizedBox(height: 28),
-              _buildSection(context, theme, colors, widget.sections[i]),
+              _buildSection(context, theme, colors, primarySections[i], prism),
+            ],
+            if (otherSections.isNotEmpty) ...[
+              if (primarySections.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 22),
+                  child: Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: colors.outlineVariant.withValues(alpha: 0.65),
+                  ),
+                ),
+              _buildOtherRolesSection(
+                context,
+                theme,
+                colors,
+                prism,
+                otherSections,
+                otherItemsCount,
+              ),
             ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildOtherRolesSection(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+    SpecForgePrism prism,
+    List<DesignLinkSection> otherSections,
+    int otherItemsCount,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          key: ValueKey('${widget.keyPrefix}-prism-other-roles-section'),
+          onTap: () =>
+              setState(() => _otherViewsExpanded = !_otherViewsExpanded),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.filter_tilt_shift_rounded,
+                  size: 18,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Autres vues — hors prisme ${prism.role.label} ($otherItemsCount)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AnimatedRotation(
+                  turns: _otherViewsExpanded ? 0.0 : -0.25,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: Icon(
+                    Icons.arrow_circle_down_outlined,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeInOut,
+          alignment: Alignment.topLeft,
+          child: !_otherViewsExpanded
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = 0; i < otherSections.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 18),
+                        Text(
+                          otherSections[i].title,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 16,
+                          runSpacing: 14,
+                          children: [
+                            for (final item in otherSections[i].items)
+                              _DesignLinkPillCard(
+                                item: item,
+                                sectionRoles: otherSections[i].roles,
+                                infoLevel: prism.infoLevel,
+                                keyPrefix: widget.keyPrefix,
+                                onTap: () => _handleItemTap(context, item),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+        ),
+      ],
     );
   }
 
@@ -964,6 +1250,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
     ThemeData theme,
     ColorScheme colors,
     DesignLinkSection section,
+    SpecForgePrism prism,
   ) {
     final isCollapsed = _collapsedSectionIds.contains(section.id);
 
@@ -991,6 +1278,27 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                     ),
                   ),
                 ),
+                if (prism.infoLevel.isExpert) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '${section.items.length} · ${section.id}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontFamily: 'monospace',
+                        fontSize: 10.5,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 10),
                 AnimatedRotation(
                   turns: isCollapsed ? -0.25 : 0.0,
@@ -1021,6 +1329,8 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                       for (final item in section.items)
                         _DesignLinkPillCard(
                           item: item,
+                          sectionRoles: section.roles,
+                          infoLevel: prism.infoLevel,
                           keyPrefix: widget.keyPrefix,
                           onTap: () => _handleItemTap(context, item),
                         ),
@@ -1036,11 +1346,15 @@ class _DesignLinksViewState extends State<DesignLinksView> {
 class _DesignLinkPillCard extends StatefulWidget {
   const _DesignLinkPillCard({
     required this.item,
+    required this.sectionRoles,
+    required this.infoLevel,
     required this.keyPrefix,
     required this.onTap,
   });
 
   final DesignLinkItem item;
+  final Set<SpecForgeRole> sectionRoles;
+  final SpecForgeInfoLevel infoLevel;
   final String keyPrefix;
   final VoidCallback onTap;
 
@@ -1114,6 +1428,16 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
         ? colors.onSurface.withValues(alpha: 0.28)
         : colors.onSurface.withValues(alpha: 0.85);
 
+    final isLight = widget.infoLevel.isLight;
+    final isExpert = widget.infoLevel.isExpert;
+    final showSubtitle = !isLight && widget.item.subtitle != null;
+    final effectiveRoles = widget.item.roles.isNotEmpty
+        ? widget.item.roles
+        : widget.sectionRoles;
+    final expertMeta = effectiveRoles.isEmpty
+        ? '${widget.item.id} · Tous rôles'
+        : '${widget.item.id} · ${effectiveRoles.map((r) => r.shortLabel).join('/')}';
+
     final card = MouseRegion(
       cursor: isComingSoon
           ? SystemMouseCursors.basic
@@ -1122,9 +1446,9 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        constraints: const BoxConstraints.tightFor(
+        constraints: BoxConstraints.tightFor(
           width: 276,
-          height: 82,
+          height: isLight ? 60 : (isExpert ? 92 : 82),
         ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(18),
@@ -1157,7 +1481,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                   Icon(widget.item.icon, size: 24, color: iconColor),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: widget.item.subtitle == null
+                    child: !showSubtitle && !isExpert
                         ? Text(
                             widget.item.label,
                             maxLines: 2,
@@ -1175,7 +1499,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                             children: [
                               Text(
                                 widget.item.label,
-                                maxLines: 2,
+                                maxLines: isExpert ? 1 : 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
@@ -1184,17 +1508,34 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                                   color: labelColor,
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                widget.item.subtitle!,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11.5,
-                                  height: 1.25,
-                                  color: subtitleColor,
+                              if (showSubtitle) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  widget.item.subtitle!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
+                                    height: 1.25,
+                                    color: subtitleColor,
+                                  ),
                                 ),
-                              ),
+                              ],
+                              if (isExpert) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  expertMeta,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10,
+                                    color: colors.onSurfaceVariant.withValues(
+                                      alpha: 0.8,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           ),
                   ),

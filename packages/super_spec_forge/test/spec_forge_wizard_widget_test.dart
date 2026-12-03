@@ -5063,6 +5063,65 @@ Facture:
   );
 
   testWidgets(
+    'SpecForgeShell AppBar : niveau IA et niveau de questionnement regroupés sous une icône IA',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      final aiBtn = find.byKey(const ValueKey('spec-appbar-ai-settings-btn'));
+      expect(aiBtn, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-ai-questioning-slider')),
+        findsNothing,
+      );
+
+      await tester.tap(aiBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Réglages IA'), findsOneWidget);
+      expect(find.text('Niveau IA'), findsOneWidget);
+      expect(find.text('Niveau de questionnement'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-ai-questioning-slider')),
+        findsOneWidget,
+      );
+
+      final targetMode = VibeAiSpeedMode.values.firstWhere(
+        (m) => m != controller.speedMode,
+      );
+      await tester.tap(
+        find.byKey(ValueKey('spec-ai-speed-mode-${targetMode.name}')),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.speedMode, targetMode);
+
+      final sliderWidget = tester.widget<Slider>(
+        find.byKey(const ValueKey('spec-ai-questioning-slider')),
+      );
+      final targetLevel = VibeQuestioningLevel.values.firstWhere(
+        (l) => l != controller.questioningLevel,
+      );
+      sliderWidget.onChanged?.call(targetLevel.index.toDouble());
+      await tester.pumpAndSettle();
+      expect(controller.questioningLevel, targetLevel);
+    },
+  );
+
+  testWidgets(
     'SpecForgeShell AppBar : bouton apps (3x3) juste après retour ramène directement au menu de l’onglet actif',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));

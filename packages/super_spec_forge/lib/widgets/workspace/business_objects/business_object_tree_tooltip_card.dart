@@ -19,6 +19,7 @@ class TreeNodeTooltipCard extends StatelessWidget {
     required this.attributePath,
     required this.relation,
     required this.visual,
+    this.showTechnicalInfo = true,
     super.key,
   });
 
@@ -40,6 +41,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
   /// Palette et icône du nœud.
   final ({IconData icon, Color fgColor, Color bgColor, Color borderColor})
   visual;
+
+  /// Indique si les identifiants techniques et contraintes JSON Schema sont affichés.
+  final bool showTechnicalInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +88,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
     ColorScheme colors,
     BusinessAttribute attr,
   ) {
-    final schemaBadges = attr.schemaConstraints.describeBadges();
+    final schemaBadges = showTechnicalInfo
+        ? attr.schemaConstraints.describeBadges()
+        : const <String>[];
     final refObj = attr.referenceObjectId.isNotEmpty
         ? project.findBusinessObject(attr.referenceObjectId)
         : null;
@@ -92,8 +98,12 @@ class TreeNodeTooltipCard extends StatelessWidget {
       object.attributes,
       attributePath,
     );
-    final typeLabel =
-        '${attr.type.label} (${attr.type.dslKeyword}${attr.isArray ? '[]' : ''})';
+    final rawTitle = attr.schemaConstraints.title?.trim() ?? '';
+    final displayTitle =
+        (!showTechnicalInfo && rawTitle.isNotEmpty) ? rawTitle : attr.name;
+    final typeLabel = showTechnicalInfo
+        ? '${attr.type.label} (${attr.type.dslKeyword}${attr.isArray ? '[]' : ''})'
+        : (attr.isArray ? 'Liste · ${attr.type.label}' : attr.type.label);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -116,7 +126,7 @@ class TreeNodeTooltipCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    attr.name,
+                    displayTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.titleSmall?.copyWith(
@@ -125,12 +135,14 @@ class TreeNodeTooltipCard extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${object.technicalName}.${pathBreadcrumbs.join('.')}',
+                    showTechnicalInfo
+                        ? '${object.technicalName}.${pathBreadcrumbs.join('.')}'
+                        : object.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
-                      fontFamily: 'monospace',
+                      fontFamily: showTechnicalInfo ? 'monospace' : null,
                     ),
                   ),
                 ],
@@ -151,7 +163,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
           runSpacing: 5,
           children: [
             _TooltipPill(
-              label: attr.required ? 'Obligatoire (!)' : 'Optionnel',
+              label: attr.required
+                  ? (showTechnicalInfo ? 'Obligatoire (!)' : 'Obligatoire')
+                  : 'Optionnel',
               bgColor: attr.required
                   ? colors.errorContainer.withValues(alpha: 0.7)
                   : colors.surfaceContainerLow,
@@ -162,7 +176,7 @@ class TreeNodeTooltipCard extends StatelessWidget {
                   ? colors.error.withValues(alpha: 0.4)
                   : colors.outlineVariant,
             ),
-            if (attr.nullable)
+            if (showTechnicalInfo && attr.nullable)
               _TooltipPill(
                 label: 'Nullable (?)',
                 bgColor: colors.surfaceContainerLow,
@@ -178,9 +192,11 @@ class TreeNodeTooltipCard extends StatelessWidget {
               ),
             if (attr.isArray)
               _TooltipPill(
-                label: attr.estimatedMaxRows != null
-                    ? 'Tableau · max ${attr.estimatedMaxRows} lignes'
-                    : 'Tableau ([])',
+                label: showTechnicalInfo
+                    ? (attr.estimatedMaxRows != null
+                          ? 'Tableau · max ${attr.estimatedMaxRows} lignes'
+                          : 'Tableau ([])')
+                    : 'Liste',
                 bgColor: colors.tertiaryContainer.withValues(alpha: 0.7),
                 fgColor: colors.onTertiaryContainer,
                 borderColor: colors.tertiary.withValues(alpha: 0.4),
@@ -209,10 +225,11 @@ class TreeNodeTooltipCard extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurface),
           ),
         ],
-        if (refObj != null || attr.referenceObjectId.isNotEmpty) ...[
+        if (refObj != null ||
+            (showTechnicalInfo && attr.referenceObjectId.isNotEmpty)) ...[
           const SizedBox(height: 6),
           Text(
-            'Référence → ${refObj != null ? '${refObj.name} (${refObj.technicalName})' : attr.referenceObjectId}',
+            'Référence → ${refObj != null ? (showTechnicalInfo ? '${refObj.name} (${refObj.technicalName})' : refObj.name) : attr.referenceObjectId}',
             style: theme.textTheme.labelSmall?.copyWith(
               color: colors.primary,
               fontWeight: FontWeight.w600,
@@ -225,9 +242,14 @@ class TreeNodeTooltipCard extends StatelessWidget {
             final names = attr.schemaConstraints.enumNames;
             final formatted = [
               for (var i = 0; i < attr.enumValues.length; i++)
-                (i < names.length && names[i].trim().isNotEmpty)
-                    ? '${attr.enumValues[i]} (${names[i].trim()})'
-                    : attr.enumValues[i],
+                if (!showTechnicalInfo &&
+                    i < names.length &&
+                    names[i].trim().isNotEmpty)
+                  names[i].trim()
+                else if (i < names.length && names[i].trim().isNotEmpty)
+                  '${attr.enumValues[i]} (${names[i].trim()})'
+                else
+                  attr.enumValues[i],
             ];
             return [
               Text(
@@ -316,11 +338,13 @@ class TreeNodeTooltipCard extends StatelessWidget {
           const SizedBox(height: 3),
           for (final child in attr.children.take(5))
             Text(
-              '• ${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}${child.required ? '!' : ''}',
+              showTechnicalInfo
+                  ? '• ${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}${child.required ? '!' : ''}'
+                  : '• ${(child.schemaConstraints.title?.trim().isNotEmpty == true) ? child.schemaConstraints.title!.trim() : child.name} : ${child.isArray ? 'Liste · ${child.type.label}' : child.type.label}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.labelSmall?.copyWith(
-                fontFamily: 'monospace',
+                fontFamily: showTechnicalInfo ? 'monospace' : null,
                 color: colors.onSurface,
               ),
             ),
@@ -352,7 +376,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${object.technicalName}.${rel.name}',
+                showTechnicalInfo
+                    ? '${object.technicalName}.${rel.name}'
+                    : '${object.name} · ${rel.name}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -361,7 +387,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
               ),
             ),
             _TooltipPill(
-              label: 'Relation ${rel.cardinality.symbol}',
+              label: showTechnicalInfo
+                  ? 'Relation ${rel.cardinality.symbol}'
+                  : rel.cardinality.label,
               bgColor: visual.bgColor,
               fgColor: visual.fgColor,
               borderColor: visual.borderColor,
@@ -370,7 +398,7 @@ class TreeNodeTooltipCard extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Cible : ${target != null ? '${target.name} (${target.technicalName})' : rel.targetObjectId}',
+          'Cible : ${target != null ? (showTechnicalInfo ? '${target.name} (${target.technicalName})' : target.name) : (showTechnicalInfo ? rel.targetObjectId : 'Objet lié')}',
           style: theme.textTheme.bodySmall?.copyWith(
             fontWeight: FontWeight.w600,
             color: colors.primary,
@@ -405,7 +433,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '${object.name} (${object.technicalName})',
+                showTechnicalInfo
+                    ? '${object.name} (${object.technicalName})'
+                    : object.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -414,7 +444,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
               ),
             ),
             _TooltipPill(
-              label: object.aggregateRoot ? 'Agrégat racine' : 'Entité',
+              label: showTechnicalInfo
+                  ? (object.aggregateRoot ? 'Agrégat racine' : 'Entité')
+                  : (object.aggregateRoot ? 'Objet principal' : 'Objet lié'),
               bgColor: visual.bgColor,
               fgColor: visual.fgColor,
               borderColor: visual.borderColor,
@@ -431,8 +463,9 @@ class TreeNodeTooltipCard extends StatelessWidget {
           runSpacing: 5,
           children: [
             _TooltipPill(
-              label:
-                  '$total / ${BusinessObjectSpec.maxAttributesPerObject} attributs',
+              label: showTechnicalInfo
+                  ? '$total / ${BusinessObjectSpec.maxAttributesPerObject} attributs'
+                  : '$total champ${total > 1 ? 's' : ''}',
               bgColor: colors.primaryContainer.withValues(alpha: 0.6),
               fgColor: colors.onPrimaryContainer,
               borderColor: colors.primary.withValues(alpha: 0.35),

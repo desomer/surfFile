@@ -77,6 +77,7 @@ class SpecAiContextSnapshot {
     required this.questioningLevel,
     required this.enforceJsonResponse,
     required this.systemInstruction,
+    this.audienceDirective = '',
     required this.staticGuide,
     required this.prompt,
     List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
@@ -115,6 +116,9 @@ class SpecAiContextSnapshot {
 
   /// Instruction système envoyée dans `systemInstruction` (ou `cachedContent`).
   final String systemInstruction;
+
+  /// Directive métier / niveau injectée pour calibrer les questions et réponses.
+  final String audienceDirective;
 
   /// Guide statique (schéma de patch + documentation des outils) envoyé avec `systemInstruction` ou mis en cache.
   final String staticGuide;
@@ -166,6 +170,9 @@ class SpecAiContextSnapshot {
   /// Nombre de caractères de [systemInstruction].
   int get systemChars => systemInstruction.length;
 
+  /// Nombre de caractères de [audienceDirective].
+  int get audienceDirectiveChars => audienceDirective.length;
+
   /// Nombre de caractères de [staticGuide].
   int get staticGuideChars => staticGuide.length;
 
@@ -185,6 +192,7 @@ class SpecAiContextSnapshot {
   /// Taille totale cumulée (en caractères) de l'ensemble du contexte textuel envoyé.
   int get totalChars =>
       systemChars +
+      audienceDirectiveChars +
       staticGuideChars +
       promptChars +
       toolsChars +
@@ -211,7 +219,8 @@ class SpecAiContextSnapshot {
       )
       ..writeln(
         'Volume total : $totalChars car. (~$estimatedTokens tokens) — '
-        'System: $systemChars | Guide: $staticGuideChars | Prompt: $promptChars | '
+        'System: $systemChars | Métier / Niveau: $audienceDirectiveChars | '
+        'Guide: $staticGuideChars | Prompt: $promptChars | '
         'Outils (${tools.length}): $toolsChars'
         '${attachments.isNotEmpty ? ' | Pièces jointes (${attachments.length}): $attachmentsChars' : ''}'
         '${hasToolRounds ? ' | Rounds outils (${conversationContents.length}): $roundsChars' : ''}',
@@ -227,18 +236,25 @@ class SpecAiContextSnapshot {
 
     buf
       ..writeln()
-      ..writeln('=== 2. GUIDE STATIQUE / SCHÉMA ($staticGuideChars car.) ===')
+      ..writeln('=== 2. MÉTIER / NIVEAU ($audienceDirectiveChars car.) ===')
+      ..writeln(
+        audienceDirective.trim().isEmpty ? '(vide)' : audienceDirective.trim(),
+      );
+
+    buf
+      ..writeln()
+      ..writeln('=== 3. GUIDE STATIQUE / SCHÉMA ($staticGuideChars car.) ===')
       ..writeln(staticGuide.trim().isEmpty ? '(vide)' : staticGuide.trim());
 
     buf
       ..writeln()
-      ..writeln('=== 3. PROMPT DYNAMIQUE ($promptChars car.) ===')
+      ..writeln('=== 4. PROMPT DYNAMIQUE ($promptChars car.) ===')
       ..writeln(prompt.trim().isEmpty ? '(vide)' : prompt.trim());
 
     buf
       ..writeln()
       ..writeln(
-        '=== 4. OUTILS DÉCLARÉS — functionDeclarations (${tools.length} outil(s), $toolsChars car.) ===',
+        '=== 5. OUTILS DÉCLARÉS — functionDeclarations (${tools.length} outil(s), $toolsChars car.) ===',
       )
       ..writeln(tools.isEmpty ? '(aucun outil déclaré)' : toolsPrettyJson);
 

@@ -9,6 +9,7 @@ import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
 
 /// Vue structurée et éditable du lexique métier ([SpecLexicon]).
@@ -92,24 +93,26 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                 ),
               ],
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: const ValueKey('spec-lexicon-import-company-glossary'),
-                  onPressed: () => _importFromCompanyGlossary(context, project),
-                  icon: const Icon(Icons.language_rounded, size: 16),
-                  label: const Text('Importer glossaire d’entreprise'),
-                ),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('spec-lexicon-add-term'),
-                  onPressed: () => _editTermDialog(context, project),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Nouveau terme'),
-                ),
-              ],
-            ),
+            if (SpecForgePrismScope.of(context).canEdit)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('spec-lexicon-import-company-glossary'),
+                    onPressed: () =>
+                        _importFromCompanyGlossary(context, project),
+                    icon: const Icon(Icons.language_rounded, size: 16),
+                    label: const Text('Importer glossaire d’entreprise'),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('spec-lexicon-add-term'),
+                    onPressed: () => _editTermDialog(context, project),
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('Nouveau terme'),
+                  ),
+                ],
+              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -185,15 +188,23 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           )
         else
           for (final term in filteredTerms) ...[
-            Builder(
-              builder: (context) {
+            PrismCardExpertScope(
+              toggleKey: ValueKey('prism-card-expert-term-${term.id}'),
+              builder: (cardCtx, expertToggle, isLocalExpert) {
+                final cardPrism = SpecForgePrismScope.of(cardCtx);
+                final cardIsLight = cardPrism.infoLevel.isLight;
+                final cardIsExpert = cardPrism.infoLevel.isExpert;
                 final glossaryMatch = matchesByTerm[term];
                 return Card(
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 10),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: colors.outlineVariant),
+                    side: BorderSide(
+                      color: isLocalExpert
+                          ? colors.primary.withValues(alpha: 0.65)
+                          : colors.outlineVariant,
+                    ),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.all(14),
@@ -225,6 +236,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                 ],
                               ),
                             ),
+                            expertToggle,
                             IconButton(
                               key: ValueKey('spec-lexicon-promote-${term.id}'),
                               tooltip: glossaryMatch == null
@@ -249,37 +261,39 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                   );
                               },
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              onPressed: () => _editTermDialog(
-                                context,
-                                project,
-                                existing: term,
+                            if (cardPrism.canEdit) ...[
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                onPressed: () => _editTermDialog(
+                                  context,
+                                  project,
+                                  existing: term,
+                                ),
                               ),
-                            ),
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
+                                ),
+                                onPressed: () {
+                                  final next = lexicon.terms
+                                      .where((t) => t.id != term.id)
+                                      .toList();
+                                  widget.controller.updateProject(
+                                    project.copyWith(
+                                      lexicon: lexicon.copyWith(terms: next),
+                                    ),
+                                  );
+                                },
                               ),
-                              onPressed: () {
-                                final next = lexicon.terms
-                                    .where((t) => t.id != term.id)
-                                    .toList();
-                                widget.controller.updateProject(
-                                  project.copyWith(
-                                    lexicon: lexicon.copyWith(terms: next),
-                                  ),
-                                );
-                              },
-                            ),
+                            ],
                           ],
                         ),
                         if (term.definition.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           Text(term.definition),
                         ],
-                        if (term.synonyms.isNotEmpty) ...[
+                        if (!cardIsLight && term.synonyms.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 6,
@@ -300,7 +314,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                             ],
                           ),
                         ],
-                        if (term.examples.isNotEmpty) ...[
+                        if (!cardIsLight && term.examples.isNotEmpty) ...[
                           const SizedBox(height: 6),
                           for (final ex in term.examples)
                             Text(
@@ -309,6 +323,20 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                 color: colors.onSurfaceVariant,
                               ),
                             ),
+                        ],
+                        if (cardIsExpert) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            'id=${term.id}'
+                            '${term.domain.isNotEmpty ? ' · domain=${term.domain}' : ''}'
+                            ' · syn=${term.synonyms.length} · ex=${term.examples.length}',
+                            key: ValueKey('lexicon-term-expert-meta-${term.id}'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -421,7 +449,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Importer depuis le glossaire d’entreprise'),
           content: SizedBox(
-            width: 520,
+            width: double.maxFinite,
             height: 380,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -573,7 +601,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           existing == null ? 'Nouveau terme métier' : 'Modifier ${existing.term}',
         ),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,

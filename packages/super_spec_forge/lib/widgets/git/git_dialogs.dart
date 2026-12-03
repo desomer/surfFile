@@ -93,7 +93,7 @@ class _GitRemoteDialogState extends State<_GitRemoteDialog> {
             : 'Connecter un dépôt distant',
       ),
       content: SizedBox(
-        width: 480,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -222,7 +222,7 @@ class _GitIdentityDialogState extends State<_GitIdentityDialog> {
       key: const ValueKey('git-identity-dialog'),
       title: const Text('Identité Git du dépôt'),
       content: SizedBox(
-        width: 440,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -330,7 +330,7 @@ class _GitCreateBranchDialogState extends State<_GitCreateBranchDialog> {
       key: const ValueKey('git-create-branch-dialog'),
       title: const Text('Nouvelle branche Git'),
       content: SizedBox(
-        width: 440,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

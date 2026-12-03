@@ -503,7 +503,7 @@ class _ImportSyncBusinessObjectsDialogState
             ],
           ),
           content: SizedBox(
-            width: (screen.width * 0.86).clamp(520.0, 920.0),
+            width: double.maxFinite,
             height: (screen.height * 0.76).clamp(360.0, 580.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1432,7 +1432,7 @@ class CrossFeatureImpactDetailsDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: (screen.width * 0.72).clamp(500.0, 840.0),
+        width: double.maxFinite,
         height: (screen.height * 0.68).clamp(320.0, 560.0),
         child: reports.isEmpty
             ? Center(
@@ -1829,7 +1829,7 @@ class _ImportSyncMergePreviewDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: (screen.width * 0.66).clamp(500.0, 820.0),
+        width: double.maxFinite,
         height: (screen.height * 0.65).clamp(320.0, 560.0),
         child: SingleChildScrollView(
           child: Column(

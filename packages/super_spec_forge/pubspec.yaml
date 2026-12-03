@@ -1,7 +1,7 @@
 name: super_spec_forge
 description: Application et bibliothèque de forge de cahier des charges, objets métiers et règles de gestion par wizard de chat IA spécialisé.
 publish_to: none
-version: 0.1.3
+version: 0.1.4
 
 environment:
   sdk: ^3.13.5

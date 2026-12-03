@@ -593,7 +593,7 @@ class CostAssumptionsEditorView extends StatelessWidget {
             existing == null ? 'Nouveau profil TJM' : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 420,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

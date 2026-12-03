@@ -2543,7 +2543,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                   : 'Nouvel ADR'),
       ),
       content: SizedBox(
-        width: 680,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(

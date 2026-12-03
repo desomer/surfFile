@@ -394,7 +394,7 @@ class _PromoteBusinessObjectsDialogState
             ],
           ),
           content: SizedBox(
-            width: 880,
+            width: double.maxFinite,
             height: 560,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1181,7 +1181,7 @@ class _QuickCreateDomainDialogState extends State<_QuickCreateDomainDialog> {
       key: const ValueKey('promote-quick-create-domain-dialog'),
       title: const Text('Nouveau domaine fonctionnel'),
       content: SizedBox(
-        width: 420,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: Column(
@@ -1435,7 +1435,7 @@ class _MergePreviewDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: (screen.width * 0.66).clamp(520.0, 820.0),
+        width: double.maxFinite,
         height: (screen.height * 0.65).clamp(320.0, 560.0),
         child: SingleChildScrollView(
           child: Column(

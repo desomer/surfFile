@@ -100,7 +100,7 @@ void main() {
           .toList(growable: false);
       expect(actionButtons.last.key, const ValueKey('spec-forge-settings-btn'));
 
-      // Ouverture du dialogue Paramètres -> le premier onglet est la clé API Gemini.
+      // Ouverture du dialogue Paramètres -> 3 onglets : Workspace, IA & Clés API, Style.
       await tester.tap(settingsFinder);
       await tester.pumpAndSettle();
 
@@ -112,22 +112,36 @@ void main() {
       final tabBar = tester.widget<TabBar>(
         find.byKey(const ValueKey('spec-forge-settings-tabbar')),
       );
-      expect(tabBar.tabs, hasLength(2));
+      expect(tabBar.tabs, hasLength(3));
       expect(
         (tabBar.tabs[0] as Tab).key,
-        const ValueKey('spec-forge-settings-tab-gemini'),
+        const ValueKey('spec-forge-settings-tab-workspace'),
       );
       expect(
         (tabBar.tabs[1] as Tab).key,
+        const ValueKey('spec-forge-settings-tab-gemini'),
+      );
+      expect(
+        (tabBar.tabs[2] as Tab).key,
         const ValueKey('spec-forge-settings-tab-style'),
       );
       expect(
-        find.byKey(const ValueKey('gemini-fallback-api-key-field')),
+        find.byKey(const ValueKey('workspace-open-in-explorer-btn')),
         findsOneWidget,
       );
       expect(find.byType(EditorColorTile), findsNothing);
 
-      // Passage au second onglet « Style ».
+      // Passage au deuxième onglet « IA & Clés API ».
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('gemini-fallback-api-key-field')),
+        findsOneWidget,
+      );
+
+      // Passage au troisième onglet « Style ».
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-settings-tab-style')),
       );
@@ -223,6 +237,10 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
       await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
+      await tester.pumpAndSettle();
 
       // Champ masqué par défaut, bascule de visibilité.
       final fieldFinder = find.byKey(
@@ -276,6 +294,10 @@ void main() {
 
       // Réouverture et suppression de la clé de repli.
       await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextField>(fieldFinder).controller?.text,
@@ -387,8 +409,12 @@ void main() {
         findsNothing,
       );
 
-      // Ouverture des paramètres (molette AppBar) -> bascule sur Claude API et saisie de la clé Anthropic.
+      // Ouverture des paramètres (molette AppBar) -> onglet IA & Clés API -> bascule sur Claude API et saisie de la clé Anthropic.
       await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Claude API'));

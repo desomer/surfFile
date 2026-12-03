@@ -104,6 +104,83 @@ class SpecWorkspaceSelectorDialog extends StatefulWidget {
 
 class _SpecWorkspaceSelectorDialogState
     extends State<SpecWorkspaceSelectorDialog> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(Icons.folder_copy_rounded, color: colors.primary),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Dossier Workspace (dépôt Git)')),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SpecWorkspaceSelectorContent(
+          controller: widget.controller,
+          pickDirectory: widget.pickDirectory,
+          openInFileExplorer: widget.openInFileExplorer,
+          onBusyChanged: (busy) {
+            if (mounted && _busy != busy) {
+              setState(() => _busy = busy);
+            }
+          },
+          onWorkspaceChanged: () {
+            if (mounted) {
+              Navigator.of(context).pop(true);
+            }
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Fermer'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Contenu réutilisable permettant de basculer vers un autre dossier Workspace
+/// Git ou d'en initialiser un nouveau (utilisé dans [SpecWorkspaceSelectorDialog]
+/// et dans l'onglet Workspace de `SpecForgeSettingsDialog`).
+class SpecWorkspaceSelectorContent extends StatefulWidget {
+  /// Crée le panneau de sélection de workspace connecté au [controller].
+  const SpecWorkspaceSelectorContent({
+    required this.controller,
+    this.pickDirectory,
+    this.openInFileExplorer,
+    this.onWorkspaceChanged,
+    this.onBusyChanged,
+    super.key,
+  });
+
+  /// Contrôleur principal gérant le workspace actif.
+  final SpecForgeController controller;
+
+  /// Sélecteur de dossier injectable (Windows natif par défaut si `null`).
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Lanceur injectable de l'explorateur de fichiers OS (natif par défaut).
+  final DirectoryExplorerLauncher? openInFileExplorer;
+
+  /// Callback appelé après un changement ou une création réussie de workspace.
+  final VoidCallback? onWorkspaceChanged;
+
+  /// Callback optionnel notifié lorsque l'état occupé évolue.
+  final ValueChanged<bool>? onBusyChanged;
+
+  @override
+  State<SpecWorkspaceSelectorContent> createState() =>
+      _SpecWorkspaceSelectorContentState();
+}
+
+class _SpecWorkspaceSelectorContentState
+    extends State<SpecWorkspaceSelectorContent> {
   _WorkspaceDialogMode _mode = _WorkspaceDialogMode.recent;
   bool _busy = false;
   String? _error;
@@ -155,13 +232,18 @@ class _SpecWorkspaceSelectorDialogState
     });
   }
 
+  void _setBusy(bool value) {
+    _busy = value;
+    widget.onBusyChanged?.call(value);
+  }
+
   Future<void> _openDirectory(
     Directory dir, {
     bool initializeNonEmpty = false,
   }) async {
     if (_busy) return;
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _error = null;
       _pendingNonEmptyConfirm = false;
     });
@@ -171,7 +253,7 @@ class _SpecWorkspaceSelectorDialogState
         initializeNonEmpty: initializeNonEmpty,
       );
       if (mounted) {
-        Navigator.of(context).pop(true);
+        widget.onWorkspaceChanged?.call();
       }
     } on NonEmptyNonWorkspaceException catch (err) {
       if (mounted) {
@@ -186,7 +268,7 @@ class _SpecWorkspaceSelectorDialogState
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() => _setBusy(false));
       }
     }
   }
@@ -204,7 +286,7 @@ class _SpecWorkspaceSelectorDialogState
       return;
     }
     setState(() {
-      _busy = true;
+      _setBusy(true);
       _error = null;
     });
     try {
@@ -213,7 +295,7 @@ class _SpecWorkspaceSelectorDialogState
         name: name,
       );
       if (mounted) {
-        Navigator.of(context).pop(true);
+        widget.onWorkspaceChanged?.call();
       }
     } catch (err) {
       if (mounted) {
@@ -221,7 +303,7 @@ class _SpecWorkspaceSelectorDialogState
       }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() => _setBusy(false));
       }
     }
   }
@@ -267,20 +349,10 @@ class _SpecWorkspaceSelectorDialogState
         widget.controller.workspaceMetadata?.name ?? 'Workspace actif';
     final recents = widget.controller.recentWorkspaces;
 
-    return AlertDialog(
-      title: Row(
-        children: [
-          Icon(Icons.folder_copy_rounded, color: colors.primary),
-          const SizedBox(width: 10),
-          const Expanded(child: Text('Dossier Workspace (dépôt Git)')),
-        ],
-      ),
-      content: SizedBox(
-        width: 580,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -574,14 +646,6 @@ class _SpecWorkspaceSelectorDialogState
                 ),
               ),
             ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Fermer'),
-        ),
       ],
     );
   }

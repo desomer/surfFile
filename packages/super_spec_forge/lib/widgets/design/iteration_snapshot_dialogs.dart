@@ -963,7 +963,7 @@ class _CreateIterationSnapshotDialogState
         ],
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1212,7 +1212,7 @@ class _ManageIterationSnapshotsDialogState
             ],
           ),
           content: SizedBox(
-            width: (screen.width * 0.68).clamp(560.0, 820.0),
+            width: double.maxFinite,
             height: (screen.height * 0.68).clamp(360.0, 620.0),
             child: snapshots.isEmpty
                 ? Center(
@@ -1533,7 +1533,7 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
         ],
       ),
       content: SizedBox(
-        width: (screen.width * 0.68).clamp(540.0, 820.0),
+        width: double.maxFinite,
         height: (screen.height * 0.66).clamp(320.0, 580.0),
         child: SingleChildScrollView(
           child: Column(
@@ -1919,7 +1919,7 @@ class _DomainEvolutionSummaryDialogState
             ],
           ),
           content: SizedBox(
-            width: (screen.width * 0.74).clamp(620.0, 940.0),
+            width: double.maxFinite,
             height: (screen.height * 0.72).clamp(400.0, 660.0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

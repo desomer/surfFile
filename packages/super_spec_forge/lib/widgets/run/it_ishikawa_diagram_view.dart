@@ -1097,7 +1097,7 @@ class _ItIshikawaActionDialogState extends State<_ItIshikawaActionDialog> {
             : 'Modifier l’action Ishikawa IT',
       ),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -1276,7 +1276,7 @@ class _IshikawaProblemDialogState extends State<_IshikawaProblemDialog> {
     return AlertDialog(
       title: const Text('Problème informatique cible (Tête Ishikawa)'),
       content: SizedBox(
-        width: 460,
+        width: double.maxFinite,
         child: TextField(
           key: const ValueKey('ishikawa-problem-text-field'),
           controller: _ctrl,

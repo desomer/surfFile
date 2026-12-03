@@ -333,7 +333,7 @@ class SpecChatMessage {
     'text': text,
     if (promptText != null) 'promptText': promptText,
     if (attachments.isNotEmpty)
-      'attachments': [for (final a in attachments) _attachmentToJson(a)],
+      'attachments': [for (final a in attachments) attachmentToJson(a)],
     if (toolTraces.isNotEmpty)
       'toolTraces': [
         for (final t in toolTraces)
@@ -375,7 +375,7 @@ class SpecChatMessage {
     final attachments = <VibeChatAttachment>[
       if (rawAttachments is List)
         for (final item in rawAttachments)
-          if (_attachmentFromJson(item) case final VibeChatAttachment parsed)
+          if (attachmentFromJson(item) case final VibeChatAttachment parsed)
             parsed,
     ];
     final rawTraces = raw['toolTraces'];
@@ -427,7 +427,8 @@ class SpecChatMessage {
     );
   }
 
-  static Map<String, Object?> _attachmentToJson(VibeChatAttachment a) =>
+  /// Sérialise une pièce jointe [VibeChatAttachment] en JSON.
+  static Map<String, Object?> attachmentToJson(VibeChatAttachment a) =>
       <String, Object?>{
         'name': a.name,
         'mimeType': a.mimeType,
@@ -438,7 +439,8 @@ class SpecChatMessage {
           'bytesBase64': base64Encode(a.bytes),
       };
 
-  static VibeChatAttachment? _attachmentFromJson(Object? raw) {
+  /// Désérialise une pièce jointe [VibeChatAttachment] depuis JSON.
+  static VibeChatAttachment? attachmentFromJson(Object? raw) {
     if (raw is! Map) return null;
     final name = raw['name'];
     final mimeType = raw['mimeType'];

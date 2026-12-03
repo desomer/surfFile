@@ -13,6 +13,7 @@ import '../../models/enterprise_rate_card.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
@@ -21,8 +22,10 @@ import '../../services/cost_calculator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'portfolio_ai_chat_pane.dart';
+import 'portfolio_brief_view.dart';
 
 /// Cible d'ouverture de Wizard depuis une [SpecFeatureSpec].
 enum SpecPortfolioWizardTarget {
@@ -46,6 +49,7 @@ class ProjectInitiativesView extends StatefulWidget {
   const ProjectInitiativesView({
     required this.controller,
     required this.onOpenWizard,
+    this.initialStep,
     this.onOpenSharedLexicon,
     this.onOpenProjectAudit,
     this.pickAttachments,
@@ -60,6 +64,10 @@ class ProjectInitiativesView extends StatefulWidget {
 
   /// Callback appelé lorsqu'on ouvre l'un des 4 Wizards sur la feature sélectionnée.
   final ValueChanged<SpecPortfolioWizardTarget> onOpenWizard;
+
+  /// Étape initiale affichée dans le wizard (par défaut : Brief pour un nouveau
+  /// projet, Initiatives & Features lorsqu'un découpage existe déjà).
+  final SpecPortfolioWizardStep? initialStep;
 
   /// Callback optionnel ouvrant directement le référentiel transverse « Lexique du projet » (hors stepper feature).
   final VoidCallback? onOpenSharedLexicon;
@@ -102,6 +110,25 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
   /// Lorsqu'il est non nul, le panneau droit affiche la fiche de cette initiative
   /// plutôt que la fiche de la feature active.
   String? _inspectedInitiativeId;
+
+  late SpecPortfolioWizardStep _currentStep;
+
+  @override
+  void initState() {
+    super.initState();
+    final project = widget.controller.project;
+    _currentStep =
+        widget.initialStep ??
+        (project != null && !project.hasSingleDefaultFeature
+            ? SpecPortfolioWizardStep.initiatives
+            : SpecPortfolioWizardStep.brief);
+  }
+
+  void _ensureChatVisible() {
+    if (_chatPaneFraction <= 0.0) {
+      setState(() => _chatPaneFraction = 0.30);
+    }
+  }
 
   void _toggleChatPane() {
     setState(() {
@@ -277,6 +304,27 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final portfolioObjects = project.allFeatures.length > 1
         ? CrossFeatureObjectAnalyzer.analyzePortfolio(project)
         : null;
+    bool isVisible(String notionId) =>
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.initiatives,
+          notionId: notionId,
+        );
+    final showStepBrief = isVisible(InitiativesPageNotions.stepBrief);
+    final showStepInitiatives = isVisible(
+      InitiativesPageNotions.stepInitiatives,
+    );
+    final showAiChatPane = isVisible(InitiativesPageNotions.aiChatPane);
+    final effectiveStep =
+        (_currentStep == SpecPortfolioWizardStep.brief &&
+            !showStepBrief &&
+            showStepInitiatives)
+        ? SpecPortfolioWizardStep.initiatives
+        : (_currentStep == SpecPortfolioWizardStep.initiatives &&
+              !showStepInitiatives &&
+              showStepBrief)
+        ? SpecPortfolioWizardStep.brief
+        : _currentStep;
 
     return KeyedSubtree(
       key: const ValueKey('spec-project-initiatives-view'),
@@ -285,6 +333,14 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         children: [
           _buildProjectHeader(context, theme, colors, project),
           const Divider(height: 1),
+          if (showStepBrief || showStepInitiatives)
+            PortfolioWizardStepper(
+              project: project,
+              currentStep: effectiveStep,
+              showBriefStep: showStepBrief,
+              showInitiativesStep: showStepInitiatives,
+              onSelectStep: (step) => setState(() => _currentStep = step),
+            ),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -293,11 +349,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                 const minChatWidth = 260.0;
                 const minWorkspaceWidth = 640.0;
                 final totalWidth = constraints.maxWidth;
-                final availableWidth = (totalWidth - dividerWidth).clamp(
-                  0.0,
-                  double.infinity,
-                );
-                final isCollapsed = _chatPaneFraction <= 0.0;
+                final availableWidth =
+                    (totalWidth - (showAiChatPane ? dividerWidth : 0.0)).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+                final isCollapsed = !showAiChatPane || _chatPaneFraction <= 0.0;
                 final chatWidth = isCollapsed
                     ? 0.0
                     : (availableWidth <= minChatWidth + minWorkspaceWidth
@@ -311,101 +368,117 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   key: _splitRowKey,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (isCollapsed)
-                      Container(
-                        key: const ValueKey('portfolio-chat-collapsed-bar'),
-                        width: collapsedRailWidth,
-                        color: colors.surfaceContainerLow,
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Column(
-                          children: [
-                            IconButton(
-                              key: const ValueKey('portfolio-chat-expand-btn'),
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Ouvrir le chat IA de découpage produit',
-                              onPressed: _toggleChatPane,
-                              icon: const Icon(Icons.chevron_right_rounded),
-                            ),
-                            const SizedBox(height: 8),
-                            Icon(
-                              Icons.account_tree_rounded,
-                              size: 16,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ],
+                    if (showAiChatPane) ...[
+                      if (isCollapsed)
+                        Container(
+                          key: const ValueKey('portfolio-chat-collapsed-bar'),
+                          width: collapsedRailWidth,
+                          color: colors.surfaceContainerLow,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            children: [
+                              IconButton(
+                                key: const ValueKey(
+                                  'portfolio-chat-expand-btn',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                tooltip:
+                                    'Ouvrir le chat IA de découpage produit',
+                                onPressed: _toggleChatPane,
+                                icon: const Icon(Icons.chevron_right_rounded),
+                              ),
+                              const SizedBox(height: 8),
+                              Icon(
+                                Icons.account_tree_rounded,
+                                size: 16,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          key: const ValueKey('portfolio-chat-pane'),
+                          width: chatWidth,
+                          child: PortfolioAiChatPane(
+                            controller: widget.controller,
+                            onCollapse: _toggleChatPane,
+                            pickAttachments: widget.pickAttachments,
+                            pasteAttachments: widget.pasteAttachments,
+                            hasClipboardMedia: widget.hasClipboardMedia,
+                            pasteClipboardMedia: widget.pasteClipboardMedia,
+                          ),
                         ),
-                      )
-                    else
-                      SizedBox(
-                        key: const ValueKey('portfolio-chat-pane'),
-                        width: chatWidth,
-                        child: PortfolioAiChatPane(
-                          controller: widget.controller,
-                          onCollapse: _toggleChatPane,
-                          pickAttachments: widget.pickAttachments,
-                          pasteAttachments: widget.pasteAttachments,
-                          hasClipboardMedia: widget.hasClipboardMedia,
-                          pasteClipboardMedia: widget.pasteClipboardMedia,
-                        ),
-                      ),
-                    SpecSplitHandle(
-                      key: const ValueKey('portfolio-chat-split-handle'),
-                      onDoubleTap: () =>
-                          setState(() => _chatPaneFraction = 0.30),
-                      onHorizontalDragDown: (details) {
-                        final box =
-                            _splitRowKey.currentContext?.findRenderObject()
-                                as RenderBox?;
-                        if (box != null && !isCollapsed) {
+                      SpecSplitHandle(
+                        key: const ValueKey('portfolio-chat-split-handle'),
+                        onDoubleTap: () =>
+                            setState(() => _chatPaneFraction = 0.30),
+                        onHorizontalDragDown: (details) {
+                          final box =
+                              _splitRowKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box != null && !isCollapsed) {
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            _chatDragOffset = (localX - chatWidth).clamp(
+                              0.0,
+                              SpecSplitHandle.width,
+                            );
+                          } else {
+                            _chatDragOffset = SpecSplitHandle.width / 2;
+                          }
+                        },
+                        onHorizontalDragUpdate: (details) {
+                          final box =
+                              _splitRowKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box == null || availableWidth <= 0) return;
                           final localX = box
                               .globalToLocal(details.globalPosition)
                               .dx;
-                          _chatDragOffset = (localX - chatWidth).clamp(
-                            0.0,
-                            SpecSplitHandle.width,
-                          );
-                        } else {
-                          _chatDragOffset = SpecSplitHandle.width / 2;
-                        }
-                      },
-                      onHorizontalDragUpdate: (details) {
-                        final box =
-                            _splitRowKey.currentContext?.findRenderObject()
-                                as RenderBox?;
-                        if (box == null || availableWidth <= 0) return;
-                        final localX = box
-                            .globalToLocal(details.globalPosition)
-                            .dx;
-                        final nextWidth = localX - _chatDragOffset;
-                        final minFrac =
-                            availableWidth > minChatWidth + minWorkspaceWidth
-                            ? (minChatWidth / availableWidth)
-                            : 0.20;
-                        final maxFrac =
-                            availableWidth > minChatWidth + minWorkspaceWidth
-                            ? ((availableWidth - minWorkspaceWidth) /
-                                  availableWidth)
-                            : 0.55;
-                        setState(() {
-                          if (isCollapsed) {
-                            if (nextWidth > 60) {
+                          final nextWidth = localX - _chatDragOffset;
+                          final minFrac =
+                              availableWidth > minChatWidth + minWorkspaceWidth
+                              ? (minChatWidth / availableWidth)
+                              : 0.20;
+                          final maxFrac =
+                              availableWidth > minChatWidth + minWorkspaceWidth
+                              ? ((availableWidth - minWorkspaceWidth) /
+                                    availableWidth)
+                              : 0.55;
+                          setState(() {
+                            if (isCollapsed) {
+                              if (nextWidth > 60) {
+                                _chatPaneFraction = (nextWidth / availableWidth)
+                                    .clamp(minFrac, maxFrac);
+                              }
+                              return;
+                            }
+                            if (nextWidth < 140) {
+                              _chatPaneFraction = 0.0;
+                            } else {
                               _chatPaneFraction = (nextWidth / availableWidth)
                                   .clamp(minFrac, maxFrac);
                             }
-                            return;
-                          }
-                          if (nextWidth < 140) {
-                            _chatPaneFraction = 0.0;
-                          } else {
-                            _chatPaneFraction = (nextWidth / availableWidth)
-                                .clamp(minFrac, maxFrac);
-                          }
-                        });
-                      },
-                    ),
+                          });
+                        },
+                      ),
+                    ],
                     Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, workspaceConstraints) {
+                      child: effectiveStep == SpecPortfolioWizardStep.brief
+                          ? PortfolioBriefWorkspace(
+                              controller: widget.controller,
+                              onGoToInitiatives: () => setState(
+                                () => _currentStep =
+                                    SpecPortfolioWizardStep.initiatives,
+                              ),
+                              onEnsureChatVisible: _ensureChatVisible,
+                              pickAttachments: widget.pickAttachments,
+                              pasteAttachments: widget.pasteAttachments,
+                            )
+                          : LayoutBuilder(
+                              builder: (context, workspaceConstraints) {
                           const treeDividerWidth = SpecSplitHandle.width;
                           final workspaceAvailableWidth =
                               (workspaceConstraints.maxWidth - treeDividerWidth)
@@ -619,7 +692,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (widget.onOpenSharedLexicon != null)
+              if (widget.onOpenSharedLexicon != null &&
+                  SpecForgePageVisibilityScope.isNotionVisible(
+                    context,
+                    descriptor: SpecForgePageVisibilityCatalog.initiatives,
+                    notionId: InitiativesPageNotions.sharedLexiconButton,
+                  ))
                 ActionChip(
                   key: const ValueKey('portfolio-shared-lexicon-chip'),
                   avatar: const Icon(Icons.menu_book_outlined, size: 16),
@@ -632,7 +710,12 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       ? null
                       : widget.onOpenSharedLexicon,
                 ),
-              if (widget.onOpenProjectAudit != null)
+              if (widget.onOpenProjectAudit != null &&
+                  SpecForgePageVisibilityScope.isNotionVisible(
+                    context,
+                    descriptor: SpecForgePageVisibilityCatalog.initiatives,
+                    notionId: InitiativesPageNotions.projectAuditButton,
+                  ))
                 ActionChip(
                   key: const ValueKey('portfolio-project-audit-chip'),
                   avatar: const Icon(Icons.fact_check_outlined, size: 16),
@@ -1809,6 +1892,14 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
           r,
     ];
 
+    if (!SpecForgePageVisibilityScope.isNotionVisible(
+      context,
+      descriptor: SpecForgePageVisibilityCatalog.initiatives,
+      notionId: InitiativesPageNotions.sharedObjectsCard,
+    )) {
+      return const SizedBox.shrink();
+    }
+
     return Card(
       key: const ValueKey('portfolio-feature-shared-objects-card'),
       elevation: 0,
@@ -2269,6 +2360,14 @@ class _FeatureSpecStagesCard extends StatelessWidget {
             feature.impactAnalysis.hasContent) ||
         (!feature.isStageEnabled(SpecForgeStage.exampleMapping) &&
             feature.exampleMappings.isNotEmpty);
+
+    if (!SpecForgePageVisibilityScope.isNotionVisible(
+      context,
+      descriptor: SpecForgePageVisibilityCatalog.initiatives,
+      notionId: InitiativesPageNotions.specStagesCard,
+    )) {
+      return const SizedBox.shrink();
+    }
 
     return Card(
       key: const ValueKey('portfolio-feature-spec-stages-card'),
@@ -2765,7 +2864,7 @@ class _PortfolioInitiativeDialogState
             : 'Modifier l’initiative',
       ),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3016,7 +3115,7 @@ class _PortfolioFeatureDialogState extends State<_PortfolioFeatureDialog> {
             : 'Modifier le cadrage de la feature',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

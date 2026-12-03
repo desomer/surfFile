@@ -110,8 +110,9 @@ class RepoTreeEntry {
 visualForBusinessObjectNode(
   BusinessObjectTreeSelectionTarget? meta,
   ColorScheme colors,
-  Brightness brightness,
-) {
+  Brightness brightness, {
+  bool showTechnicalInfo = true,
+}) {
   final isDark = brightness == Brightness.dark;
   if (meta == null) {
     return (
@@ -122,11 +123,14 @@ visualForBusinessObjectNode(
     );
   }
   final overLimit =
-      (meta.isRootObject &&
-          meta.totalAttributes > BusinessObjectSpec.maxAttributesPerObject) ||
-      (meta.isArray &&
-          meta.estimatedMaxRows != null &&
-          meta.estimatedMaxRows! > BusinessObjectSpec.maxEmbeddedArrayRows);
+      showTechnicalInfo &&
+      ((meta.isRootObject &&
+              meta.totalAttributes >
+                  BusinessObjectSpec.maxAttributesPerObject) ||
+          (meta.isArray &&
+              meta.estimatedMaxRows != null &&
+              meta.estimatedMaxRows! >
+                  BusinessObjectSpec.maxEmbeddedArrayRows));
   if (overLimit) {
     return (
       icon: meta.isRootObject ? Icons.hub_rounded : Icons.view_list_rounded,
@@ -225,6 +229,7 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.colors,
     required this.onSelectObject,
     required this.onToggleExpanded,
+    this.showTechnicalInfo = true,
   });
 
   /// Hauteur fixe de l'en-tête sticky.
@@ -262,6 +267,9 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   /// Callback de dépliage/repliage.
   final VoidCallback onToggleExpanded;
+
+  /// Affiche les détails techniques (`repoAlias`, `technicalName`, badge JSON Schema, jauge `/200`).
+  final bool showTechnicalInfo;
 
   @override
   double get minExtent => headerHeight;
@@ -360,13 +368,15 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          buildRepoSchemaStatusBadge(
-                            context,
-                            entry: entry,
-                            theme: theme,
-                            colors: colors,
-                          ),
+                          if (showTechnicalInfo) ...[
+                            const SizedBox(width: 6),
+                            buildRepoSchemaStatusBadge(
+                              context,
+                              entry: entry,
+                              theme: theme,
+                              colors: colors,
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -377,15 +387,25 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                                 0.0,
                                 180.0,
                               );
+                          final subtitleText = showTechnicalInfo
+                              ? '${entry.repoAlias} · ${obj.technicalName}'
+                              : (obj.description.trim().isNotEmpty
+                                    ? obj.description.trim()
+                                    : (obj.aggregateRoot
+                                          ? 'Objet principal'
+                                          : 'Objet lié'));
+                          final showAlert = showTechnicalInfo && overAttrLimit;
                           return Row(
                             children: [
                               Expanded(
                                 child: Text(
-                                  '${entry.repoAlias} · ${obj.technicalName}',
+                                  subtitleText,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.labelSmall?.copyWith(
-                                    fontFamily: 'monospace',
+                                    fontFamily: showTechnicalInfo
+                                        ? 'monospace'
+                                        : null,
                                     color: colors.onSurfaceVariant,
                                   ),
                                 ),
@@ -401,34 +421,42 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      if (showTechnicalInfo ||
+                                          obj.description.trim().isNotEmpty) ...[
+                                        RepoCardChip(
+                                          label: showTechnicalInfo
+                                              ? (obj.aggregateRoot
+                                                    ? 'Agrégat'
+                                                    : 'Entité liée')
+                                              : (obj.aggregateRoot
+                                                    ? 'Principal'
+                                                    : 'Lié'),
+                                          bg: obj.aggregateRoot
+                                              ? colors.primaryContainer
+                                                    .withValues(alpha: 0.7)
+                                              : colors.surfaceContainerHighest,
+                                          fg: obj.aggregateRoot
+                                              ? colors.onPrimaryContainer
+                                              : colors.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
                                       RepoCardChip(
-                                        label: obj.aggregateRoot
-                                            ? 'Agrégat'
-                                            : 'Entité liée',
-                                        bg: obj.aggregateRoot
-                                            ? colors.primaryContainer
-                                                  .withValues(alpha: 0.7)
-                                            : colors.surfaceContainerHighest,
-                                        fg: obj.aggregateRoot
-                                            ? colors.onPrimaryContainer
-                                            : colors.onSurfaceVariant,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      RepoCardChip(
-                                        key: overAttrLimit
+                                        key: showAlert
                                             ? ValueKey(
                                                 'spec-object-attr-limit-badge-${obj.id}',
                                               )
                                             : null,
-                                        label:
-                                            '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attr.',
-                                        bg: overAttrLimit
+                                        label: showTechnicalInfo
+                                            ? '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attr.'
+                                            : '$totalAttrs champ${totalAttrs > 1 ? 's' : ''}',
+                                        bg: showAlert
                                             ? colors.errorContainer
                                             : colors.surfaceContainerHighest,
-                                        fg: overAttrLimit
+                                        fg: showAlert
                                             ? colors.onErrorContainer
                                             : colors.onSurfaceVariant,
-                                        onTap: overAttrLimit
+                                        onTap: showAlert
                                             ? () => showObjectAttrLimitAnomalyDialog(
                                                 context,
                                                 object: obj,
@@ -465,6 +493,7 @@ class RepoStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
         oldDelegate.isObjectSelected != isObjectSelected ||
         oldDelegate.isHeaderHighlighted != isHeaderHighlighted ||
         oldDelegate.overAttrLimit != overAttrLimit ||
+        oldDelegate.showTechnicalInfo != showTechnicalInfo ||
         oldDelegate.borderColor != borderColor ||
         oldDelegate.borderWidth != borderWidth ||
         oldDelegate.theme.brightness != theme.brightness;

@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:shortid/shortid.dart';
+import 'package:super_container_layout/super_container_layout.dart';
 
 import 'business_object_model_preferences.dart';
 import 'business_object_spec.dart';
@@ -52,6 +53,7 @@ class SpecForgeProject {
     List<SpecCoherenceIssue> coherenceIssues = const <SpecCoherenceIssue>[],
     List<SpecChatMessage> globalChatMessages = const <SpecChatMessage>[],
     List<SpecChatMessage> portfolioChatMessages = const <SpecChatMessage>[],
+    List<VibeChatAttachment> briefDocuments = const <VibeChatAttachment>[],
     ProjectAuditSpec? projectAudit,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
@@ -78,6 +80,7 @@ class SpecForgeProject {
          portfolioChatMessages: List<SpecChatMessage>.unmodifiable(
            portfolioChatMessages,
          ),
+         briefDocuments: List<VibeChatAttachment>.unmodifiable(briefDocuments),
          projectAudit: projectAudit ?? ProjectAuditSpec.empty,
          resolvedPortfolio: _resolvePortfolio(
            initiatives: initiatives,
@@ -111,6 +114,7 @@ class SpecForgeProject {
     required this.businessObjectModelPreferences,
     required this.globalChatMessages,
     required this.portfolioChatMessages,
+    required this.briefDocuments,
     required this.projectAudit,
     required ({
       List<SpecInitiative> initiatives,
@@ -201,6 +205,9 @@ class SpecForgeProject {
 
   /// Historique des échanges du chat IA de découpage produit (Initiatives & Features).
   final List<SpecChatMessage> portfolioChatMessages;
+
+  /// Documents de brief importés à l'étape 1 (Brief) du wizard Initiatives & Features.
+  final List<VibeChatAttachment> briefDocuments;
 
   /// Historique des échanges du chat global de questions sur le projet.
   final List<SpecChatMessage> globalChatMessages;
@@ -734,6 +741,7 @@ class SpecForgeProject {
     List<SpecCoherenceIssue>? coherenceIssues,
     List<SpecChatMessage>? globalChatMessages,
     List<SpecChatMessage>? portfolioChatMessages,
+    List<VibeChatAttachment>? briefDocuments,
     ProjectAuditSpec? projectAudit,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
@@ -811,6 +819,7 @@ class SpecForgeProject {
       globalChatMessages: globalChatMessages ?? this.globalChatMessages,
       portfolioChatMessages:
           portfolioChatMessages ?? this.portfolioChatMessages,
+      briefDocuments: briefDocuments ?? this.briefDocuments,
       projectAudit: projectAudit ?? this.projectAudit,
       initiatives: nextInitiatives,
       activeFeatureId: targetFeatureId,
@@ -855,6 +864,10 @@ class SpecForgeProject {
     if (portfolioChatMessages.isNotEmpty)
       'portfolioChatMessages': [
         for (final m in portfolioChatMessages) m.toJson(),
+      ],
+    if (briefDocuments.isNotEmpty)
+      'briefDocuments': [
+        for (final d in briefDocuments) SpecChatMessage.attachmentToJson(d),
       ],
     if (projectAudit.hasContent) 'projectAudit': projectAudit.toJson(),
     if (uxSpec.hasContent) 'uxSpec': uxSpec.toJson(),
@@ -953,6 +966,13 @@ class SpecForgeProject {
         if (raw['portfolioChatMessages'] is List)
           for (final item in raw['portfolioChatMessages'] as List)
             SpecChatMessage.fromJson(item),
+      ],
+      briefDocuments: [
+        if (raw['briefDocuments'] is List)
+          for (final item in raw['briefDocuments'] as List)
+            if (SpecChatMessage.attachmentFromJson(item)
+                case final VibeChatAttachment parsed)
+              parsed,
       ],
       projectAudit: ProjectAuditSpec.fromJson(raw['projectAudit']),
       uxSpec: UxForgeSpec.fromJson(raw['uxSpec']),
@@ -1101,6 +1121,7 @@ class SpecForgeProject {
           listEquals(other.initiatives, initiatives) &&
           listEquals(other.globalChatMessages, globalChatMessages) &&
           listEquals(other.portfolioChatMessages, portfolioChatMessages) &&
+          listEquals(other.briefDocuments, briefDocuments) &&
           other.projectAudit == projectAudit;
 
   @override
@@ -1117,6 +1138,7 @@ class SpecForgeProject {
     Object.hashAll(initiatives),
     Object.hashAll(globalChatMessages),
     Object.hashAll(portfolioChatMessages),
+    Object.hashAll(briefDocuments),
     projectAudit,
   ]);
 }

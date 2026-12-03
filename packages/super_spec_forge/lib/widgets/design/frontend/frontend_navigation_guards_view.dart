@@ -321,7 +321,7 @@ class _FrontendNavigationGuardsViewState
                   : 'Modifier ${existing.technicalName}',
             ),
             content: SizedBox(
-              width: 560,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -727,7 +727,7 @@ class _FrontendNavigationGuardsViewState
                   : 'Modifier ${existing.technicalName}',
             ),
             content: SizedBox(
-              width: 600,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1132,7 +1132,7 @@ class _FrontendNavigationGuardsViewState
                   : 'Modifier paramètre ${existing.name}',
             ),
             content: SizedBox(
-              width: 500,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1385,7 +1385,7 @@ class _FrontendNavigationGuardsViewState
                   : 'Modifier ${existing.technicalName}',
             ),
             content: SizedBox(
-              width: 580,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1734,7 +1734,7 @@ class _FrontendNavigationGuardsViewState
               existing == null ? 'Nouveau deep link' : 'Modifier ${existing.name}',
             ),
             content: SizedBox(
-              width: 540,
+              width: double.maxFinite,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

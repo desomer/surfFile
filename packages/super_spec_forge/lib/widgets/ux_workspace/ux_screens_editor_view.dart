@@ -2810,7 +2810,7 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
             : 'Nouvel écran UX',
       ),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3151,7 +3151,7 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
             : 'Modifier « ${widget.existing!.title} »',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3420,7 +3420,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
             : 'Modifier « ${widget.existing!.label} »',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3634,7 +3634,7 @@ class _QuickAddObjectDialogState extends State<_QuickAddObjectDialog> {
     return AlertDialog(
       title: const Text('Nouvel objet métier (depuis UX)'),
       content: SizedBox(
-        width: 500,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3811,7 +3811,7 @@ class _QuickAddAttributeDialogState extends State<_QuickAddAttributeDialog> {
     return AlertDialog(
       title: const Text('Nouvel attribut métier (depuis UX)'),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -4060,7 +4060,7 @@ class _QuickAddRuleDialogState extends State<_QuickAddRuleDialog> {
     return AlertDialog(
       title: const Text('Nouvelle règle de gestion RG (depuis UX)'),
       content: SizedBox(
-        width: 560,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -445,7 +445,7 @@ class _CostWbsEditorViewState extends State<CostWbsEditorView> {
             existing == null ? 'Nouveau lot Build WBS' : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 500,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/spec_forge_prism.dart';
 import 'gemini_fallback_api_key_controller.dart';
 
 /// Fournisseur IA sélectionnable dans `super_spec_forge`.
@@ -71,13 +72,194 @@ enum SpecAiProvider {
   }
 }
 
-/// Configuration immuable du fournisseur IA et du chemin CLI Claude Code.
+/// Profil métier de l'interlocuteur pour adapter le vocabulaire et l'angle des
+/// questions posées par les chats IA.
+enum SpecAiChatRole {
+  /// Profil polyvalent équilibrant vision produit et précision technique.
+  general(
+    id: 'general',
+    label: 'Polyvalent',
+    description: 'Équilibre produit, métier et technique (par défaut)',
+    promptGuidance:
+        'Profil polyvalent (produit & technique) : équilibre clarté métier et '
+        'précision fonctionnelle/technique.',
+  ),
+
+  /// Interlocuteur métier / sponsor non technique.
+  business(
+    id: 'business',
+    label: 'Métier / Sponsor',
+    description: 'Enjeux business, valeur et processus sans jargon technique',
+    promptGuidance:
+        'Interlocuteur Métier / Sponsor : formule les questions autour de la '
+        'valeur métier, des processus, des priorités et des résultats attendus, '
+        'en évitant tout jargon technique (API, base de données, patterns).',
+  ),
+
+  /// Product Owner / Business Analyst.
+  productOwner(
+    id: 'product_owner',
+    label: 'Product Owner / BA',
+    description: 'Parcours utilisateurs, règles métier et critères d’acceptation',
+    promptGuidance:
+        'Interlocuteur Product Owner / Business Analyst : centre les questions '
+        'sur les parcours utilisateurs, les règles métier, les cas d’usage et '
+        'les critères d’acceptation.',
+  ),
+
+  /// UX / UI Designer.
+  uxDesigner(
+    id: 'ux_designer',
+    label: 'UX / UI Designer',
+    description: 'Ergonomie, flux écrans, interactions et accessibilité',
+    promptGuidance:
+        'Interlocuteur UX / UI Designer : privilégie les questions sur les '
+        'parcours écrans, l’ergonomie, la hiérarchie d’information, les états '
+        'd’interface et l’accessibilité.',
+  ),
+
+  /// Architecte logiciel / Tech Lead.
+  architect(
+    id: 'architect',
+    label: 'Architecte / Tech Lead',
+    description: 'DDD, contrats API, sécurité, scalabilité et compromis',
+    promptGuidance:
+        'Interlocuteur Architecte / Tech Lead : pose des questions précises '
+        'sur les frontières de domaine (DDD), les contrats d’interface, la '
+        'sécurité, la résilience, la scalabilité et les compromis d’architecture.',
+  ),
+
+  /// Développeur.
+  developer(
+    id: 'developer',
+    label: 'Développeur',
+    description: 'Modèles de données, cas limites, implémentation et tests',
+    promptGuidance:
+        'Interlocuteur Développeur : oriente les questions vers les structures '
+        'de données, les invariants, les cas limites, la gestion d’erreurs et '
+        'la testabilité.',
+  ),
+
+  /// QA / Testeur.
+  qa(
+    id: 'qa',
+    label: 'QA / Testeur',
+    description: 'Scénarios Gherkin, cas limites, jeux de données et non-régression',
+    promptGuidance:
+        'Interlocuteur QA / Testeur : concentre les questions sur les critères '
+        'de validation, les scénarios nominaux et d’erreur, les jeux de données '
+        'et les risques de régression.',
+  );
+
+  const SpecAiChatRole({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.promptGuidance,
+  });
+
+  /// Identifiant stable persisté en préférences.
+  final String id;
+
+  /// Libellé court affiché dans les paramètres.
+  final String label;
+
+  /// Description concise du profil métier.
+  final String description;
+
+  /// Consigne injectée dans le prompt IA.
+  final String promptGuidance;
+
+  /// Résout un [SpecAiChatRole] depuis son [id], avec repli sur [general].
+  static SpecAiChatRole fromId(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return SpecAiChatRole.general;
+    final normalized = raw.trim();
+    for (final value in SpecAiChatRole.values) {
+      if (value.id == normalized || value.name == normalized) {
+        return value;
+      }
+    }
+    return SpecAiChatRole.general;
+  }
+}
+
+/// Niveau d'expertise de l'interlocuteur pour calibrer la pédagogie et la
+/// technicité des questions du chat IA.
+enum SpecAiChatLevel {
+  /// Niveau débutant : questions pédagogiques, accessibles et guidées.
+  beginner(
+    id: 'beginner',
+    label: 'Débutant',
+    description: 'Vocabulaire simple, questions guidées et pédagogiques',
+    promptGuidance:
+        'Niveau Débutant / Découverte : utilise un langage simple et '
+        'pédagogique, évite les sigles non expliqués, et propose des options '
+        'concrètes et faciles à trancher.',
+  ),
+
+  /// Niveau intermédiaire (par défaut).
+  intermediate(
+    id: 'intermediate',
+    label: 'Intermédiaire',
+    description: 'Clair, structuré et équilibré (par défaut)',
+    promptGuidance:
+        'Niveau Intermédiaire : questions claires, structurées et directes, '
+        'équilibrant contexte métier et précision.',
+  ),
+
+  /// Niveau expert : questions directes, pointues et terminologie avancée.
+  expert(
+    id: 'expert',
+    label: 'Expert',
+    description: 'Questions directes, pointues et arbitrages avancés',
+    promptGuidance:
+        'Niveau Expert / Senior : va droit au but avec une terminologie '
+        'précise, concentre les questions sur les arbitrages fins, invariants '
+        'et cas limites sans sur-expliquer les bases.',
+  );
+
+  const SpecAiChatLevel({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.promptGuidance,
+  });
+
+  /// Identifiant stable persisté en préférences.
+  final String id;
+
+  /// Libellé court affiché dans les paramètres.
+  final String label;
+
+  /// Description concise du niveau.
+  final String description;
+
+  /// Consigne injectée dans le prompt IA.
+  final String promptGuidance;
+
+  /// Résout un [SpecAiChatLevel] depuis son [id], avec repli sur [intermediate].
+  static SpecAiChatLevel fromId(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return SpecAiChatLevel.intermediate;
+    final normalized = raw.trim();
+    for (final value in SpecAiChatLevel.values) {
+      if (value.id == normalized || value.name == normalized) {
+        return value;
+      }
+    }
+    return SpecAiChatLevel.intermediate;
+  }
+}
+
+/// Configuration immuable du fournisseur IA, du chemin CLI Claude Code et du
+/// profil métier/niveau utilisé pour calibrer les questions des chats IA.
 @immutable
 class SpecAiProviderSettings {
-  /// Crée une configuration immuable de fournisseur IA.
+  /// Crée une configuration immuable de paramètres IA.
   const SpecAiProviderSettings({
     this.provider = SpecAiProvider.gemini,
     this.claudeCliPath = '',
+    this.chatRole = SpecAiChatRole.general,
+    this.chatLevel = SpecAiChatLevel.intermediate,
   });
 
   /// Fournisseur IA actif.
@@ -86,13 +268,93 @@ class SpecAiProviderSettings {
   /// Chemin personnalisé optionnel vers le binaire `claude` (vide = `PATH`).
   final String claudeCliPath;
 
+  /// Profil métier ciblé pour les questions et réponses des chats IA.
+  final SpecAiChatRole chatRole;
+
+  /// Niveau d'expertise ciblé pour les questions et réponses des chats IA.
+  final SpecAiChatLevel chatLevel;
+
+  /// Construit la directive de prompt complète adaptant les questions `askUser`
+  /// et les formulations au prisme actif ([SpecForgePrism] : rôle Product /
+  /// Architect / Dev, niveau métier et niveau d'information) ainsi qu'au
+  /// paramétrage Chat IA ([role], [level]).
+  static String buildAudienceDirective({
+    required SpecAiChatRole role,
+    required SpecAiChatLevel level,
+    SpecForgePrism? prism,
+  }) {
+    final activePrism = prism ?? SpecForgePrism.defaultPrism;
+    final prismRoleConstraints = switch (activePrism.role) {
+      SpecForgeRole.product =>
+        'Contraintes Prisme Product : privilégie la valeur métier, les '
+            'parcours utilisateurs, les exigences fonctionnelles, les priorités '
+            'MVP et le chiffrage. Évite le jargon d’implémentation, les détails '
+            'DSL/JSON techniques et l’infrastructure bas niveau.',
+      SpecForgeRole.architect =>
+        'Contraintes Prisme Architect : privilégie l’urbanisation, les '
+            'frontières de domaines (DDD), les contrats API/événements, les '
+            'arbitrages d’architecture (ADR), la qualité transversale, la '
+            'sécurité et le coût global (TCO).',
+      SpecForgeRole.dev =>
+        'Contraintes Prisme Dev : privilégie les modèles de données précis, '
+            'les invariants, le DSL/JSON, l’orchestration, les cas limites, '
+            'les contrats techniques, le Build, les tests (TDD/Gherkin) et le Run.',
+    };
+    final prismRoleLevelConstraints = switch (activePrism.roleLevel) {
+      SpecForgeRoleLevel.intermediate =>
+        'Niveau Prisme Intermédiaire : donne des repères guidés, un vocabulaire '
+            'accessible pour ce rôle et des options de réponse concrètes et '
+            'faciles à arbitrer.',
+      SpecForgeRoleLevel.expert =>
+        'Niveau Prisme Expert : utilise une terminologie avancée propre au '
+            'rôle choisi, va droit aux arbitrages complexes et évite les '
+            'rappels de base.',
+    };
+    final prismInfoLevelConstraints = switch (activePrism.infoLevel) {
+      SpecForgeInfoLevel.light =>
+        'Richesse d’information Light : réponses et questions très synthétiques, '
+            'centrées sur l’essentiel sans surcharge technique.',
+      SpecForgeInfoLevel.normal =>
+        'Richesse d’information Normal : équilibre entre synthèse claire et '
+            'détails opérationnels utiles.',
+      SpecForgeInfoLevel.expert =>
+        'Richesse d’information Expert : niveau de détail complet incluant '
+            'identifiants, contraintes, cas limites et métadonnées pertinentes.',
+    };
+
+    return 'PROFIL INTERLOCUTEUR — MÉTIER / NIVEAU & CONTRAINTES DU PRISME :\n'
+        '1. Prisme actif de l’application :\n'
+        '   - Rôle Prisme : ${activePrism.role.label} (${activePrism.role.description})\n'
+        '     → $prismRoleConstraints\n'
+        '   - Niveau du Prisme : ${activePrism.roleLevel.label} (${activePrism.roleLevel.description})\n'
+        '     → $prismRoleLevelConstraints\n'
+        '   - Niveau d’information : ${activePrism.infoLevel.label} (${activePrism.infoLevel.description})\n'
+        '     → $prismInfoLevelConstraints\n'
+        '2. Paramétrage spécifique des chats IA :\n'
+        '   - Métier / Rôle Chat : ${role.label} — ${role.promptGuidance}\n'
+        '   - Niveau d’expertise Chat : ${level.label} — ${level.promptGuidance}\n'
+        '3. Règles d’application obligatoires :\n'
+        '   - Adapte le vocabulaire, l’angle métier/technique et la profondeur '
+        'de toutes les questions ("askUser") et de leurs options à ces contraintes.\n'
+        '   - Formule des choix ("options") et valeurs par défaut ("default") '
+        'directement compréhensibles et arbitrables par ce profil.';
+  }
+
+  /// Retourne la directive de prompt pour cette configuration.
+  String buildChatAudienceDirective({SpecForgePrism? prism}) =>
+      buildAudienceDirective(role: chatRole, level: chatLevel, prism: prism);
+
   /// Retourne une copie modifiée.
   SpecAiProviderSettings copyWith({
     SpecAiProvider? provider,
     String? claudeCliPath,
+    SpecAiChatRole? chatRole,
+    SpecAiChatLevel? chatLevel,
   }) => SpecAiProviderSettings(
     provider: provider ?? this.provider,
     claudeCliPath: claudeCliPath ?? this.claudeCliPath,
+    chatRole: chatRole ?? this.chatRole,
+    chatLevel: chatLevel ?? this.chatLevel,
   );
 
   @override
@@ -100,10 +362,12 @@ class SpecAiProviderSettings {
       identical(this, other) ||
       other is SpecAiProviderSettings &&
           other.provider == provider &&
-          other.claudeCliPath == claudeCliPath;
+          other.claudeCliPath == claudeCliPath &&
+          other.chatRole == chatRole &&
+          other.chatLevel == chatLevel;
 
   @override
-  int get hashCode => Object.hash(provider, claudeCliPath);
+  int get hashCode => Object.hash(provider, claudeCliPath, chatRole, chatLevel);
 }
 
 /// Contrôleur réactif des réglages de fournisseur IA persistés dans `SharedPreferences`.
@@ -113,14 +377,20 @@ class SpecAiProviderSettingsController
   SpecAiProviderSettingsController({
     SpecAiProvider initialProvider = SpecAiProvider.gemini,
     String initialClaudeCliPath = '',
+    SpecAiChatRole initialChatRole = SpecAiChatRole.general,
+    SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
     this.storageKeyPrefix = defaultStorageKeyPrefix,
     this.persist = true,
   }) : _hasExplicitProvider = initialProvider != SpecAiProvider.gemini,
        _hasExplicitCliPath = initialClaudeCliPath.trim().isNotEmpty,
+       _hasExplicitChatRole = initialChatRole != SpecAiChatRole.general,
+       _hasExplicitChatLevel = initialChatLevel != SpecAiChatLevel.intermediate,
        super(
          SpecAiProviderSettings(
            provider: initialProvider,
            claudeCliPath: initialClaudeCliPath.trim(),
+           chatRole: initialChatRole,
+           chatLevel: initialChatLevel,
          ),
        ) {
     ClaudeCliClient.setConfiguredExecutablePath(value.claudeCliPath);
@@ -137,6 +407,8 @@ class SpecAiProviderSettingsController
 
   final bool _hasExplicitProvider;
   final bool _hasExplicitCliPath;
+  final bool _hasExplicitChatRole;
+  final bool _hasExplicitChatLevel;
   bool _dirty = false;
   bool _disposed = false;
   bool _isSaving = false;
@@ -144,6 +416,8 @@ class SpecAiProviderSettingsController
 
   String get _providerKey => '${storageKeyPrefix!}.provider';
   String get _cliPathKey => '${storageKeyPrefix!}.claude_cli_path';
+  String get _chatRoleKey => '${storageKeyPrefix!}.chat_role';
+  String get _chatLevelKey => '${storageKeyPrefix!}.chat_level';
 
   /// Charge les préférences persistées depuis `SharedPreferences`.
   Future<void> load() async {
@@ -159,12 +433,29 @@ class SpecAiProviderSettingsController
       final storedCliPath = _hasExplicitCliPath
           ? null
           : prefs.getString(_cliPathKey);
-      if (storedProvider == null && storedCliPath == null) return;
+      final storedChatRole = _hasExplicitChatRole
+          ? null
+          : prefs.getString(_chatRoleKey);
+      final storedChatLevel = _hasExplicitChatLevel
+          ? null
+          : prefs.getString(_chatLevelKey);
+      if (storedProvider == null &&
+          storedCliPath == null &&
+          storedChatRole == null &&
+          storedChatLevel == null) {
+        return;
+      }
       final next = value.copyWith(
         provider: storedProvider == null
             ? null
             : SpecAiProvider.fromId(storedProvider),
         claudeCliPath: storedCliPath?.trim(),
+        chatRole: storedChatRole == null
+            ? null
+            : SpecAiChatRole.fromId(storedChatRole),
+        chatLevel: storedChatLevel == null
+            ? null
+            : SpecAiChatLevel.fromId(storedChatLevel),
       );
       value = next;
       ClaudeCliClient.setConfiguredExecutablePath(next.claudeCliPath);
@@ -184,6 +475,18 @@ class SpecAiProviderSettingsController
     final trimmed = path.trim();
     if (value.claudeCliPath == trimmed) return;
     _update(value.copyWith(claudeCliPath: trimmed));
+  }
+
+  /// Met à jour le profil métier ciblé pour les questions du chat IA.
+  void setChatRole(SpecAiChatRole role) {
+    if (value.chatRole == role) return;
+    _update(value.copyWith(chatRole: role));
+  }
+
+  /// Met à jour le niveau d'expertise ciblé pour les questions du chat IA.
+  void setChatLevel(SpecAiChatLevel level) {
+    if (value.chatLevel == level) return;
+    _update(value.copyWith(chatLevel: level));
   }
 
   void _update(SpecAiProviderSettings next) {
@@ -215,6 +518,8 @@ class SpecAiProviderSettingsController
         } else {
           await prefs.setString(_cliPathKey, next.claudeCliPath);
         }
+        await prefs.setString(_chatRoleKey, next.chatRole.id);
+        await prefs.setString(_chatLevelKey, next.chatLevel.id);
       }
     } catch (_) {
       _pendingSave = null;

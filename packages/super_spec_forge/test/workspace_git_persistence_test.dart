@@ -398,12 +398,19 @@ void main() {
         );
         expect(title('Gestion des domaines › Ventes'), findsOneWidget);
 
-        await tester.tap(
+        expect(
           find.byKey(const ValueKey('spec-workspace-selector-btn')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('spec-forge-settings-btn')),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Dossier Workspace (dépôt Git)'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('spec-forge-settings-tab-workspace')),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('Nouveau'));
         await tester.pumpAndSettle();
@@ -493,7 +500,7 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(
-          find.byKey(const ValueKey('spec-workspace-selector-btn')),
+          find.byKey(const ValueKey('spec-forge-settings-btn')),
         );
         await tester.pumpAndSettle();
 

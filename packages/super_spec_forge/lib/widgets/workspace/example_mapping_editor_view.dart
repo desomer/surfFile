@@ -16,6 +16,7 @@ import '../../models/example_mapping_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/example_mapping_operations.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'example_injection_dialog.dart';
 
@@ -413,69 +414,93 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
             : project.findBusinessObject(story.targetObjectId);
         final objectBadge = obj?.technicalName ?? 'Sans objet';
 
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 8),
-          color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.45)
-              : colors.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.5 : 1.0,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('spec-em-story-chip-${story.id}'),
-            onTap: () => widget.controller.focusExampleStory(story.id),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        return PrismCardExpertScope(
+          toggleKey: ValueKey('prism-card-expert-story-${story.id}'),
+          iconSize: 15,
+          builder: (cardCtx, expertToggle, isLocalExpert) {
+            final cardIsExpert = SpecForgePrismScope.of(
+              cardCtx,
+            ).infoLevel.isExpert;
+            return Card(
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 8),
+              color: isSelected
+                  ? colors.primaryContainer.withValues(alpha: 0.45)
+                  : colors.surfaceContainerLow,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(
+                  color: (isSelected || isLocalExpert)
+                      ? colors.primary
+                      : colors.outlineVariant,
+                  width: (isSelected || isLocalExpert) ? 1.5 : 1.0,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: ValueKey('spec-em-story-chip-${story.id}'),
+                onTap: () => widget.controller.focusExampleStory(story.id),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _ExampleMapBadge(
-                        label: story.code,
-                        backgroundColor: isSelected
-                            ? colors.primary
-                            : palette.yellowBadgeBg,
-                        foregroundColor: isSelected
-                            ? colors.onPrimary
-                            : palette.yellowBadgeFg,
+                      Row(
+                        children: [
+                          _ExampleMapBadge(
+                            label: story.code,
+                            backgroundColor: isSelected
+                                ? colors.primary
+                                : palette.yellowBadgeBg,
+                            foregroundColor: isSelected
+                                ? colors.onPrimary
+                                : palette.yellowBadgeFg,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              objectBadge,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                          if (story.openQuestionCount > 0)
+                            Icon(
+                              Icons.help_outline_rounded,
+                              size: 15,
+                              color: palette.redBadgeFg,
+                            ),
+                          expertToggle,
+                        ],
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          objectBadge,
+                      const SizedBox(height: 6),
+                      Text(
+                        story.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (cardIsExpert) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'id=${story.id} · rules=${story.rules.length} · q=${story.questions.length}',
+                          key: ValueKey('em-story-expert-meta-${story.id}'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
                             fontFamily: 'monospace',
+                            fontSize: 10,
+                            color: colors.onSurfaceVariant,
                           ),
                         ),
-                      ),
-                      if (story.openQuestionCount > 0)
-                        Icon(
-                          Icons.help_outline_rounded,
-                          size: 15,
-                          color: palette.redBadgeFg,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    story.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
+                      ],
+                      const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
@@ -507,6 +532,8 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               ),
             ),
           ),
+        );
+          },
         );
       },
     );
@@ -1262,7 +1289,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 480,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1419,7 +1446,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 : 'Modifier la règle bleue',
           ),
           content: SizedBox(
-            width: 460,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1561,7 +1588,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 : 'Modifier l’exemple vert',
           ),
           content: SizedBox(
-            width: 500,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1728,7 +1755,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
               : 'Modifier la question rouge',
         ),
         content: SizedBox(
-          width: 460,
+          width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1823,7 +1850,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
       builder: (context) => AlertDialog(
         title: const Text('Résoudre la question rouge'),
         content: SizedBox(
-          width: 440,
+          width: double.maxFinite,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

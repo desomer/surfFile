@@ -52,12 +52,17 @@ abstract final class SpecSchemaDslBridge {
     final objectsByTech = <String, BusinessObjectSpec>{
       for (final obj in project.businessObjects) obj.technicalName: obj,
     };
+    final objectsById = <String, BusinessObjectSpec>{
+      for (final obj in project.businessObjects) obj.id: obj,
+    };
 
     return [
       for (final root in parsedNodes)
         _enrichRootNode(
           root,
           objectsByTech[root.name],
+          objectsById: objectsById,
+          objectsByTech: objectsByTech,
           valueObjects: valueObjects,
         ),
     ];
@@ -215,6 +220,8 @@ abstract final class SpecSchemaDslBridge {
   static Map<String, Object?> _enrichRootNode(
     JsonNode root,
     BusinessObjectSpec? obj, {
+    required Map<String, BusinessObjectSpec> objectsById,
+    required Map<String, BusinessObjectSpec> objectsByTech,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
   }) {
     final base = root.toJson();
@@ -229,11 +236,16 @@ abstract final class SpecSchemaDslBridge {
 
     base['objectId'] = obj?.id ?? '';
     base['isRootObject'] = true;
-    base['displayName'] = obj != null ? '${obj.name} (${obj.technicalName})' : root.name;
+    base['displayName'] =
+        obj != null ? '${obj.name} (${obj.technicalName})' : root.name;
+    base['businessName'] = obj?.name ?? root.name;
     base['totalAttributes'] = obj?.totalAttributeCount ?? root.children.length;
     base['maxAttributes'] = BusinessObjectSpec.maxAttributesPerObject;
     base['displayType'] = obj != null
         ? '${obj.totalAttributeCount}/${BusinessObjectSpec.maxAttributesPerObject} attr.'
+        : 'Objet';
+    base['businessType'] = obj != null
+        ? '${obj.totalAttributeCount} champ${obj.totalAttributeCount > 1 ? 's' : ''}'
         : 'Objet';
     base['attributePath'] = const <String>[];
     base['children'] = [
@@ -244,6 +256,8 @@ abstract final class SpecSchemaDslBridge {
           attr: attrByName[root.children[i].name],
           rel: relByName[root.children[i].name],
           pathIds: const <String>[],
+          objectsById: objectsById,
+          objectsByTech: objectsByTech,
           valueObjects: valueObjects,
         ),
     ];
@@ -257,6 +271,8 @@ abstract final class SpecSchemaDslBridge {
     required BusinessAttribute? attr,
     required BusinessRelation? rel,
     required List<String> pathIds,
+    required Map<String, BusinessObjectSpec> objectsById,
+    required Map<String, BusinessObjectSpec> objectsByTech,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
   }) {
     final map = node.toJson();
@@ -314,6 +330,18 @@ abstract final class SpecSchemaDslBridge {
       }
     }
 
+    final businessTypeLabel = _formatBusinessNodeType(
+      node: node,
+      attr: attr,
+      rel: rel,
+      isArray: isArray,
+      objectsById: objectsById,
+      objectsByTech: objectsByTech,
+      matchedVo: matchedVo,
+    );
+    final rawTitle = attr?.schemaConstraints.title?.trim() ?? '';
+    final businessName = rawTitle.isNotEmpty ? rawTitle : node.name;
+
     map['objectId'] = objectId;
     map['attributeId'] = attr?.id ?? '';
     map['relationId'] = rel?.id ?? '';
@@ -328,7 +356,9 @@ abstract final class SpecSchemaDslBridge {
     map['estimatedMaxRows'] = attr?.estimatedMaxRows;
     map['attributePath'] = nextPath;
     map['displayName'] = node.name;
+    map['businessName'] = businessName;
     map['displayType'] = typeLabel.toString();
+    map['businessType'] = businessTypeLabel;
 
     if (node.children.isNotEmpty) {
       map['typeIcon'] = 'container';
@@ -340,6 +370,8 @@ abstract final class SpecSchemaDslBridge {
             attr: childByName[child.name],
             rel: null,
             pathIds: nextPath,
+            objectsById: objectsById,
+            objectsByTech: objectsByTech,
             valueObjects: valueObjects,
           ),
       ];
@@ -349,6 +381,48 @@ abstract final class SpecSchemaDslBridge {
           : 'value';
     }
     return map;
+  }
+
+  /// Construit le libellé métier simple affiché dans `SuperTreeView` hors mode technique.
+  static String _formatBusinessNodeType({
+    required JsonNode node,
+    required BusinessAttribute? attr,
+    required BusinessRelation? rel,
+    required bool isArray,
+    required Map<String, BusinessObjectSpec> objectsById,
+    required Map<String, BusinessObjectSpec> objectsByTech,
+    required ValueObjectSpec? matchedVo,
+  }) {
+    if (rel != null) {
+      final target =
+          objectsById[rel.targetObjectId] ?? objectsByTech[node.type];
+      final targetName = target?.name ?? node.type;
+      final prefix = switch (rel.cardinality) {
+        BusinessRelationCardinality.oneToOne => 'Lien',
+        BusinessRelationCardinality.oneToMany => 'Liste',
+        BusinessRelationCardinality.manyToMany => 'Liens',
+      };
+      return '$prefix → $targetName';
+    }
+    if (attr?.type == BusinessAttributeType.reference) {
+      final target =
+          objectsById[attr!.referenceObjectId] ?? objectsByTech[node.type];
+      final targetName = target?.name ?? node.type;
+      return isArray ? 'Liste → $targetName' : 'Référence → $targetName';
+    }
+    if (attr?.type == BusinessAttributeType.valueObject) {
+      final voLabel =
+          (matchedVo != null && matchedVo.name.trim().isNotEmpty)
+              ? matchedVo.name.trim()
+              : BusinessAttributeType.valueObject.label;
+      return isArray ? 'Liste · $voLabel' : voLabel;
+    }
+    if (attr?.type == BusinessAttributeType.object ||
+        node.type == Yaml2JsonSchemasParser.objectType) {
+      return isArray ? 'Liste de sous-objets' : 'Sous-objet';
+    }
+    final resolvedType = attr?.type ?? BusinessAttributeType.fromJson(node.type);
+    return isArray ? 'Liste · ${resolvedType.label}' : resolvedType.label;
   }
 
   static BusinessAttribute _nodeToAttribute(

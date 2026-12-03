@@ -560,7 +560,7 @@ class _DomainOutboundMappingsEditorState
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1493,7 +1493,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
     return AlertDialog(
       title: Text(widget.node.name),
       content: SizedBox(
-        width: 430,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Form(
             key: _form,

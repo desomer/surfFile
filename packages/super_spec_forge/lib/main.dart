@@ -104,6 +104,11 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.persistThemeSettings = true,
     this.initialUiScale,
     this.persistUiScale = true,
+    this.initialPrism,
+    this.prismController,
+    this.persistPrism = true,
+    this.pageVisibilityController,
+    this.persistPageVisibility = true,
     this.geminiApiKeyController,
     this.geminiApiKeyStorage,
     this.persistGeminiApiKey = true,
@@ -161,6 +166,21 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Persiste localement la taille de l'IHM via `SharedPreferences`.
   final bool persistUiScale;
 
+  /// Prisme de visualisation/utilisation initial optionnel (`Architect · Normal` par défaut).
+  final SpecForgePrism? initialPrism;
+
+  /// Contrôleur injectable du prisme de visualisation/utilisation.
+  final SpecForgePrismController? prismController;
+
+  /// Persiste localement le prisme actif via `SharedPreferences`.
+  final bool persistPrism;
+
+  /// Contrôleur injectable de visibilité par page et par profil métier.
+  final SpecForgePageVisibilityController? pageVisibilityController;
+
+  /// Persiste localement les réglages de visibilité par page via `SharedPreferences`.
+  final bool persistPageVisibility;
+
   /// Contrôleur injectable pour la clé API Gemini de repli.
   final GeminiFallbackApiKeyController? geminiApiKeyController;
 
@@ -197,6 +217,10 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final bool _ownsController;
   late final AppThemeSettingsController _themeController;
   late final SpecForgeUiScaleController _uiScaleController;
+  late final SpecForgePrismController _prismController;
+  late final bool _ownsPrismController;
+  late final SpecForgePageVisibilityController _pageVisibilityController;
+  late final bool _ownsPageVisibilityController;
   late final GeminiFallbackApiKeyController _geminiApiKeyController;
   late final bool _ownsGeminiApiKeyController;
   late final SpecAiProviderSettingsController _aiProviderController;
@@ -205,7 +229,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final bool _ownsClaudeApiKeyController;
 
   void _syncAiProviderToController() {
-    _controller.setAiProvider(_aiProviderController.value.provider);
+    final settings = _aiProviderController.value;
+    _controller.setAiProvider(settings.provider);
+    _controller.setChatAudience(
+      role: settings.chatRole,
+      level: settings.chatLevel,
+    );
+  }
+
+  void _syncPrismToController() {
+    _controller.setPrism(_prismController.value);
   }
 
   @override
@@ -225,6 +258,25 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
       persist: widget.persistUiScale,
     );
     unawaited(_uiScaleController.load());
+    _ownsPrismController = widget.prismController == null;
+    _prismController =
+        widget.prismController ??
+        SpecForgePrismController(
+          initialPrism: widget.initialPrism,
+          persist: widget.persistPrism,
+        );
+    if (_ownsPrismController) {
+      unawaited(_prismController.load());
+    }
+    _ownsPageVisibilityController = widget.pageVisibilityController == null;
+    _pageVisibilityController =
+        widget.pageVisibilityController ??
+        SpecForgePageVisibilityController(
+          persist: widget.persistPageVisibility,
+        );
+    if (_ownsPageVisibilityController) {
+      unawaited(_pageVisibilityController.load());
+    }
     _ownsGeminiApiKeyController = widget.geminiApiKeyController == null;
     _geminiApiKeyController =
         widget.geminiApiKeyController ??
@@ -259,6 +311,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
         );
     _syncAiProviderToController();
     _aiProviderController.addListener(_syncAiProviderToController);
+    _syncPrismToController();
+    _prismController.addListener(_syncPrismToController);
     if (_ownsAiProviderController) {
       unawaited(_aiProviderController.load());
     }
@@ -270,6 +324,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   @override
   void dispose() {
     _aiProviderController.removeListener(_syncAiProviderToController);
+    _prismController.removeListener(_syncPrismToController);
     if (_ownsAiProviderController) {
       _aiProviderController.dispose();
     }
@@ -278,6 +333,12 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     }
     if (_ownsGeminiApiKeyController) {
       _geminiApiKeyController.dispose();
+    }
+    if (_ownsPageVisibilityController) {
+      _pageVisibilityController.dispose();
+    }
+    if (_ownsPrismController) {
+      _prismController.dispose();
     }
     _uiScaleController.dispose();
     _themeController.dispose();
@@ -300,6 +361,10 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             colorSchemeSeed: themeSettings.seedColor,
             brightness: Brightness.light,
             appBarTheme: const AppBarTheme(toolbarHeight: 40),
+            dialogTheme: const DialogThemeData(
+              insetPadding: EdgeInsets.all(20),
+              constraints: BoxConstraints(maxWidth: 1440),
+            ),
             snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
           ),
           darkTheme: ThemeData(
@@ -307,6 +372,10 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             colorSchemeSeed: themeSettings.seedColor,
             brightness: Brightness.dark,
             appBarTheme: const AppBarTheme(toolbarHeight: 40),
+            dialogTheme: const DialogThemeData(
+              insetPadding: EdgeInsets.all(20),
+              constraints: BoxConstraints(maxWidth: 1440),
+            ),
             snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
           ),
           themeMode: themeSettings.themeMode,
@@ -331,6 +400,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             defaultSeedColor: SuperSpecForgeApp.defaultSeedColor,
             onThemeSettingsChanged: _themeController.update,
             uiScaleController: _uiScaleController,
+            prismController: _prismController,
+            pageVisibilityController: _pageVisibilityController,
             geminiApiKeyController: _geminiApiKeyController,
             aiProviderController: _aiProviderController,
             claudeApiKeyController: _claudeApiKeyController,

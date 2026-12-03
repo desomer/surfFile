@@ -7,12 +7,14 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/business_object_spec.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/spec_forge_project.dart';
 import '../../../models/value_object_spec.dart';
 import '../../../services/business_object_diff_analyzer.dart';
 import '../../../services/business_object_operations.dart';
 import '../../../services/exporters/spec_super_designer_exporter.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../spec_forge_prism_scope.dart';
 import '../attribute_constraints_editor.dart';
 import '../business_object_diff_dialog.dart';
 
@@ -61,99 +63,136 @@ class BusinessObjectInspectorPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final totalAttrs = object.totalAttributeCount;
-    final ratio = (totalAttrs / BusinessObjectSpec.maxAttributesPerObject)
-        .clamp(0.0, 1.0);
-    final gaugeColor = totalAttrs > BusinessObjectSpec.maxAttributesPerObject
-        ? colors.error
-        : (totalAttrs >= 160 ? colors.tertiary : colors.primary);
-    final activeBundle = diffBundle;
-    final primaryReport = (activeBundle != null && activeBundle.hasAnyReference)
-        ? activeBundle.primaryReport
-        : null;
-    final removedAttributes =
-        primaryReport?.removedAttributes ?? const <AttributeDiffEntry>[];
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-object-${object.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final theme = Theme.of(cardCtx);
+        final colors = theme.colorScheme;
+        final prism = SpecForgePrismScope.of(cardCtx);
+        final isLight = prism.infoLevel.isLight;
+        final isExpert = prism.infoLevel.isExpert;
+        final canEdit = prism.canEdit;
+        final showTechnicalDetails =
+            !isLight &&
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.specWizard,
+              notionId: SpecWizardNotions.objectsTechnicalNamesSchema,
+            );
+        final totalAttrs = object.totalAttributeCount;
+        final ratio = (totalAttrs / BusinessObjectSpec.maxAttributesPerObject)
+            .clamp(0.0, 1.0);
+        final gaugeColor = totalAttrs > BusinessObjectSpec.maxAttributesPerObject
+            ? colors.error
+            : (totalAttrs >= 160 ? colors.tertiary : colors.primary);
+        final activeBundle = diffBundle;
+        final primaryReport =
+            (activeBundle != null && activeBundle.hasAnyReference)
+            ? activeBundle.primaryReport
+            : null;
+        final removedAttributes =
+            primaryReport?.removedAttributes ?? const <AttributeDiffEntry>[];
 
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        Row(
+        return ListView(
+          padding: const EdgeInsets.all(18),
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${object.name} (${object.technicalName})',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (object.description.isNotEmpty)
-                    Text(
-                      object.description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        !showTechnicalDetails
+                            ? object.name
+                            : '${object.name} (${object.technicalName})',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                ],
+                      if (isExpert && showTechnicalDetails)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'id=${object.id} · tech=${object.technicalName} · ${object.relations.length} rel.',
+                            key: ValueKey(
+                              'inspector-object-expert-meta-${object.id}',
+                            ),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      if (object.description.isNotEmpty)
+                        Text(
+                          object.description,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                expertToggle,
+                if (canEdit) ...[
+              IconButton(
+                tooltip: 'Modifier l’objet',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: onEditMeta,
               ),
-            ),
-            IconButton(
-              tooltip: 'Modifier l’objet',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: onEditMeta,
-            ),
-            IconButton(
-              tooltip: 'Supprimer l’objet',
-              icon: const Icon(Icons.delete_outline_rounded),
-              onPressed: () {
-                final next = BusinessObjectOperations.removeObject(
-                  project.businessObjects,
-                  object.id,
-                );
-                controller.updateProject(
-                  project.copyWith(businessObjects: next),
-                );
-              },
-            ),
+              IconButton(
+                tooltip: 'Supprimer l’objet',
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () {
+                  final next = BusinessObjectOperations.removeObject(
+                    project.businessObjects,
+                    object.id,
+                  );
+                  controller.updateProject(
+                    project.copyWith(businessObjects: next),
+                  );
+                },
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: LinearProgressIndicator(
-                value: ratio,
-                color: gaugeColor,
-                minHeight: 6,
-                borderRadius: BorderRadius.circular(4),
+        if (showTechnicalDetails) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: LinearProgressIndicator(
+                  value: ratio,
+                  color: gaugeColor,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(4),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              '$totalAttrs / ${BusinessObjectSpec.maxAttributesPerObject} attributs',
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: gaugeColor,
-                fontWeight: FontWeight.w600,
+              const SizedBox(width: 10),
+              Text(
+                '$totalAttrs / ${BusinessObjectSpec.maxAttributesPerObject} attributs',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: gaugeColor,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        AttributeSchemaPreviewCard(
-          title: 'Aperçu JSON Schema (${object.technicalName})',
-          schemaMap: SpecSuperDesignerExporter.objectToJsonSchema(
-            project,
-            object,
+            ],
           ),
-          badges: [
-            '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attributs',
-            '${object.relations.length} relation(s)',
-          ],
-        ),
+          const SizedBox(height: 12),
+          AttributeSchemaPreviewCard(
+            title: 'Aperçu JSON Schema (${object.technicalName})',
+            schemaMap: SpecSuperDesignerExporter.objectToJsonSchema(
+              project,
+              object,
+            ),
+            badges: [
+              '$totalAttrs/${BusinessObjectSpec.maxAttributesPerObject} attributs',
+              '${object.relations.length} relation(s)',
+            ],
+          ),
+        ],
         if (primaryReport != null && activeBundle != null) ...[
           const SizedBox(height: 12),
           _InspectorObjectDiffBanner(
@@ -186,12 +225,13 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            OutlinedButton.icon(
-              key: const ValueKey('spec-objects-add-attr'),
-              onPressed: onAddAttribute,
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Ajouter'),
-            ),
+            if (canEdit)
+              OutlinedButton.icon(
+                key: const ValueKey('spec-objects-add-attr'),
+                onPressed: onAddAttribute,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Ajouter'),
+              ),
           ],
         ),
         const SizedBox(height: 8),
@@ -209,6 +249,17 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                 final attrDiff = primaryReport?.entryForAttributePath(<String>[
                   attr.id,
                 ]);
+                final attrDisplayName = _formatAttributeDisplayName(
+                  attr,
+                  showTechnicalDetails: showTechnicalDetails,
+                );
+                final attrTypeLabel = showTechnicalDetails
+                    ? (attr.isArray
+                          ? '${attr.type.dslKeyword}[]'
+                          : attr.type.dslKeyword)
+                    : _formatBusinessAttributeTypeLabel(project, attr);
+                final showExamples =
+                    !isLight && attr.schemaConstraints.examples.isNotEmpty;
                 return Card(
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 6),
@@ -221,7 +272,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          attr.name,
+                          attrDisplayName,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         if (attrDiff != null && attrDiff.hasSubtreeChanges)
@@ -231,13 +282,14 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                             onTap: onOpenDiffDialog,
                           ),
                         Chip(
-                          label: Text(
-                            attr.isArray
-                                ? '${attr.type.dslKeyword}[]'
-                                : attr.type.dslKeyword,
-                          ),
+                          label: Text(attrTypeLabel),
                           visualDensity: VisualDensity.compact,
                         ),
+                        if (!showTechnicalDetails && attr.required)
+                          const Chip(
+                            label: Text('Obligatoire'),
+                            visualDensity: VisualDensity.compact,
+                          ),
                         if (attr.type == BusinessAttributeType.object)
                           Chip(
                             label: Text(
@@ -245,53 +297,64 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                             ),
                             visualDensity: VisualDensity.compact,
                           ),
-                        if (attr.isArray && attr.estimatedMaxRows != null)
+                        if (showTechnicalDetails &&
+                            attr.isArray &&
+                            attr.estimatedMaxRows != null)
                           Chip(
                             label: Text('max ${attr.estimatedMaxRows} lignes'),
                             visualDensity: VisualDensity.compact,
                           ),
-                        if (attr.schemaConstraints.isNotEmpty)
+                        if (showTechnicalDetails &&
+                            attr.schemaConstraints.isNotEmpty)
                           Chip(
                             label: Text(attr.schemaConstraints.formatSummary()),
                             visualDensity: VisualDensity.compact,
                           ),
                       ],
                     ),
-                    subtitle:
-                        (attr.description.isEmpty &&
-                            attr.schemaConstraints.examples.isEmpty)
+                    subtitle: (attr.description.isEmpty && !showExamples)
                         ? null
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               if (attr.description.isNotEmpty)
-                                Text(attr.description),
-                              if (attr.schemaConstraints.examples.isNotEmpty)
+                                Text(
+                                  attr.description,
+                                  maxLines: isLight ? 2 : null,
+                                  overflow: isLight
+                                      ? TextOverflow.ellipsis
+                                      : null,
+                                ),
+                              if (showExamples)
                                 Text(
                                   'Exemples : ${attr.schemaConstraints.examples.map(_formatExampleValue).join(', ')}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: colors.primary,
-                                    fontFamily: 'monospace',
+                                    fontFamily: showTechnicalDetails
+                                        ? 'monospace'
+                                        : null,
                                   ),
                                 ),
                             ],
                           ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          icon: const Icon(Icons.edit_outlined, size: 16),
-                          onPressed: () => onEditAttribute(attr),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 16),
-                          onPressed: () => onDeleteAttribute(attr),
-                        ),
-                      ],
-                    ),
+                    trailing: canEdit
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, size: 16),
+                                onPressed: () => onEditAttribute(attr),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                                onPressed: () => onDeleteAttribute(attr),
+                              ),
+                            ],
+                          )
+                        : null,
                   ),
                 );
               },
@@ -310,7 +373,9 @@ class BusinessObjectInspectorPane extends StatelessWidget {
               dense: true,
               leading: const Icon(Icons.link_rounded, size: 18),
               title: Text(
-                '${rel.name} → ${project.findBusinessObject(rel.targetObjectId)?.name ?? rel.targetObjectId} (${rel.cardinality.symbol})',
+                showTechnicalDetails
+                    ? '${rel.name} → ${project.findBusinessObject(rel.targetObjectId)?.name ?? rel.targetObjectId} (${rel.cardinality.symbol})'
+                    : '${rel.name} → ${project.findBusinessObject(rel.targetObjectId)?.name ?? 'Objet lié'} (${rel.cardinality.label})',
               ),
               subtitle: rel.description.isEmpty ? null : Text(rel.description),
             ),
@@ -342,21 +407,35 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                 ),
             ],
           ),
-          if (object.lifecycleTransitions.isNotEmpty) ...[
+          if (!isLight && object.lifecycleTransitions.isNotEmpty) ...[
             const SizedBox(height: 8),
-            for (final tr in object.lifecycleTransitions)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  '• ${tr.fromState} → ${tr.toState}'
-                  '${tr.trigger.isEmpty ? '' : ' (${tr.trigger})'}'
-                  '${tr.guardSummary.isEmpty ? '' : ' — Garde : ${tr.guardSummary}'}',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
+            ...() {
+              final stateLabels = <String, String>{
+                for (final s in object.lifecycleStates)
+                  s.name: s.effectiveLabel,
+              };
+              return [
+                for (final tr in object.lifecycleTransitions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      showTechnicalDetails
+                          ? '• ${tr.fromState} → ${tr.toState}'
+                                '${tr.trigger.isEmpty ? '' : ' (${tr.trigger})'}'
+                                '${tr.guardSummary.isEmpty ? '' : ' — Garde : ${tr.guardSummary}'}'
+                          : '• ${stateLabels[tr.fromState] ?? tr.fromState} → ${stateLabels[tr.toState] ?? tr.toState}'
+                                '${tr.trigger.isEmpty ? '' : ' (${tr.trigger})'}'
+                                '${tr.guardSummary.isEmpty ? '' : ' — Condition : ${tr.guardSummary}'}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ];
+            }(),
           ],
         ],
       ],
+    );
+      },
     );
   }
 }
@@ -426,308 +505,390 @@ class AttributeInspectorPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    return PrismCardExpertScope(
+      toggleKey: ValueKey(
+        'prism-card-expert-attr-${object.id}-${attribute.id}',
+      ),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final theme = Theme.of(cardCtx);
+        final colors = theme.colorScheme;
+        final prism = SpecForgePrismScope.of(cardCtx);
+        final isLight = prism.infoLevel.isLight;
+        final isExpert = prism.infoLevel.isExpert;
+        final canEdit = prism.canEdit;
+        final showTechnicalDetails =
+            !isLight &&
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.specWizard,
+              notionId: SpecWizardNotions.objectsTechnicalNamesSchema,
+            );
+        final attrDisplayName = _formatAttributeDisplayName(
+          attribute,
+          showTechnicalDetails: showTechnicalDetails,
+        );
+        final pathBreadcrumbs =
+            BusinessObjectOperations.resolveAttributePathNames(
+              object.attributes,
+              attributePath,
+            );
 
-    return ListView(
-      padding: const EdgeInsets.all(18),
-      children: [
-        Row(
+        return ListView(
+          padding: const EdgeInsets.all(18),
           children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: onBackToObject,
-                  icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                  label: Text(
-                    object.technicalName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Modifier',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: onEditAttribute,
-            ),
-            IconButton(
-              tooltip: 'Supprimer',
-              icon: const Icon(Icons.delete_outline_rounded),
-              onPressed: onDeleteAttribute,
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        Text(
-          attribute.name,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            Chip(
-              label: Text(
-                '${attribute.type.label} (${attribute.type.dslKeyword})',
-              ),
-            ),
-            if (attribute.required) const Chip(label: Text('Obligatoire (!)')),
-            if (attribute.nullable) const Chip(label: Text('Nullable (?)')),
-            if (attribute.isArray) const Chip(label: Text('Tableau ([])')),
-            if (attribute.isArray && attribute.estimatedMaxRows != null)
-              Chip(label: Text('Max ${attribute.estimatedMaxRows} lignes')),
-            if (attribute.schemaConstraints.xMask != null)
-              Chip(
-                key: const ValueKey('spec-attr-inspector-x-mask'),
-                avatar: Icon(
-                  Icons.password_rounded,
-                  size: 15,
-                  color: colors.primary,
-                ),
-                label: Text('x-mask: ${attribute.schemaConstraints.xMask}'),
-              ),
-            if (attribute.schemaConstraints.xSearchable == true)
-              Chip(
-                key: const ValueKey('spec-attr-inspector-x-searchable'),
-                avatar: Icon(
-                  Icons.search_rounded,
-                  size: 15,
-                  color: colors.primary,
-                ),
-                label: const Text('x-searchable'),
-              ),
-            if (attribute.schemaConstraints.xDatabaseIndex == true)
-              Chip(
-                key: const ValueKey('spec-attr-inspector-x-database-index'),
-                avatar: Icon(
-                  Icons.storage_rounded,
-                  size: 15,
-                  color: colors.primary,
-                ),
-                label: const Text('x-database-index'),
-              ),
-          ],
-        ),
-        if (attributeDiffEntry != null &&
-            attributeDiffEntry!.hasSubtreeChanges &&
-            diffReferenceLabel != null) ...[
-          const SizedBox(height: 10),
-          AttributePropertyDiffCard(
-            key: ValueKey('inspector-attr-diff-card-${attribute.id}'),
-            entry: attributeDiffEntry!,
-            referenceLabel: diffReferenceLabel!,
-            onOpenFullDiff: onOpenDiffDialog,
-          ),
-        ],
-        if (attribute.description.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(attribute.description),
-        ],
-        if (attribute.constraints.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            'Contraintes : ${attribute.constraints}',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (attribute.enumValues.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Text(
-            'Choix de l’énumération (${attribute.enumValues.length})',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          EnumValuesTable(
-            key: const ValueKey('spec-attr-inspector-enum-table'),
-            values: attribute.enumValues,
-            names: attribute.schemaConstraints.enumNames,
-            descriptions: attribute.schemaConstraints.enumDescriptions,
-          ),
-        ],
-        if (attribute.schemaConstraints.examples.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Exemples',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colors.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            key: const ValueKey('spec-attr-inspector-examples'),
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final ex in attribute.schemaConstraints.examples)
-                Chip(
-                  avatar: Icon(
-                    Icons.lightbulb_outline_rounded,
-                    size: 15,
-                    color: colors.primary,
-                  ),
-                  label: Text(
-                    _formatExampleValue(ex),
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ],
-          ),
-        ],
-        if (attribute.referenceObjectId.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Text(
-            'Référence vers : ${project.findBusinessObject(attribute.referenceObjectId)?.name ?? attribute.referenceObjectId}',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (attribute.type == BusinessAttributeType.valueObject) ...[
-          const SizedBox(height: 10),
-          _ValueObjectSummaryCard(
-            valueObjectId: attribute.valueObjectId,
-            availableValueObjects: availableValueObjects,
-          ),
-        ] else if (onPromoteToValueObject != null &&
-            attribute.type != BusinessAttributeType.reference) ...[
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              key: const ValueKey('spec-attr-promote-to-vo-btn'),
-              onPressed: onPromoteToValueObject,
-              icon: const Icon(Icons.diamond_outlined, size: 16),
-              label: const Text('Promouvoir en Value Object'),
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        AttributeSchemaPreviewCard(
-          schemaMap: SpecSuperDesignerExporter.attributeToJsonSchema(
-            attribute,
-            valueObjects: [for (final item in availableValueObjects) item.spec],
-            valueObjectScopes: {
-              for (final item in availableValueObjects)
-                item.spec.id: item.scope,
-            },
-          ),
-          badges: attribute.schemaConstraints.describeBadges(),
-        ),
-        if (onExtractToSeparateObject != null) ...[
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.secondaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Row(
               children: [
-                Text(
-                  'Règle tableau imbriqué (max 200 lignes)',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: onBackToObject,
+                      icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                      label: Text(
+                        showTechnicalDetails
+                            ? object.technicalName
+                            : object.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Si ce tableau doit dépasser 200 lignes fonctionnelles, extrayez-le en objet métier séparé relié par relation 1:N.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('spec-objects-extract-array'),
-                  onPressed: onExtractToSeparateObject,
-                  icon: const Icon(Icons.call_split_rounded, size: 16),
-                  label: const Text('Extraire en objet métier dédié'),
-                ),
+                expertToggle,
+                if (canEdit) ...[
+                  IconButton(
+                    tooltip: 'Modifier',
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: onEditAttribute,
+                  ),
+                  IconButton(
+                    tooltip: 'Supprimer',
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    onPressed: onDeleteAttribute,
+                  ),
+                ],
               ],
             ),
-          ),
-        ],
-        if (attribute.type == BusinessAttributeType.object) ...[
-          const SizedBox(height: 16),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              Text(
-                'Sous-attributs (${attribute.children.length})',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (onAddChildAttribute != null)
-                OutlinedButton.icon(
-                  key: const ValueKey('spec-objects-add-subattr'),
-                  onPressed: onAddChildAttribute,
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Ajouter sous-attribut'),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (attribute.children.isEmpty)
+            const SizedBox(height: 6),
             Text(
-              'Aucun sous-attribut dans ce sous-objet.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+              attrDisplayName,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-            )
-          else
-            for (final child in attribute.children)
-              Builder(
-                builder: (context) {
-                  final childDiff = attributeDiffEntry?.children
-                      .where(
-                        (c) =>
-                            c.currentAttributePath.isNotEmpty &&
-                            c.currentAttributePath.last == child.id,
-                      )
-                      .firstOrNull;
-                  return Card(
-                    elevation: 0,
-                    color: colors.surfaceContainerLow,
-                    margin: const EdgeInsets.only(bottom: 6),
-                    child: ListTile(
-                      dense: true,
-                      title: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}',
+            ),
+            if (isExpert && showTechnicalDetails)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'id=${attribute.id} · path=${object.technicalName}.${pathBreadcrumbs.join('.')}',
+                  key: ValueKey('inspector-attr-expert-meta-${attribute.id}'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: 'monospace',
+                    fontSize: 10.5,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Chip(
+                  label: Text(
+                    showTechnicalDetails
+                        ? '${attribute.type.label} (${attribute.type.dslKeyword})'
+                        : _formatBusinessAttributeTypeLabel(
+                            project,
+                            attribute,
+                            availableValueObjects: availableValueObjects,
                           ),
-                          if (childDiff != null && childDiff.hasSubtreeChanges)
-                            AttributeDiffStatusPill(
-                              entry: childDiff,
-                              compact: true,
-                              onTap: onOpenDiffDialog,
-                            ),
-                        ],
-                      ),
-                      subtitle: child.description.isEmpty
-                          ? null
-                          : Text(child.description),
+                  ),
+                ),
+                if (attribute.required)
+                  Chip(
+                    label: Text(
+                      showTechnicalDetails ? 'Obligatoire (!)' : 'Obligatoire',
                     ),
-                  );
-                },
+                  ),
+                if (showTechnicalDetails && attribute.nullable)
+                  const Chip(label: Text('Nullable (?)')),
+                if (attribute.unique) const Chip(label: Text('Unique')),
+                if (showTechnicalDetails && attribute.isArray)
+                  const Chip(label: Text('Tableau ([])')),
+                if (showTechnicalDetails &&
+                    attribute.isArray &&
+                    attribute.estimatedMaxRows != null)
+                  Chip(label: Text('Max ${attribute.estimatedMaxRows} lignes')),
+                if (showTechnicalDetails &&
+                    attribute.schemaConstraints.xMask != null)
+                  Chip(
+                    key: const ValueKey('spec-attr-inspector-x-mask'),
+                    avatar: Icon(
+                      Icons.password_rounded,
+                      size: 15,
+                      color: colors.primary,
+                    ),
+                    label: Text('x-mask: ${attribute.schemaConstraints.xMask}'),
+                  ),
+                if (showTechnicalDetails &&
+                    attribute.schemaConstraints.xSearchable == true)
+                  Chip(
+                    key: const ValueKey('spec-attr-inspector-x-searchable'),
+                    avatar: Icon(
+                      Icons.search_rounded,
+                      size: 15,
+                      color: colors.primary,
+                    ),
+                    label: const Text('x-searchable'),
+                  ),
+                if (showTechnicalDetails &&
+                    attribute.schemaConstraints.xDatabaseIndex == true)
+                  Chip(
+                    key: const ValueKey('spec-attr-inspector-x-database-index'),
+                    avatar: Icon(
+                      Icons.storage_rounded,
+                      size: 15,
+                      color: colors.primary,
+                    ),
+                    label: const Text('x-database-index'),
+                  ),
+              ],
+            ),
+            if (attributeDiffEntry != null &&
+                attributeDiffEntry!.hasSubtreeChanges &&
+                diffReferenceLabel != null) ...[
+              const SizedBox(height: 10),
+              AttributePropertyDiffCard(
+                key: ValueKey('inspector-attr-diff-card-${attribute.id}'),
+                entry: attributeDiffEntry!,
+                referenceLabel: diffReferenceLabel!,
+                onOpenFullDiff: onOpenDiffDialog,
               ),
-        ],
-      ],
+            ],
+            if (attribute.description.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(attribute.description),
+            ],
+            if (attribute.constraints.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Contraintes : ${attribute.constraints}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (attribute.enumValues.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Choix de l’énumération (${attribute.enumValues.length})',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              EnumValuesTable(
+                key: const ValueKey('spec-attr-inspector-enum-table'),
+                values: attribute.enumValues,
+                names: attribute.schemaConstraints.enumNames,
+                descriptions: attribute.schemaConstraints.enumDescriptions,
+                showTechnicalDetails: showTechnicalDetails,
+              ),
+            ],
+            if (attribute.schemaConstraints.examples.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Exemples',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                key: const ValueKey('spec-attr-inspector-examples'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final ex in attribute.schemaConstraints.examples)
+                    Chip(
+                      avatar: Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 15,
+                        color: colors.primary,
+                      ),
+                      label: Text(
+                        _formatExampleValue(ex),
+                        style: showTechnicalDetails
+                            ? const TextStyle(fontFamily: 'monospace')
+                            : null,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ],
+            if (attribute.referenceObjectId.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Référence vers : ${project.findBusinessObject(attribute.referenceObjectId)?.name ?? (showTechnicalDetails ? attribute.referenceObjectId : 'Objet lié')}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (attribute.type == BusinessAttributeType.valueObject) ...[
+              const SizedBox(height: 10),
+              _ValueObjectSummaryCard(
+                valueObjectId: attribute.valueObjectId,
+                availableValueObjects: availableValueObjects,
+                showTechnicalDetails: showTechnicalDetails,
+              ),
+            ] else if (canEdit &&
+                showTechnicalDetails &&
+                onPromoteToValueObject != null &&
+                attribute.type != BusinessAttributeType.reference) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('spec-attr-promote-to-vo-btn'),
+                  onPressed: onPromoteToValueObject,
+                  icon: const Icon(Icons.diamond_outlined, size: 16),
+                  label: const Text('Promouvoir en Value Object'),
+                ),
+              ),
+            ],
+            if (showTechnicalDetails) ...[
+              const SizedBox(height: 12),
+              AttributeSchemaPreviewCard(
+                schemaMap: SpecSuperDesignerExporter.attributeToJsonSchema(
+                  attribute,
+                  valueObjects: [
+                    for (final item in availableValueObjects) item.spec,
+                  ],
+                  valueObjectScopes: {
+                    for (final item in availableValueObjects)
+                      item.spec.id: item.scope,
+                  },
+                ),
+                badges: attribute.schemaConstraints.describeBadges(),
+              ),
+            ],
+            if (showTechnicalDetails &&
+                canEdit &&
+                onExtractToSeparateObject != null) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.secondaryContainer.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Règle tableau imbriqué (max 200 lignes)',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Si ce tableau doit dépasser 200 lignes fonctionnelles, extrayez-le en objet métier séparé relié par relation 1:N.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('spec-objects-extract-array'),
+                      onPressed: onExtractToSeparateObject,
+                      icon: const Icon(Icons.call_split_rounded, size: 16),
+                      label: const Text('Extraire en objet métier dédié'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (attribute.type == BusinessAttributeType.object) ...[
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    'Sous-attributs (${attribute.children.length})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (onAddChildAttribute != null && canEdit)
+                    OutlinedButton.icon(
+                      key: const ValueKey('spec-objects-add-subattr'),
+                      onPressed: onAddChildAttribute,
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Ajouter sous-attribut'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (attribute.children.isEmpty)
+                Text(
+                  'Aucun sous-attribut dans ce sous-objet.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                )
+              else
+                for (final child in attribute.children)
+                  Builder(
+                    builder: (context) {
+                      final childDiff = attributeDiffEntry?.children
+                          .where(
+                            (c) =>
+                                c.currentAttributePath.isNotEmpty &&
+                                c.currentAttributePath.last == child.id,
+                          )
+                          .firstOrNull;
+                      final childName = _formatAttributeDisplayName(
+                        child,
+                        showTechnicalDetails: showTechnicalDetails,
+                      );
+                      final childLabel = showTechnicalDetails
+                          ? '${child.name} : ${child.type.dslKeyword}${child.isArray ? '[]' : ''}'
+                          : '$childName · ${_formatBusinessAttributeTypeLabel(project, child, availableValueObjects: availableValueObjects)}';
+                      return Card(
+                        elevation: 0,
+                        color: colors.surfaceContainerLow,
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          title: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(childLabel),
+                              if (childDiff != null &&
+                                  childDiff.hasSubtreeChanges)
+                                AttributeDiffStatusPill(
+                                  entry: childDiff,
+                                  compact: true,
+                                  onTap: onOpenDiffDialog,
+                                ),
+                            ],
+                          ),
+                          subtitle: child.description.isEmpty
+                              ? null
+                              : Text(child.description),
+                        ),
+                      );
+                    },
+                  ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -971,6 +1132,7 @@ class EnumValuesTable extends StatelessWidget {
     required this.values,
     required this.names,
     required this.descriptions,
+    this.showTechnicalDetails = true,
     super.key,
   });
 
@@ -982,6 +1144,9 @@ class EnumValuesTable extends StatelessWidget {
 
   /// Descriptions associées (`x-enumDescriptions`).
   final List<String> descriptions;
+
+  /// Affiche la colonne des codes techniques et les noms de propriétés JSON Schema.
+  final bool showTechnicalDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -996,11 +1161,16 @@ class EnumValuesTable extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: Table(
-        columnWidths: const {
-          0: FlexColumnWidth(1.0),
-          1: FlexColumnWidth(1.2),
-          2: FlexColumnWidth(1.8),
-        },
+        columnWidths: showTechnicalDetails
+            ? const {
+                0: FlexColumnWidth(1.0),
+                1: FlexColumnWidth(1.2),
+                2: FlexColumnWidth(1.8),
+              }
+            : const {
+                0: FlexColumnWidth(1.2),
+                1: FlexColumnWidth(2.0),
+              },
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
         border: TableBorder(
           horizontalInside: BorderSide(
@@ -1010,67 +1180,112 @@ class EnumValuesTable extends StatelessWidget {
         children: [
           TableRow(
             decoration: BoxDecoration(color: colors.surfaceContainerLow),
-            children: [
-              _headerCell(theme, 'Valeur (enum)'),
-              _headerCell(theme, 'Nom (x-enumNames)'),
-              _headerCell(theme, 'Descriptif (x-enumDescriptions)'),
-            ],
+            children: showTechnicalDetails
+                ? [
+                    _headerCell(theme, 'Valeur (enum)'),
+                    _headerCell(theme, 'Nom (x-enumNames)'),
+                    _headerCell(theme, 'Descriptif (x-enumDescriptions)'),
+                  ]
+                : [
+                    _headerCell(theme, 'Choix'),
+                    _headerCell(theme, 'Description'),
+                  ],
           ),
           for (var i = 0; i < values.length; i++)
             TableRow(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Text(
-                    values[i],
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w700,
-                      color: colors.primary,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Text(
-                    i < names.length && names[i].trim().isNotEmpty
-                        ? names[i].trim()
-                        : '—',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: i < names.length && names[i].trim().isNotEmpty
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: i < names.length && names[i].trim().isNotEmpty
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 7,
-                  ),
-                  child: Text(
-                    i < descriptions.length && descriptions[i].trim().isNotEmpty
-                        ? descriptions[i].trim()
-                        : '—',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color:
+              children: showTechnicalDetails
+                  ? [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          values[i],
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          i < names.length && names[i].trim().isNotEmpty
+                              ? names[i].trim()
+                              : '—',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight:
+                                i < names.length && names[i].trim().isNotEmpty
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color:
+                                i < names.length && names[i].trim().isNotEmpty
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Text(
                           i < descriptions.length &&
-                              descriptions[i].trim().isNotEmpty
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+                                  descriptions[i].trim().isNotEmpty
+                              ? descriptions[i].trim()
+                              : '—',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color:
+                                i < descriptions.length &&
+                                    descriptions[i].trim().isNotEmpty
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ]
+                  : [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          i < names.length && names[i].trim().isNotEmpty
+                              ? names[i].trim()
+                              : values[i],
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        child: Text(
+                          i < descriptions.length &&
+                                  descriptions[i].trim().isNotEmpty
+                              ? descriptions[i].trim()
+                              : '—',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color:
+                                i < descriptions.length &&
+                                    descriptions[i].trim().isNotEmpty
+                                ? colors.onSurface
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
             ),
         ],
       ),
@@ -1086,6 +1301,48 @@ class EnumValuesTable extends StatelessWidget {
   );
 }
 
+String _formatAttributeDisplayName(
+  BusinessAttribute attr, {
+  required bool showTechnicalDetails,
+}) {
+  if (!showTechnicalDetails) {
+    final title = attr.schemaConstraints.title?.trim() ?? '';
+    if (title.isNotEmpty) return title;
+  }
+  return attr.name;
+}
+
+String _formatBusinessAttributeTypeLabel(
+  SpecForgeProject project,
+  BusinessAttribute attr, {
+  List<ResolvedValueObject> availableValueObjects =
+      const <ResolvedValueObject>[],
+}) {
+  if (attr.type == BusinessAttributeType.reference) {
+    final targetName =
+        project.findBusinessObject(attr.referenceObjectId)?.name ?? 'Objet lié';
+    return attr.isArray ? 'Liste → $targetName' : 'Référence → $targetName';
+  }
+  if (attr.type == BusinessAttributeType.valueObject) {
+    final needle = attr.valueObjectId.trim();
+    final matched = availableValueObjects
+        .where(
+          (item) =>
+              item.spec.id == needle ||
+              item.spec.technicalName.toLowerCase() == needle.toLowerCase(),
+        )
+        .firstOrNull;
+    final voLabel = matched != null && matched.spec.name.trim().isNotEmpty
+        ? matched.spec.name.trim()
+        : BusinessAttributeType.valueObject.label;
+    return attr.isArray ? 'Liste · $voLabel' : voLabel;
+  }
+  if (attr.type == BusinessAttributeType.object) {
+    return attr.isArray ? 'Liste de sous-objets' : 'Sous-objet';
+  }
+  return attr.isArray ? 'Liste · ${attr.type.label}' : attr.type.label;
+}
+
 String _formatExampleValue(Object? value) {
   if (value is String) return value;
   return jsonEncode(value);
@@ -1095,10 +1352,12 @@ class _ValueObjectSummaryCard extends StatelessWidget {
   const _ValueObjectSummaryCard({
     required this.valueObjectId,
     required this.availableValueObjects,
+    this.showTechnicalDetails = true,
   });
 
   final String valueObjectId;
   final List<ResolvedValueObject> availableValueObjects;
+  final bool showTechnicalDetails;
 
   @override
   Widget build(BuildContext context) {
@@ -1148,7 +1407,9 @@ class _ValueObjectSummaryCard extends StatelessWidget {
               children: [
                 Icon(Icons.diamond_outlined, size: 16, color: colors.primary),
                 Text(
-                  '${vo.technicalName} — ${vo.name}',
+                  showTechnicalDetails
+                      ? '${vo.technicalName} — ${vo.name}'
+                      : vo.name,
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -1157,18 +1418,20 @@ class _ValueObjectSummaryCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   label: Text(resolved.scope.label),
                 ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(vo.kind.label),
-                ),
+                if (showTechnicalDetails)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(vo.kind.label),
+                  ),
               ],
             ),
-            Text(
-              vo.formatStructureSummary(),
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFamily: 'monospace',
+            if (showTechnicalDetails)
+              Text(
+                vo.formatStructureSummary(),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFamily: 'monospace',
+                ),
               ),
-            ),
             if (vo.description.isNotEmpty)
               Text(vo.description, style: theme.textTheme.bodySmall),
           ],

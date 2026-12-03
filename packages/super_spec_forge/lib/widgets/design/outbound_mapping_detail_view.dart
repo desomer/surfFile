@@ -1557,7 +1557,7 @@ class _QuickCreateExternalSystemDialogState
     return AlertDialog(
       title: const Text('Nouveau système externe (« Systèmes & Services »)'),
       content: SizedBox(
-        width: 420,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: Column(

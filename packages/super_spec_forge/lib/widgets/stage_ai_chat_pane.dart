@@ -171,6 +171,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
                     return SpecChatMessageTile(
                       message: msg,
                       sending: widget.controller.isSending,
+                      aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
                           .submitAskUserAnswers(
                             msg.id,

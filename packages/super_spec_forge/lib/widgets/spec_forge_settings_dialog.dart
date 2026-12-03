@@ -1,8 +1,11 @@
-/// Boîte de dialogue Paramètres à 2 onglets de `super_spec_forge`
+/// Boîte de dialogue Paramètres à onglets de `super_spec_forge`
 /// ([SpecForgeSettingsDialog]) :
-/// 1. IA & Clés API (choix du fournisseur Gemini / Claude API / Claude Code CLI
+/// 1. Workspace (sélection / création du dossier Workspace Git via
+///    [SpecWorkspaceSelectorContent], affiché en premier si [workspaceController]
+///    est fourni) ;
+/// 2. IA & Clés API (choix du fournisseur Gemini / Claude API / Claude Code CLI
 ///    et saisie sécurisée des clés API / chemin CLI) ;
-/// 2. Style (thème clair/sombre/système et couleur seed via [ThemeSettingsContent]).
+/// 3. Style (thème clair/sombre/système et couleur seed via [ThemeSettingsContent]).
 library;
 
 import 'dart:async';
@@ -12,20 +15,33 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/spec_forge_page_visibility.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
+import '../services/spec_forge_controller.dart';
+import '../services/spec_forge_page_visibility_controller.dart';
+import '../services/spec_forge_prism_controller.dart';
+import 'spec_forge_page_visibility_tab.dart';
+import 'spec_workspace_selector_dialog.dart';
 
 /// Boîte de dialogue unifiée de paramètres ouverte depuis la molette de l'AppBar.
 class SpecForgeSettingsDialog extends StatefulWidget {
-  /// Crée la boîte de dialogue Paramètres à 2 onglets.
+  /// Crée la boîte de dialogue Paramètres à onglets.
   const SpecForgeSettingsDialog({
-    required this.themeSettingsListenable,
-    required this.defaultSeedColor,
-    required this.onThemeSettingsChanged,
     required this.geminiApiKeyController,
+    this.themeSettingsListenable,
+    this.defaultSeedColor = const Color(0xFF3F51B5),
+    this.onThemeSettingsChanged,
+    this.workspaceController,
+    this.pickDirectory,
+    this.openInFileExplorer,
+    this.onWorkspaceChanged,
     this.aiProviderController,
     this.claudeApiKeyController,
     this.onAiProviderChanged,
+    this.pageVisibilityDescriptor,
+    this.pageVisibilityController,
+    this.prismController,
     this.defaultThemeMode = ThemeMode.system,
     this.resolveEnvApiKey,
     this.resolveClaudeEnvApiKey,
@@ -34,8 +50,21 @@ class SpecForgeSettingsDialog extends StatefulWidget {
     super.key,
   });
 
-  /// Source réactive des paramètres de thème courants.
-  final ValueListenable<AppThemeSettings> themeSettingsListenable;
+  /// Contrôleur principal gérant le workspace actif (active l'onglet Workspace
+  /// en première position lorsqu'il est fourni).
+  final SpecForgeController? workspaceController;
+
+  /// Sélecteur de dossier injectable pour l'onglet Workspace.
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Lanceur injectable de l'explorateur OS pour l'onglet Workspace.
+  final DirectoryExplorerLauncher? openInFileExplorer;
+
+  /// Callback appelé après un changement ou une création de workspace.
+  final VoidCallback? onWorkspaceChanged;
+
+  /// Source réactive des paramètres de thème courants (active l'onglet Style).
+  final ValueListenable<AppThemeSettings>? themeSettingsListenable;
 
   /// Couleur seed par défaut pour la réinitialisation du style.
   final Color defaultSeedColor;
@@ -44,7 +73,7 @@ class SpecForgeSettingsDialog extends StatefulWidget {
   final ThemeMode defaultThemeMode;
 
   /// Callback appelé immédiatement lors d'une modification de style.
-  final ValueChanged<AppThemeSettings> onThemeSettingsChanged;
+  final ValueChanged<AppThemeSettings>? onThemeSettingsChanged;
 
   /// Contrôleur réactif de la clé API Gemini de repli.
   final GeminiFallbackApiKeyController geminiApiKeyController;
@@ -58,6 +87,15 @@ class SpecForgeSettingsDialog extends StatefulWidget {
   /// Callback optionnel notifié lorsque le fournisseur actif change.
   final ValueChanged<SpecAiProvider>? onAiProviderChanged;
 
+  /// Descripteur de la page active (ajoute l'onglet « Configuration Page en cours »).
+  final SpecForgePageVisibilityDescriptor? pageVisibilityDescriptor;
+
+  /// Contrôleur persistant des réglages de visibilité par page et par profil.
+  final SpecForgePageVisibilityController? pageVisibilityController;
+
+  /// Contrôleur du prisme actif (pré-sélectionne le profil actif dans l'onglet page).
+  final SpecForgePrismController? prismController;
+
   /// Résolveur optionnel de la clé d'environnement Gemini (injectable pour les tests).
   final Future<String> Function()? resolveEnvApiKey;
 
@@ -70,16 +108,23 @@ class SpecForgeSettingsDialog extends StatefulWidget {
   /// Titre de la boîte de dialogue.
   final String title;
 
-  /// Ouvre la boîte de dialogue Paramètres à 2 onglets.
+  /// Ouvre la boîte de dialogue Paramètres à onglets.
   static Future<void> show(
     BuildContext context, {
-    required ValueListenable<AppThemeSettings> settingsListenable,
-    required Color defaultSeedColor,
-    required ValueChanged<AppThemeSettings> onThemeSettingsChanged,
     required GeminiFallbackApiKeyController geminiApiKeyController,
+    ValueListenable<AppThemeSettings>? settingsListenable,
+    Color defaultSeedColor = const Color(0xFF3F51B5),
+    ValueChanged<AppThemeSettings>? onThemeSettingsChanged,
+    SpecForgeController? workspaceController,
+    DirectoryPickerCallback? pickDirectory,
+    DirectoryExplorerLauncher? openInFileExplorer,
+    VoidCallback? onWorkspaceChanged,
     SpecAiProviderSettingsController? aiProviderController,
     ClaudeFallbackApiKeyController? claudeApiKeyController,
     ValueChanged<SpecAiProvider>? onAiProviderChanged,
+    SpecForgePageVisibilityDescriptor? pageVisibilityDescriptor,
+    SpecForgePageVisibilityController? pageVisibilityController,
+    SpecForgePrismController? prismController,
     ThemeMode defaultThemeMode = ThemeMode.system,
     Future<String> Function()? resolveEnvApiKey,
     Future<String> Function()? resolveClaudeEnvApiKey,
@@ -93,9 +138,16 @@ class SpecForgeSettingsDialog extends StatefulWidget {
       defaultThemeMode: defaultThemeMode,
       onThemeSettingsChanged: onThemeSettingsChanged,
       geminiApiKeyController: geminiApiKeyController,
+      workspaceController: workspaceController,
+      pickDirectory: pickDirectory,
+      openInFileExplorer: openInFileExplorer,
+      onWorkspaceChanged: onWorkspaceChanged,
       aiProviderController: aiProviderController,
       claudeApiKeyController: claudeApiKeyController,
       onAiProviderChanged: onAiProviderChanged,
+      pageVisibilityDescriptor: pageVisibilityDescriptor,
+      pageVisibilityController: pageVisibilityController,
+      prismController: prismController,
       resolveEnvApiKey: resolveEnvApiKey,
       resolveClaudeEnvApiKey: resolveClaudeEnvApiKey,
       claudeCliClient: claudeCliClient,
@@ -140,10 +192,33 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
         persist: false,
       ));
 
+  bool get _hasWorkspaceTab => widget.workspaceController != null;
+
+  bool get _hasStyleTab =>
+      widget.themeSettingsListenable != null &&
+      widget.onThemeSettingsChanged != null;
+
+  bool get _hasPageConfigTab =>
+      widget.pageVisibilityDescriptor != null &&
+      widget.pageVisibilityController != null;
+
+  int get _styleTabIndex => _hasWorkspaceTab ? 2 : 1;
+
+  int get _pageConfigTabIndex =>
+      1 + (_hasWorkspaceTab ? 1 : 0) + (_hasStyleTab ? 1 : 0);
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this)
+    final tabCount =
+        1 +
+        (_hasWorkspaceTab ? 1 : 0) +
+        (_hasStyleTab ? 1 : 0) +
+        (_hasPageConfigTab ? 1 : 0);
+    _tabController = TabController(
+      length: tabCount,
+      vsync: this,
+    )
       ..addListener(() {
         if (mounted) setState(() {});
       });
@@ -299,81 +374,130 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-
+    final themeListenable = widget.themeSettingsListenable;
+    if (themeListenable == null) {
+      return _buildDialog(context, theme, scheme, null);
+    }
     return ValueListenableBuilder<AppThemeSettings>(
-      valueListenable: widget.themeSettingsListenable,
-      builder: (context, themeSettings, _) {
-        final opaqueDefaultSeed = widget.defaultSeedColor.withValues(alpha: 1.0);
-        final themeDefaults = AppThemeSettings(
-          themeMode: widget.defaultThemeMode,
-          seedColor: opaqueDefaultSeed,
-        );
-        final isThemeDefault = themeSettings == themeDefaults;
-        final isStyleTab = _tabController.index == 1;
+      valueListenable: themeListenable,
+      builder: (context, themeSettings, _) =>
+          _buildDialog(context, theme, scheme, themeSettings),
+    );
+  }
 
-        return AlertDialog(
-          key: const ValueKey('theme-settings-dialog'),
-          title: Row(
-            children: [
-              Icon(Icons.settings_outlined, color: scheme.primary, size: 22),
-              const SizedBox(width: 10),
-              Text(widget.title),
-            ],
-          ),
-          content: SizedBox(
-            width: 560,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TabBar(
-                  key: const ValueKey('spec-forge-settings-tabbar'),
-                  controller: _tabController,
-                  tabs: const [
-                    Tab(
-                      key: ValueKey('spec-forge-settings-tab-gemini'),
-                      icon: Icon(Icons.vpn_key_outlined, size: 18),
-                      text: 'IA & Clés API',
-                    ),
-                    Tab(
-                      key: ValueKey('spec-forge-settings-tab-style'),
-                      icon: Icon(Icons.palette_outlined, size: 18),
-                      text: 'Style',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: isStyleTab
-                        ? ThemeSettingsContent(
-                            settingsListenable: widget.themeSettingsListenable,
-                            defaultSeedColor: widget.defaultSeedColor,
-                            onChanged: widget.onThemeSettingsChanged,
-                          )
-                        : _buildAiProviderTab(context, theme, scheme),
+  Widget _buildDialog(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme scheme,
+    AppThemeSettings? themeSettings,
+  ) {
+    final opaqueDefaultSeed = widget.defaultSeedColor.withValues(alpha: 1.0);
+    final themeDefaults = AppThemeSettings(
+      themeMode: widget.defaultThemeMode,
+      seedColor: opaqueDefaultSeed,
+    );
+    final isThemeDefault = themeSettings == themeDefaults;
+    final isWorkspaceTab = _hasWorkspaceTab && _tabController.index == 0;
+    final isStyleTab = _hasStyleTab && _tabController.index == _styleTabIndex;
+    final isPageConfigTab =
+        _hasPageConfigTab && _tabController.index == _pageConfigTabIndex;
+
+    return AlertDialog(
+      key: const ValueKey('theme-settings-dialog'),
+      title: Row(
+        children: [
+          Icon(Icons.settings_outlined, color: scheme.primary, size: 22),
+          const SizedBox(width: 10),
+          Text(widget.title),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TabBar(
+              key: const ValueKey('spec-forge-settings-tabbar'),
+              controller: _tabController,
+              isScrollable: _hasPageConfigTab,
+              tabAlignment: _hasPageConfigTab
+                  ? TabAlignment.start
+                  : TabAlignment.fill,
+              tabs: [
+                if (_hasWorkspaceTab)
+                  const Tab(
+                    key: ValueKey('spec-forge-settings-tab-workspace'),
+                    icon: Icon(Icons.folder_copy_outlined, size: 18),
+                    text: 'Workspace',
                   ),
+                const Tab(
+                  key: ValueKey('spec-forge-settings-tab-gemini'),
+                  icon: Icon(Icons.vpn_key_outlined, size: 18),
+                  text: 'IA & Clés API',
                 ),
+                if (_hasStyleTab)
+                  const Tab(
+                    key: ValueKey('spec-forge-settings-tab-style'),
+                    icon: Icon(Icons.palette_outlined, size: 18),
+                    text: 'Style',
+                  ),
+                if (_hasPageConfigTab)
+                  const Tab(
+                    key: ValueKey('spec-forge-settings-tab-page-config'),
+                    icon: Icon(Icons.tune_rounded, size: 18),
+                    text: 'Configuration Page en cours',
+                  ),
               ],
             ),
-          ),
-          actions: [
-            if (isStyleTab)
-              TextButton(
-                key: const ValueKey('theme-settings-reset-btn'),
-                onPressed: isThemeDefault
-                    ? null
-                    : () => widget.onThemeSettingsChanged(themeDefaults),
-                child: const Text('Réinitialiser'),
+            const SizedBox(height: 16),
+            Flexible(
+              child: SingleChildScrollView(
+                child: isWorkspaceTab
+                    ? SpecWorkspaceSelectorContent(
+                        controller: widget.workspaceController!,
+                        pickDirectory: widget.pickDirectory,
+                        openInFileExplorer: widget.openInFileExplorer,
+                        onWorkspaceChanged: () {
+                          widget.onWorkspaceChanged?.call();
+                          if (mounted) {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                      )
+                    : isStyleTab
+                    ? ThemeSettingsContent(
+                        settingsListenable: widget.themeSettingsListenable!,
+                        defaultSeedColor: widget.defaultSeedColor,
+                        onChanged: widget.onThemeSettingsChanged!,
+                      )
+                    : isPageConfigTab
+                    ? SpecForgePageVisibilityTab(
+                        descriptor: widget.pageVisibilityDescriptor!,
+                        visibilityController: widget.pageVisibilityController!,
+                        prismController: widget.prismController,
+                      )
+                    : _buildAiProviderTab(context, theme, scheme),
               ),
-            FilledButton(
-              key: const ValueKey('theme-settings-close-btn'),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Fermer'),
             ),
           ],
-        );
-      },
+        ),
+      ),
+      actions: [
+        if (isStyleTab)
+          TextButton(
+            key: const ValueKey('theme-settings-reset-btn'),
+            onPressed: isThemeDefault
+                ? null
+                : () => widget.onThemeSettingsChanged!(themeDefaults),
+            child: const Text('Réinitialiser'),
+          ),
+        FilledButton(
+          key: const ValueKey('theme-settings-close-btn'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Fermer'),
+        ),
+      ],
     );
   }
 
@@ -433,9 +557,104 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
               SpecAiProvider.claudeApi => _buildClaudeApiSection(theme, scheme),
               SpecAiProvider.claudeCli => _buildClaudeCliSection(theme, scheme),
             },
+            const SizedBox(height: 18),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            _buildChatAudienceSection(theme, scheme, aiSettings),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildChatAudienceSection(
+    ThemeData theme,
+    ColorScheme scheme,
+    SpecAiProviderSettings aiSettings,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.person_outline_rounded, size: 18, color: scheme.primary),
+            const SizedBox(width: 6),
+            Text(
+              'Questions du Chat IA (métier & niveau)',
+              style: theme.textTheme.labelLarge,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Adapte automatiquement le vocabulaire, l’angle et la profondeur des '
+          'questions posées par tous les chats IA.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text('Métier / Rôle', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 6),
+        Wrap(
+          key: const ValueKey('spec-forge-chat-role-selector'),
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final role in SpecAiChatRole.values)
+              ChoiceChip(
+                key: ValueKey('spec-forge-chat-role-${role.id}'),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                label: Text(role.label, style: const TextStyle(fontSize: 12)),
+                tooltip: role.description,
+                selected: aiSettings.chatRole == role,
+                onSelected: (selected) {
+                  if (!selected) return;
+                  _effectiveAiProviderController.setChatRole(role);
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text('Niveau d’expertise', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 6),
+        SegmentedButton<SpecAiChatLevel>(
+          key: const ValueKey('spec-forge-chat-level-selector'),
+          showSelectedIcon: false,
+          segments: [
+            for (final level in SpecAiChatLevel.values)
+              ButtonSegment<SpecAiChatLevel>(
+                value: level,
+                label: Text(level.label),
+                tooltip: level.description,
+              ),
+          ],
+          selected: <SpecAiChatLevel>{aiSettings.chatLevel},
+          onSelectionChanged: (selection) {
+            if (selection.isEmpty) return;
+            _effectiveAiProviderController.setChatLevel(selection.single);
+          },
+        ),
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Text(
+            '${aiSettings.chatRole.label} (${aiSettings.chatLevel.label}) : '
+            '${aiSettings.chatRole.description} — ${aiSettings.chatLevel.description}.',
+            key: const ValueKey('spec-forge-chat-audience-summary'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

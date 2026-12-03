@@ -1520,7 +1520,7 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
     return AlertDialog(
       title: Text(widget.title),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(

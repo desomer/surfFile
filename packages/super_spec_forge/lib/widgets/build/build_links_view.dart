@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
@@ -48,6 +49,10 @@ class BuildLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'build_workspace',
         title: 'Atelier Build',
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'tech_stacks',

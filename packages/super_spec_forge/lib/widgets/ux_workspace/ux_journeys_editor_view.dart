@@ -1590,7 +1590,7 @@ class _JourneyFormDialogState extends State<_JourneyFormDialog> {
             : 'Modifier ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1865,7 +1865,7 @@ class _JourneyStepFormDialogState extends State<_JourneyStepFormDialog> {
             : 'Modifier l’étape #${widget.nextOrder}',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

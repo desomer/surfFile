@@ -1470,7 +1470,7 @@ class _RunTaskEditDialogState extends State<_RunTaskEditDialog> {
             : 'Modifier ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 640,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -1899,7 +1899,7 @@ class _RecordExecutionDialogState extends State<_RecordExecutionDialog> {
     return AlertDialog(
       title: Text('Consigner une exécution · ${widget.task.code}'),
       content: SizedBox(
-        width: 440,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

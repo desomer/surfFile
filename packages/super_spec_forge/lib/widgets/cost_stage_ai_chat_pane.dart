@@ -157,6 +157,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                           keyPrefix: costChatKeyPrefix,
                           message: msg,
                           sending: widget.controller.isSending,
+                          aiService: widget.controller.aiService,
                           onSubmitAskUser: (answers) => widget.controller
                               .submitCostAskUserAnswers(msg.id, answers),
                           onAskMore: (answers) =>

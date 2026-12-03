@@ -863,7 +863,7 @@ class _ExportPromptsFolderDialogState
         ],
       ),
       content: SizedBox(
-        width: 660,
+        width: double.maxFinite,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -598,7 +598,7 @@ Future<void> _showSpecDriftDetailsDialog(
         ],
       ),
       content: SizedBox(
-        width: (screen.width * 0.66).clamp(520.0, 800.0),
+        width: double.maxFinite,
         height: (screen.height * 0.64).clamp(320.0, 560.0),
         child: SingleChildScrollView(
           child: Column(

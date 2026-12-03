@@ -364,7 +364,7 @@ class ReviewExportView extends StatelessWidget {
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Exporter les livrables'),
           content: SizedBox(
-            width: 520,
+            width: double.maxFinite,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

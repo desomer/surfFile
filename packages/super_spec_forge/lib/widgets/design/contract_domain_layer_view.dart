@@ -1967,7 +1967,7 @@ class _FieldFormDialogState extends State<_FieldFormDialog> {
       key: const ValueKey('domain-layer-item-form-dialog'),
       title: Text(widget.title),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -2077,7 +2077,7 @@ class _PersistenceBehaviorDialogState
             : 'Modifier ${widget.existing!.effectiveTitle}',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: Form(
           key: _formKey,
           child: SingleChildScrollView(
@@ -2258,7 +2258,7 @@ class _PersistencePolicyDialogState extends State<_PersistencePolicyDialog> {
       key: const ValueKey('domain-layer-persistence-policy-dialog'),
       title: const Text('Configurer la Persistence policy'),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

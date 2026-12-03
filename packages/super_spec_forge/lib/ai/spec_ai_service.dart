@@ -189,6 +189,7 @@ class RoutingSpecAiService implements SpecAiService {
   /// Crée le routeur multi-fournisseur.
   const RoutingSpecAiService({
     required this.providerReader,
+    this.audienceDirectiveReader,
     this.geminiService = const GeminiSpecAiService(),
     this.claudeApiService = const ClaudeRestSpecAiService(),
     this.claudeCliService = const ClaudeCliSpecAiService(),
@@ -196,6 +197,10 @@ class RoutingSpecAiService implements SpecAiService {
 
   /// Lit le fournisseur IA actuellement sélectionné.
   final SpecAiProvider Function() providerReader;
+
+  /// Lit optionnellement la directive métier/niveau à injecter dans les prompts
+  /// pour calibrer les questions et réponses des chats IA.
+  final String Function()? audienceDirectiveReader;
 
   /// Implémentation Google Gemini REST.
   final SpecAiService geminiService;
@@ -224,17 +229,23 @@ class RoutingSpecAiService implements SpecAiService {
     bool enforceJsonResponse = true,
     String? systemInstructionOverride,
     String? staticGuideOverride,
-  }) => delegateFor(providerReader()).streamTurn(
-    stage: stage,
-    prompt: prompt,
-    attachments: attachments,
-    speedMode: speedMode,
-    tools: tools,
-    conversationContents: conversationContents,
-    enforceJsonResponse: enforceJsonResponse,
-    systemInstructionOverride: systemInstructionOverride,
-    staticGuideOverride: staticGuideOverride,
-  );
+  }) {
+    final audienceDirective = audienceDirectiveReader?.call().trim() ?? '';
+    final effectivePrompt = audienceDirective.isEmpty
+        ? prompt
+        : '$prompt\n\n$audienceDirective';
+    return delegateFor(providerReader()).streamTurn(
+      stage: stage,
+      prompt: effectivePrompt,
+      attachments: attachments,
+      speedMode: speedMode,
+      tools: tools,
+      conversationContents: conversationContents,
+      enforceJsonResponse: enforceJsonResponse,
+      systemInstructionOverride: systemInstructionOverride,
+      staticGuideOverride: staticGuideOverride,
+    );
+  }
 
   @override
   Future<void> warmUp(

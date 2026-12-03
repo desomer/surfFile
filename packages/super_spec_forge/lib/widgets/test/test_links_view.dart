@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/spec_forge_prism.dart';
 import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
@@ -88,6 +89,10 @@ class TestLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'test_quality_security',
         title: 'Qualité, Performance & Sécurité',
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'test_datasets',

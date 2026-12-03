@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/business_rule_spec.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Vue structurée pour consulter, filtrer et éditer les règles de gestion (`RG-xxx`).
 class BusinessRulesEditorView extends StatefulWidget {
@@ -43,6 +45,9 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,11 +64,12 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   ),
                 ),
               ),
-              FilledButton.tonalIcon(
-                onPressed: () => _editRuleDialog(context, project),
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Nouvelle règle'),
-              ),
+              if (canEdit)
+                FilledButton.tonalIcon(
+                  onPressed: () => _editRuleDialog(context, project),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('Nouvelle règle'),
+                ),
             ],
           ),
         ),
@@ -87,7 +93,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                     () => _categoryFilter = _categoryFilter == cat ? null : cat,
                   ),
                 ),
-              if (project.businessObjects.isNotEmpty)
+              if (!isLight && project.businessObjects.isNotEmpty)
                 DropdownButton<String?>(
                   value: project.businessObjects
                           .any((o) => o.id == _objectFilter)
@@ -125,111 +131,161 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final rule = filtered[index];
-                    return Card(
-                      elevation: 0,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Chip(
-                                  label: Text(rule.code),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                const SizedBox(width: 6),
-                                Chip(
-                                  label: Text(rule.category.label),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                const SizedBox(width: 6),
-                                Chip(
-                                  label: Text(rule.priority.label),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    rule.title,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                  ),
-                                  onPressed: () => _editRuleDialog(
-                                    context,
-                                    project,
-                                    existing: rule,
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                  ),
-                                  onPressed: () {
-                                    final next = project.businessRules
-                                        .where((r) => r.id != rule.id)
-                                        .toList();
-                                    widget.controller.updateProject(
-                                      project.copyWith(businessRules: next),
-                                    );
-                                  },
-                                ),
-                              ],
+                    return PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-rule-${rule.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardShowClauses =
+                            !cardIsLight &&
+                            SpecForgePageVisibilityScope.isNotionVisible(
+                              cardCtx,
+                              descriptor:
+                                  SpecForgePageVisibilityCatalog.specWizard,
+                              notionId: SpecWizardNotions.rulesFormalClauses,
+                            );
+                        return Card(
+                          elevation: 0,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: isLocalExpert
+                                  ? colors.primary.withValues(alpha: 0.65)
+                                  : colors.outlineVariant,
                             ),
-                            if (rule.description.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Text(rule.description),
-                            ],
-                            if (rule.targetObjectIds.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                children: [
-                                  for (final oid in rule.targetObjectIds)
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
                                     Chip(
-                                      avatar: const Icon(
-                                        Icons.hub_outlined,
-                                        size: 14,
-                                      ),
-                                      label: Text(
-                                        project
-                                                .findBusinessObject(oid)
-                                                ?.name ??
-                                            oid,
-                                      ),
+                                      label: Text(rule.code),
                                       visualDensity: VisualDensity.compact,
                                     ),
+                                    const SizedBox(width: 6),
+                                    Chip(
+                                      label: Text(rule.category.label),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Chip(
+                                      label: Text(rule.priority.label),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        rule.title,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                    if (cardPrism.canEdit) ...[
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 18,
+                                        ),
+                                        onPressed: () => _editRuleDialog(
+                                          context,
+                                          project,
+                                          existing: rule,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () {
+                                          final next = project.businessRules
+                                              .where((r) => r.id != rule.id)
+                                              .toList();
+                                          widget.controller.updateProject(
+                                            project.copyWith(
+                                              businessRules: next,
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (rule.description.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Text(rule.description),
                                 ],
-                              ),
-                            ],
-                            const SizedBox(height: 6),
-                            if (rule.trigger.isNotEmpty)
-                              _RuleClause(label: 'Quand', value: rule.trigger),
-                            if (rule.condition.isNotEmpty)
-                              _RuleClause(label: 'Si', value: rule.condition),
-                            if (rule.effect.isNotEmpty)
-                              _RuleClause(label: 'Alors', value: rule.effect),
-                            if (rule.errorMessage.isNotEmpty)
-                              _RuleClause(
-                                label: 'Message',
-                                value: rule.errorMessage,
-                              ),
-                          ],
-                        ),
-                      ),
+                                if (rule.targetObjectIds.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    children: [
+                                      for (final oid in rule.targetObjectIds)
+                                        Chip(
+                                          avatar: const Icon(
+                                            Icons.hub_outlined,
+                                            size: 14,
+                                          ),
+                                          label: Text(
+                                            project
+                                                    .findBusinessObject(oid)
+                                                    ?.name ??
+                                                oid,
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                                if (cardShowClauses) ...[
+                                  const SizedBox(height: 6),
+                                  if (rule.trigger.isNotEmpty)
+                                    _RuleClause(
+                                      label: 'Quand',
+                                      value: rule.trigger,
+                                    ),
+                                  if (rule.condition.isNotEmpty)
+                                    _RuleClause(
+                                      label: 'Si',
+                                      value: rule.condition,
+                                    ),
+                                  if (rule.effect.isNotEmpty)
+                                    _RuleClause(
+                                      label: 'Alors',
+                                      value: rule.effect,
+                                    ),
+                                  if (rule.errorMessage.isNotEmpty)
+                                    _RuleClause(
+                                      label: 'Message',
+                                      value: rule.errorMessage,
+                                    ),
+                                ],
+                                if (cardIsExpert) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'id=${rule.id}'
+                                    '${rule.targetObjectIds.isNotEmpty ? ' · targets=[${rule.targetObjectIds.join(', ')}]' : ''}',
+                                    key: ValueKey('rule-expert-meta-${rule.id}'),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10.5,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -269,7 +325,7 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                 : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 560,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

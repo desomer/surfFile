@@ -262,7 +262,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
             'Importer des presets DDD (${scope == ValueObjectScope.shared ? 'Shared Kernel' : domain?.name ?? ''})',
           ),
           content: SizedBox(
-            width: 560,
+            width: double.maxFinite,
             height: 440,
             child: ListView.builder(
               itemCount: presets.length,
@@ -359,7 +359,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
               'Audit Primitive Obsession — ${domain.name} (${suggestions.length})',
             ),
             content: SizedBox(
-              width: 680,
+              width: double.maxFinite,
               height: 460,
               child: suggestions.isEmpty
                   ? const Center(

@@ -10,7 +10,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../ai/spec_ai_service.dart';
 import '../models/spec_stage_chat.dart';
+import 'spec_ask_user_explain_dialog.dart';
 
 /// Préfixe des clés de widgets du chat des étapes de la spec.
 const String specChatKeyPrefix = 'spec-chat';
@@ -26,6 +28,7 @@ class SpecChatMessageTile extends StatelessWidget {
     required this.onAskMore,
     required this.onSkipAskUser,
     required this.onRetry,
+    this.aiService,
     this.keyPrefix = specChatKeyPrefix,
     super.key,
   });
@@ -47,6 +50,10 @@ class SpecChatMessageTile extends StatelessWidget {
 
   /// Relance du tour en erreur.
   final VoidCallback onRetry;
+
+  /// Service IA optionnel utilisé par la boîte de dialogue d'explication des
+  /// questions (`VibeAskUserCard`).
+  final SpecAiService? aiService;
 
   /// Préfixe des clés de widgets.
   final String keyPrefix;
@@ -200,6 +207,12 @@ class SpecChatMessageTile extends StatelessWidget {
               request: message.askUser!,
               sending: sending,
               allowRejectQuestion: true,
+              onExplainQuestion: (question) => showSpecAskUserExplainDialog(
+                context,
+                question: question,
+                assistantMessage: message.text,
+                aiService: aiService,
+              ),
               onSubmit: onSubmitAskUser,
               onAskMore: onAskMore,
               onSkip: onSkipAskUser,

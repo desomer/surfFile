@@ -412,7 +412,7 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
             existing == null ? 'Nouveau poste Run OPEX' : 'Modifier ${existing.code}',
           ),
           content: SizedBox(
-            width: 460,
+            width: double.maxFinite,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

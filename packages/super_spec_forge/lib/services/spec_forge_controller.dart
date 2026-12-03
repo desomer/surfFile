@@ -65,6 +65,7 @@ import '../models/run/run_recurring_task.dart';
 import '../models/spec_ai_context_snapshot.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
+import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
@@ -143,6 +144,9 @@ class SpecForgeController extends ChangeNotifier {
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
     SpecAiProvider initialAiProvider = SpecAiProvider.gemini,
+    SpecAiChatRole initialChatRole = SpecAiChatRole.general,
+    SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
+    SpecForgePrism? initialPrism,
     VibeAiSpeedMode initialSpeedMode = VibeAiSpeedMode.fast,
     VibeQuestioningLevel initialQuestioningLevel =
         VibeQuestioningLevel.balanced,
@@ -187,11 +191,22 @@ class SpecForgeController extends ChangeNotifier {
            RunCatalogStore((store ?? SpecProjectStore()).rootDirectory),
        _customToolRegistry = toolRegistry,
        _aiProvider = initialAiProvider,
+       _chatRole = initialChatRole,
+       _chatLevel = initialChatLevel,
+       _prism = initialPrism ?? SpecForgePrism.defaultPrism,
        _speedMode = initialSpeedMode,
        _questioningLevel = initialQuestioningLevel {
     _aiService =
         aiService ??
-        RoutingSpecAiService(providerReader: () => _aiProvider);
+        RoutingSpecAiService(
+          providerReader: () => _aiProvider,
+          audienceDirectiveReader: () =>
+              SpecAiProviderSettings.buildAudienceDirective(
+                role: _chatRole,
+                level: _chatLevel,
+                prism: _prism,
+              ),
+        );
   }
 
   final bool _hasCustomStores;
@@ -204,6 +219,9 @@ class SpecForgeController extends ChangeNotifier {
   AdrCatalogStore _adrStore;
   RunCatalogStore _runCatalogStore;
   late final SpecAiService _aiService;
+
+  /// Service IA actif (routeur multi-fournisseur ou service injecté).
+  SpecAiService get aiService => _aiService;
   final VibeAppToolRegistry? _customToolRegistry;
 
   SpecWorkspaceMetadata? _workspaceMetadata;
@@ -1937,6 +1955,36 @@ class SpecForgeController extends ChangeNotifier {
   void setAiProvider(SpecAiProvider provider) {
     if (_aiProvider == provider) return;
     _aiProvider = provider;
+    notifyListeners();
+  }
+
+  SpecAiChatRole _chatRole;
+  SpecAiChatLevel _chatLevel;
+  SpecForgePrism _prism;
+
+  /// Profil métier actif utilisé pour calibrer les questions des chats IA.
+  SpecAiChatRole get chatRole => _chatRole;
+
+  /// Niveau d'expertise actif utilisé pour calibrer les questions des chats IA.
+  SpecAiChatLevel get chatLevel => _chatLevel;
+
+  /// Prisme actif (`Product` / `Architect` / `Dev` + niveau) transmis aux chats IA.
+  SpecForgePrism get prism => _prism;
+
+  /// Met à jour le profil métier et/ou le niveau d'expertise des chats IA.
+  void setChatAudience({SpecAiChatRole? role, SpecAiChatLevel? level}) {
+    final nextRole = role ?? _chatRole;
+    final nextLevel = level ?? _chatLevel;
+    if (nextRole == _chatRole && nextLevel == _chatLevel) return;
+    _chatRole = nextRole;
+    _chatLevel = nextLevel;
+    notifyListeners();
+  }
+
+  /// Met à jour le prisme actif utilisé pour calibrer le contexte des chats IA.
+  void setPrism(SpecForgePrism prism) {
+    if (_prism == prism) return;
+    _prism = prism;
     notifyListeners();
   }
 
@@ -6019,6 +6067,7 @@ class SpecForgeController extends ChangeNotifier {
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecForgePrism? prism,
   }) async {
     if (_isSending || _project == null) return;
     final trimmed = text.trim();
@@ -6036,6 +6085,7 @@ class SpecForgeController extends ChangeNotifier {
       attachments: attachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
+      prism: prism,
     );
   }
 
@@ -6142,12 +6192,65 @@ class SpecForgeController extends ChangeNotifier {
     await _persistProject(next);
   }
 
+  /// Ajoute des documents de brief à l'étape 1 du wizard Initiatives & Features.
+  Future<void> addBriefDocuments(List<VibeChatAttachment> documents) async {
+    final current = _project;
+    if (current == null || documents.isEmpty) return;
+    final merged = List<VibeChatAttachment>.from(current.briefDocuments);
+    for (final doc in documents) {
+      final alreadyPresent = merged.any(
+        (existing) =>
+            existing.name == doc.name &&
+            existing.mimeType == doc.mimeType &&
+            existing.bytes.length == doc.bytes.length &&
+            existing.textContent == doc.textContent,
+      );
+      if (!alreadyPresent) {
+        merged.add(doc);
+      }
+    }
+    if (merged.length == current.briefDocuments.length) return;
+    final next = current.copyWith(briefDocuments: merged);
+    _project = next;
+    notifyListeners();
+    await _persistProject(next);
+  }
+
+  /// Supprime le document de brief situé à [index] dans le projet actif.
+  Future<void> removeBriefDocumentAt(int index) async {
+    final current = _project;
+    if (current == null ||
+        index < 0 ||
+        index >= current.briefDocuments.length) {
+      return;
+    }
+    final nextDocs = List<VibeChatAttachment>.from(current.briefDocuments)
+      ..removeAt(index);
+    final next = current.copyWith(briefDocuments: nextDocs);
+    _project = next;
+    notifyListeners();
+    await _persistProject(next);
+  }
+
+  /// Met à jour le texte de brief ([SpecForgeProject.initialIdea]) du projet actif.
+  Future<void> updateProjectBriefText(String briefText) async {
+    final current = _project;
+    if (current == null) return;
+    final normalized = briefText.trim();
+    if (normalized == current.initialIdea) return;
+    final next = current.copyWith(initialIdea: normalized);
+    _project = next;
+    notifyListeners();
+    await _persistProject(next);
+  }
+
   Future<void> _runPortfolioTurn({
     required String userDisplayText,
     required String promptInput,
     required bool afterAskUserReply,
     bool forceFollowUpQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecForgePrism? prism,
   }) async {
     final initialProject = _project;
     if (initialProject == null) return;
@@ -6183,8 +6286,13 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       afterAskUserReply: afterAskUserReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
+      prism: prism,
     );
 
+    final effectiveAttachments = <VibeChatAttachment>[
+      ...withUserMsg.briefDocuments,
+      ...attachments,
+    ];
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         if (_stopRequested) break;
@@ -6196,7 +6304,7 @@ class SpecForgeController extends ChangeNotifier {
             systemInstruction: PortfolioSlicingAiAgent.systemInstruction,
             staticGuide: PortfolioSlicingAiAgent.patchSchemaGuide,
             prompt: currentPrompt,
-            attachments: attachments,
+            attachments: effectiveAttachments,
             enforceJsonResponse: true,
           );
           final completer = Completer<void>();
@@ -6205,7 +6313,7 @@ class SpecForgeController extends ChangeNotifier {
               .streamTurn(
                 stage: SpecForgeStage.vision,
                 prompt: currentPrompt,
-                attachments: attachments,
+                attachments: effectiveAttachments,
                 speedMode: _speedMode,
                 systemInstructionOverride:
                     PortfolioSlicingAiAgent.systemInstruction,
@@ -12332,6 +12440,11 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       enforceJsonResponse: enforceJsonResponse,
       systemInstruction: systemInstruction,
+      audienceDirective: SpecAiProviderSettings.buildAudienceDirective(
+        role: _chatRole,
+        level: _chatLevel,
+        prism: _prism,
+      ),
       staticGuide: staticGuide,
       prompt: prompt,
       tools: tools,
@@ -12388,6 +12501,11 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       enforceJsonResponse: enforceJsonResponse ?? tools.isEmpty,
       systemInstruction: systemInstruction,
+      audienceDirective: SpecAiProviderSettings.buildAudienceDirective(
+        role: _chatRole,
+        level: _chatLevel,
+        prism: _prism,
+      ),
       staticGuide: staticGuide,
       prompt: prompt,
       tools: tools,
@@ -12567,7 +12685,7 @@ class SpecForgeController extends ChangeNotifier {
   }
 
   /// Inspecte le contexte IA complet du chat de découpage Produit (Initiatives & Features).
-  SpecAiContextInspection? inspectPortfolioAiContext() {
+  SpecAiContextInspection? inspectPortfolioAiContext({SpecForgePrism? prism}) {
     final current = _project;
     if (current == null) return null;
     final prompt = PortfolioSlicingAiAgent.buildTurnPrompt(
@@ -12577,6 +12695,7 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       afterAskUserReply: false,
       forceFollowUpQuestions: false,
+      prism: prism,
     );
     return _buildInspection(
       scopeKey: _portfolioContextKey,

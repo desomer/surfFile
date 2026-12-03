@@ -1368,7 +1368,7 @@ class _FixtureFormDialogState extends State<_FixtureFormDialog> {
             : 'Modifier ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 560,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1658,7 +1658,7 @@ class _FixturePayloadJsonDialogState extends State<_FixturePayloadJsonDialog> {
     return AlertDialog(
       title: Text('Éditer le JSON — ${widget.fixtureCode}'),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

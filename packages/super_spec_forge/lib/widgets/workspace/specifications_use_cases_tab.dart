@@ -13,6 +13,7 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
 /// Palette dédiée aux sections sémantiques des cartes de cas d'usage,
@@ -299,8 +300,16 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                             ),
                             Text(
                               cases.isEmpty
-                                  ? 'Contrat fonctionnel centré acteur : préconditions, étapes, alternatives et résultat garanti'
-                                  : '$totalSteps étape(s) nominale(s) · $totalAlts scénario(s) alternatif(s) · ${actorFilterEntries.length} acteur(s)',
+                                  ? (SpecForgePrismScope.of(
+                                          context,
+                                        ).infoLevel.isLight
+                                        ? 'Contrat fonctionnel centré acteur : scénario nominal'
+                                        : 'Contrat fonctionnel centré acteur : préconditions, étapes, alternatives et résultat garanti')
+                                  : (SpecForgePrismScope.of(
+                                          context,
+                                        ).infoLevel.isLight
+                                        ? '$totalSteps étape(s) nominale(s) · ${actorFilterEntries.length} acteur(s)'
+                                        : '$totalSteps étape(s) nominale(s) · $totalAlts scénario(s) alternatif(s) · ${actorFilterEntries.length} acteur(s)'),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
@@ -322,12 +331,13 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                         icon: const Icon(Icons.help_outline_rounded, size: 16),
                         label: const Text('Cas d’usage vs Event Storming'),
                       ),
-                      FilledButton.tonalIcon(
-                        key: const ValueKey('spec-uc-add-btn'),
-                        onPressed: () => _openUseCaseDialog(context),
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: const Text('Ajouter un cas d’usage'),
-                      ),
+                      if (SpecForgePrismScope.of(context).canEdit)
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('spec-uc-add-btn'),
+                          onPressed: () => _openUseCaseDialog(context),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Ajouter un cas d’usage'),
+                        ),
                     ],
                   ),
                 ],
@@ -570,7 +580,8 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                           ),
                         ),
                       ),
-                      if (uc.alternativeFlows.isNotEmpty)
+                      if (!SpecForgePrismScope.of(context).infoLevel.isLight &&
+                          uc.alternativeFlows.isNotEmpty)
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -604,7 +615,8 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                     [
                       if (actorLabel.isNotEmpty) actorLabel,
                       '${uc.mainFlow.length} étape(s)',
-                      if (uc.postconditions.isNotEmpty)
+                      if (!SpecForgePrismScope.of(context).infoLevel.isLight &&
+                          uc.postconditions.isNotEmpty)
                         '${uc.postconditions.length} résultat(s)',
                     ].join(' · '),
                     maxLines: 1,
@@ -814,7 +826,7 @@ class _UseCaseFormDialogState extends State<_UseCaseFormDialog> {
         ],
       ),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1106,41 +1118,51 @@ class _UseCaseCard extends StatelessWidget {
               : '${persona!.name} · ${persona!.role}')
         : useCase.actorId.trim();
 
-    final hasBody =
-        useCase.preconditions.isNotEmpty ||
-        useCase.mainFlow.isNotEmpty ||
-        useCase.alternativeFlows.isNotEmpty ||
-        useCase.postconditions.isNotEmpty;
-
     final prePalette = _UseCaseSectionPalette.precondition(isDark);
     final altPalette = _UseCaseSectionPalette.alternative(isDark);
     final postPalette = _UseCaseSectionPalette.postcondition(isDark);
 
-    return Container(
-      key: ValueKey('spec-uc-card-${useCase.id}'),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: isDark ? 0.85 : 0.75),
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: colors.shadow.withValues(alpha: isDark ? 0.24 : 0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-uc-${useCase.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final hasVisibleBody =
+            useCase.mainFlow.isNotEmpty ||
+            (!cardIsLight &&
+                (useCase.preconditions.isNotEmpty ||
+                    useCase.alternativeFlows.isNotEmpty ||
+                    useCase.postconditions.isNotEmpty));
+        return Container(
+          key: ValueKey('spec-uc-card-${useCase.id}'),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.7)
+                  : colors.outlineVariant.withValues(
+                      alpha: isDark ? 0.85 : 0.75,
+                    ),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colors.shadow.withValues(alpha: isDark ? 0.24 : 0.06),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // En-tête teinté cliquable avec badge UC-xx, titre, acteur, métriques et chevron
-          Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              key: ValueKey('spec-uc-header-${useCase.id}'),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // En-tête teinté cliquable avec badge UC-xx, titre, acteur, métriques et chevron
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: ValueKey('spec-uc-header-${useCase.id}'),
               onTap: onToggleExpanded,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(16, 14, 10, 14),
@@ -1227,7 +1249,8 @@ class _UseCaseCard extends StatelessWidget {
                                       .withValues(alpha: 0.85),
                                   foreground: colors.onSurfaceVariant,
                                 ),
-                              if (useCase.alternativeFlows.isNotEmpty)
+                              if (!cardIsLight &&
+                                  useCase.alternativeFlows.isNotEmpty)
                                 _MetaPill(
                                   icon: Icons.alt_route_rounded,
                                   label:
@@ -1235,7 +1258,8 @@ class _UseCaseCard extends StatelessWidget {
                                   background: altPalette.badgeBackground,
                                   foreground: altPalette.foreground,
                                 ),
-                              if (useCase.postconditions.isNotEmpty)
+                              if (!cardIsLight &&
+                                  useCase.postconditions.isNotEmpty)
                                 _MetaPill(
                                   icon: Icons.verified_outlined,
                                   label:
@@ -1245,29 +1269,49 @@ class _UseCaseCard extends StatelessWidget {
                                 ),
                             ],
                           ),
+                          if (cardIsExpert)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                'id=${useCase.id}'
+                                '${useCase.actorId.isNotEmpty ? ' · actorId=${useCase.actorId}' : ''}'
+                                ' · pré=${useCase.preconditions.length} · étapes=${useCase.mainFlow.length} · alt=${useCase.alternativeFlows.length}',
+                                key: ValueKey(
+                                  'spec-uc-expert-meta-${useCase.id}',
+                                ),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                  fontSize: 10.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
-                          key: ValueKey('spec-uc-edit-${useCase.id}'),
-                          tooltip: 'Modifier le cas d’usage',
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onEdit,
-                        ),
-                        IconButton(
-                          key: ValueKey('spec-uc-delete-${useCase.id}'),
-                          tooltip: 'Supprimer le cas d’usage',
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
+                        expertToggle,
+                        if (cardPrism.canEdit) ...[
+                          IconButton(
+                            key: ValueKey('spec-uc-edit-${useCase.id}'),
+                            tooltip: 'Modifier le cas d’usage',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onEdit,
                           ),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: onDelete,
-                        ),
+                          IconButton(
+                            key: ValueKey('spec-uc-delete-${useCase.id}'),
+                            tooltip: 'Supprimer le cas d’usage',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onDelete,
+                          ),
+                        ],
                         IconButton(
                           key: ValueKey('spec-uc-toggle-${useCase.id}'),
                           tooltip: isExpanded
@@ -1309,7 +1353,7 @@ class _UseCaseCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           spacing: 14,
                           children: [
-                if (!hasBody)
+                if (!hasVisibleBody)
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -1338,7 +1382,7 @@ class _UseCaseCard extends StatelessWidget {
                   ),
 
                 // 1. Préconditions
-                if (useCase.preconditions.isNotEmpty)
+                if (!cardIsLight && useCase.preconditions.isNotEmpty)
                   _AccentSectionBox(
                     palette: prePalette,
                     icon: Icons.login_rounded,
@@ -1409,7 +1453,7 @@ class _UseCaseCard extends StatelessWidget {
                   ),
 
                 // 3. Scénarios alternatifs & erreurs
-                if (useCase.alternativeFlows.isNotEmpty)
+                if (!cardIsLight && useCase.alternativeFlows.isNotEmpty)
                   _AccentSectionBox(
                     palette: altPalette,
                     icon: Icons.alt_route_rounded,
@@ -1475,7 +1519,7 @@ class _UseCaseCard extends StatelessWidget {
                   ),
 
                 // 4. Postconditions
-                if (useCase.postconditions.isNotEmpty)
+                if (!cardIsLight && useCase.postconditions.isNotEmpty)
                   _AccentSectionBox(
                     palette: postPalette,
                     icon: Icons.verified_rounded,
@@ -1577,6 +1621,8 @@ class _UseCaseCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }
@@ -1852,7 +1898,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
           ],
         ),
         content: SizedBox(
-          width: 760,
+          width: double.maxFinite,
           height: 560,
           child: SingleChildScrollView(
             child: Column(

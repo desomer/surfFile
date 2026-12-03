@@ -282,7 +282,15 @@ void main() {
         findsOneWidget,
       );
 
-      // 4. Lancement du découpage produit via le Chat IA.
+      // 4. Lancement du découpage produit via le Chat IA depuis l'étape 1 (Brief).
+      expect(
+        find.byKey(const ValueKey('portfolio-wizard-stepper')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsOneWidget,
+      );
       await tester.tap(
         find.byKey(const ValueKey('portfolio-chat-kickoff-btn')),
       );
@@ -291,6 +299,13 @@ void main() {
       expect(controller.project!.initiatives.length, 2);
       expect(controller.project!.totalFeatureCount, 3);
       expect(controller.project!.activeFeatureId, 'feat_reservations');
+
+      // Passage à l'étape 2 (Initiatives & Features).
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-brief-next-step-btn')),
+      );
+      await tester.pumpAndSettle();
+
       expect(
         find.byKey(const ValueKey('portfolio-feature-tile-feat_reservations')),
         findsOneWidget,
@@ -514,6 +529,7 @@ void main() {
           home: Scaffold(
             body: ProjectInitiativesView(
               controller: controller1,
+              initialStep: SpecPortfolioWizardStep.initiatives,
               onOpenWizard: (_) {},
             ),
           ),
@@ -543,6 +559,7 @@ void main() {
           home: Scaffold(
             body: ProjectInitiativesView(
               controller: controller2,
+              initialStep: SpecPortfolioWizardStep.initiatives,
               onOpenWizard: (_) {},
             ),
           ),
@@ -658,11 +675,12 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(
-        find.byKey(
-          const ValueKey('portfolio-feature-stage-toggle-exampleMapping'),
-        ),
+      final exampleMappingToggle = find.byKey(
+        const ValueKey('portfolio-feature-stage-toggle-exampleMapping'),
       );
+      await tester.ensureVisible(exampleMappingToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(exampleMappingToggle);
       await tester.pumpAndSettle();
       expect(
         find.text('Étapes de spécification (6/9 actives)'),
@@ -1315,6 +1333,244 @@ void main() {
           ),
         ),
         findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Wizard Initiatives & Features : étape 1 Brief (import de documents, questions via Chat) puis étape 2 Initiatives & Features',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 3, 1);
+      final project = SpecForgeProject(
+        id: 'proj_brief_wizard',
+        name: 'BriefDemo',
+        initialIdea: 'Portail client B2B',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await store.saveProject(project);
+
+      final fakeAi = _FakePortfolioAiService();
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: fakeAi,
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => ProjectInitiativesView(
+                controller: controller,
+                onOpenWizard: (_) {},
+                pickAttachments: () async => [
+                  VibeChatAttachment.text(
+                    name: 'brief_metier.md',
+                    content: '# Brief\nObjectif : digitaliser les commandes.',
+                    mimeType: 'text/markdown',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 (Brief) active par défaut pour un projet non découpé.
+      expect(
+        find.byKey(const ValueKey('portfolio-wizard-stepper')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-docs-empty')),
+        findsOneWidget,
+      );
+
+      // Import d'un document de brief.
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-brief-import-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.project!.briefDocuments.length, 1);
+      expect(controller.project!.briefDocuments.single.name, 'brief_metier.md');
+      expect(find.text('brief_metier.md'), findsOneWidget);
+
+      // Vérifie la sérialisation JSON de briefDocuments.
+      final roundTrip = SpecForgeProject.fromJson(controller.project!.toJson());
+      expect(roundTrip.briefDocuments.length, 1);
+      expect(roundTrip.briefDocuments.single.name, 'brief_metier.md');
+
+      // Déclenchement des questions via Chat depuis l'étape Brief.
+      final askBtn = find.byKey(
+        const ValueKey('portfolio-brief-ask-questions-btn'),
+      );
+      await tester.ensureVisible(askBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(askBtn);
+      await tester.pumpAndSettle();
+
+      expect(controller.project!.portfolioChatMessages.isNotEmpty, isTrue);
+
+      // Passage à l'étape 2 : Initiatives & Features.
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-wizard-step-initiatives')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('portfolio-tree-pane')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsNothing,
+      );
+
+      // Retour à l'étape 1 et suppression du document de brief.
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-wizard-step-brief')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-brief-doc-remove-0')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.project!.briefDocuments, isEmpty);
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-docs-empty')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Molette Paramètres : « Configuration Page en cours » sur Initiatives & Features limite prisme et IA selon métier / niveau',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 3, 1);
+      final project = SpecForgeProject(
+        id: 'proj_visibility_test',
+        name: 'PrismDemo',
+        initialIdea: 'Application CRM',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await store.saveProject(project);
+
+      final prismController = SpecForgePrismController(
+        initialPrism: const SpecForgePrism(
+          role: SpecForgeRole.product,
+          roleLevel: SpecForgeRoleLevel.intermediate,
+        ),
+        persist: false,
+      );
+      addTearDown(prismController.dispose);
+
+      final visibilityController = SpecForgePageVisibilityController(
+        persist: false,
+      );
+      addTearDown(visibilityController.dispose);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          prismController: prismController,
+          persistPrism: false,
+          pageVisibilityController: visibilityController,
+          persistPageVisibility: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Ouvre Spec > Initiatives & Features.
+      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('spec-project-initiatives-view')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('portfolio-chat-pane')), findsOneWidget);
+
+      // Ouvre la molette Paramètres et vérifie la présence de l'onglet « Configuration Page en cours ».
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
+
+      final pageConfigTab = find.byKey(
+        const ValueKey('spec-forge-settings-tab-page-config'),
+      );
+      expect(pageConfigTab, findsOneWidget);
+      await tester.tap(pageConfigTab);
+      await tester.pumpAndSettle();
+      expect(find.text('Spec · Initiatives & Features'), findsOneWidget);
+
+      // Ferme le dialogue Paramètres.
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
+
+      // Masque le panneau Chat IA pour le profil Product · Intermédiaire.
+      visibilityController.setNotionVisible(
+        descriptor: SpecForgePageVisibilityCatalog.initiatives,
+        profile: SpecForgeProfileKey.fromPrism(prismController.value),
+        notionId: InitiativesPageNotions.aiChatPane,
+        visible: false,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('portfolio-chat-pane')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-ask-questions-btn')),
+        findsNothing,
+      );
+
+      // Vérifie que le prompt IA intègre bien le profil métier / niveau actif.
+      final prompt = PortfolioSlicingAiAgent.buildTurnPrompt(
+        project: project,
+        history: const [],
+        userInput: 'Découpe le brief',
+        questioningLevel: VibeQuestioningLevel.none,
+        afterAskUserReply: false,
+        prism: prismController.value,
+      );
+      expect(
+        prompt,
+        contains('PROFIL UTILISATEUR ACTIF (Product · Intermédiaire)'),
       );
     },
   );

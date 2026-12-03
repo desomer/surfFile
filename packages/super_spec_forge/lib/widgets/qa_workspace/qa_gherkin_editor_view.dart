@@ -2514,7 +2514,7 @@ class _FeatureFormDialogState extends State<_FeatureFormDialog> {
             : 'Modifier la feature ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 520,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2766,7 +2766,7 @@ class _ScenarioFormDialogState extends State<_ScenarioFormDialog> {
             : 'Modifier le scénario ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3087,7 +3087,7 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
       actionsOverflowButtonSpacing: 8,
       title: Text(widget.dialogTitle),
       content: SizedBox(
-        width: 500,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -3299,7 +3299,7 @@ class _ExamplesTableEditorDialogState
       actionsOverflowButtonSpacing: 8,
       title: Text('Éditer les Exemples — ${widget.scenario.code}'),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

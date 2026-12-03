@@ -591,7 +591,7 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
           existing == null ? 'Nouveau risque financier' : 'Modifier ${existing.code}',
         ),
         content: SizedBox(
-          width: 440,
+          width: double.maxFinite,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,

@@ -1486,7 +1486,7 @@ class _TddSuiteFormDialogState extends State<_TddSuiteFormDialog> {
             : 'Modifier ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 560,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1756,7 +1756,7 @@ class _TddCaseFormDialogState extends State<_TddCaseFormDialog> {
             : 'Modifier ${widget.existing!.code}',
       ),
       content: SizedBox(
-        width: 580,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2093,7 +2093,7 @@ class _QuickAddBusinessRuleDialogState
     return AlertDialog(
       title: const Text('Nouvelle règle de gestion RG'),
       content: SizedBox(
-        width: 540,
+        width: double.maxFinite,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

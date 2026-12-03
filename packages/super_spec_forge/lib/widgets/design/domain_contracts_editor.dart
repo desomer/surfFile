@@ -16,6 +16,7 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../build/build_application_selector.dart' show iconForDomainSystemKind;
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'contract_entry_view.dart';
 
@@ -76,6 +77,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   int _sourceSyncRevision = 0;
   bool _suppressSourceSync = false;
   bool _saving = false;
+  bool _forceShowDslInLight = false;
   final _splitRowKey = GlobalKey();
   double _dragOffset = SpecSplitHandle.width / 2;
   final ValueNotifier<({String? header, String? data})> _hoveredRow =
@@ -276,6 +278,10 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
     final code = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -285,7 +291,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
             config: SuperCodeConfig(
               binding: _source,
               errorBinding: _error,
-              readOnly: _saving,
+              readOnly: _saving || !canEdit,
               style: SuperCodeStyle(
                 theme: theme.brightness == Brightness.dark
                     ? SuperCodeTheme.monokaiSublime
@@ -372,7 +378,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                       ),
                                     ),
                             ),
-                            if (node.parent != null) _typeBadge(node),
+                            if (node.parent != null)
+                              _typeBadge(node, canEdit: canEdit),
                           ],
                         ),
                       );
@@ -414,7 +421,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                         },
                         child: InkWell(
                           key: ValueKey('edit-${node.path}'),
-                          onTap: _saving ? null : () => _edit(node),
+                          onTap: (_saving || !canEdit)
+                              ? null
+                              : () => _edit(node),
                           child: Row(
                             spacing: 8,
                             children: [
@@ -578,7 +587,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                   ),
                                 ),
                               Text(detail.version),
-                              const Icon(Icons.edit_outlined, size: 14),
+                              if (canEdit)
+                                const Icon(Icons.edit_outlined, size: 14),
                             ],
                           ),
                         ),
@@ -592,67 +602,120 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
         ),
       ],
     );
+    final hideCodePane = isLight && !_forceShowDslInLight;
+    final effectiveTree = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (isLight)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('domain-contracts-toggle-dsl-btn'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => setState(
+                    () => _forceShowDslInLight = !_forceShowDslInLight,
+                  ),
+                  icon: Icon(
+                    hideCodePane
+                        ? Icons.code_rounded
+                        : Icons.code_off_rounded,
+                    size: 15,
+                  ),
+                  label: Text(
+                    hideCodePane ? 'Afficher le DSL' : 'Masquer le DSL',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (isExpert)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: Text(
+              'DSL: ${widget.document.groups.length} groupe(s) · '
+              '${widget.document.groups.fold<int>(0, (sum, g) => sum + g.children.length)} contrat(s) · '
+              '${widget.document.details.length} fiche(s)',
+              key: const ValueKey('domain-contracts-expert-bar'),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        Expanded(child: tree),
+      ],
+    );
+
     return JsonRepositoryScope(
       store: _store,
-      child: LayoutBuilder(
-        builder: (_, bounds) {
-          const minCodeWidth = 240.0;
-          const minTreeWidth = 360.0;
-          final available = math.max(
-            0.0,
-            bounds.maxWidth - SpecSplitHandle.width,
-          );
-          final roomy = available > minCodeWidth + minTreeWidth;
-          final minFraction = roomy ? minCodeWidth / available : 0.20;
-          final maxFraction = roomy
-              ? (available - minTreeWidth) / available
-              : 0.72;
-          final codeWidth =
-              available * widget.codeFraction.clamp(minFraction, maxFraction);
-          return Row(
-            key: _splitRowKey,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                key: const ValueKey('domain-contracts-code-pane'),
-                width: codeWidth,
-                child: code,
-              ),
-              SpecSplitHandle(
-                key: const ValueKey('domain-contracts-split-handle'),
-                onDoubleTap: () => widget.onCodeFractionChanged(
-                  DomainContractsEditor.defaultCodeFraction,
-                ),
-                onHorizontalDragDown: (details) {
-                  final x = _splitX(details.globalPosition);
-                  _dragOffset = x == null
-                      ? SpecSplitHandle.width / 2
-                      : (x - codeWidth).clamp(0.0, SpecSplitHandle.width);
-                },
-                onHorizontalDragUpdate: (details) {
-                  final x = _splitX(details.globalPosition);
-                  if (x == null || available <= 0) return;
-                  widget.onCodeFractionChanged(
-                    ((x - _dragOffset) / available).clamp(
-                      minFraction,
-                      maxFraction,
+      child: hideCodePane
+          ? effectiveTree
+          : LayoutBuilder(
+              builder: (_, bounds) {
+                const minCodeWidth = 240.0;
+                const minTreeWidth = 360.0;
+                final available = math.max(
+                  0.0,
+                  bounds.maxWidth - SpecSplitHandle.width,
+                );
+                final roomy = available > minCodeWidth + minTreeWidth;
+                final minFraction = roomy ? minCodeWidth / available : 0.20;
+                final maxFraction = roomy
+                    ? (available - minTreeWidth) / available
+                    : 0.72;
+                final codeWidth =
+                    available *
+                    widget.codeFraction.clamp(minFraction, maxFraction);
+                return Row(
+                  key: _splitRowKey,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      key: const ValueKey('domain-contracts-code-pane'),
+                      width: codeWidth,
+                      child: code,
                     ),
-                  );
-                },
-              ),
-              Expanded(child: tree),
-            ],
-          );
-        },
-      ),
+                    SpecSplitHandle(
+                      key: const ValueKey('domain-contracts-split-handle'),
+                      onDoubleTap: () => widget.onCodeFractionChanged(
+                        DomainContractsEditor.defaultCodeFraction,
+                      ),
+                      onHorizontalDragDown: (details) {
+                        final x = _splitX(details.globalPosition);
+                        _dragOffset = x == null
+                            ? SpecSplitHandle.width / 2
+                            : (x - codeWidth).clamp(0.0, SpecSplitHandle.width);
+                      },
+                      onHorizontalDragUpdate: (details) {
+                        final x = _splitX(details.globalPosition);
+                        if (x == null || available <= 0) return;
+                        widget.onCodeFractionChanged(
+                          ((x - _dragOffset) / available).clamp(
+                            minFraction,
+                            maxFraction,
+                          ),
+                        );
+                      },
+                    ),
+                    Expanded(child: effectiveTree),
+                  ],
+                );
+              },
+            ),
     );
   }
 
-  Widget _typeBadge(JsonNode node) {
+  Widget _typeBadge(JsonNode node, {required bool canEdit}) {
     return PopupMenuButton<String>(
       key: ValueKey('type-${node.path}'),
-      tooltip: 'Modifier le type de ${node.name}',
-      enabled: !_saving,
+      tooltip: canEdit ? 'Modifier le type de ${node.name}' : node.type,
+      enabled: !_saving && canEdit,
       initialValue: node.type,
       itemBuilder: (_) => [
         for (final type in DomainContracts.types)
@@ -1104,7 +1167,7 @@ class _ContractFormState extends State<_ContractForm> {
   Widget build(BuildContext context) => AlertDialog(
     title: Text(widget.node.path),
     content: SizedBox(
-      width: 380,
+      width: double.maxFinite,
       child: SingleChildScrollView(
         child: Form(
           key: _form,

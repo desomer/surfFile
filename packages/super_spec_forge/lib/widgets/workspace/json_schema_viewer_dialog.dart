@@ -516,7 +516,7 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
       builder: (ctx) => AlertDialog(
         title: const Text('Exporter la documentation HTML'),
         content: SizedBox(
-          width: 480,
+          width: double.maxFinite,
           child: TextField(
             key: const ValueKey('spec-schema-export-html-path'),
             controller: pathCtrl,
