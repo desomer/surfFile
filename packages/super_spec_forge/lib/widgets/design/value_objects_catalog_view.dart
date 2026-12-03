@@ -545,7 +545,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     );
 
     if (_chatFraction <= 0) {
-      return Row(
+      return SpecChatSplitRow(
         children: [
           Container(
             key: const ValueKey('vo-chat-collapsed'),
@@ -589,7 +589,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
               math.max(minChat, usable - minRight),
             )
             .toDouble();
-        return Row(
+        return SpecChatSplitRow(
           key: _splitKey,
           children: [
             SizedBox(width: chatWidth, child: chatPane),

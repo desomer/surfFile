@@ -61,7 +61,8 @@ class BusinessObjectsEditorView extends StatefulWidget {
       _BusinessObjectsEditorViewState();
 }
 
-class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
+class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
+    with TickerProviderStateMixin {
   final GlobalKey _splitRowKey = GlobalKey();
   late final JsonRepositoryStore _treeRepoStore;
   final Map<String, String> _repoIdByObjectId = <String, String>{};
@@ -71,6 +72,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
   late final CodeEditorConfig _codeEditorConfig;
   late final TextEditingController _filterCtrl;
 
+  TabController? _tabController;
+  final List<TabController> _pendingDisposeTabControllers = <TabController>[];
   String _yamlText = '';
   String? _lastSyncedProjectId;
   String? _lastSyncedFeatureId;
@@ -79,6 +82,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
   String _lastSyncedFilter = '';
   List<BusinessObjectSpec>? _lastSyncedObjects;
   List<RepoTreeEntry> _repoEntries = const <RepoTreeEntry>[];
+  Map<String, RepoTreeEntry> _repoEntriesByObjectId =
+      const <String, RepoTreeEntry>{};
+  Map<String, ObjectMultiSourceDiffBundle> _diffBundles =
+      const <String, ObjectMultiSourceDiffBundle>{};
   final Set<String> _expandedObjectIds = <String>{};
   String? _selectedObjectId;
   String? _selectedNodePath;
@@ -90,6 +97,31 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
 
   String _repoIdForObject(String objectId) =>
       _repoIdByObjectId.putIfAbsent(objectId, () => 'repo_${_nextRepoSeq++}');
+
+  TabController _ensureTabController(int length) {
+    final current = _tabController;
+    if (current != null && current.length == length) {
+      return current;
+    }
+    final nextIndex = current == null
+        ? 0
+        : current.index.clamp(0, length - 1);
+    final next = TabController(
+      length: length,
+      initialIndex: nextIndex,
+      vsync: this,
+    );
+    _tabController = next;
+    if (current != null) {
+      _pendingDisposeTabControllers.add(current);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pendingDisposeTabControllers.remove(current)) {
+          current.dispose();
+        }
+      });
+    }
+    return next;
+  }
 
   @override
   void initState() {
@@ -131,7 +163,18 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
   }
 
   @override
+  void reassemble() {
+    super.reassemble();
+    _syncFromProject(widget.controller.project, forceTree: true);
+  }
+
+  @override
   void dispose() {
+    for (final ctrl in _pendingDisposeTabControllers) {
+      ctrl.dispose();
+    }
+    _pendingDisposeTabControllers.clear();
+    _tabController?.dispose();
     _filterCtrl.dispose();
     _yamlErrorNotifier.dispose();
     _treeRepoStore.dispose();
@@ -159,7 +202,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
     binding.select(const [], rootIndex, nodePath: nodePath);
   }
 
-  void _syncFromProject(SpecForgeProject? project, {bool forceYaml = false}) {
+  void _syncFromProject(
+    SpecForgeProject? project, {
+    bool forceYaml = false,
+    bool forceTree = false,
+  }) {
     if (project == null) return;
     final projectChanged =
         _lastSyncedProjectId != project.id ||
@@ -175,6 +222,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
         !listEquals(focusedAttrPath, _lastFocusedAttrPath);
 
     if (!forceYaml &&
+        !forceTree &&
         !projectChanged &&
         !focusChanged &&
         !filterChanged &&
@@ -281,6 +329,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
           estimatedMaxRows: node['estimatedMaxRows'] as int?,
           typeIcon: (node['typeIcon'] as String?) ?? 'value',
           displayType: (node['displayType'] as String?) ?? '',
+          displayName: (node['displayName'] as String?) ?? '',
+          businessName: (node['businessName'] as String?) ?? '',
+          businessType: (node['businessType'] as String?) ?? '',
         );
         final subChildren = node['children'];
         if (subChildren is List) {
@@ -361,6 +412,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
     }
 
     _repoEntries = entries;
+    _repoEntriesByObjectId = <String, RepoTreeEntry>{
+      for (final e in entries) e.object.id: e,
+    };
 
     final validObjectIds = {for (final e in entries) e.object.id};
     if (projectChanged) {
@@ -583,166 +637,166 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
             );
         final tabCount =
             1 + (showRepositoriesTab ? 1 : 0) + (showDslTab ? 1 : 0);
+        final tabController = _ensureTabController(tabCount);
 
         return JsonRepositoryScope(
           store: _treeRepoStore,
-          child: DefaultTabController(
-            key: ValueKey(
-              'spec-objects-tabs-$tabCount-$showRepositoriesTab-$showDslTab',
-            ),
-            length: tabCount,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Objets métiers (${objects.length})',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (showTechnicalInfo)
                           Text(
-                            'Objets métiers (${objects.length})',
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
+                            'Règles : max 200 attributs/objet · max 200 lignes/tableau imbriqué · objet dédié au-delà',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
-                          if (showTechnicalInfo)
-                            Text(
-                              'Règles : max 200 attributs/objet · max 200 lignes/tableau imbriqué · objet dédié au-delà',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (canEdit)
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Tooltip(
-                              message: canImportOrSync
-                                  ? 'Importer ou synchroniser en 3-voies depuis une autre Feature ou un domaine Design'
-                                  : 'Aucun objet dans une autre Feature ni contrat Design disponible',
-                              child: OutlinedButton.icon(
-                                key: const ValueKey(
-                                  'spec-objects-import-sync-btn',
-                                ),
-                                onPressed: canImportOrSync
-                                    ? () => _openImportSyncDialog(context)
-                                    : null,
-                                icon: const Icon(
-                                  Icons.sync_alt_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('Importer / Synchroniser…'),
-                              ),
-                            ),
-                            FilledButton.tonalIcon(
-                              key: const ValueKey('spec-objects-add-root'),
-                              onPressed: () => _editObjectDialog(
-                                context,
-                                project,
-                                showTechnicalInfo: showTechnicalInfo,
-                              ),
-                              icon: const Icon(Icons.add_rounded, size: 16),
-                              label: const Text('Nouvel objet'),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-                TabBar(
-                  tabs: [
-                    const Tab(
-                      key: ValueKey('spec-objects-tree-tab'),
-                      text: 'Objets',
+                      ],
                     ),
-                    if (showRepositoriesTab)
-                      const Tab(
-                        key: ValueKey('spec-objects-schema-tab'),
-                        text: 'Repositories',
-                      ),
-                    if (showDslTab)
-                      const Tab(
-                        key: ValueKey('spec-objects-dsl-tab'),
-                        text: 'DSL',
+                    if (canEdit)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Tooltip(
+                            message: canImportOrSync
+                                ? 'Importer ou synchroniser en 3-voies depuis une autre Feature ou un domaine Design'
+                                : 'Aucun objet dans une autre Feature ni contrat Design disponible',
+                            child: OutlinedButton.icon(
+                              key: const ValueKey(
+                                'spec-objects-import-sync-btn',
+                              ),
+                              onPressed: canImportOrSync
+                                  ? () => _openImportSyncDialog(context)
+                                  : null,
+                              icon: const Icon(
+                                Icons.sync_alt_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Importer / Synchroniser…'),
+                            ),
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const ValueKey('spec-objects-add-root'),
+                            onPressed: () => _editObjectDialog(
+                              context,
+                              project,
+                              showTechnicalInfo: showTechnicalInfo,
+                            ),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: const Text('Nouvel objet'),
+                          ),
+                        ],
                       ),
                   ],
                 ),
-                if (crossReport.warningObjectCount > 0)
-                  Container(
-                    key: const ValueKey(
-                      'spec-objects-cross-feature-warning-banner',
+              ),
+              TabBar(
+                controller: tabController,
+                tabs: [
+                  const Tab(
+                    key: ValueKey('spec-objects-tree-tab'),
+                    text: 'Objets',
+                  ),
+                  if (showRepositoriesTab)
+                    const Tab(
+                      key: ValueKey('spec-objects-schema-tab'),
+                      text: 'Repositories',
                     ),
-                    margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                  if (showDslTab)
+                    const Tab(
+                      key: ValueKey('spec-objects-dsl-tab'),
+                      text: 'DSL',
                     ),
-                    decoration: BoxDecoration(
+                ],
+              ),
+              if (crossReport.warningObjectCount > 0)
+                Container(
+                  key: const ValueKey(
+                    'spec-objects-cross-feature-warning-banner',
+                  ),
+                  margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(
+                      alpha: isDark ? 0.18 : 0.13,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
                       color: Colors.amber.withValues(
-                        alpha: isDark ? 0.18 : 0.13,
+                        alpha: isDark ? 0.50 : 0.40,
                       ),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: Colors.amber.withValues(
-                          alpha: isDark ? 0.50 : 0.40,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.warning_amber_rounded,
-                          size: 18,
-                          color: isDark
-                              ? Colors.amber.shade200
-                              : Colors.amber.shade900,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            '${crossReport.warningObjectCount} objet(s) présentent une divergence cassante '
-                            'ou un impact RG/UX/QA vis-à-vis d’une feature Validée',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? Colors.amber.shade100
-                                  : Colors.amber.shade900,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          key: const ValueKey(
-                            'spec-objects-cross-feature-warning-details-btn',
-                          ),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          onPressed: () => _openCrossFeatureImpactDialog(
-                            context,
-                            project,
-                            crossReport.warnings,
-                          ),
-                          icon: const Icon(Icons.visibility_outlined, size: 15),
-                          label: const Text('Voir les impacts'),
-                        ),
-                      ],
                     ),
                   ),
-                Expanded(
-                  child: TabBarView(
+                  child: Row(
                     children: [
-                      _buildTreeAndInspectorTab(
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: isDark
+                            ? Colors.amber.shade200
+                            : Colors.amber.shade900,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${crossReport.warningObjectCount} objet(s) présentent une divergence cassante '
+                          'ou un impact RG/UX/QA vis-à-vis d’une feature Validée',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: isDark
+                                ? Colors.amber.shade100
+                                : Colors.amber.shade900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton.icon(
+                        key: const ValueKey(
+                          'spec-objects-cross-feature-warning-details-btn',
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => _openCrossFeatureImpactDialog(
+                          context,
+                          project,
+                          crossReport.warnings,
+                        ),
+                        icon: const Icon(Icons.visibility_outlined, size: 15),
+                        label: const Text('Voir les impacts'),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: TabBarView(
+                  controller: tabController,
+                  children: [
+                    KeyedSubtree(
+                      key: const ValueKey('spec-objects-tree-tab-content'),
+                      child: _buildTreeAndInspectorTab(
                         context,
                         project,
                         colors,
@@ -752,21 +806,27 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                         showTechnicalInfo: showTechnicalInfo,
                         canEdit: canEdit,
                       ),
-                      if (showRepositoriesTab)
-                        _buildJsonSchemaAndSeedTab(project),
-                      if (showDslTab)
-                        _buildYamlSourceTab(
+                    ),
+                    if (showRepositoriesTab)
+                      KeyedSubtree(
+                        key: const ValueKey('spec-objects-schema-tab-content'),
+                        child: _buildJsonSchemaAndSeedTab(project),
+                      ),
+                    if (showDslTab)
+                      KeyedSubtree(
+                        key: const ValueKey('spec-objects-dsl-tab-content'),
+                        child: _buildYamlSourceTab(
                           context,
                           project,
                           colors,
                           theme,
                           canEdit: canEdit,
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
@@ -867,6 +927,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
       project: project,
       domainCatalog: widget.controller.domainCatalog,
     );
+    _diffBundles = diffBundles;
 
     void openObjectDiffDialog(
       BuildContext dialogContext,
@@ -1707,9 +1768,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                       : Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: SuperTreeView(
-                            key: ValueKey(
-                              'spec-objects-tree-${obj.id}-${showTechnicalInfo ? 'tech' : 'biz'}',
-                            ),
+                            key: ValueKey('spec-objects-tree-${obj.id}'),
                             id: 'spec-objects-tree-${obj.id}',
                             scrollPhysics:
                                 const NeverScrollableScrollPhysics(),
@@ -1732,7 +1791,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                             ),
                             onNodeSelected: (nodePath) {
                               _clearTreeSelections(exceptObjectId: obj.id);
-                              final meta = entry.targetsByNodePath[nodePath];
+                              final liveEntry =
+                                  _repoEntriesByObjectId[obj.id] ?? entry;
+                              final meta =
+                                  liveEntry.targetsByNodePath[nodePath];
                               final attrPath =
                                   meta?.attributePath ?? const <String>[];
                               _lastFocusedObjectId = obj.id;
@@ -1750,35 +1812,56 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                             },
                             header: Builder(
                               builder: (cellContext) {
+                                final cellTheme = Theme.of(cellContext);
+                                final cellColors = cellTheme.colorScheme;
+                                final cellPrism =
+                                    SpecForgePrismScope.of(cellContext);
+                                final cellShowTech =
+                                    !cellPrism.infoLevel.isLight &&
+                                    SpecForgePageVisibilityScope.isNotionVisible(
+                                      cellContext,
+                                      descriptor: SpecForgePageVisibilityCatalog
+                                          .specWizard,
+                                      notionId: SpecWizardNotions
+                                          .objectsTechnicalNamesSchema,
+                                    );
+                                final liveProject =
+                                    widget.controller.project ?? project;
+                                final liveEntry =
+                                    _repoEntriesByObjectId[obj.id] ?? entry;
+                                final liveBundle = _diffBundles[obj.id];
                                 final listScope =
                                     JsonListScope.maybeOf(cellContext);
                                 final meta = listScope?.nodePath != null
-                                    ? entry.targetsByNodePath[listScope!
+                                    ? liveEntry.targetsByNodePath[listScope!
                                           .nodePath!]
                                     : null;
                                 final attrDiff =
                                     (meta != null &&
                                         !meta.isRelation &&
                                         meta.attributePath.isNotEmpty)
-                                    ? bundle?.primaryReport
+                                    ? liveBundle?.primaryReport
                                           ?.entryForAttributePath(
                                             meta.attributePath,
                                           )
                                     : null;
                                 final visual = visualForBusinessObjectNode(
                                   meta,
-                                  colors,
-                                  theme.brightness,
-                                  showTechnicalInfo: showTechnicalInfo,
+                                  cellColors,
+                                  cellTheme.brightness,
+                                  showTechnicalInfo: cellShowTech,
                                 );
-                                final nameMode = showTechnicalInfo
-                                    ? 'tech'
-                                    : 'biz';
+                                final labelText = _resolveTreeNodeNameText(
+                                  project: liveProject,
+                                  object: liveEntry.object,
+                                  meta: meta,
+                                  showTechnicalInfo: cellShowTech,
+                                );
                                 return _wrapWithNodeTooltip(
                                   context: cellContext,
-                                  project: project,
+                                  project: liveProject,
                                   meta: meta,
-                                  showTechnicalInfo: showTechnicalInfo,
+                                  showTechnicalInfo: cellShowTech,
                                   child: Row(
                                     children: [
                                       Icon(
@@ -1788,28 +1871,21 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                       ),
                                       const SizedBox(width: 7),
                                       Expanded(
-                                        child: SuperValue(
-                                          key: ValueKey(
-                                            'spec-tree-node-name-${obj.id}-${listScope?.nodePath ?? ''}-$nameMode',
-                                          ),
-                                          id: 'spec-tree-node-name-${obj.id}-$nameMode',
-                                          config: SuperValueConfig(
-                                            mode: SuperValueMode.display,
-                                            color: colors.onSurface,
-                                            fontWeight:
-                                                (meta?.isRelation == true ||
-                                                    meta?.attrType ==
-                                                        'object' ||
-                                                    meta?.isArray == true)
-                                                ? FontWeight.w600
-                                                : FontWeight.w400,
-                                            binding: JsonTextBinding(
-                                              repositoryId: entry.repoId,
-                                              path: showTechnicalInfo
-                                                  ? 'nodes[?].displayName'
-                                                  : 'nodes[?].businessName',
-                                            ),
-                                          ),
+                                        child: Text(
+                                          labelText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: cellTheme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color: cellColors.onSurface,
+                                                fontWeight:
+                                                    (meta?.isRelation == true ||
+                                                        meta?.attrType ==
+                                                            'object' ||
+                                                        meta?.isArray == true)
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                              ),
                                         ),
                                       ),
                                       if (meta?.isRequired == true)
@@ -1820,7 +1896,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                           child: Text(
                                             '*',
                                             style: TextStyle(
-                                              color: colors.error,
+                                              color: cellColors.error,
                                               fontWeight: FontWeight.w800,
                                               fontSize: 14,
                                             ),
@@ -1847,43 +1923,61 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                             ),
                             data: Builder(
                               builder: (cellContext) {
+                                final cellTheme = Theme.of(cellContext);
+                                final cellColors = cellTheme.colorScheme;
+                                final cellPrism =
+                                    SpecForgePrismScope.of(cellContext);
+                                final cellShowTech =
+                                    !cellPrism.infoLevel.isLight &&
+                                    SpecForgePageVisibilityScope.isNotionVisible(
+                                      cellContext,
+                                      descriptor: SpecForgePageVisibilityCatalog
+                                          .specWizard,
+                                      notionId: SpecWizardNotions
+                                          .objectsTechnicalNamesSchema,
+                                    );
+                                final liveProject =
+                                    widget.controller.project ?? project;
+                                final liveEntry =
+                                    _repoEntriesByObjectId[obj.id] ?? entry;
                                 final listScope =
                                     JsonListScope.maybeOf(cellContext);
                                 final meta = listScope?.nodePath != null
-                                    ? entry.targetsByNodePath[listScope!
+                                    ? liveEntry.targetsByNodePath[listScope!
                                           .nodePath!]
                                     : null;
                                 final visual = visualForBusinessObjectNode(
                                   meta,
-                                  colors,
-                                  theme.brightness,
-                                  showTechnicalInfo: showTechnicalInfo,
+                                  cellColors,
+                                  cellTheme.brightness,
+                                  showTechnicalInfo: cellShowTech,
                                 );
                                 final overLimit =
-                                    showTechnicalInfo &&
+                                    cellShowTech &&
                                     meta?.isArray == true &&
                                     meta?.estimatedMaxRows != null &&
                                     meta!.estimatedMaxRows! >
                                         BusinessObjectSpec
                                             .maxEmbeddedArrayRows;
-                                final typeMode = showTechnicalInfo
-                                    ? 'tech'
-                                    : 'biz';
+                                final typeText = _resolveTreeNodeTypeText(
+                                  project: liveProject,
+                                  object: liveEntry.object,
+                                  meta: meta,
+                                  showTechnicalInfo: cellShowTech,
+                                );
                                 return _wrapWithNodeTooltip(
                                   context: cellContext,
-                                  project: project,
+                                  project: liveProject,
                                   meta: meta,
-                                  showTechnicalInfo: showTechnicalInfo,
+                                  showTechnicalInfo: cellShowTech,
                                   child: Row(
                                     children: [
                                       Expanded(
-                                        child: SuperValue(
-                                          key: ValueKey(
-                                            'spec-tree-node-type-${obj.id}-${listScope?.nodePath ?? ''}-$typeMode',
-                                          ),
-                                          id: 'spec-tree-node-type-${obj.id}-$typeMode',
-                                          config: SuperValueConfig(
-                                            mode: SuperValueMode.display,
+                                        child: Text(
+                                          typeText,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
                                             fontSize: 12,
                                             fontWeight:
                                                 (meta?.isRelation == true ||
@@ -1893,12 +1987,6 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                                 ? FontWeight.w600
                                                 : FontWeight.w500,
                                             color: visual.fgColor,
-                                            binding: JsonTextBinding(
-                                              repositoryId: entry.repoId,
-                                              path: showTechnicalInfo
-                                                  ? 'nodes[?].displayType'
-                                                  : 'nodes[?].businessType',
-                                            ),
                                           ),
                                         ),
                                       ),
@@ -1907,7 +1995,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
                                         Icon(
                                           Icons.warning_amber_rounded,
                                           size: 16,
-                                          color: colors.error,
+                                          color: cellColors.error,
                                         ),
                                       ],
                                     ],
@@ -2221,6 +2309,87 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView> {
             .showSnackBar(SnackBar(content: Text(e.message)));
       }
     }
+  }
+
+  String _resolveTreeNodeNameText({
+    required SpecForgeProject project,
+    required BusinessObjectSpec object,
+    required BusinessObjectTreeSelectionTarget? meta,
+    required bool showTechnicalInfo,
+  }) {
+    if (meta == null) return '';
+    if (showTechnicalInfo) {
+      if (meta.displayName.isNotEmpty) return meta.displayName;
+    } else {
+      if (meta.businessName.isNotEmpty) return meta.businessName;
+    }
+    if (meta.isRelation && meta.relationId.isNotEmpty) {
+      final rel = object.relations
+          .where((r) => r.id == meta.relationId)
+          .firstOrNull;
+      if (rel != null) return rel.name;
+    }
+    if (meta.attributePath.isNotEmpty) {
+      final attr = BusinessObjectOperations.findAttributeByPath(
+        object.attributes,
+        meta.attributePath,
+      );
+      if (attr != null) {
+        if (!showTechnicalInfo) {
+          final title = attr.schemaConstraints.title?.trim() ?? '';
+          if (title.isNotEmpty) return title;
+        }
+        return attr.name;
+      }
+    }
+    return meta.displayName;
+  }
+
+  String _resolveTreeNodeTypeText({
+    required SpecForgeProject project,
+    required BusinessObjectSpec object,
+    required BusinessObjectTreeSelectionTarget? meta,
+    required bool showTechnicalInfo,
+  }) {
+    if (meta == null) return '';
+    if (showTechnicalInfo) {
+      return meta.displayType;
+    }
+    if (meta.businessType.isNotEmpty) {
+      return meta.businessType;
+    }
+    if (meta.isRelation && meta.relationId.isNotEmpty) {
+      final rel = object.relations
+          .where((r) => r.id == meta.relationId)
+          .firstOrNull;
+      if (rel != null) {
+        final target = project.findBusinessObject(rel.targetObjectId);
+        final prefix = switch (rel.cardinality) {
+          BusinessRelationCardinality.oneToOne => 'Lien',
+          BusinessRelationCardinality.oneToMany => 'Liste',
+          BusinessRelationCardinality.manyToMany => 'Liens',
+        };
+        return '$prefix → ${target?.name ?? 'Objet lié'}';
+      }
+    }
+    if (meta.attributePath.isNotEmpty) {
+      final attr = BusinessObjectOperations.findAttributeByPath(
+        object.attributes,
+        meta.attributePath,
+      );
+      if (attr != null) {
+        if (attr.type == BusinessAttributeType.reference) {
+          final target = project.findBusinessObject(attr.referenceObjectId);
+          final targetName = target?.name ?? 'Objet lié';
+          return attr.isArray ? 'Liste → $targetName' : 'Référence → $targetName';
+        }
+        if (attr.type == BusinessAttributeType.object) {
+          return attr.isArray ? 'Liste de sous-objets' : 'Sous-objet';
+        }
+        return attr.isArray ? 'Liste · ${attr.type.label}' : attr.type.label;
+      }
+    }
+    return meta.displayType;
   }
 
   Widget _wrapWithNodeTooltip({

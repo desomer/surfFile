@@ -1574,4 +1574,212 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'ProjectInitiativesView : prisme Métier/niveau, stats individuelles (obj, RG, écr., BDD), mode Lecteur et Expert local',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 960));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 4, 1);
+      final feat1 = SpecFeatureSpec(
+        id: 'feat_orders',
+        code: 'FEAT-01',
+        name: 'Commandes clients',
+        businessObjects: <BusinessObjectSpec>[
+          BusinessObjectSpec(
+            id: 'obj_cmd',
+            name: 'Commande',
+            technicalName: 'Order',
+          ),
+        ],
+        businessRules: <BusinessRuleSpec>[
+          BusinessRuleSpec(
+            id: 'rg_1',
+            code: 'RG-001',
+            title: 'Montant positif',
+          ),
+        ],
+        uxSpec: UxForgeSpec(
+          screens: <UxScreenSpec>[
+            UxScreenSpec(
+              id: 'scr_1',
+              code: 'ECR-01',
+              name: 'Liste commandes',
+            ),
+          ],
+        ),
+        qaSpec: QaForgeSpec(
+          features: <GherkinFeatureSpec>[
+            GherkinFeatureSpec(
+              id: 'bdd_1',
+              title: 'Création commande',
+            ),
+          ],
+        ),
+      );
+      final feat2 = SpecFeatureSpec(
+        id: 'feat_billing',
+        code: 'FEAT-02',
+        name: 'Facturation',
+      );
+      final project = SpecForgeProject(
+        id: 'proj_init_prism',
+        name: 'PrismInit',
+        initialIdea: 'Test prisme initiatives',
+        createdAt: now,
+        updatedAt: now,
+        activeFeatureId: feat1.id,
+        initiatives: <SpecInitiative>[
+          SpecInitiative(
+            id: 'init_core',
+            code: 'INIT-01',
+            name: 'Socle Ventes',
+            features: <SpecFeatureSpec>[feat1, feat2],
+          ),
+        ],
+      );
+      await store.saveProject(project);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      final prismController = SpecForgePrismController(
+        initialPrism: const SpecForgePrism(
+          role: SpecForgeRole.product,
+          roleLevel: SpecForgeRoleLevel.intermediate,
+          infoLevel: SpecForgeInfoLevel.normal,
+        ),
+        persist: false,
+      );
+      addTearDown(prismController.dispose);
+
+      final visibilityController = SpecForgePageVisibilityController(
+        persist: false,
+      );
+      addTearDown(visibilityController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpecForgePrismScope(
+            controller: prismController,
+            child: SpecForgePageVisibilityScope(
+              controller: visibilityController,
+              child: Scaffold(
+                body: ProjectInitiativesView(
+                  controller: controller,
+                  initialStep: SpecPortfolioWizardStep.initiatives,
+                  onOpenWizard: (_) {},
+                  onOpenSharedLexicon: () {},
+                  onOpenProjectAudit: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Product · Intermédiaire · Normal : stats obj/RG/écr./BDD et carte QA masquées par défaut.
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('portfolio-open-wizard-qa')), findsNothing);
+      expect(find.byKey(const ValueKey('portfolio-project-audit-chip')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-expert-meta-feat_orders')),
+        findsNothing,
+      );
+
+      // Bascule locale Expert sur la fiche feature -> révèle l'id technique.
+      await tester.tap(
+        find.byKey(const ValueKey('prism-card-expert-feature-feat_orders')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-expert-meta-feat_orders')),
+        findsOneWidget,
+      );
+
+      // 2. Product · Expert · Normal : obj, RG et écr. apparaissent, BDD reste masqué ; carte QA apparaît.
+      prismController.setRoleLevel(SpecForgeRoleLevel.expert);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
+        findsOneWidget,
+      );
+      expect(find.text('1 obj · 1 RG · 1 écr.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('portfolio-open-wizard-qa')), findsOneWidget);
+
+      // 3. Architect · Intermédiaire · Normal : les 4 stats (obj, RG, écr., BDD) sont affichées.
+      prismController.setPrism(
+        const SpecForgePrism(
+          role: SpecForgeRole.architect,
+          roleLevel: SpecForgeRoleLevel.intermediate,
+          infoLevel: SpecForgeInfoLevel.normal,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 obj · 1 RG · 1 écr. · 1 BDD'), findsOneWidget);
+
+      // Surcharges individuelles : masquer RG et écr. sur Architect · Intermédiaire.
+      const archiInter = SpecForgeProfileKey(
+        role: SpecForgeRole.architect,
+        roleLevel: SpecForgeRoleLevel.intermediate,
+      );
+      visibilityController.setNotionVisible(
+        descriptor: SpecForgePageVisibilityCatalog.initiatives,
+        profile: archiInter,
+        notionId: InitiativesPageNotions.featureStatsRules,
+        visible: false,
+      );
+      visibilityController.setNotionVisible(
+        descriptor: SpecForgePageVisibilityCatalog.initiatives,
+        profile: archiInter,
+        notionId: InitiativesPageNotions.featureStatsScreens,
+        visible: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 obj · 1 BDD'), findsOneWidget);
+
+      // 4. Architect · Light : toutes les stats et les cartes techniques disparaissent.
+      prismController.setInfoLevel(SpecForgeInfoLevel.light);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-spec-stages-card')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('portfolio-project-audit-chip')), findsNothing);
+
+      // 5. Mode Lecteur : masque les boutons de création / édition / suppression.
+      prismController.setPrism(
+        const SpecForgePrism(
+          role: SpecForgeRole.architect,
+          roleLevel: SpecForgeRoleLevel.intermediate,
+          infoLevel: SpecForgeInfoLevel.normal,
+          interactionMode: SpecForgeInteractionMode.reader,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('portfolio-add-initiative-btn')), findsNothing);
+      expect(find.byKey(const ValueKey('portfolio-add-feature-btn')), findsNothing);
+      expect(find.byKey(const ValueKey('portfolio-edit-feature-btn')), findsNothing);
+      expect(find.byKey(const ValueKey('portfolio-delete-feature-btn')), findsNothing);
+    },
+  );
 }

@@ -364,7 +364,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                               availableWidth - minWorkspaceWidth,
                             ));
 
-                return Row(
+                return SpecChatSplitRow(
                   key: _splitRowKey,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -629,6 +629,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         .where((f) => f.effectiveStatus == SpecPortfolioStatus.inProgress)
         .length;
     final macroCost = _computeMacroCost(allFeats);
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
 
     return Container(
       color: colors.surfaceContainerLow,
@@ -674,7 +677,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                         '${project.initiatives.length} initiative(s) · '
                         '${allFeats.length} feature(s) '
                         '($validatedCount validée(s), $inProgressCount en cours)'
-                        '${macroCost.pricedFeatures > 0 ? ' · Cumul chiffré : ${CostCalculator.formatDays(macroCost.totalDays)} (${macroCost.totalBuildCost.toStringAsFixed(0)} ${macroCost.currencyCode})' : ''}',
+                        '${!isLight && macroCost.pricedFeatures > 0 ? ' · Cumul chiffré : ${CostCalculator.formatDays(macroCost.totalDays)} (${macroCost.totalBuildCost.toStringAsFixed(0)} ${macroCost.currencyCode})' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -711,6 +714,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       : widget.onOpenSharedLexicon,
                 ),
               if (widget.onOpenProjectAudit != null &&
+                  !isLight &&
                   SpecForgePageVisibilityScope.isNotionVisible(
                     context,
                     descriptor: SpecForgePageVisibilityCatalog.initiatives,
@@ -728,27 +732,29 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       ? null
                       : widget.onOpenProjectAudit,
                 ),
-              OutlinedButton.icon(
-                key: const ValueKey('portfolio-add-initiative-btn'),
-                onPressed: widget.controller.isSending
-                    ? null
-                    : () => _showInitiativeDialog(context),
-                icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                label: const Text('+ Initiative'),
-              ),
-              FilledButton.icon(
-                key: const ValueKey('portfolio-add-feature-btn'),
-                onPressed: widget.controller.isSending
-                    ? null
-                    : () => _showFeatureDialog(
-                        context,
-                        initialInitiativeId:
-                            _inspectedInitiativeId ??
-                            project.activeInitiative.id,
-                      ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('+ Feature'),
-              ),
+              if (canEdit) ...[
+                OutlinedButton.icon(
+                  key: const ValueKey('portfolio-add-initiative-btn'),
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : () => _showInitiativeDialog(context),
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 17),
+                  label: const Text('+ Initiative'),
+                ),
+                FilledButton.icon(
+                  key: const ValueKey('portfolio-add-feature-btn'),
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : () => _showFeatureDialog(
+                          context,
+                          initialInitiativeId:
+                              _inspectedInitiativeId ??
+                              project.activeInitiative.id,
+                        ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('+ Feature'),
+                ),
+              ],
             ],
           ),
         ],
@@ -955,22 +961,23 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                                   ],
                                 ),
                               ),
-                              IconButton(
-                                key: ValueKey(
-                                  'portfolio-add-feature-in-${init.id}',
+                              if (SpecForgePrismScope.of(context).canEdit)
+                                IconButton(
+                                  key: ValueKey(
+                                    'portfolio-add-feature-in-${init.id}',
+                                  ),
+                                  tooltip:
+                                      'Ajouter une feature dans ${init.name}',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  onPressed: widget.controller.isSending
+                                      ? null
+                                      : () => _showFeatureDialog(
+                                          context,
+                                          initialInitiativeId: init.id,
+                                        ),
+                                  icon: const Icon(Icons.add_rounded),
                                 ),
-                                tooltip:
-                                    'Ajouter une feature dans ${init.name}',
-                                visualDensity: VisualDensity.compact,
-                                iconSize: 18,
-                                onPressed: widget.controller.isSending
-                                    ? null
-                                    : () => _showFeatureDialog(
-                                        context,
-                                        initialInitiativeId: init.id,
-                                      ),
-                                icon: const Icon(Icons.add_rounded),
-                              ),
                             ],
                           ),
                         ),
@@ -1031,170 +1038,230 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         : Colors.green.shade600;
     final isInitValidated =
         initiative.effectiveStatus == SpecPortfolioStatus.validated;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    bool isVisible(String notionId) =>
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.initiatives,
+          notionId: notionId,
+        );
+    final showStatObj =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsObjects);
+    final showStatRg =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsRules);
+    final showStatScreens =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsScreens);
+    final showStatBdd =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsBdd);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: isInitValidated ? validatedGreen : colors.outlineVariant,
-                width: isInitValidated ? 1.5 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          PrismCardExpertScope(
+            key: ValueKey('portfolio-init-expert-scope-${initiative.id}'),
+            toggleKey: ValueKey('prism-card-expert-initiative-${initiative.id}'),
+            builder: (cardCtx, expertToggle, isLocalExpert) {
+              final cardPrism = SpecForgePrismScope.of(cardCtx);
+              final cardIsExpert = cardPrism.infoLevel.isExpert;
+              return Card(
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: isLocalExpert
+                        ? colors.primary.withValues(alpha: 0.7)
+                        : (isInitValidated
+                              ? validatedGreen
+                              : colors.outlineVariant),
+                    width: isInitValidated || isLocalExpert ? 1.5 : 1,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          _StatusBadge(status: initiative.effectiveStatus),
-                          const SizedBox(width: 8),
-                          _PriorityBadge(priority: initiative.priority),
-                          if (initiative.targetTimeframe.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(initiative.targetTimeframe),
-                            ),
-                          ],
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Monter l’initiative',
-                            visualDensity: VisualDensity.compact,
-                            onPressed:
-                                initIndex > 0 && !widget.controller.isSending
-                                ? () => widget.controller.moveInitiative(
-                                    initiative.id,
-                                    -1,
-                                  )
-                                : null,
-                            icon: const Icon(Icons.arrow_upward_rounded),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _StatusBadge(status: initiative.effectiveStatus),
+                              const SizedBox(width: 8),
+                              _PriorityBadge(priority: initiative.priority),
+                              if (initiative.targetTimeframe.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(initiative.targetTimeframe),
+                                ),
+                              ],
+                            ],
                           ),
-                          IconButton(
-                            tooltip: 'Descendre l’initiative',
-                            visualDensity: VisualDensity.compact,
-                            onPressed:
-                                initIndex >= 0 &&
-                                    initIndex <
-                                        project.initiatives.length - 1 &&
-                                    !widget.controller.isSending
-                                ? () => widget.controller.moveInitiative(
-                                    initiative.id,
-                                    1,
-                                  )
-                                : null,
-                            icon: const Icon(Icons.arrow_downward_rounded),
-                          ),
-                          OutlinedButton.icon(
-                            key: const ValueKey(
-                              'portfolio-edit-initiative-btn',
-                            ),
-                            onPressed: widget.controller.isSending
-                                ? null
-                                : () => _showInitiativeDialog(
-                                    context,
-                                    existing: initiative,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              expertToggle,
+                              if (canEdit) ...[
+                                IconButton(
+                                  tooltip: 'Monter l’initiative',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed:
+                                      initIndex > 0 &&
+                                          !widget.controller.isSending
+                                      ? () => widget.controller.moveInitiative(
+                                          initiative.id,
+                                          -1,
+                                        )
+                                      : null,
+                                  icon: const Icon(Icons.arrow_upward_rounded),
+                                ),
+                                IconButton(
+                                  tooltip: 'Descendre l’initiative',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed:
+                                      initIndex >= 0 &&
+                                          initIndex <
+                                              project.initiatives.length - 1 &&
+                                          !widget.controller.isSending
+                                      ? () => widget.controller.moveInitiative(
+                                          initiative.id,
+                                          1,
+                                        )
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.arrow_downward_rounded,
                                   ),
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: const Text('Modifier'),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const ValueKey(
+                                    'portfolio-edit-initiative-btn',
+                                  ),
+                                  onPressed: widget.controller.isSending
+                                      ? null
+                                      : () => _showInitiativeDialog(
+                                          context,
+                                          existing: initiative,
+                                        ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Modifier'),
+                                ),
+                                if (project.initiatives.length > 1) ...[
+                                  const SizedBox(width: 8),
+                                  IconButton(
+                                    key: const ValueKey(
+                                      'portfolio-delete-initiative-btn',
+                                    ),
+                                    tooltip: 'Supprimer cette initiative',
+                                    color: colors.error,
+                                    onPressed: widget.controller.isSending
+                                        ? null
+                                        : () async {
+                                            await widget.controller
+                                                .deleteInitiative(
+                                                  initiative.id,
+                                                );
+                                            if (mounted) {
+                                              setState(
+                                                () =>
+                                                    _inspectedInitiativeId =
+                                                        null,
+                                              );
+                                            }
+                                          },
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
                           ),
-                          if (project.initiatives.length > 1) ...[
-                            const SizedBox(width: 8),
-                            IconButton(
-                              key: const ValueKey(
-                                'portfolio-delete-initiative-btn',
-                              ),
-                              tooltip: 'Supprimer cette initiative',
-                              color: colors.error,
-                              onPressed: widget.controller.isSending
-                                  ? null
-                                  : () async {
-                                      await widget.controller.deleteInitiative(
-                                        initiative.id,
-                                      );
-                                      if (mounted) {
-                                        setState(
-                                          () => _inspectedInitiativeId = null,
-                                        );
-                                      }
-                                    },
-                              icon: const Icon(Icons.delete_outline_rounded),
-                            ),
-                          ],
                         ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    initiative.displayLabel,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (initiative.owner.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Sponsor / Owner : ${initiative.owner}',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Text(
-                    initiative.description.isNotEmpty
-                        ? initiative.description
-                        : 'Aucun objectif stratégique renseigné pour cette initiative.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: initiative.description.isNotEmpty
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                  if (initCost.pricedFeatures > 0) ...[
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.secondaryContainer.withValues(alpha: 0.5),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'Consolidation financière de l’initiative (${initCost.pricedFeatures}/${initiative.features.length} feature(s) chiffrée(s)) : '
-                        '${CostCalculator.formatDays(initCost.totalDays)} · '
-                        'Build ${initCost.totalBuildCost.toStringAsFixed(0)} ${initCost.currencyCode}'
-                        '${initCost.monthlyRun > 0 ? ' · Run ${initCost.monthlyRun.toStringAsFixed(0)} ${initCost.currencyCode}/mois' : ''}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: colors.onSecondaryContainer,
+                      const SizedBox(height: 12),
+                      Text(
+                        initiative.displayLabel,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                      if (cardIsExpert)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'id=${initiative.id} · code=${initiative.code} · features=${initiative.features.length}',
+                            key: ValueKey(
+                              'portfolio-initiative-expert-meta-${initiative.id}',
+                            ),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      if (initiative.owner.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Sponsor / Owner : ${initiative.owner}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Text(
+                        initiative.description.isNotEmpty
+                            ? initiative.description
+                            : 'Aucun objectif stratégique renseigné pour cette initiative.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: initiative.description.isNotEmpty
+                              ? colors.onSurface
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                      if (!isLight && initCost.pricedFeatures > 0) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.secondaryContainer.withValues(
+                              alpha: 0.5,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'Consolidation financière de l’initiative (${initCost.pricedFeatures}/${initiative.features.length} feature(s) chiffrée(s)) : '
+                            '${CostCalculator.formatDays(initCost.totalDays)} · '
+                            'Build ${initCost.totalBuildCost.toStringAsFixed(0)} ${initCost.currencyCode}'
+                            '${initCost.monthlyRun > 0 ? ' · Run ${initCost.monthlyRun.toStringAsFixed(0)} ${initCost.currencyCode}/mois' : ''}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 20),
           Row(
@@ -1207,65 +1274,81 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   ),
                 ),
               ),
-              FilledButton.tonalIcon(
-                onPressed: widget.controller.isSending
-                    ? null
-                    : () => _showFeatureDialog(
-                        context,
-                        initialInitiativeId: initiative.id,
-                      ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Ajouter une feature'),
-              ),
+              if (canEdit)
+                FilledButton.tonalIcon(
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : () => _showFeatureDialog(
+                          context,
+                          initialInitiativeId: initiative.id,
+                        ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Ajouter une feature'),
+                ),
             ],
           ),
           const SizedBox(height: 12),
           for (final feat in initiative.features)
-            Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(
-                  color: feat.effectiveStatus == SpecPortfolioStatus.validated
-                      ? validatedGreen
-                      : colors.outlineVariant,
-                  width: feat.effectiveStatus == SpecPortfolioStatus.validated
-                      ? 1.5
-                      : 1,
-                ),
-              ),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                title: Text(
-                  feat.displayLabel,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+            Builder(
+              builder: (context) {
+                final summaryParts = <String>[
+                  feat.effectiveStatus.label,
+                  feat.priority.code,
+                  if (showStatObj) '${feat.businessObjects.length} objet(s)',
+                  if (showStatRg) '${feat.businessRules.length} règle(s)',
+                  if (showStatScreens && feat.uxSpec.screens.isNotEmpty)
+                    '${feat.uxSpec.screens.length} écran(s)',
+                  if (showStatBdd && feat.qaSpec.features.isNotEmpty)
+                    '${feat.qaSpec.features.length} BDD',
+                ];
+                return Card(
+                  elevation: 0,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(
+                      color:
+                          feat.effectiveStatus == SpecPortfolioStatus.validated
+                          ? validatedGreen
+                          : colors.outlineVariant,
+                      width:
+                          feat.effectiveStatus == SpecPortfolioStatus.validated
+                          ? 1.5
+                          : 1,
+                    ),
                   ),
-                ),
-                subtitle: Text(
-                  '${feat.effectiveStatus.label} · ${feat.priority.code} · '
-                  '${feat.businessObjects.length} objet(s) · ${feat.businessRules.length} règle(s)'
-                  '${feat.description.isNotEmpty ? '\n${feat.description}' : ''}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: FilledButton.tonalIcon(
-                  onPressed: () async {
-                    setState(() => _inspectedInitiativeId = null);
-                    await widget.controller.selectActiveFeature(feat.id);
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: const Text('Ouvrir la feature'),
-                ),
-                onTap: () {
-                  setState(() => _inspectedInitiativeId = null);
-                  widget.controller.selectActiveFeature(feat.id);
-                },
-              ),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    title: Text(
+                      feat.displayLabel,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${summaryParts.join(' · ')}'
+                      '${feat.description.isNotEmpty ? '\n${feat.description}' : ''}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        setState(() => _inspectedInitiativeId = null);
+                        await widget.controller.selectActiveFeature(feat.id);
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('Ouvrir la feature'),
+                    ),
+                    onTap: () {
+                      setState(() => _inspectedInitiativeId = null);
+                      widget.controller.selectActiveFeature(feat.id);
+                    },
+                  ),
+                );
+              },
             ),
         ],
       ),
@@ -1291,194 +1374,254 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         : Colors.green.shade600;
     final isFeatureValidated =
         feature.effectiveStatus == SpecPortfolioStatus.validated;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    bool isVisible(String notionId) =>
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.initiatives,
+          notionId: notionId,
+        );
+    final showStatObj =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsObjects);
+    final showStatRg =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsRules);
+    final showStatScreens =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsScreens);
+    final showStatBdd =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsBdd);
+    final showWizardQa = isVisible(InitiativesPageNotions.wizardQaCard);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Card(
-            key: const ValueKey('portfolio-feature-header-card'),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: isFeatureValidated
-                    ? validatedGreen
-                    : colors.outlineVariant,
-                width: isFeatureValidated ? 1.5 : 1,
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+          PrismCardExpertScope(
+            key: ValueKey('portfolio-feat-expert-scope-${feature.id}'),
+            toggleKey: ValueKey('prism-card-expert-feature-${feature.id}'),
+            builder: (cardCtx, expertToggle, isLocalExpert) {
+              final cardPrism = SpecForgePrismScope.of(cardCtx);
+              final cardIsExpert = cardPrism.infoLevel.isExpert;
+              return Card(
+                key: const ValueKey('portfolio-feature-header-card'),
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: isLocalExpert
+                        ? colors.primary.withValues(alpha: 0.7)
+                        : (isFeatureValidated
+                              ? validatedGreen
+                              : colors.outlineVariant),
+                    width: isFeatureValidated || isLocalExpert ? 1.5 : 1,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Wrap(
                         spacing: 8,
-                        runSpacing: 6,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          InkWell(
-                            borderRadius: BorderRadius.circular(8),
-                            onTap: () => setState(
-                              () =>
-                                  _inspectedInitiativeId = parentInitiative.id,
-                            ),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 280),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.folder_outlined,
-                                      size: 14,
-                                      color: colors.onSurfaceVariant,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        parentInitiative.displayLabel,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          _StatusBadge(status: feature.effectiveStatus),
-                          _PriorityBadge(priority: feature.priority),
-                          if (feature.targetRelease.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.tertiaryContainer,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              InkWell(
                                 borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                feature.targetRelease,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.onTertiaryContainer,
+                                onTap: () => setState(
+                                  () => _inspectedInitiativeId =
+                                      parentInitiative.id,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 280,
+                                  ),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.folder_outlined,
+                                          size: 14,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Flexible(
+                                          child: Text(
+                                            parentInitiative.displayLabel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                              _StatusBadge(status: feature.effectiveStatus),
+                              _PriorityBadge(priority: feature.priority),
+                              if (feature.targetRelease.isNotEmpty)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.tertiaryContainer,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    feature.targetRelease,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.onTertiaryContainer,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              expertToggle,
+                              if (canEdit) ...[
+                                IconButton(
+                                  tooltip: 'Monter la feature',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed:
+                                      featIndex > 0 &&
+                                          !widget.controller.isSending
+                                      ? () => widget.controller.moveFeature(
+                                          parentInitiative.id,
+                                          feature.id,
+                                          -1,
+                                        )
+                                      : null,
+                                  icon: const Icon(Icons.arrow_upward_rounded),
+                                ),
+                                IconButton(
+                                  tooltip: 'Descendre la feature',
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed:
+                                      featIndex >= 0 &&
+                                          featIndex <
+                                              parentInitiative.features.length -
+                                                  1 &&
+                                          !widget.controller.isSending
+                                      ? () => widget.controller.moveFeature(
+                                          parentInitiative.id,
+                                          feature.id,
+                                          1,
+                                        )
+                                      : null,
+                                  icon: const Icon(
+                                    Icons.arrow_downward_rounded,
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const ValueKey(
+                                    'portfolio-edit-feature-btn',
+                                  ),
+                                  onPressed: widget.controller.isSending
+                                      ? null
+                                      : () => _showFeatureDialog(
+                                          context,
+                                          existing: feature,
+                                        ),
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
+                                  label: const Text('Modifier le cadrage'),
+                                ),
+                                if (project.totalFeatureCount > 1)
+                                  IconButton(
+                                    key: const ValueKey(
+                                      'portfolio-delete-feature-btn',
+                                    ),
+                                    tooltip: 'Supprimer cette feature',
+                                    color: colors.error,
+                                    onPressed: widget.controller.isSending
+                                        ? null
+                                        : () => widget.controller.deleteFeature(
+                                            feature.id,
+                                          ),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                    ),
+                                  ),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
-                      Wrap(
-                        spacing: 4,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: 'Monter la feature',
-                            visualDensity: VisualDensity.compact,
-                            onPressed:
-                                featIndex > 0 && !widget.controller.isSending
-                                ? () => widget.controller.moveFeature(
-                                    parentInitiative.id,
-                                    feature.id,
-                                    -1,
-                                  )
-                                : null,
-                            icon: const Icon(Icons.arrow_upward_rounded),
-                          ),
-                          IconButton(
-                            tooltip: 'Descendre la feature',
-                            visualDensity: VisualDensity.compact,
-                            onPressed:
-                                featIndex >= 0 &&
-                                    featIndex <
-                                        parentInitiative.features.length - 1 &&
-                                    !widget.controller.isSending
-                                ? () => widget.controller.moveFeature(
-                                    parentInitiative.id,
-                                    feature.id,
-                                    1,
-                                  )
-                                : null,
-                            icon: const Icon(Icons.arrow_downward_rounded),
-                          ),
-                          OutlinedButton.icon(
-                            key: const ValueKey('portfolio-edit-feature-btn'),
-                            onPressed: widget.controller.isSending
-                                ? null
-                                : () => _showFeatureDialog(
-                                    context,
-                                    existing: feature,
-                                  ),
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: const Text('Modifier le cadrage'),
-                          ),
-                          if (project.totalFeatureCount > 1)
-                            IconButton(
-                              key: const ValueKey(
-                                'portfolio-delete-feature-btn',
-                              ),
-                              tooltip: 'Supprimer cette feature',
-                              color: colors.error,
-                              onPressed: widget.controller.isSending
-                                  ? null
-                                  : () => widget.controller.deleteFeature(
-                                      feature.id,
-                                    ),
-                              icon: const Icon(Icons.delete_outline_rounded),
+                      const SizedBox(height: 12),
+                      Text(
+                        feature.displayLabel,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (cardIsExpert)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'id=${feature.id} · code=${feature.code} · init=${parentInitiative.id} · stage=${feature.currentStage.name}',
+                            key: ValueKey(
+                              'portfolio-feature-expert-meta-${feature.id}',
                             ),
-                        ],
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      Text(
+                        feature.description.isNotEmpty
+                            ? feature.description
+                            : (feature.vision.ideaSummary.isNotEmpty
+                                  ? feature.vision.ideaSummary
+                                  : 'Décrivez l’hypothèse de valeur ou ouvrez directement le Wizard de spécification pour cadrer cette feature avec l’IA.'),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color:
+                              (feature.description.isNotEmpty ||
+                                  feature.vision.ideaSummary.isNotEmpty)
+                              ? colors.onSurface
+                              : colors.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    feature.displayLabel,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    feature.description.isNotEmpty
-                        ? feature.description
-                        : (feature.vision.ideaSummary.isNotEmpty
-                              ? feature.vision.ideaSummary
-                              : 'Décrivez l’hypothèse de valeur ou ouvrez directement le Wizard de spécification pour cadrer cette feature avec l’IA.'),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color:
-                          (feature.description.isNotEmpty ||
-                              feature.vision.ideaSummary.isNotEmpty)
-                          ? colors.onSurface
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
-          if (project.allFeatures.length > 1 &&
+          if (!isLight &&
+              project.allFeatures.length > 1 &&
               feature.businessObjects.isNotEmpty) ...[
             const SizedBox(height: 16),
             _FeatureSharedObjectsCard(
@@ -1491,18 +1634,20 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   ),
             ),
           ],
-          const SizedBox(height: 16),
-          _FeatureSpecStagesCard(
-            project: project,
-            feature: feature,
-            disabled: widget.controller.isSending,
-            onToggleOptionalStage: (stage, enabled) =>
-                widget.controller.setFeatureStageEnabled(
-                  featureId: feature.id,
-                  stage: stage,
-                  enabled: enabled,
-                ),
-          ),
+          if (!isLight) ...[
+            const SizedBox(height: 16),
+            _FeatureSpecStagesCard(
+              project: project,
+              feature: feature,
+              disabled: widget.controller.isSending || !canEdit,
+              onToggleOptionalStage: (stage, enabled) =>
+                  widget.controller.setFeatureStageEnabled(
+                    featureId: feature.id,
+                    stage: stage,
+                    enabled: enabled,
+                  ),
+            ),
+          ],
           const SizedBox(height: 22),
           Row(
             children: [
@@ -1518,13 +1663,15 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX, BDD/TDD et Coûts IT, tout en partageant le Lexique métier du projet.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
+          if (!isLight) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX, BDD/TDD et Coûts IT, tout en partageant le Lexique métier du projet.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 14),
           LayoutBuilder(
             builder: (context, gridConstraints) {
@@ -1552,6 +1699,27 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       .stageStateFor(CostForgeStage.tcoReviewExport)
                       .status ==
                   SpecStageStatus.validated;
+
+              final specMetricParts = <String>[
+                '${feature.validatedFeatureStagesCount}/${feature.enabledFeatureScopedStages.length} étapes validées',
+                if (showStatObj) '${feature.businessObjects.length} objet(s)',
+                if (showStatRg) '${feature.businessRules.length} règle(s)',
+                if (!isLight &&
+                    feature.isStageEnabled(SpecForgeStage.exampleMapping))
+                  '${feature.exampleMappings.length} Example Map(s)',
+              ];
+              final uxMetricParts = <String>[
+                '${feature.uxSpec.journeys.length} parcours',
+                '${feature.uxSpec.navigation.routes.length} route(s)',
+                if (showStatScreens)
+                  '${feature.uxSpec.screens.length} écran(s)',
+              ];
+              final qaMetricParts = <String>[
+                '${feature.qaSpec.fixtures.length} fixture(s)',
+                if (showStatBdd) '${feature.qaSpec.features.length} .feature',
+                '${feature.qaSpec.totalTddCaseCount} cas TDD',
+              ];
+
               final cards = <Widget>[
                 _WizardLaunchCard(
                   cardKey: const ValueKey('portfolio-open-wizard-spec'),
@@ -1559,11 +1727,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   title: 'Wizard de spécification',
                   badge:
                       'Étape ${feature.stepNumberFor(feature.currentStage)}/${feature.enabledSpecStages.length} · ${feature.currentStage.shortLabel}',
-                  metrics:
-                      '${feature.validatedFeatureStagesCount}/${feature.enabledFeatureScopedStages.length} étapes validées · '
-                      '${feature.businessObjects.length} objet(s) · '
-                      '${feature.businessRules.length} règle(s)'
-                      '${feature.isStageEnabled(SpecForgeStage.exampleMapping) ? ' · ${feature.exampleMappings.length} Example Map(s)' : ''}',
+                  metrics: isLight ? '' : specMetricParts.join(' · '),
                   description: '$enabledStagesSummary.',
                   buttonLabel: 'Ouvrir le Wizard Spec',
                   isPrimary: true,
@@ -1578,10 +1742,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   icon: Icons.design_services_rounded,
                   title: 'Wizard UX & Parcours',
                   badge: feature.uxSpec.currentStage.shortLabel,
-                  metrics:
-                      '${feature.uxSpec.journeys.length} parcours · '
-                      '${feature.uxSpec.navigation.routes.length} route(s) · '
-                      '${feature.uxSpec.screens.length} écran(s)',
+                  metrics: isLight ? '' : uxMetricParts.join(' · '),
                   description:
                       'Parcours utilisateurs bout-en-bout, architecture de navigation et blueprints d’écrans.',
                   buttonLabel: 'Ouvrir le Wizard UX',
@@ -1590,29 +1751,28 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       ? null
                       : () => widget.onOpenWizard(SpecPortfolioWizardTarget.ux),
                 ),
-                _WizardLaunchCard(
-                  cardKey: const ValueKey('portfolio-open-wizard-qa'),
-                  icon: Icons.science_rounded,
-                  title: 'Wizard BDD / Gherkin & TDD',
-                  badge: feature.qaSpec.currentStage.shortLabel,
-                  metrics:
-                      '${feature.qaSpec.fixtures.length} fixture(s) · '
-                      '${feature.qaSpec.features.length} .feature · '
-                      '${feature.qaSpec.totalTddCaseCount} cas TDD',
-                  description:
-                      'Jeux d’essais déterministes, scénarios Gherkin exécutables et suites de tests TDD.',
-                  buttonLabel: 'Ouvrir le Wizard BDD / TDD',
-                  isValidated: isQaWizardValidated,
-                  onOpen: widget.controller.isSending
-                      ? null
-                      : () => widget.onOpenWizard(SpecPortfolioWizardTarget.qa),
-                ),
+                if (showWizardQa)
+                  _WizardLaunchCard(
+                    cardKey: const ValueKey('portfolio-open-wizard-qa'),
+                    icon: Icons.science_rounded,
+                    title: 'Wizard BDD / Gherkin & TDD',
+                    badge: feature.qaSpec.currentStage.shortLabel,
+                    metrics: isLight ? '' : qaMetricParts.join(' · '),
+                    description:
+                        'Jeux d’essais déterministes, scénarios Gherkin exécutables et suites de tests TDD.',
+                    buttonLabel: 'Ouvrir le Wizard BDD / TDD',
+                    isValidated: isQaWizardValidated,
+                    onOpen: widget.controller.isSending
+                        ? null
+                        : () =>
+                              widget.onOpenWizard(SpecPortfolioWizardTarget.qa),
+                  ),
                 _WizardLaunchCard(
                   cardKey: const ValueKey('portfolio-open-wizard-cost'),
                   icon: Icons.calculate_rounded,
                   title: 'Estimation de coût IT',
                   badge: feature.costSpec.currentStage.shortLabel,
-                  metrics: costSubtitle,
+                  metrics: isLight ? '' : costSubtitle,
                   description:
                       'Chiffrage PERT (j/h), lots Build WBS, coûts récurrents Run/OPEX, gains IA et risques.',
                   buttonLabel: 'Ouvrir le Chiffrage',
@@ -1639,27 +1799,23 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
 
               return Column(
                 children: [
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: cards[0]),
-                        const SizedBox(width: 14),
-                        Expanded(child: cards[1]),
-                      ],
+                  for (var i = 0; i < cards.length; i += 2) ...[
+                    if (i > 0) const SizedBox(height: 14),
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: cards[i]),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: i + 1 < cards.length
+                                ? cards[i + 1]
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: cards[2]),
-                        const SizedBox(width: 14),
-                        Expanded(child: cards[3]),
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
               );
             },
@@ -1715,7 +1871,35 @@ class _FeatureTreeTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final warningCount = featCrossReport?.warningObjectCount ?? 0;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    bool isVisible(String notionId) =>
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.initiatives,
+          notionId: notionId,
+        );
+    final showStatObj =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsObjects);
+    final showStatRg =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsRules);
+    final showStatScreens =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsScreens);
+    final showStatBdd =
+        !isLight && isVisible(InitiativesPageNotions.featureStatsBdd);
+    final showSharedObjects =
+        !isLight && isVisible(InitiativesPageNotions.sharedObjectsCard);
+    final warningCount = showSharedObjects
+        ? (featCrossReport?.warningObjectCount ?? 0)
+        : 0;
+    final statParts = <String>[
+      if (showStatObj) '${feature.businessObjects.length} obj',
+      if (showStatRg) '${feature.businessRules.length} RG',
+      if (showStatScreens && feature.uxSpec.screens.isNotEmpty)
+        '${feature.uxSpec.screens.length} écr.',
+      if (showStatBdd && feature.qaSpec.features.isNotEmpty)
+        '${feature.qaSpec.features.length} BDD',
+    ];
 
     return InkWell(
       key: ValueKey('portfolio-feature-tile-${feature.id}'),
@@ -1839,22 +2023,10 @@ class _FeatureTreeTile extends StatelessWidget {
                       color: colors.tertiary,
                     ),
                   ),
-                Text(
-                  '${feature.businessObjects.length} obj · ${feature.businessRules.length} RG',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                if (feature.uxSpec.screens.isNotEmpty)
+                if (statParts.isNotEmpty)
                   Text(
-                    '· ${feature.uxSpec.screens.length} écr.',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                if (feature.qaSpec.features.isNotEmpty)
-                  Text(
-                    '· ${feature.qaSpec.features.length} BDD',
+                    statParts.join(' · '),
+                    key: ValueKey('portfolio-feature-stats-${feature.id}'),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -2647,21 +2819,26 @@ class _WizardLaunchCard extends StatelessWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  metrics,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurfaceVariant,
+              if (metrics.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    metrics,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
+              ],
               const SizedBox(height: 8),
               Text(
                 description,

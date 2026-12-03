@@ -689,6 +689,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
         const Divider(height: 1, thickness: 1),
         Expanded(
           child: _SplitPane(
+            isChat: true,
             fraction: _chatFraction,
             defaultFraction: _defaultChatFraction,
             onChanged: (value) => setState(() => _chatFraction = value),
@@ -1729,6 +1730,7 @@ class _SplitPane extends StatefulWidget {
     required this.leading,
     required this.trailing,
     this.collapsedRail,
+    this.isChat = false,
   });
 
   final double fraction;
@@ -1740,6 +1742,7 @@ class _SplitPane extends StatefulWidget {
   final Widget leading;
   final Widget trailing;
   final Widget? collapsedRail;
+  final bool isChat;
 
   @override
   State<_SplitPane> createState() => _SplitPaneState();
@@ -1772,41 +1775,49 @@ class _SplitPaneState extends State<_SplitPane> {
         final leadingWidth = collapsed
             ? 0.0
             : available * widget.fraction.clamp(minFraction, maxFraction);
+        final children = <Widget>[
+          if (collapsed)
+            rail
+          else
+            SizedBox(width: leadingWidth, child: widget.leading),
+          SpecSplitHandle(
+            key: widget.handleKey,
+            onDoubleTap: () => widget.onChanged(widget.defaultFraction),
+            onHorizontalDragDown: (details) {
+              final x = _localX(details.globalPosition);
+              _dragOffset = x == null || collapsed
+                  ? SpecSplitHandle.width / 2
+                  : (x - leadingWidth).clamp(0.0, SpecSplitHandle.width);
+            },
+            onHorizontalDragUpdate: (details) {
+              final x = _localX(details.globalPosition);
+              if (x == null || available <= 0) return;
+              final next = x - _dragOffset;
+              final fraction = (next / available).clamp(
+                minFraction,
+                maxFraction,
+              );
+              if (rail == null) return widget.onChanged(fraction);
+              if (collapsed) {
+                if (next > 60) widget.onChanged(fraction);
+              } else {
+                widget.onChanged(next < 140 ? 0.0 : fraction);
+              }
+            },
+          ),
+          Expanded(child: widget.trailing),
+        ];
+        if (widget.isChat) {
+          return SpecChatSplitRow(
+            key: _rowKey,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          );
+        }
         return Row(
           key: _rowKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (collapsed)
-              rail
-            else
-              SizedBox(width: leadingWidth, child: widget.leading),
-            SpecSplitHandle(
-              key: widget.handleKey,
-              onDoubleTap: () => widget.onChanged(widget.defaultFraction),
-              onHorizontalDragDown: (details) {
-                final x = _localX(details.globalPosition);
-                _dragOffset = x == null || collapsed
-                    ? SpecSplitHandle.width / 2
-                    : (x - leadingWidth).clamp(0.0, SpecSplitHandle.width);
-              },
-              onHorizontalDragUpdate: (details) {
-                final x = _localX(details.globalPosition);
-                if (x == null || available <= 0) return;
-                final next = x - _dragOffset;
-                final fraction = (next / available).clamp(
-                  minFraction,
-                  maxFraction,
-                );
-                if (rail == null) return widget.onChanged(fraction);
-                if (collapsed) {
-                  if (next > 60) widget.onChanged(fraction);
-                } else {
-                  widget.onChanged(next < 140 ? 0.0 : fraction);
-                }
-              },
-            ),
-            Expanded(child: widget.trailing),
-          ],
+          children: children,
         );
       },
     );

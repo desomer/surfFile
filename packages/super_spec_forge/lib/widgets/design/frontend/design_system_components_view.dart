@@ -1489,7 +1489,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
     );
 
     if (_chatFraction <= 0) {
-      return Row(
+      return SpecChatSplitRow(
         children: [
           Container(
             key: const ValueKey('front-ds-chat-collapsed'),
@@ -1533,7 +1533,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
               math.max(minChat, usable - minRight),
             )
             .toDouble();
-        return Row(
+        return SpecChatSplitRow(
           key: _splitKey,
           children: [
             SizedBox(width: chatWidth, child: chatPane),

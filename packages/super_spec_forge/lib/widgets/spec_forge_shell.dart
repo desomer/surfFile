@@ -1680,7 +1680,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _lexiconSplitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1889,7 +1889,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2111,7 +2111,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _uxSplitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2300,7 +2300,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _qaSplitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -2510,7 +2510,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _costSplitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

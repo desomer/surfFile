@@ -372,7 +372,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             ? 38.0
             : available * _chatFraction.clamp(minFrac, maxFrac);
 
-        return Row(
+        return SpecChatSplitRow(
           key: _chatSplitKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

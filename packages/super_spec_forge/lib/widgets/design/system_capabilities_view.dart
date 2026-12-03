@@ -619,7 +619,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

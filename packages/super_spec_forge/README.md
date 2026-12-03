@@ -4,6 +4,12 @@ Application Flutter Desktop et bibliothèque Dart de conception de cahier des ch
 
 La barre d’application indique la page visible (`Spec › Nouveau projet`), l’étape et le projet dans le wizard (`Lexique métier — Atlas`), ou la sélection dans Design (`Modèles & Contrats › Client`). Le workspace actif reste affiché à droite.
 
+Dans le prisme de la barre d’application, sous **Mode d’utilisation**, la bascule
+**Chat AI** masque ou réaffiche les chats IA de gauche, leur rail replié et leur
+séparateur. Le contenu principal occupe alors toute la largeur disponible.
+Les chats restent visibles par défaut ; le réglage est mémorisé localement,
+indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par page.
+
 ## Étapes du wizard IA de spécification métier
 
 1. **Lexique métier** (`Ubiquitous Language Expert`) : définition des termes canoniques, synonymes à unifier, sigles et conventions de vocabulaire.

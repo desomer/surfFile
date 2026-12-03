@@ -170,7 +170,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

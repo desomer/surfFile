@@ -292,6 +292,7 @@ class SpecForgePrism {
     this.roleLevel = SpecForgeRoleLevel.intermediate,
     this.infoLevel = SpecForgeInfoLevel.normal,
     this.interactionMode = SpecForgeInteractionMode.editor,
+    this.showAiChat = true,
   });
 
   /// Prisme par défaut (`Architect`, `Intermédiaire`, `Normal`, `Éditeur`).
@@ -308,6 +309,9 @@ class SpecForgePrism {
 
   /// Mode d'utilisation actif (`Lecteur` lecture seule ou `Éditeur`).
   final SpecForgeInteractionMode interactionMode;
+
+  /// Affiche les panneaux de chat IA à gauche des espaces de travail.
+  final bool showAiChat;
 
   /// Indique si l'interface est en mode lecture seule (`Lecteur`).
   bool get isReadOnly => interactionMode.isReader;
@@ -328,6 +332,7 @@ class SpecForgePrism {
     roleLevel: SpecForgeRoleLevel.expert,
     infoLevel: SpecForgeInfoLevel.expert,
     interactionMode: interactionMode,
+    showAiChat: showAiChat,
   );
 
   /// Indique si ce prisme correspond à la configuration par défaut.
@@ -335,7 +340,8 @@ class SpecForgePrism {
       role == defaultPrism.role &&
       roleLevel == defaultPrism.roleLevel &&
       infoLevel == defaultPrism.infoLevel &&
-      interactionMode == defaultPrism.interactionMode;
+      interactionMode == defaultPrism.interactionMode &&
+      showAiChat == defaultPrism.showAiChat;
 
   /// Libellé compact destiné à la pilule de l'AppBar (ex. `Architect · Normal`,
   /// `Product (Exp.) · Light · Lecteur`).
@@ -387,11 +393,13 @@ class SpecForgePrism {
     SpecForgeRoleLevel? roleLevel,
     SpecForgeInfoLevel? infoLevel,
     SpecForgeInteractionMode? interactionMode,
+    bool? showAiChat,
   }) => SpecForgePrism(
     role: role ?? this.role,
     roleLevel: roleLevel ?? this.roleLevel,
     infoLevel: infoLevel ?? this.infoLevel,
     interactionMode: interactionMode ?? this.interactionMode,
+    showAiChat: showAiChat ?? this.showAiChat,
   );
 
   /// Sérialise le prisme en JSON.
@@ -400,6 +408,7 @@ class SpecForgePrism {
     'roleLevel': roleLevel.id,
     'infoLevel': infoLevel.id,
     'interactionMode': interactionMode.id,
+    'showAiChat': showAiChat,
   };
 
   /// Désérialise un [SpecForgePrism] depuis un objet JSON.
@@ -412,6 +421,7 @@ class SpecForgePrism {
       interactionMode: SpecForgeInteractionMode.fromId(
         json['interactionMode'] as String?,
       ),
+      showAiChat: json['showAiChat'] as bool? ?? true,
     );
   }
 
@@ -422,13 +432,16 @@ class SpecForgePrism {
           other.role == role &&
           other.roleLevel == roleLevel &&
           other.infoLevel == infoLevel &&
-          other.interactionMode == interactionMode;
+          other.interactionMode == interactionMode &&
+          other.showAiChat == showAiChat;
 
   @override
-  int get hashCode => Object.hash(role, roleLevel, infoLevel, interactionMode);
+  int get hashCode =>
+      Object.hash(role, roleLevel, infoLevel, interactionMode, showAiChat);
 
   @override
   String toString() =>
       'SpecForgePrism(role: ${role.id}, roleLevel: ${roleLevel.id}, '
-      'level: ${infoLevel.id}, mode: ${interactionMode.id})';
+      'level: ${infoLevel.id}, mode: ${interactionMode.id}, '
+      'showAiChat: $showAiChat)';
 }

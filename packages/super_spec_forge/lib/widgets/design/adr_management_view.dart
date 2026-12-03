@@ -439,7 +439,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                   final chatWidth = collapsed
                       ? 44.0
                       : (totalWidth * _chatFraction).clamp(260.0, 560.0);
-                  return Row(
+                  return SpecChatSplitRow(
                     key: _splitKey,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

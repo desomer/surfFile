@@ -24,6 +24,9 @@ class BusinessObjectTreeSelectionTarget {
     required this.estimatedMaxRows,
     required this.typeIcon,
     required this.displayType,
+    this.displayName = '',
+    this.businessName = '',
+    this.businessType = '',
   });
 
   /// Chemin `nodes[...]` dans `SuperTreeView`.
@@ -62,8 +65,17 @@ class BusinessObjectTreeSelectionTarget {
   /// Type d'icône (`container`, `value`, etc.).
   final String typeIcon;
 
-  /// Libellé de type affiché.
+  /// Libellé de type technique affiché en mode technique.
   final String displayType;
+
+  /// Nom technique du nœud affiché en mode technique.
+  final String displayName;
+
+  /// Libellé métier du nœud affiché hors mode technique.
+  final String businessName;
+
+  /// Libellé métier simple du type affiché hors mode technique.
+  final String businessType;
 }
 
 /// Entrée de repository associée à un [BusinessObjectSpec] dans la vue arbre.

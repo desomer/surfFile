@@ -704,7 +704,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

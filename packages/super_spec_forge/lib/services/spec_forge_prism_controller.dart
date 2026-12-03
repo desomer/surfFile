@@ -39,6 +39,7 @@ class SpecForgePrismController extends ValueNotifier<SpecForgePrism> {
   String get _roleLevelKey => '${storageKeyPrefix!}.role_level';
   String get _infoLevelKey => '${storageKeyPrefix!}.info_level';
   String get _interactionModeKey => '${storageKeyPrefix!}.interaction_mode';
+  String get _showAiChatKey => '${storageKeyPrefix!}.show_ai_chat';
 
   /// Rôle actuellement sélectionné.
   SpecForgeRole get role => value.role;
@@ -74,10 +75,12 @@ class SpecForgePrismController extends ValueNotifier<SpecForgePrism> {
       final storedRoleLevel = prefs.getString(_roleLevelKey);
       final storedLevel = prefs.getString(_infoLevelKey);
       final storedMode = prefs.getString(_interactionModeKey);
+      final storedShowAiChat = prefs.getBool(_showAiChatKey);
       if (storedRole == null &&
           storedRoleLevel == null &&
           storedLevel == null &&
-          storedMode == null) {
+          storedMode == null &&
+          storedShowAiChat == null) {
         return;
       }
       final next = SpecForgePrism(
@@ -91,6 +94,7 @@ class SpecForgePrismController extends ValueNotifier<SpecForgePrism> {
         interactionMode: storedMode == null
             ? value.interactionMode
             : SpecForgeInteractionMode.fromId(storedMode),
+        showAiChat: storedShowAiChat ?? value.showAiChat,
       );
       if (next != value) {
         value = next;
@@ -124,6 +128,12 @@ class SpecForgePrismController extends ValueNotifier<SpecForgePrism> {
     setPrism(value.copyWith(interactionMode: mode));
   }
 
+  /// Affiche ou masque les chats IA et sauvegarde le réglage localement.
+  void setShowAiChat(bool show) {
+    if (value.showAiChat == show) return;
+    setPrism(value.copyWith(showAiChat: show));
+  }
+
   /// Met à jour simultanément toutes les dimensions du prisme.
   void setPrism(SpecForgePrism next) {
     _dirty = true;
@@ -155,6 +165,7 @@ class SpecForgePrismController extends ValueNotifier<SpecForgePrism> {
         await prefs.setString(_roleLevelKey, next.roleLevel.id);
         await prefs.setString(_infoLevelKey, next.infoLevel.id);
         await prefs.setString(_interactionModeKey, next.interactionMode.id);
+        await prefs.setBool(_showAiChatKey, next.showAiChat);
       }
     } catch (_) {
       _pendingSave = null;

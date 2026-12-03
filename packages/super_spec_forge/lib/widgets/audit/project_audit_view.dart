@@ -261,7 +261,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                             availableWidth - minWorkspaceWidth,
                           ));
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitRowKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

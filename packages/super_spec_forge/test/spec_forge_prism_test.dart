@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 import 'package:super_spec_forge/widgets/design/domain_contracts_editor.dart';
+import 'package:super_spec_forge/widgets/spec_split_handle.dart';
 import 'package:super_spec_forge/widgets/workspace/business_objects/business_object_tree_tooltip_card.dart';
 
 void main() {
@@ -32,6 +33,7 @@ void main() {
       expect(prism.canEdit, isTrue);
       expect(prism.isReadOnly, isFalse);
       expect(prism.isDefault, isTrue);
+      expect(prism.showAiChat, isTrue);
       expect(prism.compactLabel, 'Architect · Normal');
 
       expect(prism.matchesLevel(SpecForgeInfoLevel.light), isTrue);
@@ -49,6 +51,7 @@ void main() {
         roleLevel: SpecForgeRoleLevel.expert,
         infoLevel: SpecForgeInfoLevel.expert,
         interactionMode: SpecForgeInteractionMode.reader,
+        showAiChat: false,
       );
       expect(custom.isDefault, isFalse);
       expect(custom.isReadOnly, isTrue);
@@ -57,6 +60,12 @@ void main() {
       expect(custom.matchesRoleLevel(SpecForgeRoleLevel.expert), isTrue);
       expect(custom.compactLabel, 'Dev (Exp.) · Expert · Lecteur');
       expect(SpecForgePrism.fromJson(custom.toJson()), custom);
+      expect(custom.toArchitectExpert().showAiChat, isFalse);
+      expect(custom.copyWith(role: SpecForgeRole.product).showAiChat, isFalse);
+      expect(
+        SpecForgePrism.fromJson(<String, Object?>{'role': 'product'}).showAiChat,
+        isTrue,
+      );
       expect(SpecForgePrism.fromJson(null), SpecForgePrism.defaultPrism);
     });
 
@@ -68,11 +77,13 @@ void main() {
       writer.setRoleLevel(SpecForgeRoleLevel.expert);
       writer.setInfoLevel(SpecForgeInfoLevel.light);
       writer.setInteractionMode(SpecForgeInteractionMode.reader);
+      writer.setShowAiChat(false);
       expect(writer.value, const SpecForgePrism(
         role: SpecForgeRole.product,
         roleLevel: SpecForgeRoleLevel.expert,
         infoLevel: SpecForgeInfoLevel.light,
         interactionMode: SpecForgeInteractionMode.reader,
+        showAiChat: false,
       ));
 
       // Attend la fin de l'écriture asynchrone.
@@ -86,14 +97,156 @@ void main() {
       expect(reader.infoLevel, SpecForgeInfoLevel.light);
       expect(reader.interactionMode, SpecForgeInteractionMode.reader);
       expect(reader.isReadOnly, isTrue);
+      expect(reader.value.showAiChat, isFalse);
 
       reader.reset();
       expect(reader.isDefault, isTrue);
       expect(reader.canEdit, isTrue);
+      expect(reader.value.showAiChat, isTrue);
+    });
+
+    test('restores a chat-only preference and supports older preferences',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'super_spec_forge.prism.show_ai_chat': false,
+      });
+      final chatOnly = SpecForgePrismController();
+      addTearDown(chatOnly.dispose);
+      await chatOnly.load();
+      expect(chatOnly.value.showAiChat, isFalse);
+      expect(chatOnly.isDefault, isFalse);
+
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'super_spec_forge.prism.interaction_mode': 'reader',
+      });
+      final legacy = SpecForgePrismController();
+      addTearDown(legacy.dispose);
+      await legacy.load();
+      expect(legacy.isReadOnly, isTrue);
+      expect(legacy.value.showAiChat, isTrue);
     });
   });
 
   group('SpecForgePrism AppBar popover & navigation views', () {
+    testWidgets(
+      'Chat AI toggle hides left chats and collapsed rails without losing state',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = SpecProjectStore(tempDir);
+        final now = DateTime(2026, 1, 1);
+        final project = SpecForgeProject(
+          id: 'proj_chat_visibility',
+          name: 'Chat Visibility',
+          initialIdea: 'Tester la visibilité des chats',
+          currentStage: SpecForgeStage.vision,
+          createdAt: now,
+          updatedAt: now,
+        );
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(project);
+          await controller.openProject(project.id);
+        });
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+        await tester.pumpWidget(
+          SuperSpecForgeApp(
+            controller: controller,
+            prismController: prismController,
+            restoreLastProject: false,
+            persistPageVisibility: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+        await tester.pumpAndSettle();
+
+        final chat = find.byType(StageAiChatPane);
+        final chatState = tester.state(chat);
+        final split = find.byType(SpecChatSplitRow);
+        Finder workspace() {
+          final row = tester.widget<Row>(
+            find.descendant(of: split, matching: find.byType(Row)).first,
+          );
+          return find.byWidget(row.children.last);
+        }
+        final initialWidth = tester.getSize(workspace()).width;
+
+        Future<void> toggleChat() async {
+          await tester.tap(
+            find.byKey(const ValueKey('spec-forge-prism-btn')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('spec-forge-prism-chat-ai-toggle')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('spec-forge-prism-close-btn')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        await toggleChat();
+        expect(prismController.value.showAiChat, isFalse);
+        expect(chat, findsNothing);
+        expect(find.byType(SpecSplitHandle), findsNothing);
+        expect(tester.getSize(workspace()).width, tester.getSize(split).width);
+        expect(tester.getSize(workspace()).width, greaterThan(initialWidth));
+
+        await toggleChat();
+        expect(tester.state(chat), same(chatState));
+        expect(tester.getSize(workspace()).width, initialWidth);
+
+        final cycle = find.byKey(const ValueKey('spec-chat-cycle-size-btn'));
+        await tester.tap(cycle);
+        await tester.pumpAndSettle();
+        await tester.tap(cycle);
+        await tester.pumpAndSettle();
+        final collapsed = find.byKey(
+          const ValueKey('spec-chat-collapsed-bar'),
+        );
+        expect(collapsed, findsOneWidget);
+        await toggleChat();
+        expect(collapsed, findsNothing);
+        expect(find.byType(SpecSplitHandle), findsNothing);
+        await toggleChat();
+        expect(collapsed, findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgePrismScope(
+              controller: prismController,
+              child: Scaffold(
+                body: CompanyGlossaryView(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final glossaryChat = find.byKey(
+          const ValueKey('company-glossary-chat-pane'),
+        );
+        expect(glossaryChat, findsOneWidget);
+        prismController.setShowAiChat(false);
+        await tester.pumpAndSettle();
+        expect(glossaryChat, findsNothing);
+        expect(find.byType(SpecSplitHandle), findsNothing);
+        prismController.setInteractionMode(SpecForgeInteractionMode.reader);
+        prismController.setRole(SpecForgeRole.product);
+        await tester.pumpAndSettle();
+        expect(glossaryChat, findsNothing);
+        prismController.reset();
+        await tester.pumpAndSettle();
+        expect(glossaryChat, findsOneWidget);
+      },
+    );
+
     testWidgets(
       'AppBar button opens popover, updates role/level live, persists and resets',
       (WidgetTester tester) async {
@@ -1595,6 +1748,62 @@ void main() {
         expect(find.textContaining('string!'), findsNothing);
         expect(find.text('Texte'), findsAtLeastNWidgets(1));
         expect(find.text('Liste → Ligne de commande'), findsOneWidget);
+
+        // 6. Bascule en direct sans changer le nombre d'onglets (3 onglets en continu) :
+        //    Architect · Normal (technique) -> surcharge objectsTechnicalNamesSchema=false (métier) -> true (technique).
+        prismController.setInfoLevel(SpecForgeInfoLevel.normal);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('string!'), findsOneWidget);
+        expect(find.text('Liste → Ligne de commande'), findsNothing);
+
+        const archiInter = SpecForgeProfileKey(
+          role: SpecForgeRole.architect,
+          roleLevel: SpecForgeRoleLevel.intermediate,
+        );
+        visibilityController.setNotionVisible(
+          descriptor: SpecForgePageVisibilityCatalog.specWizard,
+          profile: archiInter,
+          notionId: SpecWizardNotions.objectsTechnicalNamesSchema,
+          visible: false,
+        );
+        await tester.pump();
+        expect(find.textContaining('string!'), findsNothing);
+        expect(find.text('Code de commande'), findsOneWidget);
+        expect(find.text('Texte'), findsAtLeastNWidgets(1));
+        expect(find.text('Liste → Ligne de commande'), findsOneWidget);
+
+        visibilityController.setNotionVisible(
+          descriptor: SpecForgePageVisibilityCatalog.specWizard,
+          profile: archiInter,
+          notionId: SpecWizardNotions.objectsTechnicalNamesSchema,
+          visible: true,
+        );
+        await tester.pump();
+        expect(find.textContaining('string!'), findsOneWidget);
+        expect(find.text('Liste → Ligne de commande'), findsNothing);
+
+        // 7. Enchaînement complet des rôles/niveaux avec transitions 3 -> 2 -> 1 -> 3 onglets.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.product,
+            roleLevel: SpecForgeRoleLevel.expert,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Texte'), findsAtLeastNWidgets(1));
+        expect(find.text('Liste → Ligne de commande'), findsOneWidget);
+        expect(find.textContaining('string!'), findsNothing);
+
+        prismController.setRoleLevel(SpecForgeRoleLevel.intermediate);
+        await tester.pumpAndSettle();
+        expect(find.text('Texte'), findsAtLeastNWidgets(1));
+        expect(find.text('Liste → Ligne de commande'), findsOneWidget);
+
+        prismController.setRole(SpecForgeRole.dev);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('string!'), findsOneWidget);
+        expect(find.text('Liste → Ligne de commande'), findsNothing);
       },
     );
 
@@ -1680,6 +1889,225 @@ void main() {
         expect(find.text('Obligatoire (!)'), findsOneWidget);
         expect(find.text('Nullable (?)'), findsOneWidget);
         expect(find.text('Contraintes JSON Schema'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'ReviewExportView adapts tabs, actions, reader mode, coherence filtering and card Expert toggle to Role/Level prism',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1440, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = SpecProjectStore(tempDir);
+        final now = DateTime(2026, 1, 1);
+        final project = SpecForgeProject(
+          id: 'proj_review_prism',
+          name: 'Projet Revue Prisme',
+          initialIdea: 'Portail client',
+          createdAt: now,
+          updatedAt: now,
+          currentStage: SpecForgeStage.reviewExport,
+          vision: SpecVision(
+            ideaSummary: 'Portail client complet',
+            objectives: const <String>['Suivre ses factures'],
+            personas: <SpecPersona>[
+              SpecPersona(id: 'p1', name: 'Client', role: 'Acheteur'),
+            ],
+          ),
+          cahierDesCharges: SpecCahierDesCharges(
+            functionalRequirements: <FunctionalRequirement>[
+              FunctionalRequirement(
+                id: 'req_1',
+                code: 'EXF-001',
+                title: 'Consulter ses factures',
+                description: 'Liste des factures payées et en attente',
+              ),
+            ],
+          ),
+          businessObjects: <BusinessObjectSpec>[
+            BusinessObjectSpec(
+              id: 'obj_inv',
+              name: 'Facture',
+              technicalName: 'Invoice',
+              attributes: <BusinessAttribute>[
+                BusinessAttribute(
+                  id: 'attr_num',
+                  name: 'numero',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                ),
+              ],
+            ),
+          ],
+          coherenceIssues: const <SpecCoherenceIssue>[
+            SpecCoherenceIssue(
+              id: 'iss_biz_warn',
+              severity: CoherenceSeverity.warning,
+              stage: SpecForgeStage.specifications,
+              code: 'COH-BIZ-001',
+              title: 'Exigence sans critère d’acceptation',
+              description: 'Précisez les critères mesurables de cette exigence.',
+              suggestion: 'Ajoutez au moins un critère testable.',
+              source: 'ai',
+              targetRef: 'EXF-001',
+            ),
+            SpecCoherenceIssue(
+              id: 'iss_tech_info',
+              severity: CoherenceSeverity.info,
+              stage: SpecForgeStage.businessObjects,
+              code: 'COH-MOD-001',
+              title: 'Convention technique de nommage',
+              description: 'Harmoniser le nommage snake_case des attributs.',
+              suggestion: 'Appliquer la règle technique.',
+              source: 'ai',
+            ),
+          ],
+        );
+
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(project);
+          await controller.openProject(project.id);
+        });
+
+        final prismController = SpecForgePrismController(
+          initialPrism: const SpecForgePrism(
+            role: SpecForgeRole.product,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+          persist: false,
+        );
+        addTearDown(prismController.dispose);
+        final visibilityController = SpecForgePageVisibilityController(
+          persist: false,
+        );
+        addTearDown(visibilityController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgePrismScope(
+              controller: prismController,
+              child: SpecForgePageVisibilityScope(
+                controller: visibilityController,
+                child: Scaffold(
+                  body: ReviewExportView(
+                    controller: controller,
+                    onContinueToUxWizard: () {},
+                    onContinueToQaWizard: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Product · Intermédiaire · Normal : 2 onglets métier, pas de BDD/TDD ni Promouvoir vers Design.
+        expect(find.byKey(const ValueKey('spec-review-coherence-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-md-tab')), findsOneWidget);
+        expect(find.text('Cahier des charges'), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-es-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-continue-to-ux-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsOneWidget);
+
+        // Anomalie métier affichée sans le code technique COH-BIZ-001 ; diagnostics techniques repliés dans le bandeau.
+        expect(find.text('Exigence sans critère d’acceptation'), findsOneWidget);
+        expect(find.textContaining('COH-BIZ-001'), findsNothing);
+        expect(find.text('Convention technique de nommage'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('spec-review-hidden-issues-banner')),
+          findsOneWidget,
+        );
+
+        // Bascule locale Expert sur la carte d'anomalie -> révèle code & méta Expert sans changer le prisme global.
+        final issueExpertBtn = find.byKey(
+          const ValueKey('prism-card-expert-issue-iss_biz_warn'),
+        );
+        expect(issueExpertBtn, findsOneWidget);
+        await tester.tap(issueExpertBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('COH-BIZ-001 · Exigence sans critère d’acceptation'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('review-issue-expert-meta-iss_biz_warn')),
+          findsOneWidget,
+        );
+
+        // Dépliage des diagnostics masqués via le bandeau.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-review-toggle-hidden-issues-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Convention technique de nommage'), findsOneWidget);
+
+        // 2. Passage en Product · Expert · Normal : onglet JSON Schema & Seed + bouton BDD/TDD apparaissent.
+        prismController.setRoleLevel(SpecForgeRoleLevel.expert);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
+
+        // 3. Passage en Architect · Intermédiaire · Normal : tous les onglets & actions techniques visibles, pas de méta Expert.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-json-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('spec-review-hidden-issues-banner')),
+          findsNothing,
+        );
+        expect(
+          find.text('COH-MOD-001 · Convention technique de nommage'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('review-issue-expert-meta-iss_tech_info')),
+          findsNothing,
+        );
+
+        // 4. Passage en Architect · Light : retour à 2 onglets, actions techniques masquées.
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
+
+        // 5. Mode Lecteur sur Architect · Normal : masque Promouvoir vers Design et Clôturer l'étape.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+            interactionMode: SpecForgeInteractionMode.reader,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-export-disk-btn')), findsOneWidget);
       },
     );
   });

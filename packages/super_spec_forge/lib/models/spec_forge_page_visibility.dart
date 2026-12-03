@@ -449,6 +449,12 @@ abstract final class SpecWizardNotions {
   /// Clauses formelles (Quand / Si / Alors / Message) dans Règles de gestion.
   static const String rulesFormalClauses = 'spec.rules_formal_clauses';
 
+  /// Onglets d'exports techniques (Event Storming .es.yaml, YAML, JSON complet) dans Revue & Export.
+  static const String reviewTechnicalExports = 'spec.review_technical_exports';
+
+  /// Action « Promouvoir vers Design » et export super_designer dans Revue & Export.
+  static const String reviewPromoteToDesign = 'spec.review_promote_to_design';
+
   /// Retourne l'identifiant de notion associé à une étape [SpecForgeStage],
   /// ou `null` pour le lexique transverse hors stepper.
   static String? forStage(SpecForgeStage stage) => switch (stage) {
@@ -496,6 +502,21 @@ abstract final class InitiativesPageNotions {
 
   /// Carte « Objets métiers & Partage inter-features ».
   static const String sharedObjectsCard = 'portfolio.shared_objects_card';
+
+  /// Carte de lancement « Wizard BDD / Gherkin & TDD » sur la fiche feature.
+  static const String wizardQaCard = 'portfolio.wizard_qa_card';
+
+  /// Statistique compteur d'objets métiers (`obj`) par feature.
+  static const String featureStatsObjects = 'portfolio.stats.objects';
+
+  /// Statistique compteur de règles de gestion (`RG`) par feature.
+  static const String featureStatsRules = 'portfolio.stats.rules';
+
+  /// Statistique compteur d'écrans UX (`écr.`) par feature.
+  static const String featureStatsScreens = 'portfolio.stats.screens';
+
+  /// Statistique compteur de scénarios BDD / Gherkin (`BDD`) par feature.
+  static const String featureStatsBdd = 'portfolio.stats.bdd';
 }
 
 /// Catalogue centralisé des pages configurables via l'onglet
@@ -666,6 +687,28 @@ abstract final class SpecForgePageVisibilityCatalog {
                 'Détail structuré Déclencheur / Condition / Effet / Message sur les règles de gestion',
             group: 'Notions des ateliers Spec',
           ),
+          PageVisibilityNotion(
+            id: SpecWizardNotions.reviewTechnicalExports,
+            label: 'Exports techniques (Revue & Export)',
+            description:
+                'Onglets Event Storming (.es.yaml), YAML super_designer et JSON complet dans Revue & Export',
+            group: 'Notions des ateliers Spec',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+          PageVisibilityNotion(
+            id: SpecWizardNotions.reviewPromoteToDesign,
+            label: 'Promotion vers Design & app super_designer (Revue & Export)',
+            description:
+                'Bouton « Promouvoir vers Design » et génération d’application sandbox super_designer dans Revue & Export',
+            group: 'Notions des ateliers Spec',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
         ],
       );
 
@@ -746,6 +789,50 @@ abstract final class SpecForgePageVisibilityCatalog {
                 'Synthèse des objets partagés entre features et alertes de divergence',
             group: 'Sections Initiatives & Features',
             defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.wizardQaCard,
+            label: 'Carte « Wizard BDD / Gherkin & TDD »',
+            description:
+                'Accès au wizard jeux d’essais, scénarios Gherkin et suites TDD dans la fiche feature',
+            group: 'Sections Initiatives & Features',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          // --- Groupe 4 : Statistiques par feature ---
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.featureStatsObjects,
+            label: 'Statistique Objets métiers (obj)',
+            description:
+                'Affiche le compteur d’objets métiers (obj) dans l’arbre des features et les synthèses',
+            group: 'Statistiques par feature',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.featureStatsRules,
+            label: 'Statistique Règles de gestion (RG)',
+            description:
+                'Affiche le compteur de règles de gestion (RG) dans l’arbre des features et les synthèses',
+            group: 'Statistiques par feature',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.featureStatsScreens,
+            label: 'Statistique Écrans UX (écr.)',
+            description:
+                'Affiche le compteur d’écrans UX (écr.) dans l’arbre des features et les synthèses',
+            group: 'Statistiques par feature',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.featureStatsBdd,
+            label: 'Statistique Scénarios BDD (BDD)',
+            description:
+                'Affiche le compteur de scénarios BDD / Gherkin (BDD) dans l’arbre des features et les synthèses',
+            group: 'Statistiques par feature',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
           ),
         ],
       );

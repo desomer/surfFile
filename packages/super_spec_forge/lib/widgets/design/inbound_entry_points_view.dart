@@ -377,7 +377,7 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             ? 38.0
             : available * _chatFraction.clamp(minFrac, maxFrac);
 
-        return Row(
+        return SpecChatSplitRow(
           key: _chatSplitKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

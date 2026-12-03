@@ -243,7 +243,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
                 ? 44.0
                 : (totalWidth * _chatFraction).clamp(250.0, 460.0);
 
-            return Row(
+            return SpecChatSplitRow(
               key: _outerSplitRowKey,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

@@ -581,7 +581,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                   ? 38.0
                   : available * _chatFraction.clamp(minFrac, maxFrac);
 
-              return Row(
+              return SpecChatSplitRow(
                 key: _splitKey,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
