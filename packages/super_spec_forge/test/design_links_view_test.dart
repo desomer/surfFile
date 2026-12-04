@@ -928,5 +928,148 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'menus Spec & Design : colore le nom du projet et la feature active avec la couleur Seed (colorScheme.primary)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 950));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const customSeed = Color(0xFF0F766E);
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+
+        await controller.createProjectFromIdea(
+          idea: 'Mobilité partagée',
+          name: 'MobilityHub',
+          autoKickoff: false,
+        );
+        final project = controller.project!;
+        final initiative = project.initiatives.single;
+        final updatedProject = project.copyWith(
+          initiatives: <SpecInitiative>[
+            initiative.copyWith(
+              features: <SpecFeatureSpec>[
+                initiative.features.single.copyWith(
+                  code: 'FEAT-01',
+                  name: 'Parc véhicules',
+                ),
+                SpecFeatureSpec(
+                  id: 'feat_booking',
+                  code: 'FEAT-02',
+                  name: 'Réservation bornes',
+                ),
+              ],
+            ),
+          ],
+          activeFeatureId: 'feat_booking',
+        );
+        await controller.updateProject(updatedProject);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(
+            controller: controller,
+            restoreLastProject: false,
+            initialThemeMode: ThemeMode.light,
+            initialSeedColor: customSeed,
+            persistThemeSettings: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final expectedPrimary = ColorScheme.fromSeed(
+          seedColor: customSeed,
+          brightness: Brightness.light,
+        ).primary;
+
+        // 1. Menu Spec : section Spécifications (projet + feature) en couleur Seed.
+        final specHeader = find.byKey(
+          const ValueKey('spec-section-header-spec_specification'),
+        );
+        final specHeaderText = tester.widget<Text>(
+          find.descendant(
+            of: specHeader,
+            matching: find.text(
+              'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
+            ),
+          ),
+        );
+        final specSpans = specHeaderText.textSpan!
+            .toPlainText();
+        expect(
+          specSpans,
+          'Spécifications — MobilityHub › FEAT-02 · Réservation bornes',
+        );
+        final specChildren = (specHeaderText.textSpan! as TextSpan).children!;
+        expect(specChildren, hasLength(2));
+        expect((specChildren[0] as TextSpan).text, 'Spécifications — ');
+        expect((specChildren[0] as TextSpan).style, isNull);
+        final specAccentSpan = specChildren[1] as TextSpan;
+        expect(specAccentSpan.text, 'MobilityHub › FEAT-02 · Réservation bornes');
+        expect(specAccentSpan.style?.color, expectedPrimary);
+
+        // Sous-titre projet › feature de la carte Wizard de spécification en couleur Seed.
+        final wizardSubtitle = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('spec-link-wizard')),
+            matching: find.text('MobilityHub › FEAT-02 · Réservation bornes'),
+          ),
+        );
+        expect(wizardSubtitle.style?.color, expectedPrimary);
+
+        // Section Promouvoir vers Design (nom du projet) en couleur Seed.
+        final promoteHeader = find.byKey(
+          const ValueKey('spec-section-header-spec_promote_to_design'),
+        );
+        final promoteText = tester.widget<Text>(
+          find.descendant(
+            of: promoteHeader,
+            matching: find.text('Promouvoir vers Design — MobilityHub'),
+          ),
+        );
+        final promoteChildren = (promoteText.textSpan! as TextSpan).children!;
+        expect(promoteChildren, hasLength(2));
+        expect((promoteChildren[0] as TextSpan).text, 'Promouvoir vers Design — ');
+        expect((promoteChildren[1] as TextSpan).text, 'MobilityHub');
+        expect((promoteChildren[1] as TextSpan).style?.color, expectedPrimary);
+
+        // Section Entreprise (sans projet) : pas de TextSpan accentué.
+        final enterpriseText = tester.widget<Text>(
+          find.descendant(
+            of: find.byKey(const ValueKey('spec-section-header-enterprise')),
+            matching: find.text('Entreprise'),
+          ),
+        );
+        expect(enterpriseText.textSpan, isNull);
+
+        // 2. Menu Design : sections Concepteur Backend / Frontend / BFF en couleur Seed.
+        await tester.tap(find.text('Design'));
+        await tester.pumpAndSettle();
+
+        for (final entry in const <String, String>{
+          'backend_designer': 'Pour le concepteur backend — ',
+          'frontend_designer': 'Pour le concepteur frontend — ',
+          'bff_designer': 'Pour le concepteur BFF — ',
+        }.entries) {
+          final header = find.byKey(
+            ValueKey('design-section-header-${entry.key}'),
+          );
+          final text = tester.widget<Text>(
+            find.descendant(
+              of: header,
+              matching: find.text('${entry.value}MobilityHub'),
+            ),
+          );
+          final children = (text.textSpan! as TextSpan).children!;
+          expect(children, hasLength(2));
+          expect((children[0] as TextSpan).text, entry.value);
+          expect((children[1] as TextSpan).text, 'MobilityHub');
+          expect((children[1] as TextSpan).style?.color, expectedPrimary);
+        }
+      },
+    );
   });
 }

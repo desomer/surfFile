@@ -404,6 +404,28 @@ void main() {
           const ValueKey('company-glossary-usage-summary'),
         );
         expect(summaryCard, findsOneWidget);
+        // La carte de synthèse est réduite par défaut (compteurs visibles, détail masqué).
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('2 projets / évolutions'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Gestion Facturation'),
+          ),
+          findsNothing,
+        );
+
+        // Dépliage au clic sur l'en-tête.
+        await tester.tap(
+          find.byKey(const ValueKey('company-glossary-usage-summary-toggle')),
+        );
+        await tester.pumpAndSettle();
+
         expect(
           find.descendant(
             of: summaryCard,
@@ -566,6 +588,28 @@ void main() {
           const ValueKey('spec-lexicon-usage-summary'),
         );
         expect(summaryCard, findsOneWidget);
+        // La carte de synthèse est réduite par défaut.
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('2 projets / évolutions'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Devis Artisans'),
+          ),
+          findsNothing,
+        );
+
+        // Dépliage au clic sur l'en-tête.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-lexicon-usage-summary-toggle')),
+        );
+        await tester.pumpAndSettle();
+
         expect(
           find.descendant(
             of: summaryCard,

@@ -18,6 +18,7 @@ class LexiconUsageSummaryCard extends StatefulWidget {
     required this.emptyMessage,
     this.isLoading = false,
     this.isExpert = false,
+    this.initiallyExpanded = false,
     this.keyPrefix = 'lexicon',
     super.key,
   });
@@ -37,6 +38,9 @@ class LexiconUsageSummaryCard extends StatefulWidget {
   /// Active les détails complémentaires (sources exactes sur chaque RG).
   final bool isExpert;
 
+  /// Indique si la carte est dépliée par défaut (réduite par défaut).
+  final bool initiallyExpanded;
+
   /// Préfixe utilisé pour les [ValueKey] de test.
   final String keyPrefix;
 
@@ -46,21 +50,14 @@ class LexiconUsageSummaryCard extends StatefulWidget {
 }
 
 class _LexiconUsageSummaryCardState extends State<LexiconUsageSummaryCard> {
-  bool? _userExpanded;
-
-  bool get _isExpanded {
-    if (_userExpanded != null) return _userExpanded!;
-    return !widget.summary.isEmpty &&
-        widget.summary.projectsCount <= 4 &&
-        widget.summary.featuresCount <= 10;
-  }
+  late bool _isExpanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final summary = widget.summary;
-    final expanded = _isExpanded;
+    final expanded = _isExpanded && !summary.isEmpty;
 
     return Card(
       key: ValueKey('${widget.keyPrefix}-usage-summary'),
@@ -79,7 +76,7 @@ class _LexiconUsageSummaryCardState extends State<LexiconUsageSummaryCard> {
             borderRadius: BorderRadius.circular(12),
             onTap: summary.isEmpty
                 ? null
-                : () => setState(() => _userExpanded = !expanded),
+                : () => setState(() => _isExpanded = !expanded),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               child: Row(

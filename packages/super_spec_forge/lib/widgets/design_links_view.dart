@@ -23,6 +23,7 @@ class DesignLinkItem {
     required this.label,
     required this.icon,
     this.subtitle,
+    this.highlightSubtitle = false,
     this.tooltip,
     this.isComingSoon = false,
     this.roles = const <SpecForgeRole>{},
@@ -41,6 +42,10 @@ class DesignLinkItem {
 
   /// Sous-titre optionnel affiché sous [label].
   final String? subtitle;
+
+  /// Met en valeur [subtitle] avec la couleur principale (`colorScheme.primary`,
+  /// dérivée de la couleur seed active) lorsqu'il affiche le projet / la feature.
+  final bool highlightSubtitle;
 
   /// Info-bulle optionnelle au survol.
   final String? tooltip;
@@ -65,6 +70,7 @@ class DesignLinkSection {
   const DesignLinkSection({
     required this.id,
     required this.title,
+    this.titleAccent,
     required this.items,
     this.showSeparatorAfter = false,
     this.roles = const <SpecForgeRole>{},
@@ -77,6 +83,11 @@ class DesignLinkSection {
 
   /// Titre de la section affiché au-dessus de la grille de cartes.
   final String title;
+
+  /// Portion optionnelle de [title] (ex. nom du projet / feature active)
+  /// mise en valeur avec la couleur principale (`colorScheme.primary`, dérivée
+  /// de la couleur seed active).
+  final String? titleAccent;
 
   /// Cartes de liens appartenant à cette section.
   final List<DesignLinkItem> items;
@@ -430,6 +441,9 @@ class DesignLinksView extends StatefulWidget {
         .trim();
     final hasActiveProject = activeProject != null;
     final effectiveUxSpec = uxSpec ?? activeProject?.uxSpec;
+    final projectAccent = trimmedProjectName.isEmpty
+        ? null
+        : trimmedProjectName;
     String withProject(String baseTitle) => trimmedProjectName.isEmpty
         ? baseTitle
         : '$baseTitle — $trimmedProjectName';
@@ -775,6 +789,7 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'backend_designer',
         title: withProject('Pour le concepteur backend'),
+        titleAccent: projectAccent,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -824,6 +839,7 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'frontend_designer',
         title: withProject('Pour le concepteur frontend'),
+        titleAccent: projectAccent,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -899,6 +915,7 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'bff_designer',
         title: withProject('Pour le concepteur BFF'),
+        titleAccent: projectAccent,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -1073,9 +1090,11 @@ class _DesignLinksViewState extends State<DesignLinksView> {
           DesignLinkSection(
             id: section.id,
             title: section.title,
+            titleAccent: section.titleAccent,
             items: primaryItems,
             showSeparatorAfter: section.showSeparatorAfter,
             roles: section.roles,
+            minRoleLevel: section.minRoleLevel,
             minLevel: section.minLevel,
           ),
         );
@@ -1086,8 +1105,10 @@ class _DesignLinksViewState extends State<DesignLinksView> {
           DesignLinkSection(
             id: section.id,
             title: section.title,
+            titleAccent: section.titleAccent,
             items: secondaryItems,
             roles: section.roles,
+            minRoleLevel: section.minRoleLevel,
             minLevel: section.minLevel,
           ),
         );
@@ -1214,12 +1235,13 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                     children: [
                       for (var i = 0; i < otherSections.length; i++) ...[
                         if (i > 0) const SizedBox(height: 18),
-                        Text(
-                          otherSections[i].title,
-                          style: theme.textTheme.labelLarge?.copyWith(
+                        _buildSectionTitle(
+                          otherSections[i],
+                          theme.textTheme.labelLarge?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: colors.onSurfaceVariant,
                           ),
+                          colors,
                         ),
                         const SizedBox(height: 10),
                         Wrap(
@@ -1245,6 +1267,51 @@ class _DesignLinksViewState extends State<DesignLinksView> {
     );
   }
 
+  static Widget _buildSectionTitle(
+    DesignLinkSection section,
+    TextStyle? baseStyle,
+    ColorScheme colors,
+  ) {
+    final title = section.title;
+    final accent = section.titleAccent?.trim();
+    if (accent == null || accent.isEmpty) {
+      return Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+    final matchIndex = title.lastIndexOf(accent);
+    if (matchIndex < 0) {
+      return Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+    final prefix = title.substring(0, matchIndex);
+    final highlighted = title.substring(matchIndex, matchIndex + accent.length);
+    final suffix = title.substring(matchIndex + accent.length);
+    final accentStyle = (baseStyle ?? const TextStyle()).copyWith(
+      color: colors.primary,
+      fontWeight: FontWeight.w600,
+    );
+    return Text.rich(
+      TextSpan(
+        style: baseStyle,
+        children: <InlineSpan>[
+          if (prefix.isNotEmpty) TextSpan(text: prefix),
+          TextSpan(text: highlighted, style: accentStyle),
+          if (suffix.isNotEmpty) TextSpan(text: suffix),
+        ],
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
   Widget _buildSection(
     BuildContext context,
     ThemeData theme,
@@ -1267,15 +1334,14 @@ class _DesignLinksViewState extends State<DesignLinksView> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Flexible(
-                  child: Text(
-                    section.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
+                  child: _buildSectionTitle(
+                    section,
+                    theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w500,
                       fontSize: 18,
                       color: colors.onSurface,
                     ),
+                    colors,
                   ),
                 ),
                 if (prism.infoLevel.isExpert) ...[
@@ -1423,7 +1489,9 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
         : colors.onSurface;
     final subtitleColor = isComingSoon
         ? colors.onSurfaceVariant.withValues(alpha: 0.48)
-        : colors.onSurfaceVariant;
+        : (widget.item.highlightSubtitle
+              ? colors.primary
+              : colors.onSurfaceVariant);
     final chevronColor = isComingSoon
         ? colors.onSurface.withValues(alpha: 0.28)
         : colors.onSurface.withValues(alpha: 0.85);
@@ -1517,6 +1585,9 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     fontSize: 11.5,
                                     height: 1.25,
+                                    fontWeight: widget.item.highlightSubtitle
+                                        ? FontWeight.w600
+                                        : null,
                                     color: subtitleColor,
                                   ),
                                 ),

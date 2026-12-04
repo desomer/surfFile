@@ -57,18 +57,38 @@ class SpecLinksView extends StatelessWidget {
   static const costWizardLabel = 'Estimation de coût IT';
   static const promoteToDesignLabel = 'Promouvoir vers Design';
 
+  /// Construit la portion mise en avant (projet et feature active) du titre
+  /// de la section « Spécifications ».
+  static String? buildSpecificationSectionAccent(SpecForgeProject? project) {
+    if (project == null) return null;
+    final projectName = project.name.trim();
+    final featureLabel = project.activeFeature.displayLabel.trim();
+    if (projectName.isEmpty && featureLabel.isEmpty) return null;
+    if (featureLabel.isEmpty) return projectName;
+    if (projectName.isEmpty) return featureLabel;
+    return '$projectName › $featureLabel';
+  }
+
   /// Construit le titre de la section « Spécifications » selon [project] et sa feature active.
   static String buildSpecificationSectionTitle(SpecForgeProject? project) {
-    if (project == null) return 'Spécifications';
-    final featureLabel = project.activeFeature.displayLabel.trim();
-    if (featureLabel.isEmpty) return 'Spécifications — ${project.name}';
-    return 'Spécifications — ${project.name} › $featureLabel';
+    final accent = buildSpecificationSectionAccent(project);
+    if (accent == null) return 'Spécifications';
+    return 'Spécifications — $accent';
+  }
+
+  /// Construit la portion mise en avant (nom du projet) du titre de la section
+  /// « Promouvoir vers Design ».
+  static String? buildPromoteToDesignSectionAccent(SpecForgeProject? project) {
+    if (project == null) return null;
+    final projectName = project.name.trim();
+    return projectName.isEmpty ? null : projectName;
   }
 
   /// Construit le titre de la section « Promouvoir vers Design » selon [project].
   static String buildPromoteToDesignSectionTitle(SpecForgeProject? project) {
-    if (project == null) return 'Promouvoir vers Design';
-    return 'Promouvoir vers Design — ${project.name}';
+    final accent = buildPromoteToDesignSectionAccent(project);
+    if (accent == null) return 'Promouvoir vers Design';
+    return 'Promouvoir vers Design — $accent';
   }
 
   /// Citation affichée en tête de la page Spec.
@@ -221,6 +241,7 @@ class SpecLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'spec_specification',
         title: buildSpecificationSectionTitle(project),
+        titleAccent: buildSpecificationSectionAccent(project),
         showSeparatorAfter: true,
         items: <DesignLinkItem>[
           DesignLinkItem(
@@ -247,6 +268,7 @@ class SpecLinksView extends StatelessWidget {
                 : (project.hasSingleDefaultFeature
                       ? project.name
                       : '${project.name} › ${project.activeFeature.displayLabel}'),
+            highlightSubtitle: project != null,
             tooltip: project != null
                 ? 'Ouvrir le wizard de la feature « ${project.activeFeature.name} » (${project.name})'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
@@ -324,6 +346,7 @@ class SpecLinksView extends StatelessWidget {
       DesignLinkSection(
         id: 'spec_promote_to_design',
         title: buildPromoteToDesignSectionTitle(project),
+        titleAccent: buildPromoteToDesignSectionAccent(project),
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'promote_to_design',
