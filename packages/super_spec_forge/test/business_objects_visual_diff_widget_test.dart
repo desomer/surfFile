@@ -732,7 +732,7 @@ void main() {
         domains: <FunctionalDomain>[
           FunctionalDomain(
             id: 'dom_parc',
-            domainCode: 'parc_auto',
+            domainCode: 'parc-auto',
             name: 'Parc Auto',
             contracts: contracts,
           ),

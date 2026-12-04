@@ -1104,9 +1104,9 @@ void main() {
           relations: <BusinessRelation>[
             BusinessRelation(
               id: 'rel_contrat_leasing',
-              name: 'contratLeasing',
+              name: 'contratsLeasing',
               targetObjectId: fournisseurEntry.id,
-              cardinality: BusinessRelationCardinality.oneToOne,
+              cardinality: BusinessRelationCardinality.oneToMany,
               required: false,
             ),
           ],
