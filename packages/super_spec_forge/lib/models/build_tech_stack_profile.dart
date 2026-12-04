@@ -545,7 +545,11 @@ class BuildTechStackProfile {
         'src/\n'
         '└── infrastructure/\n'
         '    └── {{domain}}/\n'
-        '        └── playground/',
+        '        └── playground/\n'
+        '            ├── playground.controller.ts   # Route GET /playground (mode development uniquement)\n'
+        '            ├── playground.module.ts       # Module NestJS dev-only + service statique (@fastify/static)\n'
+        '            └── views/\n'
+        '                └── index.html             # Single Page HTML/CSS/Vanilla JS autonome (UI web interactive)',
     playgroundUnitTestFolderStructure: 'test/{{domain}}/playground/',
     domainImplementationExtension:
         '# Contraintes techniques :\n'
@@ -1230,6 +1234,28 @@ class BuildTechStackProfile {
         '- **Modules NestJS (`app.module.ts`, `{{domain}}.module.ts`, modules d’interface/infrastructure)** : `@layer` Integration / Wiring NestJS · `@role` Câblage explicite des modules (Infrastructure, Application handlers/buses, Interface) et export/import des tokens de ports · `@boundaries` Configuration DI NestJS uniquement, compatible `emitDecoratorMetadata: false` (injections explicites via `@Inject(...)`) · `@ai-modification-guide` lors de l’ajout d’un Handler, Port ou Controller, vérifier que son token est fourni, exporté par l’infrastructure et vérifié par la sonde (`probe`) d’injection au démarrage.\n'
         '- **Probes / Contrôles d’injection (`*.probe.ts` ou bootstrap check)** : `@layer` Integration - Runtime DI Verification · `@role` Vérifie au démarrage du runtime NestJS que tous les tokens de ports, handlers, loggers et modèles Mongoose sont correctement résolus · `@ai-modification-guide` ajouter dans cette sonde tout nouveau token critique introduit dans le module.',
     checkIntegrationUnitTestExtension: '- Exécute la batterie de vérification complète (`typecheck`, `lint`, `build`, tests unitaires et tests d’intégration/contrats) et corrige toute erreur de câblage.',
+    playgroundImplementationExtension:
+        '# PLAYGROUND WEB INTERACTIF (Single Page HTML/CSS/Vanilla JS — NestJS + Fastify)\n\n'
+        '## 1) Type de livrable & exposition HTTP\n'
+        '- Implémenter une **interface web légère autonome (Single Page HTML/CSS/Vanilla JS natif, sans framework front lourd ni build frontend)** servie directement par le serveur Fastify sur **`GET /playground`** (ex. `http://localhost:3000/playground`).\n'
+        '- **Sécurité & isolation production** : n’exposer la route `GET /playground` (et les éventuels endpoints auxiliaires `/playground/*`) **qu’en mode `development`** (`NODE_ENV !== \'production\'`), via un `PlaygroundModule` enregistré conditionnellement ou un guard dédié ; ne jamais importer `playground/` depuis `src/core/{{domain}}/`.\n'
+        '- Servir `views/index.html` (et d’éventuels assets statiques locaux) via `PlaygroundController` et/ou `@fastify/static` (ou réponse `text/html` directe).\n\n'
+        '## 2) Éléments visuels et interactifs attendus dans `views/index.html`\n'
+        '- **Formulaires de saisie dédiés** pour chaque Cas d’Usage (Commands & Queries) et flux clé du domaine `{{domain}}` (pré-remplissage de jeux d’essais, sélection des paramètres/criticité et simulation d’upload de fichiers si applicable).\n'
+        '- **Visualisation des Read Models / listes consolidées** avec indicateurs de statut lisibles (badges colorés).\n'
+        '- **Pilotage des Sagas** : bouton de déclenchement de chaque Saga avec affichage de la progression étape par étape et de l’état final / compensations.\n'
+        '- **Console visuelle intégrée dans la page** affichant en temps réel les requêtes envoyées (`fetch`), les statuts HTTP, `x-correlation-id`, les payloads JSON de retour formatés et les erreurs.\n\n'
+        '## 3) Livrables & politique d’exécution\n'
+        '- `src/infrastructure/{{domain}}/playground/playground.controller.ts` : route `GET /playground` (et helpers dev-only si nécessaire).\n'
+        '- `src/infrastructure/{{domain}}/playground/playground.module.ts` : câblage NestJS conditionnel (`development` uniquement) compatible `emitDecoratorMetadata: false` (`@Inject(...)` explicite).\n'
+        '- `src/infrastructure/{{domain}}/playground/views/index.html` : page web autonome (CSS inline soigné + Vanilla JS `fetch`).\n'
+        '- Enchaîner directement sans attendre de validation humaine intermédiaire : plan → implémentation → build/tests → checklist → archivage automatique si 100 % vert.',
+    playgroundUnitTestExtension:
+        '# TESTS UNITAIRES — PLAYGROUND WEB (`*.spec.ts`)\n\n'
+        '- Tester `PlaygroundController` et `PlaygroundModule` (Fastify `app.inject()` ou mocks, sans dépendance externe) :\n'
+        '  1. En mode `development`, `GET /playground` retourne HTTP `200` avec `Content-Type: text/html` et sert une page HTML valide contenant l’interface interactive du domaine `{{domain}}`.\n'
+        '  2. En mode `production` (`NODE_ENV === \'production\'`), l’accès au playground est désactivé (HTTP `404` / `403` ou module non monté).\n'
+        '  3. Les éventuels jeux d’essais / endpoints auxiliaires du playground restent synchronisés avec les schémas Zod d’entrée de l’API et aucune dépendance de production ne repose sur `playground/`.',
   );
 
   /// Profil prédéfini **BFF — TypeScript / NestJS** (Fastify, Zod, ACL, Redis).

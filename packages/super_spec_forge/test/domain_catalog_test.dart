@@ -645,14 +645,29 @@ void main() {
       'src/\n'
       '└── infrastructure/\n'
       '    └── billing/\n'
-      '        └── playground/',
+      '        └── playground/\n'
+      '            ├── playground.controller.ts   # Route GET /playground (mode development uniquement)\n'
+      '            ├── playground.module.ts       # Module NestJS dev-only + service statique (@fastify/static)\n'
+      '            └── views/\n'
+      '                └── index.html             # Single Page HTML/CSS/Vanilla JS autonome (UI web interactive)',
     );
     expect(
       BuildTechStackProfile.tsNestJsPreset.extensionFor(
         BuildTechStackSection.playground,
         BuildTechStackSubRole.implementation,
       ),
-      isEmpty,
+      allOf(
+        contains('GET /playground'),
+        contains('Single Page HTML/CSS/Vanilla JS'),
+        contains('views/index.html'),
+      ),
+    );
+    expect(
+      BuildTechStackProfile.tsNestJsPreset.extensionFor(
+        BuildTechStackSection.playground,
+        BuildTechStackSubRole.unitTest,
+      ),
+      contains('GET /playground'),
     );
     expect(
       customStack.resolveAiDocumentation('billing'),
@@ -870,6 +885,29 @@ void main() {
         preset.checkIntegrationImplementationExtension,
         contains('Consolidation globale de la documentation'),
       );
+    }
+
+    for (final preset in <BuildTechStackProfile>[
+      BuildTechStackProfile.tsNestJsPreset,
+      BuildTechStackProfile.bffTsNestJsPreset,
+    ]) {
+      expect(
+        preset.playgroundImplementationFolderStructure,
+        allOf(
+          contains('playground.controller.ts'),
+          contains('views/'),
+          contains('index.html'),
+        ),
+      );
+      expect(
+        preset.playgroundImplementationExtension,
+        allOf(
+          contains('GET /playground'),
+          contains('HTML/CSS/Vanilla JS'),
+          contains('development'),
+        ),
+      );
+      expect(preset.playgroundUnitTestExtension, contains('GET /playground'));
     }
 
     // Un domaine pointant sur une stack inexistante est rejeté.

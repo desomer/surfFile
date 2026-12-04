@@ -163,7 +163,12 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
       'src/\n'
       '└── modules/\n'
       '    └── {{domain}}/\n'
-      '        └── playground/                  # Fixtures mocks downstream & scripts tsx de test des routes BFF',
+      '        └── playground/\n'
+      '            ├── playground.controller.ts   # Route GET /playground (mode development uniquement)\n'
+      '            ├── playground.module.ts       # Module BFF dev-only + @fastify/static / service HTML\n'
+      '            ├── fixtures/                  # Stubs downstream (nominal, latence, panne partielle, 401/403)\n'
+      '            └── views/\n'
+      '                └── index.html             # Single Page HTML/CSS/Vanilla JS (test endpoints BFF & console JSON)',
   playgroundUnitTestFolderStructure:
       'test/{{domain}}/playground/              # Smoke tests des scénarios playground (*.spec.ts)',
   sectionExtensions: <String, String>{
@@ -297,7 +302,20 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
   checkIntegrationUnitTestExtension:
       '- Exécuter la batterie complète (`typecheck`, `lint`, `build`, TU, tests d’intégration & contrats OpenAPI) et corriger toute erreur de câblage ou dérive de contrat.',
   playgroundImplementationExtension:
-      '- Fournir des stubs downstream locaux et des scripts `tsx` (ou fichier `.http`) permettant d’exercer les endpoints BFF `{{domain}}` en local selon plusieurs scénarios : nominal, latence élevée, panne d’un microservice secondaire (mode dégradé) et erreur 401/403.',
+      '# PLAYGROUND WEB INTERACTIF BFF (Single Page HTML/CSS/Vanilla JS — NestJS + Fastify)\n\n'
+      '## 1) Type de livrable & exposition HTTP\n'
+      '- Implémenter une **interface web légère autonome (Single Page HTML/CSS/Vanilla JS natif, sans framework front lourd)** servie par Fastify sur **`GET /playground`** (ex. `http://localhost:3000/playground`).\n'
+      '- **Sécurité & isolation production** : n’exposer le playground **qu’en mode `development`** (`NODE_ENV !== \'production\'`), sans aucun impact sur les routes de production `/api/v1/*`.\n'
+      '- Servir `views/index.html` via `PlaygroundController` et/ou `@fastify/static`.\n\n'
+      '## 2) Éléments visuels, scénarios BFF & console temps réel\n'
+      '- **Formulaires interactifs** pour tester chaque endpoint BFF de `{{domain}}` (paramètres, filtres, pagination, simulation auth/rôles).\n'
+      '- **Sélecteur de scénarios downstream** permettant de basculer les stubs/fixtures entre : `nominal`, `latence élevée`, `panne d’un microservice secondaire (mode dégradé)` et `erreur 401/403`.\n'
+      '- **Visualisation des ViewModels** assemblés (et des `degradedSections` en mode dégradé) ainsi qu’une **console visuelle intégrée** affichant requêtes `fetch`, statuts HTTP, `x-correlation-id`, payloads JSON formatés et logs/erreurs RFC 7807 en temps réel.\n\n'
+      '## 3) Livrables & politique d’exécution\n'
+      '- `src/modules/{{domain}}/playground/playground.controller.ts`, `playground.module.ts` (injections `@Inject(...)` explicites), `fixtures/*` et `views/index.html`.\n'
+      '- Enchaîner directement sans attendre de validation humaine intermédiaire : plan → implémentation → build/tests → checklist → archivage automatique si 100 % vert.',
   playgroundUnitTestExtension:
-      '- Vérifier par smoke tests que les fixtures downstream du playground respectent les schémas Zod ACL et que les scénarios de démonstration répondent sans erreur inattendue.',
+      '# TESTS UNITAIRES — PLAYGROUND WEB BFF (`*.spec.ts`)\n\n'
+      '- Tester `PlaygroundController` via Fastify `app.inject()` : `GET /playground` retourne HTTP `200` (`text/html`) en mode `development` et est désactivé (`404` / `403` ou module non enregistré) lorsque `NODE_ENV === \'production\'`.\n'
+      '- Vérifier par smoke tests que les fixtures downstream du playground respectent les schémas Zod ACL et que les scénarios de démonstration (`nominal`, `dégradé`, `401/403`) répondent sans erreur inattendue.',
 );
