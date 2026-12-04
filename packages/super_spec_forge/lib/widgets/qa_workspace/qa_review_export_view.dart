@@ -112,7 +112,7 @@ class QaReviewExportView extends StatelessWidget {
                         ),
                         onPressed: onContinueToProjectAudit,
                         icon: const Icon(Icons.fact_check_rounded, size: 16),
-                        label: const Text('Revue & Audit projet'),
+                        label: const Text('Revue & Audit projet / évolution'),
                       ),
                     if (onContinueToCostWizard != null)
                       OutlinedButton.icon(

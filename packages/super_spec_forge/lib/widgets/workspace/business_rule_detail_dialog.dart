@@ -1343,6 +1343,7 @@ class _RuleDetailChatPaneState extends State<_RuleDetailChatPane> {
         ),
         if (canChat)
           SpecChatComposer(
+            conversationUsages: messages.map((m) => m.usage),
             keyPrefix: _keyPrefix,
             sending: busy,
             hintText: 'Préciser ou générer la règle ${widget.rule.code}…',

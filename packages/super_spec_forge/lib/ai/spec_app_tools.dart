@@ -500,21 +500,25 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'list_domain_systems_and_capabilities',
-      description: 'Liste en lecture seule les systèmes et services du catalogue Design (applications externes, Tools openSource, Fronts Web/Mobile, BFF, microservices, monolithes) par domaine ainsi que leurs capabilities et sous-capabilities.',
+      description:
+          'Liste en lecture seule les applicatifs du catalogue Design (applications externes, Tools openSource, Fronts Web/Mobile, BFF, microservices, monolithes) par domaine applicatif ainsi que leurs capabilities et sous-capabilities.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'domainCodeOrId': <String, Object?>{
             'type': 'string',
-            'description': 'Filtre optionnel sur un domaine par son id, domainCode ou nom.',
+            'description':
+                'Filtre optionnel sur un domaine applicatif par son id, domainCode ou nom.',
           },
           'kind': <String, Object?>{
             'type': 'string',
-            'description': 'Filtre optionnel par catégorie de système (externalApp, openSourceTool, webFront, mobileApp, bff, microservice, monolith).',
+            'description':
+                'Filtre optionnel par catégorie d’applicatif (externalApp, openSourceTool, webFront, mobileApp, bff, microservice, monolith).',
           },
           'query': <String, Object?>{
             'type': 'string',
-            'description': 'Recherche texte optionnelle dans le nom/code/fournisseur/description des systèmes ou dans le nom/code/owner/description des capabilities et sous-capabilities.',
+            'description':
+                'Recherche texte optionnelle dans le nom/code/fournisseur/description des applicatifs ou dans le nom/code/owner/description des capabilities et sous-capabilities.',
           },
           'strategicType': <String, Object?>{
             'type': 'string',

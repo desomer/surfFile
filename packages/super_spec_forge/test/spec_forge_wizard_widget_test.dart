@@ -775,7 +775,7 @@ Facture:
     await tester.pumpAndSettle();
     await tester.tap(find.text('Modèles & Contrats'));
     await tester.pumpAndSettle();
-    expect(find.text('Aucun domaine'), findsOneWidget);
+    expect(find.text('Aucun domaine applicatif'), findsOneWidget);
     expect(_appBarText('Design › Modèles & Contrats'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('contracts-manage-domains-btn')),
@@ -800,7 +800,7 @@ Facture:
     await tester.tap(find.text('Modèles & Contrats'));
     await tester.pumpAndSettle();
     expect(find.text('OMS'), findsOneWidget);
-    await tester.tap(find.byTooltip('Choisir un domaine'));
+    await tester.tap(find.byTooltip('Choisir un domaine applicatif'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ChoiceChip, 'OMS'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, 'RH'));
@@ -842,7 +842,7 @@ Facture:
       controller.domainCatalog.domains.last.contracts?.source,
       contains('sales: flatfile # ventes'),
     );
-    await tester.tap(properties);
+    await tester.tap(find.byKey(const ValueKey('title-models.sales')));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Titre'),
@@ -1097,13 +1097,13 @@ Facture:
     // Changer de domaine ferme la fiche et rétablit le titre de la liste.
     await tester.tap(link);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Choisir un domaine'));
+    await tester.tap(find.byTooltip('Choisir un domaine applicatif'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'OMS'));
     await tester.pumpAndSettle();
     expect(_appBarText('Design › Modèles & Contrats'), findsOneWidget);
     // Depuis la fiche, un clic sur Design dans le rail revient directement au menu Design.
-    await tester.tap(find.byTooltip('Choisir un domaine'));
+    await tester.tap(find.byTooltip('Choisir un domaine applicatif'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'RH'));
     await tester.pumpAndSettle();
@@ -1305,7 +1305,7 @@ Facture:
       expect(find.text('Wizard de spécification'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsOneWidget);
       expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
-      expect(find.text('Aucun projet actif'), findsOneWidget);
+      expect(find.text('Aucun projet / évolution actif'), findsOneWidget);
       expect(
         tester
             .getTopLeft(
@@ -1390,11 +1390,11 @@ Facture:
         findsOneWidget,
       );
 
-      // Le bouton Projets n'est pas dans l'AppBar.
+      // Le bouton Projets / Évolutions n'est pas dans l'AppBar.
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.text('Projets'),
+          matching: find.text('Projets / Évolutions'),
         ),
         findsNothing,
       );
@@ -1404,15 +1404,15 @@ Facture:
       await tester.pumpAndSettle();
       expect(
         find.text(
-          'Aucun projet actif — ouvrez ou créez un projet dans Projets',
+          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
         ),
         findsOneWidget,
       );
 
-      // Clic sur Projets -> ouvre IdeaLauncherView, puis retour au menu Spec via l'AppBar.
+      // Clic sur Projets / Évolutions -> ouvre IdeaLauncherView, puis retour au menu Spec via l'AppBar.
       await tester.tap(find.byKey(const ValueKey('spec-link-projects')));
       await tester.pumpAndSettle();
-      expect(_appBarText('Spec › Nouveau projet'), findsOneWidget);
+      expect(_appBarText('Spec › Nouveau projet / évolution'), findsOneWidget);
       expect(find.text('Nouvelle forge à partir d’une idée'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
@@ -1423,7 +1423,7 @@ Facture:
         findsOneWidget,
       );
 
-      // Création d'un projet : le bouton Projets reste absent de l'AppBar et Spec garde le menu d'abord.
+      // Création d'un projet : le bouton Projets / Évolutions reste absent de l'AppBar et Spec garde le menu d'abord.
       await controller.createProjectFromIdea(
         idea: 'Gestion des devis',
         name: 'DevisApp',
@@ -1433,7 +1433,7 @@ Facture:
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.text('Projets'),
+          matching: find.text('Projets / Évolutions'),
         ),
         findsNothing,
       );
@@ -1571,10 +1571,7 @@ Facture:
         find.text('Pour le concepteur frontend — DevisApp'),
         findsOneWidget,
       );
-      expect(
-        find.text('Pour le concepteur BFF — DevisApp'),
-        findsOneWidget,
-      );
+      expect(find.text('Pour le concepteur BFF — DevisApp'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsNothing);
       final urbanHeaderDy = tester
           .getTopLeft(
@@ -1606,7 +1603,7 @@ Facture:
       expect(backendHeaderDy, lessThan(frontHeaderDy));
       expect(frontHeaderDy, lessThan(bffHeaderDy));
 
-      expect(find.text('Gestion des domaines'), findsOneWidget);
+      expect(find.text('Gestion des domaines applicatifs'), findsOneWidget);
       expect(
         tester
             .getTopLeft(
@@ -1627,7 +1624,7 @@ Facture:
       expect(find.text('Cas d’usage & orchestration'), findsOneWidget);
       expect(find.text('Points d’entrée entrants'), findsOneWidget);
       expect(find.text('Adaptateurs d’infrastructure'), findsOneWidget);
-      expect(find.text('Systèmes & Services'), findsOneWidget);
+      expect(find.text('Applicatifs'), findsOneWidget);
       expect(find.text('Cartes des flux système'), findsOneWidget);
 
       // Cartes BFF et Frontend présentes dans l'arbre défilable.
@@ -1669,7 +1666,10 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('domain-save-btn')));
       await tester.pumpAndSettle();
       expect(find.text('Facturation'), findsNWidgets(2));
-      expect(_appBarText('Gestion des domaines › Facturation'), findsOneWidget);
+      expect(
+        _appBarText('Gestion des domaines applicatifs › Facturation'),
+        findsOneWidget,
+      );
       final catalog = controller.domainCatalog;
       await controller.updateDomainCatalog(
         catalog.copyWith(
@@ -1678,7 +1678,7 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(
-        _appBarText('Gestion des domaines › Comptabilité'),
+        _appBarText('Gestion des domaines applicatifs › Comptabilité'),
         findsOneWidget,
       );
       expect(find.textContaining('billing-domain'), findsNWidgets(2));
@@ -1712,7 +1712,7 @@ Facture:
         find.byKey(const ValueKey('design-section-header-backend_designer')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Systèmes & Services'), findsOneWidget);
+      expect(find.text('Applicatifs'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('design-section-header-backend_designer')),
@@ -1924,10 +1924,7 @@ Facture:
         find.byKey(const ValueKey('run-link-run_observability')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('run-link-run_finops')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const ValueKey('run-link-run_finops')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsNothing,
@@ -1935,7 +1932,9 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('run-link-run_environments')));
       await tester.pumpAndSettle();
       expect(
-        find.text('${RunLinksView.environmentsDeployLabel} — bientôt disponible'),
+        find.text(
+          '${RunLinksView.environmentsDeployLabel} — bientôt disponible',
+        ),
         findsOneWidget,
       );
 
@@ -2516,7 +2515,9 @@ Facture:
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-forge-rail-question-btn')));
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-rail-question-btn')),
+      );
       await tester.pumpAndSettle();
 
       // 1. L'IA remonte un document structuré `markdownDocument` contenant du Mermaid.
@@ -5269,11 +5270,13 @@ Facture:
       expect(find.byType(SpecWizardStepper), findsNothing);
       expect(find.text('Valider & Suivant'), findsNothing);
       expect(
-        find.text('Ubiquitous Language Expert · Référentiel Projet'),
+        find.text(
+          'Ubiquitous Language Expert · Référentiel Projet / Évolution',
+        ),
         findsOneWidget,
       );
       expect(
-        _appBarText('Spec › ArtisanDevis › Lexique du projet'),
+        _appBarText('Spec › ArtisanDevis › Lexique du projet / évolution'),
         findsOneWidget,
       );
 
@@ -5735,7 +5738,8 @@ Facture:
               height: 780,
               child: ListenableBuilder(
                 listenable: controller,
-                builder: (context, _) => StageAiChatPane(controller: controller),
+                builder: (context, _) =>
+                    StageAiChatPane(controller: controller),
               ),
             ),
           ),
@@ -5812,7 +5816,9 @@ Facture:
         ),
       );
       expect(
-        find.textContaining('Mode hors-ligne requis ? : Question rejetée (ignorée)'),
+        find.textContaining(
+          'Mode hors-ligne requis ? : Question rejetée (ignorée)',
+        ),
         findsOneWidget,
       );
 
@@ -5971,15 +5977,87 @@ Facture:
         find.byKey(const ValueKey('spec-objects-tree-error-card')),
         findsNothing,
       );
-      expect(
-        controller.project!.businessObjects.map((o) => o.technicalName),
-        ['SupportTicket', 'Contact'],
-      );
+      expect(controller.project!.businessObjects.map((o) => o.technicalName), [
+        'SupportTicket',
+        'Contact',
+      ]);
       expect(find.byType(SuperTreeView), findsOneWidget);
       expect(
         find.text('Objet(s) récupéré(s) depuis les autres features : Contact.'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'IdeaLauncherView : demande confirmation avant de supprimer un projet récent',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = SpecForgeController(
+        store: memStore,
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Suivi de flotte',
+        name: 'FlotteAuto',
+        autoKickoff: false,
+      );
+      final projectId = controller.project!.id;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: IdeaLauncherView(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final deleteBtn = find.byKey(ValueKey('idea-launcher-delete-$projectId'));
+      expect(deleteBtn, findsOneWidget);
+
+      // 1. Clic sur Supprimer -> ouvre la confirmation ; Annuler conserve le projet.
+      await tester.ensureVisible(deleteBtn);
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('idea-launcher-confirm-delete-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Supprimer définitivement le projet / évolution « FlotteAuto » du workspace ?',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('idea-launcher-cancel-delete-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('idea-launcher-confirm-delete-dialog')),
+        findsNothing,
+      );
+      expect(controller.recentProjects, hasLength(1));
+      expect(controller.project?.id, projectId);
+
+      // 2. Re-clic sur Supprimer puis Confirmer -> supprime effectivement le projet.
+      await tester.tap(deleteBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('idea-launcher-confirm-delete-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.recentProjects, isEmpty);
+      expect(controller.project, isNull);
+      expect(deleteBtn, findsNothing);
     },
   );
 }
@@ -6374,8 +6452,7 @@ class _GlobalQuestionMermaidAiService implements SpecAiService {
   }) async* {
     final payload = inlineMode
         ? <String, Object?>{
-            'message':
-                '# Séquence Commande\n\n```mermaid\nsequenceDiagram\n  Client->>API: Valider\n  API-->>Client: Confirmée\n```',
+            'message': '# Séquence Commande\n\n```mermaid\nsequenceDiagram\n  Client->>API: Valider\n  API-->>Client: Confirmée\n```',
             'markdownDocument': null,
             'askUser': null,
             'specPatch': null,
@@ -6384,8 +6461,7 @@ class _GlobalQuestionMermaidAiService implements SpecAiService {
             'message': 'Voici la synthèse avec le diagramme de flux Mermaid.',
             'markdownDocument': <String, Object?>{
               'title': 'Flux de validation Commande',
-              'markdown':
-                  '# Flux de validation Commande\n\n```mermaid\nflowchart TD\n  A["Création"] --> B["Validation RG-001"]\n```',
+              'markdown': '# Flux de validation Commande\n\n```mermaid\nflowchart TD\n  A["Création"] --> B["Validation RG-001"]\n```',
             },
             'askUser': null,
             'specPatch': null,

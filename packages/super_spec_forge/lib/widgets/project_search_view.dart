@@ -413,9 +413,9 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Supprimer le projet'),
+        title: const Text('Supprimer le projet / évolution'),
         content: Text(
-          'Supprimer définitivement le projet « ${summary.name} » du workspace ?',
+          'Supprimer définitivement le projet / évolution « ${summary.name} » du workspace ?',
         ),
         actions: [
           TextButton(
@@ -424,6 +424,10 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
           ),
           FilledButton(
             key: const ValueKey('project-search-confirm-delete-btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Supprimer'),
           ),
@@ -545,15 +549,15 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Recherche de projet',
+                    'Recherche de projet / évolution',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
                     totalCount == 0
-                        ? 'Aucun projet dans ce workspace'
-                        : '$filteredCount projet(s) affiché(s) sur $totalCount',
+                        ? 'Aucun projet / évolution dans ce workspace'
+                        : '$filteredCount projet(s) / évolution(s) affiché(s) sur $totalCount',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -578,7 +582,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   key: const ValueKey('project-search-new-project-btn'),
                   onPressed: widget.onCreateNewProject,
                   icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                  label: const Text('Nouveau projet'),
+                  label: const Text('Nouveau projet / évolution'),
                 ),
             ],
           ),
@@ -927,11 +931,11 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
               ? _buildEmptyState(
                   context,
                   icon: Icons.folder_off_outlined,
-                  title: 'Aucun projet dans ce workspace',
+                  title: 'Aucun projet / évolution dans ce workspace',
                   subtitle:
-                      'Créez un premier projet depuis une idée pour commencer à spécifier.',
+                      'Créez un premier projet / évolution depuis une idée pour commencer à spécifier.',
                   actionLabel: widget.onCreateNewProject != null
-                      ? 'Nouveau projet'
+                      ? 'Nouveau projet / évolution'
                       : null,
                   onAction: widget.onCreateNewProject,
                 )
@@ -939,7 +943,8 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
               ? _buildEmptyState(
                   context,
                   icon: Icons.search_off_rounded,
-                  title: 'Aucun projet ne correspond aux filtres actifs',
+                  title:
+                      'Aucun projet / évolution ne correspond aux filtres actifs',
                   subtitle:
                       'Essayez d’élargir la période, de désélectionner un domaine applicatif ou de réinitialiser les filtres.',
                   actionLabel: 'Réinitialiser les filtres',

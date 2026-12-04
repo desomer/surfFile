@@ -380,6 +380,29 @@ class ClaudeCliClient {
         var sawPartialStream = false;
         String? resultErrorMessage;
         int? ttftMs;
+        var resolvedModel = model;
+        var inputTokens = 0;
+        var cacheReadTokens = 0;
+        var cacheWriteTokens = 0;
+        var outputTokens = 0;
+        double? reportedCostUsd;
+        var hasUsageData = false;
+
+        void absorbAnthropicUsage(Map<Object?, Object?> usage) {
+          hasUsageData = true;
+          final inp = (usage['input_tokens'] as num?)?.toInt();
+          if (inp != null && inp >= 0) inputTokens = inp;
+          final cacheRead =
+              (usage['cache_read_input_tokens'] as num?)?.toInt();
+          if (cacheRead != null && cacheRead >= 0) cacheReadTokens = cacheRead;
+          final cacheWrite =
+              (usage['cache_creation_input_tokens'] as num?)?.toInt();
+          if (cacheWrite != null && cacheWrite >= 0) {
+            cacheWriteTokens = cacheWrite;
+          }
+          final out = (usage['output_tokens'] as num?)?.toInt();
+          if (out != null && out >= 0) outputTokens = out;
+        }
 
         final stdoutDone = Completer<void>();
         stdoutSub = utf8.decoder
@@ -406,22 +429,43 @@ class ClaudeCliClient {
                 final type = decoded['type']?.toString() ?? '';
                 if (type == 'stream_event') {
                   final ev = decoded['event'];
-                  if (ev is Map && ev['type'] == 'content_block_delta') {
-                    final delta = ev['delta'];
-                    if (delta is Map && delta['type'] == 'text_delta') {
-                      final text = delta['text']?.toString() ?? '';
-                      if (text.isNotEmpty) {
-                        sawPartialStream = true;
-                        ttftMs ??= totalStopwatch.elapsedMilliseconds;
-                        accumulatedBuffer.write(text);
-                        controller.add(
-                          GeminiStreamEvent(
-                            deltaText: text,
-                            accumulatedText: accumulatedBuffer.toString(),
-                            isDone: false,
-                            usedContextCache: false,
-                          ),
+                  if (ev is Map) {
+                    final evType = ev['type']?.toString() ?? '';
+                    if (evType == 'message_start') {
+                      final message = ev['message'];
+                      if (message is Map) {
+                        final rawModel =
+                            message['model']?.toString().trim() ?? '';
+                        if (rawModel.isNotEmpty) resolvedModel = rawModel;
+                        if (message['usage'] is Map) {
+                          absorbAnthropicUsage(
+                            message['usage'] as Map<Object?, Object?>,
+                          );
+                        }
+                      }
+                    } else if (evType == 'message_delta') {
+                      if (ev['usage'] is Map) {
+                        absorbAnthropicUsage(
+                          ev['usage'] as Map<Object?, Object?>,
                         );
+                      }
+                    } else if (evType == 'content_block_delta') {
+                      final delta = ev['delta'];
+                      if (delta is Map && delta['type'] == 'text_delta') {
+                        final text = delta['text']?.toString() ?? '';
+                        if (text.isNotEmpty) {
+                          sawPartialStream = true;
+                          ttftMs ??= totalStopwatch.elapsedMilliseconds;
+                          accumulatedBuffer.write(text);
+                          controller.add(
+                            GeminiStreamEvent(
+                              deltaText: text,
+                              accumulatedText: accumulatedBuffer.toString(),
+                              isDone: false,
+                              usedContextCache: cacheReadTokens > 0,
+                            ),
+                          );
+                        }
                       }
                     }
                   }
@@ -452,6 +496,24 @@ class ClaudeCliClient {
                     }
                   }
                 } else if (type == 'result') {
+                  if (decoded['usage'] is Map) {
+                    absorbAnthropicUsage(
+                      decoded['usage'] as Map<Object?, Object?>,
+                    );
+                  }
+                  final costNum =
+                      decoded['total_cost_usd'] ?? decoded['cost_usd'];
+                  if (costNum is num && costNum.isFinite && costNum >= 0) {
+                    reportedCostUsd = costNum.toDouble();
+                    hasUsageData = true;
+                  }
+                  if (decoded['modelUsage'] is Map) {
+                    final mu = decoded['modelUsage'] as Map;
+                    if (mu.keys.length == 1) {
+                      final key = mu.keys.first.toString().trim();
+                      if (key.isNotEmpty) resolvedModel = key;
+                    }
+                  }
                   final isErr = decoded['is_error'] == true;
                   final resText = decoded['result']?.toString() ?? '';
                   if (isErr) {
@@ -526,12 +588,26 @@ class ClaudeCliClient {
           'total: ${totalStopwatch.elapsedMilliseconds} ms.',
         );
 
+        final usageMetrics = hasUsageData
+            ? AiUsageMetrics(
+                model: resolvedModel,
+                inputTokens: inputTokens,
+                cachedInputTokens: cacheReadTokens,
+                cacheWriteTokens: cacheWriteTokens,
+                outputTokens: outputTokens,
+                durationMs: totalStopwatch.elapsedMilliseconds,
+                ttftMs: ttftMs,
+                reportedCostUsd: reportedCostUsd,
+              )
+            : null;
+
         controller.add(
           GeminiStreamEvent(
             deltaText: '',
             accumulatedText: accumulatedBuffer.toString(),
             isDone: true,
-            usedContextCache: false,
+            usedContextCache: cacheReadTokens > 0,
+            usage: usageMetrics,
           ),
         );
         await controller.close();

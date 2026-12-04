@@ -241,6 +241,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
               ),
             ),
             SpecChatComposer(
+              conversationUsages: messages.map((m) => m.usage),
               keyPrefix: costChatKeyPrefix,
               sending: widget.controller.isSending,
               hintText:

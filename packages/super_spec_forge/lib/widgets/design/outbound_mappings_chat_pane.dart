@@ -340,6 +340,7 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: focused != null

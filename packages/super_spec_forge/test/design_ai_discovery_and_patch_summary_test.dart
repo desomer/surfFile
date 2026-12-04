@@ -330,7 +330,7 @@ void main() {
       expect(
         directive,
         contains(
-          '- `Vehicule` (id Spec recommandé: `obj_vehicule`, nom: « Véhicule », type Design: `model`) — domaine : **Parc Auto** (`parc-auto`) — statut local : disponible dans Design',
+          '- `Vehicule` (id Spec recommandé: `obj_vehicule`, nom: « Véhicule », type Design: `model`) — domaine applicatif : **Parc Auto** (`parc-auto`) — statut local : disponible dans Design',
         ),
       );
       expect(directive, contains('immatriculation: string!'));
@@ -341,7 +341,7 @@ void main() {
       expect(
         directive,
         contains(
-          '- `EntretienPlanifie` (id Spec recommandé: `obj_entretienplanifie`, nom: « Entretien planifié », type Design: `part`) — domaine : **Parc Auto** (`parc-auto`) — statut local : déjà présent dans la feature active',
+          '- `EntretienPlanifie` (id Spec recommandé: `obj_entretienplanifie`, nom: « Entretien planifié », type Design: `part`) — domaine applicatif : **Parc Auto** (`parc-auto`) — statut local : déjà présent dans la feature active',
         ),
       );
       expect(directive, contains('emailGarage: email!'));

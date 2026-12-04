@@ -279,6 +279,7 @@ class _ContractModelChatPaneState extends State<ContractModelChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Demander à modifier ${widget.modelName}…',

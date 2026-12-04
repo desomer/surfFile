@@ -177,6 +177,7 @@ class SpecChatMessage {
     this.stageReadyToAdvance = false,
     this.markdownDocument,
     this.failedResponse,
+    this.usage,
     DateTime? timestamp,
   }) : attachments = List<VibeChatAttachment>.unmodifiable(attachments),
        toolTraces = List<VibeToolTrace>.unmodifiable(toolTraces),
@@ -232,6 +233,9 @@ class SpecChatMessage {
 
   /// Réponse brute en erreur conservée pour reprise au tour suivant.
   final String? failedResponse;
+
+  /// Métriques de consommation IA (tokens, débit `tok/s`, coût estimé) du tour.
+  final AiUsageMetrics? usage;
 
   /// Horodatage UTC du message.
   final DateTime timestamp;
@@ -304,6 +308,7 @@ class SpecChatMessage {
     bool? stageReadyToAdvance,
     SpecMarkdownDocument? markdownDocument,
     String? failedResponse,
+    AiUsageMetrics? usage,
     DateTime? timestamp,
   }) => SpecChatMessage(
     id: id ?? this.id,
@@ -323,6 +328,7 @@ class SpecChatMessage {
     stageReadyToAdvance: stageReadyToAdvance ?? this.stageReadyToAdvance,
     markdownDocument: markdownDocument ?? this.markdownDocument,
     failedResponse: failedResponse ?? this.failedResponse,
+    usage: usage ?? this.usage,
     timestamp: timestamp ?? this.timestamp,
   );
 
@@ -359,6 +365,7 @@ class SpecChatMessage {
     if (markdownDocument != null)
       'markdownDocument': markdownDocument!.toJson(),
     if (failedResponse != null) 'failedResponse': failedResponse,
+    if (usage != null) 'usage': usage!.toJson(),
     'timestamp': timestamp.toUtc().toIso8601String(),
   };
 
@@ -423,6 +430,7 @@ class SpecChatMessage {
         raw['markdownDocument'],
       ),
       failedResponse: raw['failedResponse'] as String?,
+      usage: AiUsageMetrics.tryFromJson(raw['usage']),
       timestamp: ts,
     );
   }
@@ -496,6 +504,7 @@ class SpecChatMessage {
           other.stageReadyToAdvance == stageReadyToAdvance &&
           other.markdownDocument == markdownDocument &&
           other.failedResponse == failedResponse &&
+          other.usage == usage &&
           other.timestamp == timestamp;
 
   @override
@@ -516,6 +525,7 @@ class SpecChatMessage {
     stageReadyToAdvance,
     markdownDocument,
     failedResponse,
+    usage,
     timestamp,
   );
 

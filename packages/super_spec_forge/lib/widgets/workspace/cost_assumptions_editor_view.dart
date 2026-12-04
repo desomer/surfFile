@@ -73,8 +73,8 @@ class CostAssumptionsEditorView extends StatelessWidget {
                         SnackBar(
                           content: Text(
                             changed
-                                ? 'Grille TJM d’entreprise appliquée au projet.'
-                                : 'Le projet utilise déjà la grille TJM d’entreprise.',
+                                ? 'Grille TJM d’entreprise appliquée au projet / évolution.'
+                                : 'Le projet / évolution utilise déjà la grille TJM d’entreprise.',
                           ),
                           behavior: SnackBarBehavior.floating,
                         ),
@@ -91,7 +91,7 @@ class CostAssumptionsEditorView extends StatelessWidget {
                       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Grille du projet enregistrée comme standard Entreprise.',
+                            'Grille du projet / évolution enregistrée comme standard Entreprise.',
                           ),
                           behavior: SnackBarBehavior.floating,
                         ),

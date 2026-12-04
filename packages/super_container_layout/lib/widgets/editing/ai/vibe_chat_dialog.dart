@@ -65,6 +65,7 @@ import '../../../theme/appearance.dart';
 import '../dialogs/editor_dialog.dart';
 import '../history/editor_history.dart';
 import '../slots/editor_context_menu.dart';
+import 'ai_usage_badges.dart';
 import 'design_system_catalog_dialog.dart';
 import 'design_system_preview_card.dart';
 import 'vibe_chat_message.dart';
@@ -969,6 +970,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       widget.initialReproduceExactMode ? widget.initialQuestioningLevel : null;
   int? _activePlanMessageIndex;
   bool _executingPlan = false;
+  AiUsageMetrics? _pendingPlanUsage;
+
+  AiUsageMetrics? _takePendingPlanUsage() {
+    final current = _pendingPlanUsage;
+    _pendingPlanUsage = null;
+    return current;
+  }
   bool _planStopRequested = false;
   EditorHistoryController? _openPlanHistory;
   final Map<(int, int), _LotPartialCheckpoint> _planLotCheckpoints =
@@ -3199,6 +3207,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: totalTurnMs,
+        usage: session.accumulatedUsage,
       );
       if (enrichedPlan != null && mounted) {
         setState(() {
@@ -3257,6 +3266,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3279,6 +3289,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3304,6 +3315,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3329,6 +3341,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3352,6 +3365,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3378,6 +3392,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3404,6 +3419,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         toolTraces: List<VibeToolTrace>.unmodifiable(session.toolTraces),
         timedTraces: List<VibeTimedTrace>.unmodifiable(session.timedTraces),
         generationDurationMs: session.turnStopwatch.elapsedMilliseconds,
+        usage: session.accumulatedUsage,
         retryTurn: VibeRetryTurnPayload(
           displayUserText: displayUserText,
           promptOverride: promptOverride,
@@ -3543,6 +3559,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       _commitOuterPlanTransaction();
       _appendMessage(
         'Exécution du plan arrêtée (${plan.doneCount}/${plan.lots.length} lots appliqués).',
+        usage: _takePendingPlanUsage(),
       );
     }
   }
@@ -3878,7 +3895,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
           if (stoppedPlan != null) {
             final summary =
                 '${stoppedPlan.doneCount}/${stoppedPlan.lots.length} lots appliqués';
-            _appendMessage('Exécution du plan arrêtée ($summary).');
+            _appendMessage(
+              'Exécution du plan arrêtée ($summary).',
+              usage: _takePendingPlanUsage(),
+            );
             _notifyTaskCompletion(
               outcome: VibeTaskOutcome.info,
               title: 'Plan IA arrêté',
@@ -4014,7 +4034,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             if (stoppedPlan != null) {
               final summary =
                   '${stoppedPlan.doneCount}/${stoppedPlan.lots.length} lots appliqués';
-              _appendMessage('Exécution du plan arrêtée ($summary).');
+              _appendMessage(
+                'Exécution du plan arrêtée ($summary).',
+                usage: _takePendingPlanUsage(),
+              );
               _notifyTaskCompletion(
                 outcome: VibeTaskOutcome.info,
                 title: 'Plan IA arrêté',
@@ -4149,7 +4172,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
           if (stoppedPlan != null) {
             final summary =
                 '${stoppedPlan.doneCount}/${stoppedPlan.lots.length} lots appliqués';
-            _appendMessage('Exécution du plan arrêtée ($summary).');
+            _appendMessage(
+              'Exécution du plan arrêtée ($summary).',
+              usage: _takePendingPlanUsage(),
+            );
             _notifyTaskCompletion(
               outcome: VibeTaskOutcome.info,
               title: 'Plan IA arrêté',
@@ -4252,6 +4278,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             ?planFinalReactiveTrace,
           ],
           generationDurationMs: totalExecMs,
+          usage: _takePendingPlanUsage(),
         );
         _notifyTaskCompletion(
           outcome: VibeTaskOutcome.success,
@@ -7435,6 +7462,14 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             finalAccumulated = event.accumulatedText;
           }
           if (event.isDone) {
+            if (event.usage case final usage?) {
+              session?.recordUsage(usage);
+              if (_executingPlan) {
+                _pendingPlanUsage = _pendingPlanUsage == null
+                    ? usage
+                    : _pendingPlanUsage!.merge(usage);
+              }
+            }
             final hadPending = _pendingSnapshot != null;
             _pendingSnapshot = null;
             final doneSnap = parser.current.copyWith(
@@ -9285,6 +9320,7 @@ $response
     List<VibeToolTrace> toolTraces = const [],
     List<VibeTimedTrace> timedTraces = const [],
     int? generationDurationMs,
+    AiUsageMetrics? usage,
     VibeRetryTurnPayload? retryTurn,
   }) {
     if (!mounted) return;
@@ -9301,6 +9337,7 @@ $response
           toolTraces: toolTraces,
           timedTraces: timedTraces,
           generationDurationMs: generationDurationMs,
+          usage: usage,
           retryTurn: retryTurn,
         ),
       ),
@@ -9347,12 +9384,29 @@ $response
                     Icon(Icons.auto_awesome, color: scheme.onPrimary, size: 20),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        'Vibe — création d’écran',
-                        style: TextStyle(
-                          color: scheme.onPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Vibe — création d’écran',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: scheme.onPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          AiConversationCostBadge(
+                            key: const ValueKey('vibe-chat-conversation-cost'),
+                            usages: [
+                              for (final m in _messages) m.usage,
+                              _pendingPlanUsage,
+                            ],
+                            color: scheme.onPrimary.withValues(alpha: 0.84),
+                            padding: const EdgeInsets.only(left: 8),
+                          ),
+                        ],
                       ),
                     ),
                     if (completionEvent != null &&
@@ -10155,6 +10209,14 @@ final class _LiveTurnSession {
   final List<VibeToolTrace> toolTraces = <VibeToolTrace>[];
   final List<VibeTimedTrace> timedTraces = <VibeTimedTrace>[];
   final Stopwatch turnStopwatch = Stopwatch()..start();
+  AiUsageMetrics? accumulatedUsage;
+
+  void recordUsage(AiUsageMetrics? metrics) {
+    if (metrics == null) return;
+    accumulatedUsage = accumulatedUsage == null
+        ? metrics
+        : accumulatedUsage!.merge(metrics);
+  }
   VibeStreamSnapshot? lastStreamSnapshot;
   _LotPartialCheckpoint? preservedFailureCheckpoint;
   int attemptsExecuted = 0;

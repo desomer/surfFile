@@ -294,6 +294,7 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:

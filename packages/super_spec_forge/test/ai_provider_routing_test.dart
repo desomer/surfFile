@@ -80,17 +80,66 @@ class _FakeClaudeHttpTransport extends GeminiHttpTransport {
   }
 }
 
+class _FakeOpenAiHttpTransport extends GeminiHttpTransport {
+  @override
+  Future<GeminiHttpResponse> getJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    Duration timeout = const Duration(seconds: 8),
+  }) async => const GeminiHttpResponse(
+    statusCode: 200,
+    body: '{"data":[{"id":"qwen2.5-coder-local"}]}',
+  );
+
+  @override
+  Future<GeminiHttpResponse> postJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<GeminiHttpStreamResponse> postSseStream(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) async {
+    final ev = [
+      'data: ${jsonEncode({
+        'model': 'qwen2.5-coder-local',
+        'choices': [
+          {
+            'index': 0,
+            'delta': {
+              'content': '{"message":"Llama Vision OK","askUser":null,"specPatch":null}',
+            },
+          },
+        ],
+      })}',
+      'data: [DONE]',
+      '',
+    ];
+    return GeminiHttpStreamResponse.fromLines(ev);
+  }
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     resetClaudeApiKeyCache();
     resetClaudeFallbackApiKey();
+    resetOpenAiApiKeyCache();
+    resetOpenAiFallbackApiKey();
   });
 
   tearDown(() {
     resetClaudeApiKeyCache();
     resetClaudeFallbackApiKey();
+    resetOpenAiApiKeyCache();
+    resetOpenAiFallbackApiKey();
     ClaudeCliClient.setConfiguredExecutablePath(null);
+    OpenAiRestClient.setConfiguredBaseUrl(null);
+    OpenAiRestClient.setConfiguredModel(null);
   });
 
   test(
@@ -99,6 +148,7 @@ void main() {
       final gemini = _RecordingSpecAi('gemini');
       final claudeApi = _RecordingSpecAi('claudeApi');
       final claudeCli = _RecordingSpecAi('claudeCli');
+      final openAi = _RecordingSpecAi('openAi');
       var active = SpecAiProvider.gemini;
 
       final router = RoutingSpecAiService(
@@ -106,6 +156,7 @@ void main() {
         geminiService: gemini,
         claudeApiService: claudeApi,
         claudeCliService: claudeCli,
+        openAiService: openAi,
       );
 
       final r1 = await router
@@ -129,30 +180,49 @@ void main() {
       expect(r3.last.accumulatedText, '{"message":"from-claudeCli"}');
       expect(claudeCli.streamCount, 1);
       expect(claudeCli.warmUpCount, 1);
+
+      active = SpecAiProvider.openAi;
+      await router.warmUp(SpecForgeStage.vision);
+      final r4 = await router
+          .streamTurn(stage: SpecForgeStage.vision, prompt: 'p4')
+          .toList();
+      expect(r4.last.accumulatedText, '{"message":"from-openAi"}');
+      expect(openAi.streamCount, 1);
+      expect(openAi.warmUpCount, 1);
     },
   );
 
   test(
-    'SpecAiProviderSettingsController persiste et recharge le fournisseur et le chemin CLI',
+    'SpecAiProviderSettingsController persiste et recharge le fournisseur, le chemin CLI et la config OpenAI/llama.cpp',
     () async {
       final ctrl = SpecAiProviderSettingsController();
       await ctrl.load();
       expect(ctrl.value.provider, SpecAiProvider.gemini);
 
-      ctrl.setProvider(SpecAiProvider.claudeCli);
+      ctrl.setProvider(SpecAiProvider.openAi);
       ctrl.setClaudeCliPath('C:\\tools\\claude.cmd');
+      ctrl.setOpenAiConfig(
+        baseUrl: 'http://127.0.0.1:8080/v1',
+        model: 'qwen2.5-coder-32b',
+      );
       await Future<void>.delayed(const Duration(milliseconds: 20));
       ctrl.dispose();
 
       ClaudeCliClient.setConfiguredExecutablePath(null);
+      OpenAiRestClient.setConfiguredBaseUrl(null);
+      OpenAiRestClient.setConfiguredModel(null);
       final reloaded = SpecAiProviderSettingsController();
       await reloaded.load();
-      expect(reloaded.value.provider, SpecAiProvider.claudeCli);
+      expect(reloaded.value.provider, SpecAiProvider.openAi);
       expect(reloaded.value.claudeCliPath, 'C:\\tools\\claude.cmd');
+      expect(reloaded.value.openAiBaseUrl, 'http://127.0.0.1:8080/v1');
+      expect(reloaded.value.openAiModel, 'qwen2.5-coder-32b');
       expect(
         ClaudeCliClient.configuredExecutablePath,
         'C:\\tools\\claude.cmd',
       );
+      expect(OpenAiRestClient.configuredBaseUrl, 'http://127.0.0.1:8080/v1');
+      expect(OpenAiRestClient.configuredModel, 'qwen2.5-coder-32b');
       reloaded.dispose();
     },
   );
@@ -189,6 +259,43 @@ void main() {
           .stageStateFor(SpecForgeStage.vision)
           .messages;
       expect(msgs.any((m) => !m.isUser && m.text == 'Claude Vision OK'), isTrue);
+    },
+  );
+
+  test(
+    'SpecForgeController exécute un tour avec OpenAiRestSpecAiService vers llama.cpp local sans clé API',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_openai_ctrl_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final openAiClient = OpenAiRestClient(
+        transport: _FakeOpenAiHttpTransport(),
+        baseUrlOverride: OpenAiRestClient.defaultLlamaCppBaseUrl,
+        apiKeyResolver: () async => '',
+        fallbackApiKeyResolver: () async => '',
+      );
+      final router = RoutingSpecAiService(
+        providerReader: () => SpecAiProvider.openAi,
+        openAiService: OpenAiRestSpecAiService(client: openAiClient),
+      );
+      final controller = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+        aiService: router,
+        initialAiProvider: SpecAiProvider.openAi,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize(restoreLastProject: false);
+      await controller.createProjectFromIdea(
+        idea: 'App de gestion de stock locale',
+        autoKickoff: false,
+      );
+      await controller.sendUserMessage('Précise la vision');
+
+      final msgs = controller.project!
+          .stageStateFor(SpecForgeStage.vision)
+          .messages;
+      expect(msgs.any((m) => !m.isUser && m.text == 'Llama Vision OK'), isTrue);
     },
   );
 }

@@ -396,7 +396,10 @@ void main() {
           of: find.byType(AppBar),
           matching: find.text(value),
         );
-        expect(title('Gestion des domaines › Ventes'), findsOneWidget);
+        expect(
+          title('Gestion des domaines applicatifs › Ventes'),
+          findsOneWidget,
+        );
 
         expect(
           find.byKey(const ValueKey('spec-workspace-selector-btn')),
@@ -441,7 +444,10 @@ void main() {
         // Même identifiant dans le nouveau workspace, mais aucune fiche ouverte.
         await tester.runAsync(() => controller.updateDomainCatalog(catalog));
         await tester.pumpAndSettle();
-        expect(title('Design › Gestion des domaines'), findsOneWidget);
+        expect(
+          title('Design › Gestion des domaines applicatifs'),
+          findsOneWidget,
+        );
         expect(SpecWorkspaceStore.gitignoreFileFor(wsNew).existsSync(), isTrue);
       },
     );

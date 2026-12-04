@@ -228,6 +228,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
           ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: qaChatKeyPrefix,
           sending: widget.controller.isSending,
           hintText:

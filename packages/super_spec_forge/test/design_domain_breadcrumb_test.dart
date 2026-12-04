@@ -127,7 +127,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Aucun domaine'), findsOneWidget);
+      expect(find.text('Aucun domaine applicatif'), findsOneWidget);
       expect(find.text('Cas d’usage & orchestration'), findsOneWidget);
 
       final barBox = tester.widget<Container>(
@@ -205,7 +205,10 @@ void main() {
       final serviceCrumb = find.byKey(const ValueKey('design-service-crumb'));
       expect(serviceCrumb, findsOneWidget);
       expect(
-        find.descendant(of: serviceCrumb, matching: find.text('Domaine global')),
+        find.descendant(
+          of: serviceCrumb,
+          matching: find.text('Domaine applicatif global'),
+        ),
         findsOneWidget,
       );
 

@@ -348,6 +348,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: prefix,
           sending: busy,
           hintText: widget.mode == FrontendDesignWorkspaceMode.designSystem

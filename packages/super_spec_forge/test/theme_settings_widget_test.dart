@@ -459,4 +459,125 @@ void main() {
       expect(find.byKey(const ValueKey('theme-settings-dialog')), findsNothing);
     },
   );
+
+  testWidgets(
+    'SpecForge settings switches provider to OpenAI / llama.cpp, tests models and saves endpoint, model and key',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      resetOpenAiFallbackApiKey();
+      OpenAiRestClient.setConfiguredBaseUrl(null);
+      OpenAiRestClient.setConfiguredModel(null);
+      addTearDown(() {
+        resetOpenAiFallbackApiKey();
+        OpenAiRestClient.setConfiguredBaseUrl(null);
+        OpenAiRestClient.setConfiguredModel(null);
+      });
+
+      final openAiStorage = _MemoryGeminiApiKeyStorage();
+      final fakeOpenAiClient = OpenAiRestClient(
+        transport: _FakeOpenAiModelsTransport(
+          modelsJson:
+              '{"data":[{"id":"qwen2.5-coder-32b"},{"id":"gemma-3-27b"}]}',
+        ),
+        apiKeyResolver: () async => '',
+      );
+      final controller = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
+          openAiApiKeyStorage: openAiStorage,
+          openAiClient: fakeOpenAiClient,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
+      await tester.pumpAndSettle();
+
+      // Sélectionne le fournisseur OpenAI / Compatible.
+      await tester.tap(find.text('OpenAI'));
+      await tester.pumpAndSettle();
+      expect(controller.aiProvider, SpecAiProvider.openAi);
+
+      // Applique le préset llama.cpp.
+      await tester.tap(find.byKey(const ValueKey('openai-preset-llamacpp')));
+      await tester.pumpAndSettle();
+      expect(
+        OpenAiRestClient.configuredBaseUrl,
+        OpenAiRestClient.defaultLlamaCppBaseUrl,
+      );
+
+      // Teste la connexion et sélectionne un modèle détecté.
+      await tester.tap(
+        find.byKey(const ValueKey('openai-test-connection-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('openai-model-chip-qwen2.5-coder-32b')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('openai-model-chip-qwen2.5-coder-32b')),
+      );
+      await tester.pumpAndSettle();
+      expect(OpenAiRestClient.configuredModel, 'qwen2.5-coder-32b');
+
+      // Saisit une clé API optionnelle et enregistre.
+      final keyField = find.byKey(
+        const ValueKey('openai-fallback-api-key-field'),
+      );
+      await tester.enterText(keyField, '  sk-local-secret  ');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('openai-settings-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(openAiStorage.stored, 'sk-local-secret');
+      expect(await resolveOpenAiFallbackApiKey(), 'sk-local-secret');
+
+      await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('theme-settings-dialog')), findsNothing);
+    },
+  );
+}
+
+class _FakeOpenAiModelsTransport extends GeminiHttpTransport {
+  const _FakeOpenAiModelsTransport({required this.modelsJson});
+
+  final String modelsJson;
+
+  @override
+  Future<GeminiHttpResponse> getJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    Duration timeout = const Duration(seconds: 8),
+  }) async => GeminiHttpResponse(statusCode: 200, body: modelsJson);
+
+  @override
+  Future<GeminiHttpResponse> postJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<GeminiHttpStreamResponse> postSseStream(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, Object?> body,
+  }) => throw UnimplementedError();
 }

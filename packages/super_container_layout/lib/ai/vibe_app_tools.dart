@@ -45,6 +45,17 @@ class VibeToolDeclaration {
     'description': description,
     'input_schema': parametersSchema,
   };
+
+  /// Sérialise cette déclaration au format `tools` de l'API OpenAI Chat
+  /// Completions (également compatible `llama.cpp`, Ollama, LM Studio, vLLM).
+  Map<String, Object?> toOpenAiTool() => <String, Object?>{
+    'type': 'function',
+    'function': <String, Object?>{
+      'name': name,
+      'description': description,
+      'parameters': parametersSchema,
+    },
+  };
 }
 
 /// Appel d'outil demandé par le modèle IA (natif `functionCall` ou JSON `"toolCalls"`).

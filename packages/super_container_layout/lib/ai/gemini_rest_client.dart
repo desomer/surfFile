@@ -13,10 +13,13 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show debugPrint, immutable, listEquals;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'ai_usage_metrics.dart';
 import 'call_gemini.dart'
     show resolveGeminiApiKey, resolveGeminiFallbackApiKey;
 import 'vibe_app_tools.dart';
 import 'vibe_chat_attachment.dart';
+
+export 'ai_usage_metrics.dart';
 
 /// Modes de vitesse et de raisonnement proposés par l'assistant Vibe IA.
 enum VibeAiSpeedMode {
@@ -90,6 +93,7 @@ class GeminiStreamEvent {
     required this.usedContextCache,
     this.functionCalls = const <VibeToolCall>[],
     this.rawModelParts = const <Map<String, Object?>>[],
+    this.usage,
   });
 
   /// Fragment de texte nouvellement reçu dans ce paquet SSE (vide sur l'événement final).
@@ -111,6 +115,9 @@ class GeminiStreamEvent {
   /// telles quelles dans l'historique multi-tours avant `functionResponse`.
   final List<Map<String, Object?>> rawModelParts;
 
+  /// Métriques de consommation (tokens, durée, modèle, coût) émises sur l'événement final.
+  final AiUsageMetrics? usage;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -119,7 +126,8 @@ class GeminiStreamEvent {
           other.accumulatedText == accumulatedText &&
           other.isDone == isDone &&
           other.usedContextCache == usedContextCache &&
-          listEquals(other.functionCalls, functionCalls);
+          listEquals(other.functionCalls, functionCalls) &&
+          other.usage == usage;
 
   @override
   int get hashCode => Object.hash(
@@ -128,6 +136,7 @@ class GeminiStreamEvent {
     isDone,
     usedContextCache,
     Object.hashAll(functionCalls),
+    usage,
   );
 
   @override
@@ -135,7 +144,8 @@ class GeminiStreamEvent {
       'GeminiStreamEvent(delta: ${deltaText.length} chars, '
       'accumulated: ${accumulatedText.length} chars, '
       'functionCalls: ${functionCalls.length}, '
-      'isDone: $isDone, usedContextCache: $usedContextCache)';
+      'isDone: $isDone, usedContextCache: $usedContextCache'
+      '${usage != null ? ", usage: $usage" : ""})';
 }
 
 /// Réponse HTTP complète (statut et corps texte) retournée par [GeminiHttpTransport.postJson].
@@ -336,6 +346,13 @@ abstract class GeminiHttpTransport {
   /// Constructeur de base pour les implémentations de transport Gemini.
   const GeminiHttpTransport();
 
+  /// Envoie une requête `GET` et attend le corps complet de la réponse JSON.
+  Future<GeminiHttpResponse> getJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    Duration timeout = const Duration(seconds: 8),
+  }) => throw UnimplementedError('getJson is not implemented by $runtimeType');
+
   /// Envoie une requête `POST` JSON et attend le corps complet de la réponse.
   Future<GeminiHttpResponse> postJson(
     Uri uri, {
@@ -418,6 +435,28 @@ class DartIoGeminiHttpTransport extends GeminiHttpTransport {
     } catch (_) {
       // Ignore si la requête est déjà fermée ou annulée.
     }
+  }
+
+  @override
+  Future<GeminiHttpResponse> getJson(
+    Uri uri, {
+    required Map<String, String> headers,
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    final client = _ensureClient();
+    final request = await client.getUrl(uri).timeout(timeout);
+    request.persistentConnection = true;
+    headers.forEach(request.headers.set);
+    final response = await request.close().timeout(timeout);
+    final responseBody = await utf8.decoder
+        .bind(response)
+        .join()
+        .timeout(timeout);
+    _touchActivity();
+    return GeminiHttpResponse(
+      statusCode: response.statusCode,
+      body: responseBody,
+    );
   }
 
   @override
@@ -1518,6 +1557,7 @@ class GeminiRestClient {
         final accumulatedModelParts = <Map<String, Object?>>[];
         int? ttftMs;
         Map<String, dynamic>? lastUsageMetadata;
+        String? lastModelVersion;
         String? lastFinishReason;
 
         final lineStream = utf8.decoder
@@ -1577,6 +1617,10 @@ class GeminiRestClient {
 
             if (decoded['usageMetadata'] case final Map<String, dynamic> usage) {
               lastUsageMetadata = usage;
+            }
+            if (decoded['modelVersion'] case final String modelVer
+                when modelVer.trim().isNotEmpty) {
+              lastModelVersion = modelVer.trim();
             }
             if (decoded['candidates'] case [
               final Map<Object?, Object?> first,
@@ -1657,6 +1701,13 @@ class GeminiRestClient {
           '${usageSummary.isEmpty ? "" : ", $usageSummary"}.',
         );
 
+        final usageMetrics = _buildUsageMetrics(
+          model: lastModelVersion ?? model,
+          usage: lastUsageMetadata,
+          durationMs: totalStopwatch.elapsedMilliseconds,
+          ttftMs: ttftMs,
+        );
+
         controller.add(
           GeminiStreamEvent(
             deltaText: '',
@@ -1667,6 +1718,7 @@ class GeminiRestClient {
             rawModelParts: List<Map<String, Object?>>.unmodifiable(
               accumulatedModelParts,
             ),
+            usage: usageMetrics,
           ),
         );
         await controller.close();
@@ -2134,6 +2186,34 @@ class GeminiRestClient {
       }
     } catch (_) {}
     return null;
+  }
+
+  static AiUsageMetrics? _buildUsageMetrics({
+    required String model,
+    required Map<String, dynamic>? usage,
+    required int durationMs,
+    required int? ttftMs,
+  }) {
+    if (usage == null || usage.isEmpty) return null;
+    final promptTokens = (usage['promptTokenCount'] as num?)?.toInt() ?? 0;
+    final cachedTokens =
+        (usage['cachedContentTokenCount'] as num?)?.toInt() ?? 0;
+    final uncachedInput = promptTokens > cachedTokens
+        ? promptTokens - cachedTokens
+        : 0;
+    final outputTokens =
+        (usage['candidatesTokenCount'] as num?)?.toInt() ?? 0;
+    final thinkingTokens =
+        (usage['thoughtsTokenCount'] as num?)?.toInt() ?? 0;
+    return AiUsageMetrics(
+      model: model,
+      inputTokens: uncachedInput,
+      cachedInputTokens: cachedTokens,
+      outputTokens: outputTokens,
+      thinkingTokens: thinkingTokens,
+      durationMs: durationMs,
+      ttftMs: ttftMs,
+    );
   }
 
   static String _formatUsageSummary(Map<String, dynamic>? usage) {

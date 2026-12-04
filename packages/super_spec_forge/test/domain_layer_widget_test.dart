@@ -1251,7 +1251,7 @@ void main() {
       expect(
         find.descendant(
           of: adrServiceBadge,
-          matching: find.text('Domaine global'),
+          matching: find.text('Domaine applicatif global'),
         ),
         findsOneWidget,
       );
@@ -1323,7 +1323,7 @@ void main() {
       expect(
         find.descendant(
           of: cmdServiceBadge,
-          matching: find.text('Domaine global'),
+          matching: find.text('Domaine applicatif global'),
         ),
         findsOneWidget,
       );

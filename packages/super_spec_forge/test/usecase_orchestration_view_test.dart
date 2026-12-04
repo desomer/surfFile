@@ -282,11 +282,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('design-domain-crumb')),
-          matching: find.text('Aucun domaine'),
+          matching: find.text('Aucun domaine applicatif'),
         ),
         findsOneWidget,
       );
-      expect(find.text('Ajoutez un domaine pour commencer.'), findsOneWidget);
+      expect(
+        find.text('Ajoutez un domaine applicatif pour commencer.'),
+        findsOneWidget,
+      );
 
       await tester.tap(
         find.byKey(const ValueKey('usecase-manage-domains-btn')),

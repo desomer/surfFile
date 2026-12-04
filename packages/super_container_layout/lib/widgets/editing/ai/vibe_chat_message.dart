@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../../../ai/ai_usage_metrics.dart';
 import '../../../ai/vibe_app_tools.dart';
 import '../../../ai/vibe_ask_user.dart';
 import '../../../ai/vibe_chat_attachment.dart';
@@ -60,6 +61,7 @@ class VibeChatMessage {
     this.toolTraces = const [],
     this.timedTraces = const [],
     this.generationDurationMs,
+    this.usage,
     this.retryTurn,
   });
 
@@ -114,6 +116,9 @@ class VibeChatMessage {
   /// Durée totale de génération de cette réponse en millisecondes.
   final int? generationDurationMs;
 
+  /// Métriques de consommation IA (tokens, débit `tok/s`, coût estimé) du tour.
+  final AiUsageMetrics? usage;
+
   /// Charge utile permettant de relancer ce tour lorsqu'il a échoué.
   final VibeRetryTurnPayload? retryTurn;
 
@@ -136,6 +141,7 @@ class VibeChatMessage {
     List<VibeToolTrace>? toolTraces,
     List<VibeTimedTrace>? timedTraces,
     int? generationDurationMs,
+    AiUsageMetrics? usage,
     VibeRetryTurnPayload? retryTurn,
     bool clearRetryTurn = false,
   }) => VibeChatMessage(
@@ -156,6 +162,7 @@ class VibeChatMessage {
     toolTraces: toolTraces ?? this.toolTraces,
     timedTraces: timedTraces ?? this.timedTraces,
     generationDurationMs: generationDurationMs ?? this.generationDurationMs,
+    usage: usage ?? this.usage,
     retryTurn: clearRetryTurn ? null : (retryTurn ?? this.retryTurn),
   );
 

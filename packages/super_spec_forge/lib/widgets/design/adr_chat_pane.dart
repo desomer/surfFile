@@ -433,6 +433,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Arbitrer ou rédiger un ADR ($scopeSubtitle)…',

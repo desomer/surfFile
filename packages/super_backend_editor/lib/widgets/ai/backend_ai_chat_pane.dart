@@ -36,6 +36,7 @@ class BackendChatMessageEntry {
     this.taskKind = BackendAiTaskKind.generalAssistant,
     List<BackendAiSuggestion> suggestions = const <BackendAiSuggestion>[],
     this.isError = false,
+    this.usage,
   }) : createdAt = (createdAt ?? DateTime.now()).toUtc(),
        suggestions = List<BackendAiSuggestion>.unmodifiable(suggestions);
 
@@ -62,6 +63,9 @@ class BackendChatMessageEntry {
 
   /// Indique si ce message représente une erreur d'appel IA.
   final bool isError;
+
+  /// Métriques de consommation IA (tokens, débit `tok/s`, coût estimé) du tour.
+  final AiUsageMetrics? usage;
 
   /// Vrai s'il s'agit d'un message envoyé par l'utilisateur.
   bool get isUser => role == 'user';
@@ -94,6 +98,7 @@ class BackendChatMessageEntry {
     BackendAiTaskKind? taskKind,
     List<BackendAiSuggestion>? suggestions,
     bool? isError,
+    AiUsageMetrics? usage,
   }) => BackendChatMessageEntry(
     id: id ?? this.id,
     role: role ?? this.role,
@@ -102,6 +107,7 @@ class BackendChatMessageEntry {
     taskKind: taskKind ?? this.taskKind,
     suggestions: suggestions ?? this.suggestions,
     isError: isError ?? this.isError,
+    usage: usage ?? this.usage,
   );
 
   /// Sérialise le message en objet JSON compatible avec `BackendWorkspaceStore.saveAssistantChat`.
@@ -115,6 +121,7 @@ class BackendChatMessageEntry {
       for (final item in suggestions) item.toJson(),
     ],
     'isError': isError,
+    if (usage != null) 'usage': usage!.toJson(),
   };
 
   /// Désérialise un message depuis un objet JSON issu de `BackendWorkspaceStore.loadAssistantChat`.
@@ -148,6 +155,7 @@ class BackendChatMessageEntry {
       taskKind: BackendAiTaskKind.fromJson(raw['taskKind']),
       suggestions: parsedSuggestions,
       isError: raw['isError'] as bool? ?? false,
+      usage: AiUsageMetrics.tryFromJson(raw['usage']),
     );
     entry.validate();
     return entry;
@@ -163,7 +171,8 @@ class BackendChatMessageEntry {
           other.createdAt == createdAt &&
           other.taskKind == taskKind &&
           listEquals(other.suggestions, suggestions) &&
-          other.isError == isError;
+          other.isError == isError &&
+          other.usage == usage;
 
   @override
   int get hashCode => Object.hash(
@@ -174,6 +183,7 @@ class BackendChatMessageEntry {
     taskKind,
     Object.hashAll(suggestions),
     isError,
+    usage,
   );
 }
 
@@ -230,6 +240,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
   bool _isStreaming = false;
   bool _turnFinalized = false;
   String _streamingRawText = '';
+  AiUsageMetrics? _streamingUsage;
 
   final Set<int> _applyingSuggestionIndices = <int>{};
   final Set<int> _appliedSuggestionIndices = <int>{};
@@ -333,6 +344,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       _isStreaming = true;
       _turnFinalized = false;
       _streamingRawText = '';
+      _streamingUsage = null;
     });
     widget.onMessagesChanged(updatedWithUser);
     _scrollToBottomSoon();
@@ -360,6 +372,11 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
     _streamSubscription = stream.listen(
       (event) {
         if (!mounted || _turnFinalized) return;
+        if (event.usage case final usage?) {
+          _streamingUsage = _streamingUsage == null
+              ? usage
+              : _streamingUsage!.merge(usage);
+        }
         final nextRaw = event.accumulatedText.isNotEmpty
             ? event.accumulatedText
             : '$_streamingRawText${event.deltaText}';
@@ -400,6 +417,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
               ? 'Voici ${parsed.suggestions.length} suggestion(s) prête(s) à appliquer.'
               : '(Réponse vide)');
 
+    final turnUsage = _streamingUsage;
+    _streamingUsage = null;
     final assistantEntry = BackendChatMessageEntry(
       id: _chatUuid.v4(),
       role: 'assistant',
@@ -407,6 +426,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       createdAt: DateTime.now().toUtc(),
       taskKind: taskKind,
       suggestions: parsed.suggestions,
+      usage: turnUsage,
     );
 
     final nextMessages = <BackendChatMessageEntry>[
@@ -446,6 +466,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       return;
     }
 
+    final turnUsage = _streamingUsage;
+    _streamingUsage = null;
     final errorEntry = BackendChatMessageEntry(
       id: _chatUuid.v4(),
       role: 'assistant',
@@ -453,6 +475,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       createdAt: DateTime.now().toUtc(),
       taskKind: taskKind,
       isError: true,
+      usage: turnUsage,
     );
     final nextMessages = <BackendChatMessageEntry>[...baseMessages, errorEntry];
     if (mounted) {
@@ -470,6 +493,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
     final sub = _streamSubscription;
     _streamSubscription = null;
     final partial = _streamingRawText;
+    final partialUsage = _streamingUsage;
+    _streamingUsage = null;
     if (sub != null) {
       await sub.cancel();
     }
@@ -491,6 +516,7 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
         createdAt: DateTime.now().toUtc(),
         taskKind: _taskKind,
         suggestions: parsed.suggestions,
+        usage: partialUsage,
       );
       widget.onMessagesChanged(<BackendChatMessageEntry>[
         ...widget.messages,
@@ -669,13 +695,24 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
               Icon(Icons.auto_awesome_rounded, size: 18, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  'Assistant IA Backend',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        'Assistant IA Backend',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    AiConversationCostBadge(
+                      key: const ValueKey('backend-ai-conversation-cost'),
+                      usages: widget.messages.map((m) => m.usage),
+                      padding: const EdgeInsets.only(left: 8),
+                    ),
+                  ],
                 ),
               ),
               TextButton.icon(
@@ -998,6 +1035,10 @@ class _ChatMessageBubble extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        AiMessageUsageBadge(
+          key: ValueKey('backend-ai-usage-${entry.id}'),
+          usage: entry.usage,
         ),
         for (var i = 0; i < entry.suggestions.length; i++) ...<Widget>[
           const SizedBox(height: 8),

@@ -64,8 +64,8 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
         SnackBar(
           content: Text(
             changed
-                ? 'Grille TJM et abaques appliqués au projet « ${project.name} ».'
-                : 'Le projet « ${project.name} » utilise déjà cette grille TJM et ces abaques.',
+                ? 'Grille TJM et abaques appliqués au projet / évolution « ${project.name} ».'
+                : 'Le projet / évolution « ${project.name} » utilise déjà cette grille TJM et ces abaques.',
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -306,7 +306,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
                   onPressed: () => _applyToActiveProject(context),
                   icon: const Icon(Icons.sync_alt_rounded, size: 16),
                   label: Text(
-                    'Appliquer au projet « $activeProjectName »',
+                    'Appliquer au projet / évolution « $activeProjectName »',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

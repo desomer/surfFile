@@ -266,7 +266,7 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
                     ),
                   ),
                   Text(
-                    '${prefs.formatCompactButtonSummary()} · $activeRulesCount règle(s) active(s) · Héritage global tous projets',
+                    '${prefs.formatCompactButtonSummary()} · $activeRulesCount règle(s) active(s) · Héritage global tous projets / évolutions',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -309,7 +309,7 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
                   key: const ValueKey('model-dict-apply-case-project-btn'),
                   onPressed: () => _applyCaseToActiveProject(context),
                   icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-                  label: const Text('Appliquer la casse au projet'),
+                  label: const Text('Appliquer la casse au projet / évolution'),
                 ),
               OutlinedButton.icon(
                 key: const ValueKey('model-dict-import-export-btn'),
@@ -1631,8 +1631,8 @@ class _ModelDictionaryViewState extends State<ModelDictionaryView> {
         SnackBar(
           content: Text(
             changed
-                ? 'Casse des attributs et enums appliquée au projet actif.'
-                : 'Les objets du projet actif respectent déjà cette casse.',
+                ? 'Casse des attributs et enums appliquée au projet / évolution actif.'
+                : 'Les objets du projet / évolution actif respectent déjà cette casse.',
           ),
           behavior: SnackBarBehavior.floating,
         ),

@@ -617,14 +617,14 @@ abstract final class SpecForgePageVisibilityCatalog {
             id: SpecWizardNotions.appbarLexicon,
             label: 'Raccourci « Lexique » dans l’AppBar',
             description:
-                'Bouton d’accès rapide au référentiel transverse Lexique du projet',
+                'Bouton d’accès rapide au référentiel transverse Lexique du projet / évolution',
             group: 'Espace de travail & Assistant IA',
           ),
           PageVisibilityNotion(
             id: SpecWizardNotions.appbarFeatureSwitcher,
             label: 'Sélecteur « Initiatives & Features » dans l’AppBar',
             description:
-                'Menu déroulant permettant de basculer entre les features du projet',
+                'Menu déroulant permettant de basculer entre les features du projet / évolution',
             group: 'Espace de travail & Assistant IA',
           ),
           // --- Groupe 3 : Notions des ateliers Spec ---
@@ -761,16 +761,16 @@ abstract final class SpecForgePageVisibilityCatalog {
           // --- Groupe 3 : Sections Initiatives & Features ---
           PageVisibilityNotion(
             id: InitiativesPageNotions.sharedLexiconButton,
-            label: 'Raccourci « Lexique du projet »',
+            label: 'Raccourci « Lexique du projet / évolution »',
             description:
                 'Bouton d’accès direct au référentiel transverse Lexique dans l’en-tête',
             group: 'Sections Initiatives & Features',
           ),
           PageVisibilityNotion(
             id: InitiativesPageNotions.projectAuditButton,
-            label: 'Raccourci « Revue & Audit projet »',
+            label: 'Raccourci « Revue & Audit projet / évolution »',
             description:
-                'Bouton d’accès direct à l’audit transversal du projet dans l’en-tête',
+                'Bouton d’accès direct à l’audit transversal du projet / évolution dans l’en-tête',
             group: 'Sections Initiatives & Features',
             defaultHiddenProfileIds: <String>{_productIntermediate},
           ),

@@ -300,6 +300,7 @@ class _UseCaseOrchestrationChatPaneState
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:

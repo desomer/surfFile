@@ -263,14 +263,14 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Aucun projet ouvert',
+                'Aucun projet / évolution ouvert',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
-                'Créez ou reprenez un projet dans l’onglet Spec pour poser des questions globales dessus.',
+                'Créez ou reprenez un projet / évolution dans l’onglet Spec pour poser des questions globales dessus.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
@@ -331,7 +331,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Posez une question sur la globalité du projet « ${project.name} »',
+                            'Posez une question sur la globalité du projet / évolution « ${project.name} »',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
@@ -439,7 +439,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
           controller: _inputController,
           sending: widget.controller.isSending,
           hintText:
-              'Poser une question sur l’ensemble du projet… (Entrée pour envoyer)',
+              'Poser une question sur l’ensemble du projet / évolution… (Entrée pour envoyer)',
           onSend: () => _send(),
           onStop: widget.controller.stopAiGeneration,
           onAttachFromPicker: _attachFromPicker,
@@ -452,6 +452,14 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
           sendButtonKey: const ValueKey('spec-global-chat-send'),
           stopButtonKey: const ValueKey('spec-global-chat-stop'),
           stopIndicatorKey: const ValueKey('spec-global-chat-stop-indicator'),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: AiConversationCostBadge(
+            key: const ValueKey('spec-global-chat-conversation-cost'),
+            usages: messages.map((m) => m.usage),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
+          ),
         ),
       ],
     );
@@ -578,18 +586,24 @@ class _GlobalMessageBubble extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Align(
         alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 760),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: isUser
-                ? colors.primaryContainer
-                : (message.failedResponse != null
-                      ? colors.errorContainer
-                      : colors.surfaceContainerHighest),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
+        child: Column(
+          crossAxisAlignment: isUser
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              constraints: const BoxConstraints(maxWidth: 760),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isUser
+                    ? colors.primaryContainer
+                    : (message.failedResponse != null
+                          ? colors.errorContainer
+                          : colors.surfaceContainerHighest),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (message.attachments.isNotEmpty) ...[
@@ -647,6 +661,13 @@ class _GlobalMessageBubble extends StatelessWidget {
               ],
             ],
           ),
+            ),
+            if (!isUser)
+              AiMessageUsageBadge(
+                key: ValueKey('spec-global-chat-usage-${message.id}'),
+                usage: message.usage,
+              ),
+          ],
         ),
       ),
     );

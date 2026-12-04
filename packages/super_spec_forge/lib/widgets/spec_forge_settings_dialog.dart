@@ -4,7 +4,8 @@
 ///    [SpecWorkspaceSelectorContent], affiché en premier si [workspaceController]
 ///    est fourni) ;
 /// 2. IA & Clés API (choix du fournisseur Gemini / Claude API / Claude Code CLI
-///    et saisie sécurisée des clés API / chemin CLI) ;
+///    / OpenAI & serveurs compatibles `llama.cpp` et saisie sécurisée des clés
+///    API, endpoint, modèle ou chemin CLI) ;
 /// 3. Style (thème clair/sombre/système et couleur seed via [ThemeSettingsContent]).
 library;
 
@@ -38,6 +39,7 @@ class SpecForgeSettingsDialog extends StatefulWidget {
     this.onWorkspaceChanged,
     this.aiProviderController,
     this.claudeApiKeyController,
+    this.openAiApiKeyController,
     this.onAiProviderChanged,
     this.pageVisibilityDescriptor,
     this.pageVisibilityController,
@@ -45,7 +47,9 @@ class SpecForgeSettingsDialog extends StatefulWidget {
     this.defaultThemeMode = ThemeMode.system,
     this.resolveEnvApiKey,
     this.resolveClaudeEnvApiKey,
+    this.resolveOpenAiEnvApiKey,
     this.claudeCliClient,
+    this.openAiClient,
     this.title = 'Paramètres',
     super.key,
   });
@@ -84,6 +88,9 @@ class SpecForgeSettingsDialog extends StatefulWidget {
   /// Contrôleur réactif de la clé API Anthropic (Claude).
   final ClaudeFallbackApiKeyController? claudeApiKeyController;
 
+  /// Contrôleur réactif de la clé API OpenAI / serveur compatible.
+  final OpenAiFallbackApiKeyController? openAiApiKeyController;
+
   /// Callback optionnel notifié lorsque le fournisseur actif change.
   final ValueChanged<SpecAiProvider>? onAiProviderChanged;
 
@@ -102,8 +109,14 @@ class SpecForgeSettingsDialog extends StatefulWidget {
   /// Résolveur optionnel de la clé d'environnement Anthropic (injectable pour les tests).
   final Future<String> Function()? resolveClaudeEnvApiKey;
 
+  /// Résolveur optionnel de la clé d'environnement OpenAI (injectable pour les tests).
+  final Future<String> Function()? resolveOpenAiEnvApiKey;
+
   /// Client CLI Claude optionnel pour le diagnostic de disponibilité (injectable pour les tests).
   final ClaudeCliClient? claudeCliClient;
+
+  /// Client REST OpenAI / compatible optionnel pour le test de connexion (injectable pour les tests).
+  final OpenAiRestClient? openAiClient;
 
   /// Titre de la boîte de dialogue.
   final String title;
@@ -121,6 +134,7 @@ class SpecForgeSettingsDialog extends StatefulWidget {
     VoidCallback? onWorkspaceChanged,
     SpecAiProviderSettingsController? aiProviderController,
     ClaudeFallbackApiKeyController? claudeApiKeyController,
+    OpenAiFallbackApiKeyController? openAiApiKeyController,
     ValueChanged<SpecAiProvider>? onAiProviderChanged,
     SpecForgePageVisibilityDescriptor? pageVisibilityDescriptor,
     SpecForgePageVisibilityController? pageVisibilityController,
@@ -128,7 +142,9 @@ class SpecForgeSettingsDialog extends StatefulWidget {
     ThemeMode defaultThemeMode = ThemeMode.system,
     Future<String> Function()? resolveEnvApiKey,
     Future<String> Function()? resolveClaudeEnvApiKey,
+    Future<String> Function()? resolveOpenAiEnvApiKey,
     ClaudeCliClient? claudeCliClient,
+    OpenAiRestClient? openAiClient,
     String title = 'Paramètres',
   }) => showDialog<void>(
     context: context,
@@ -144,13 +160,16 @@ class SpecForgeSettingsDialog extends StatefulWidget {
       onWorkspaceChanged: onWorkspaceChanged,
       aiProviderController: aiProviderController,
       claudeApiKeyController: claudeApiKeyController,
+      openAiApiKeyController: openAiApiKeyController,
       onAiProviderChanged: onAiProviderChanged,
       pageVisibilityDescriptor: pageVisibilityDescriptor,
       pageVisibilityController: pageVisibilityController,
       prismController: prismController,
       resolveEnvApiKey: resolveEnvApiKey,
       resolveClaudeEnvApiKey: resolveClaudeEnvApiKey,
+      resolveOpenAiEnvApiKey: resolveOpenAiEnvApiKey,
       claudeCliClient: claudeCliClient,
+      openAiClient: openAiClient,
       title: title,
     ),
   );
@@ -166,19 +185,28 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   late final TextEditingController _keyController;
   late final TextEditingController _claudeKeyController;
   late final TextEditingController _claudeCliPathController;
+  late final TextEditingController _openAiBaseUrlController;
+  late final TextEditingController _openAiModelController;
+  late final TextEditingController _openAiKeyController;
 
   SpecAiProviderSettingsController? _ownedAiProviderController;
   ClaudeFallbackApiKeyController? _ownedClaudeKeyController;
+  OpenAiFallbackApiKeyController? _ownedOpenAiKeyController;
 
   bool _obscureKey = true;
   bool _obscureClaudeKey = true;
+  bool _obscureOpenAiKey = true;
   String _envApiKey = '';
   String _claudeEnvApiKey = '';
+  String _openAiEnvApiKey = '';
   String? _feedbackMessage;
   String? _claudeFeedback;
   String? _cliPathFeedback;
+  String? _openAiFeedback;
   bool _checkingCli = false;
   ClaudeCliAvailability? _cliAvailability;
+  bool _checkingOpenAi = false;
+  OpenAiConnectionStatus? _openAiStatus;
 
   SpecAiProviderSettingsController get _effectiveAiProviderController =>
       widget.aiProviderController ??
@@ -189,6 +217,12 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   ClaudeFallbackApiKeyController get _effectiveClaudeKeyController =>
       widget.claudeApiKeyController ??
       (_ownedClaudeKeyController ??= ClaudeFallbackApiKeyController(
+        persist: false,
+      ));
+
+  OpenAiFallbackApiKeyController get _effectiveOpenAiKeyController =>
+      widget.openAiApiKeyController ??
+      (_ownedOpenAiKeyController ??= OpenAiFallbackApiKeyController(
         persist: false,
       ));
 
@@ -231,16 +265,32 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     _claudeCliPathController = TextEditingController(
       text: _effectiveAiProviderController.value.claudeCliPath,
     );
+    _openAiBaseUrlController = TextEditingController(
+      text: _effectiveAiProviderController.value.openAiBaseUrl,
+    );
+    _openAiModelController = TextEditingController(
+      text: _effectiveAiProviderController.value.openAiModel,
+    );
+    _openAiKeyController = TextEditingController(
+      text: _effectiveOpenAiKeyController.value,
+    );
     _envApiKey = _readSyncEnvKey('GEMINI_API_KEY', widget.resolveEnvApiKey);
     _claudeEnvApiKey = _readSyncEnvKey(
       'ANTHROPIC_API_KEY',
       widget.resolveClaudeEnvApiKey,
+    );
+    _openAiEnvApiKey = _readSyncEnvKey(
+      'OPENAI_API_KEY',
+      widget.resolveOpenAiEnvApiKey,
     );
     if (_envApiKey.isEmpty || widget.resolveEnvApiKey != null) {
       unawaited(_refreshEnvKey());
     }
     if (_claudeEnvApiKey.isEmpty || widget.resolveClaudeEnvApiKey != null) {
       unawaited(_refreshClaudeEnvKey());
+    }
+    if (_openAiEnvApiKey.isEmpty || widget.resolveOpenAiEnvApiKey != null) {
+      unawaited(_refreshOpenAiEnvKey());
     }
     if (_effectiveAiProviderController.value.provider ==
         SpecAiProvider.claudeCli) {
@@ -282,6 +332,52 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     } catch (_) {}
   }
 
+  Future<void> _refreshOpenAiEnvKey() async {
+    try {
+      final resolved =
+          (await (widget.resolveOpenAiEnvApiKey ?? resolveOpenAiApiKey)())
+              .trim();
+      if (!mounted) return;
+      if (resolved != _openAiEnvApiKey) {
+        setState(() => _openAiEnvApiKey = resolved);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _testOpenAiConnection() async {
+    if (_checkingOpenAi) return;
+    setState(() => _checkingOpenAi = true);
+    try {
+      final client = widget.openAiClient ?? OpenAiRestClient.instance;
+      final baseUrl = _openAiBaseUrlController.text.trim();
+      final typedKey = _openAiKeyController.text.trim();
+      final effectiveBaseUrl = OpenAiRestClient.normalizeBaseUrl(baseUrl);
+      final isOfficial = OpenAiRestClient.isOfficialOpenAiEndpoint(
+        effectiveBaseUrl,
+      );
+      final String? explicitKey;
+      if (typedKey.isNotEmpty) {
+        explicitKey = typedKey;
+      } else if (!isOfficial) {
+        explicitKey = '';
+      } else {
+        explicitKey = null;
+      }
+      final result = await client.testConnection(
+        baseUrlOverride: baseUrl.isEmpty
+            ? OpenAiRestClient.defaultBaseUrl
+            : baseUrl,
+        apiKey: explicitKey,
+      );
+      if (!mounted) return;
+      setState(() => _openAiStatus = result);
+    } finally {
+      if (mounted) {
+        setState(() => _checkingOpenAi = false);
+      }
+    }
+  }
+
   Future<void> _checkClaudeCliAvailability() async {
     if (_checkingCli) return;
     setState(() => _checkingCli = true);
@@ -304,10 +400,14 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   void dispose() {
     _ownedAiProviderController?.dispose();
     _ownedClaudeKeyController?.dispose();
+    _ownedOpenAiKeyController?.dispose();
     _tabController.dispose();
     _keyController.dispose();
     _claudeKeyController.dispose();
     _claudeCliPathController.dispose();
+    _openAiBaseUrlController.dispose();
+    _openAiModelController.dispose();
+    _openAiKeyController.dispose();
     super.dispose();
   }
 
@@ -368,6 +468,54 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
       _cliPathFeedback = 'Chemin par défaut (`claude`) restauré.';
     });
     unawaited(_checkClaudeCliAvailability());
+  }
+
+  void _saveOpenAiSettings() {
+    final nextBaseUrl = _openAiBaseUrlController.text.trim();
+    final nextModel = _openAiModelController.text.trim();
+    final nextKey = _openAiKeyController.text.trim();
+    _effectiveAiProviderController.setOpenAiConfig(
+      baseUrl: nextBaseUrl,
+      model: nextModel,
+    );
+    _effectiveOpenAiKeyController.setApiKey(nextKey);
+    setState(() {
+      _openAiBaseUrlController.text = nextBaseUrl;
+      _openAiModelController.text = nextModel;
+      _openAiKeyController.text = nextKey;
+      _openAiFeedback = 'Configuration OpenAI / compatible enregistrée.';
+    });
+  }
+
+  void _applyOpenAiPreset({
+    required String baseUrl,
+    required String label,
+  }) {
+    final trimmed = baseUrl.trim();
+    _effectiveAiProviderController.setOpenAiConfig(baseUrl: trimmed);
+    setState(() {
+      _openAiBaseUrlController.text = trimmed;
+      _openAiStatus = null;
+      _openAiFeedback = 'Préset $label appliqué.';
+    });
+  }
+
+  void _clearOpenAiKey() {
+    _effectiveOpenAiKeyController.clear();
+    setState(() {
+      _openAiKeyController.clear();
+      _openAiFeedback = 'Clé OpenAI supprimée.';
+    });
+  }
+
+  void _resetOpenAiEndpoint() {
+    _effectiveAiProviderController.setOpenAiConfig(baseUrl: '', model: '');
+    setState(() {
+      _openAiBaseUrlController.clear();
+      _openAiModelController.clear();
+      _openAiStatus = null;
+      _openAiFeedback = 'Endpoint officiel OpenAI restauré.';
+    });
   }
 
   @override
@@ -537,6 +685,13 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                   label: Text('Claude CLI'),
                   tooltip: 'CLI locale Claude Code (abonnement Pro/Max)',
                 ),
+                ButtonSegment<SpecAiProvider>(
+                  value: SpecAiProvider.openAi,
+                  icon: Icon(Icons.hub_outlined, size: 17),
+                  label: Text('OpenAI'),
+                  tooltip:
+                      'API REST OpenAI ou serveur compatible (llama.cpp, Ollama, LM Studio…)',
+                ),
               ],
               selected: <SpecAiProvider>{aiSettings.provider},
               onSelectionChanged: (selection) {
@@ -556,6 +711,8 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                 _buildGeminiApiKeyTab(context, theme, scheme),
               SpecAiProvider.claudeApi => _buildClaudeApiSection(theme, scheme),
               SpecAiProvider.claudeCli => _buildClaudeCliSection(theme, scheme),
+              SpecAiProvider.openAi =>
+                _buildOpenAiSection(theme, scheme, aiSettings),
             },
             const SizedBox(height: 18),
             const Divider(height: 1),
@@ -916,6 +1073,353 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildOpenAiSection(
+    ThemeData theme,
+    ColorScheme scheme,
+    SpecAiProviderSettings aiSettings,
+  ) {
+    return ValueListenableBuilder<String>(
+      valueListenable: _effectiveOpenAiKeyController,
+      builder: (context, storedOpenAiKey, _) {
+        final currentBaseUrl = _openAiBaseUrlController.text.trim();
+        final currentModel = _openAiModelController.text.trim();
+        final currentKey = _openAiKeyController.text.trim();
+        final normalizedBaseUrl = OpenAiRestClient.normalizeBaseUrl(
+          currentBaseUrl,
+        );
+        final isOfficial = OpenAiRestClient.isOfficialOpenAiEndpoint(
+          normalizedBaseUrl,
+        );
+        final hasEnvKey = _openAiEnvApiKey.isNotEmpty;
+        final isEnvFailed =
+            hasEnvKey &&
+            OpenAiRestClient.instance.isApiKeyMarkedFailed(_openAiEnvApiKey);
+        final hasStoredKey = storedOpenAiKey.trim().isNotEmpty;
+        final isDirty =
+            currentBaseUrl != aiSettings.openAiBaseUrl.trim() ||
+            currentModel != aiSettings.openAiModel.trim() ||
+            currentKey != storedOpenAiKey.trim();
+
+        final ({
+          IconData icon,
+          Color containerColor,
+          Color foregroundColor,
+          String title,
+          String subtitle,
+        }) statusInfo;
+
+        final connStatus = _openAiStatus;
+        if (_checkingOpenAi) {
+          statusInfo = (
+            icon: Icons.hourglass_top_rounded,
+            containerColor: scheme.surfaceContainerHighest.withValues(
+              alpha: 0.7,
+            ),
+            foregroundColor: scheme.onSurfaceVariant,
+            title: 'Test de connexion en cours ($normalizedBaseUrl)…',
+            subtitle: 'Interrogation de GET /models sur l’endpoint configuré.',
+          );
+        } else if (connStatus != null && connStatus.isAvailable) {
+          final count = connStatus.models.length;
+          statusInfo = (
+            icon: Icons.check_circle_outline_rounded,
+            containerColor: scheme.primaryContainer.withValues(alpha: 0.45),
+            foregroundColor: scheme.onPrimaryContainer,
+            title:
+                'Endpoint accessible (${connStatus.baseUrl}, ${connStatus.latencyMs} ms)',
+            subtitle: count > 0
+                ? '$count modèle(s) détecté(s). Cliquez sur un modèle ci-dessous ou laissez vide pour la sélection automatique.'
+                : 'Serveur joignable (aucun modèle listé par /models).',
+          );
+        } else if (connStatus != null && !connStatus.isAvailable) {
+          statusInfo = (
+            icon: Icons.warning_amber_rounded,
+            containerColor: scheme.errorContainer.withValues(alpha: 0.65),
+            foregroundColor: scheme.onErrorContainer,
+            title: 'Endpoint inaccessible (${connStatus.baseUrl})',
+            subtitle: connStatus.errorMessage.isNotEmpty
+                ? 'Détail : ${connStatus.errorMessage}'
+                : 'Vérifiez que le serveur (ex. llama-server, Ollama, LM Studio) est démarré et l’URL correcte.',
+          );
+        } else if (!isOfficial) {
+          statusInfo = (
+            icon: Icons.dns_outlined,
+            containerColor: scheme.secondaryContainer.withValues(alpha: 0.55),
+            foregroundColor: scheme.onSecondaryContainer,
+            title: 'Serveur compatible OpenAI ($normalizedBaseUrl)',
+            subtitle: hasStoredKey
+                ? 'Clé API enregistrée (${GeminiFallbackApiKeyController.maskApiKey(storedOpenAiKey)}). Testez la connexion pour détecter les modèles disponibles.'
+                : 'La clé API est optionnelle pour les serveurs locaux (llama.cpp, Ollama, LM Studio). Cliquez sur « Tester / Modèles » pour vérifier.',
+          );
+        } else if (hasEnvKey && !isEnvFailed) {
+          statusInfo = (
+            icon: Icons.check_circle_outline_rounded,
+            containerColor: scheme.primaryContainer.withValues(alpha: 0.45),
+            foregroundColor: scheme.onPrimaryContainer,
+            title:
+                'Variable d’environnement OPENAI_API_KEY détectée '
+                '(${GeminiFallbackApiKeyController.maskApiKey(_openAiEnvApiKey)})',
+            subtitle: hasStoredKey
+                ? 'La clé saisie ci-dessous reste enregistrée en repli si la variable d’environnement échoue.'
+                : 'Optionnel : saisissez une clé de repli ci-dessous ou basculez vers un serveur local (llama.cpp, Ollama…).',
+          );
+        } else if (hasEnvKey && isEnvFailed) {
+          statusInfo = (
+            icon: hasStoredKey
+                ? Icons.swap_horiz_rounded
+                : Icons.warning_amber_rounded,
+            containerColor: hasStoredKey
+                ? scheme.tertiaryContainer.withValues(alpha: 0.55)
+                : scheme.errorContainer.withValues(alpha: 0.65),
+            foregroundColor: hasStoredKey
+                ? scheme.onTertiaryContainer
+                : scheme.onErrorContainer,
+            title:
+                'Variable OPENAI_API_KEY en échec '
+                '(${GeminiFallbackApiKeyController.maskApiKey(_openAiEnvApiKey)})',
+            subtitle: hasStoredKey
+                ? 'La clé de repli (${GeminiFallbackApiKeyController.maskApiKey(storedOpenAiKey)}) est active.'
+                : 'Saisissez une clé API OpenAI valide ci-dessous.',
+          );
+        } else {
+          statusInfo = (
+            icon: hasStoredKey
+                ? Icons.vpn_key_rounded
+                : Icons.info_outline_rounded,
+            containerColor: hasStoredKey
+                ? scheme.secondaryContainer.withValues(alpha: 0.55)
+                : scheme.surfaceContainerHighest.withValues(alpha: 0.7),
+            foregroundColor: hasStoredKey
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
+            title: 'Variable d’environnement OPENAI_API_KEY absente',
+            subtitle: hasStoredKey
+                ? 'La clé saisie (${GeminiFallbackApiKeyController.maskApiKey(storedOpenAiKey)}) est utilisée pour appeler OpenAI.'
+                : 'Saisissez une clé API OpenAI (sk-...) ou choisissez un serveur local compatible (llama.cpp, Ollama, LM Studio).',
+          );
+        }
+
+        const presets = <({String id, String label, String baseUrl})>[
+          (id: 'openai', label: 'OpenAI', baseUrl: ''),
+          (
+            id: 'llamacpp',
+            label: 'llama.cpp',
+            baseUrl: OpenAiRestClient.defaultLlamaCppBaseUrl,
+          ),
+          (
+            id: 'ollama',
+            label: 'Ollama',
+            baseUrl: OpenAiRestClient.defaultOllamaBaseUrl,
+          ),
+          (
+            id: 'lmstudio',
+            label: 'LM Studio',
+            baseUrl: OpenAiRestClient.defaultLmStudioBaseUrl,
+          ),
+        ];
+
+        final discoveredModels = connStatus?.models ?? const <String>[];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _SettingsStatusCard(
+              cardKey: const ValueKey('openai-status-card'),
+              icon: statusInfo.icon,
+              containerColor: statusInfo.containerColor,
+              foregroundColor: statusInfo.foregroundColor,
+              title: statusInfo.title,
+              subtitle: statusInfo.subtitle,
+            ),
+            const SizedBox(height: 12),
+            Text('Présets rapides', style: theme.textTheme.labelMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              key: const ValueKey('openai-endpoint-presets'),
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in presets)
+                  ChoiceChip(
+                    key: ValueKey('openai-preset-${preset.id}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    label: Text(
+                      preset.label,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    selected: preset.baseUrl.isEmpty
+                        ? currentBaseUrl.isEmpty || isOfficial
+                        : OpenAiRestClient.normalizeBaseUrl(currentBaseUrl) ==
+                              preset.baseUrl,
+                    onSelected: (selected) {
+                      if (!selected) return;
+                      _applyOpenAiPreset(
+                        baseUrl: preset.baseUrl,
+                        label: preset.label,
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const ValueKey('openai-base-url-field'),
+              controller: _openAiBaseUrlController,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'URL de base de l’API (Endpoint)',
+                hintText:
+                    'https://api.openai.com/v1 (ou http://127.0.0.1:8080/v1)',
+                helperText:
+                    'Laissez vide pour l’API officielle OpenAI, ou saisissez l’URL d’un serveur compatible (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter…).',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.link_rounded),
+              ),
+              onChanged: (_) => setState(() {
+                _openAiFeedback = null;
+                _openAiStatus = null;
+              }),
+              onSubmitted: (_) => _saveOpenAiSettings(),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('openai-model-field'),
+              controller: _openAiModelController,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Modèle (optionnel)',
+                hintText: 'Auto (gpt-4.1 / o4-mini) ou ex. qwen2.5-coder',
+                helperText:
+                    'Laissez vide pour utiliser le modèle par défaut (OpenAI) ou celui détecté via /v1/models (llama.cpp).',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.memory_rounded),
+              ),
+              onChanged: (_) => setState(() => _openAiFeedback = null),
+              onSubmitted: (_) => _saveOpenAiSettings(),
+            ),
+            if (discoveredModels.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                key: const ValueKey('openai-discovered-models'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final modelId in discoveredModels.take(12))
+                    ChoiceChip(
+                      key: ValueKey('openai-model-chip-$modelId'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      label: Text(
+                        modelId,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: currentModel == modelId,
+                      onSelected: (selected) {
+                        if (!selected) return;
+                        _effectiveAiProviderController.setOpenAiModel(modelId);
+                        setState(() {
+                          _openAiModelController.text = modelId;
+                          _openAiFeedback = 'Modèle « $modelId » sélectionné.';
+                        });
+                      },
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('openai-fallback-api-key-field'),
+              controller: _openAiKeyController,
+              obscureText: _obscureOpenAiKey,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: isOfficial
+                    ? 'Clé API OpenAI'
+                    : 'Clé API (optionnelle en local)',
+                hintText: isOfficial
+                    ? 'sk-proj-...'
+                    : 'Optionnel (--api-key llama-server / token Bearer)',
+                helperText: isOfficial
+                    ? 'Stockée dans le coffre sécurisé et utilisée directement (ou en repli si OPENAI_API_KEY échoue).'
+                    : 'Laissez vide si votre serveur local (llama.cpp, Ollama, LM Studio) n’exige pas d’authentification.',
+                helperMaxLines: 2,
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.key_outlined),
+                suffixIcon: IconButton(
+                  key: const ValueKey('openai-fallback-api-key-visibility-btn'),
+                  tooltip: _obscureOpenAiKey
+                      ? 'Afficher la clé'
+                      : 'Masquer la clé',
+                  icon: Icon(
+                    _obscureOpenAiKey
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscureOpenAiKey = !_obscureOpenAiKey),
+                ),
+              ),
+              onChanged: (_) => setState(() => _openAiFeedback = null),
+              onSubmitted: (_) => _saveOpenAiSettings(),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('openai-settings-save-btn'),
+                  onPressed: isDirty ? _saveOpenAiSettings : null,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Enregistrer'),
+                ),
+                OutlinedButton.icon(
+                  key: const ValueKey('openai-test-connection-btn'),
+                  onPressed: _checkingOpenAi ? null : _testOpenAiConnection,
+                  icon: const Icon(Icons.wifi_tethering_rounded, size: 18),
+                  label: const Text('Tester / Modèles'),
+                ),
+                if (hasStoredKey || currentKey.isNotEmpty)
+                  OutlinedButton.icon(
+                    key: const ValueKey('openai-fallback-api-key-clear-btn'),
+                    onPressed: _clearOpenAiKey,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: const Text('Effacer la clé'),
+                  ),
+                if (currentBaseUrl.isNotEmpty ||
+                    currentModel.isNotEmpty ||
+                    aiSettings.openAiBaseUrl.isNotEmpty ||
+                    aiSettings.openAiModel.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('openai-settings-reset-btn'),
+                    onPressed: _resetOpenAiEndpoint,
+                    child: const Text('Réinitialiser'),
+                  ),
+                if (_openAiFeedback != null)
+                  Text(
+                    _openAiFeedback!,
+                    key: const ValueKey('openai-settings-feedback'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 

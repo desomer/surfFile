@@ -364,6 +364,20 @@ class SpecForgeController extends ChangeNotifier {
   int _saveGeneration = 0;
   bool _stopRequested = false;
   StreamSubscription<GeminiStreamEvent>? _activeStreamSubscription;
+  AiUsageMetrics? _activeTurnUsage;
+
+  void _recordActiveTurnUsage(AiUsageMetrics? metrics) {
+    if (metrics == null) return;
+    _activeTurnUsage = _activeTurnUsage == null
+        ? metrics
+        : _activeTurnUsage!.merge(metrics);
+  }
+
+  AiUsageMetrics? _consumeActiveTurnUsage() {
+    final current = _activeTurnUsage;
+    _activeTurnUsage = null;
+    return current;
+  }
   Completer<void>? _activeStreamCompleter;
 
   @override
@@ -3381,6 +3395,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingGlobalQuestion = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _sendingUxStage = null;
     _sendingQaStage = null;
@@ -3458,6 +3473,9 @@ class SpecForgeController extends ChangeNotifier {
                 )
                 .listen(
                   (event) {
+                    if (event.usage case final usage?) {
+                      _recordActiveTurnUsage(usage);
+                    }
                     if (_stopRequested) return;
                     if (event.functionCalls.isNotEmpty) {
                       nativeCalls = event.functionCalls;
@@ -3501,6 +3519,7 @@ class SpecForgeController extends ChangeNotifier {
               final stoppedMsg = SpecChatMessage(
                 id: 'gmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partialText.isNotEmpty
                     ? '$partialText\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -3588,6 +3607,7 @@ class SpecForgeController extends ChangeNotifier {
             final assistantMessage = SpecChatMessage(
               id: 'gmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: response.message,
               toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
               markdownDocument: response.markdownDocument,
@@ -3621,6 +3641,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMessage = SpecChatMessage(
             id: 'gmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: 'Erreur lors de l’analyse du projet : $cause',
             toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
             failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
@@ -3643,6 +3664,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingGlobalQuestion = false;
       _sendingStage = null;
@@ -3933,6 +3955,7 @@ class SpecForgeController extends ChangeNotifier {
     _project = withUserMsg;
     _isSending = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingUxStage = stage;
     _sendingQaStage = null;
     _sendingStage = null;
@@ -4017,6 +4040,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMessage = SpecChatMessage(
               id: 'uxmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partialText.isNotEmpty
                   ? '$partialText\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -4069,6 +4093,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'uxmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
             askUser: response.askUser,
@@ -4171,6 +4196,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMessage = SpecChatMessage(
             id: 'uxmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text:
                 'Erreur lors de l’appel à ${stage.agentTitle} '
                 '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n$failedDetail',
@@ -4204,6 +4230,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingUxStage = null;
       _sendingQaStage = null;
@@ -4459,6 +4486,7 @@ class SpecForgeController extends ChangeNotifier {
     _project = withUserMsg;
     _isSending = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingQaStage = stage;
     _sendingUxStage = null;
     _sendingStage = null;
@@ -4543,6 +4571,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMessage = SpecChatMessage(
               id: 'qamsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partialText.isNotEmpty
                   ? '$partialText\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -4595,6 +4624,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'qamsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
             askUser: response.askUser,
@@ -4697,6 +4727,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMessage = SpecChatMessage(
             id: 'qamsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text:
                 'Erreur lors de l’appel à ${stage.agentTitle} '
                 '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n$failedDetail',
@@ -4730,6 +4761,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingQaStage = null;
       _sendingCostStage = null;
@@ -4986,6 +5018,7 @@ class SpecForgeController extends ChangeNotifier {
     _project = withUserMsg;
     _isSending = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingCostStage = stage;
     _sendingQaStage = null;
     _sendingUxStage = null;
@@ -5070,6 +5103,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMessage = SpecChatMessage(
               id: 'costmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partialText.isNotEmpty
                   ? '$partialText\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -5122,6 +5156,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'costmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
             askUser: response.askUser,
@@ -5221,6 +5256,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMessage = SpecChatMessage(
             id: 'costmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text:
                 'Erreur lors de l’appel à ${stage.agentTitle} '
                 '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n$failedDetail',
@@ -5256,6 +5292,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingCostStage = null;
       _sendingQaStage = null;
@@ -5300,6 +5337,7 @@ class SpecForgeController extends ChangeNotifier {
     _project = withUserMsg;
     _isSending = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = stage;
     _sendingUxStage = null;
     _sendingQaStage = null;
@@ -5375,6 +5413,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMessage = SpecChatMessage(
               id: 'msg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partialText.isNotEmpty
                   ? '$partialText\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -5416,6 +5455,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'msg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
             askUser: response.askUser,
@@ -5520,6 +5560,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMessage = SpecChatMessage(
             id: 'msg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text:
                 'Erreur lors de l’appel à ${stage.agentTitle} '
                 '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n$failedDetail',
@@ -5551,6 +5592,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingStage = null;
       _sendingUxStage = null;
@@ -5817,6 +5859,9 @@ class SpecForgeController extends ChangeNotifier {
           )
           .listen(
             (event) {
+              if (event.usage case final usage?) {
+                _recordActiveTurnUsage(usage);
+              }
               if (_stopRequested) return;
               if (event.functionCalls.isNotEmpty) {
                 nativeCalls = event.functionCalls;
@@ -6429,6 +6474,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingPortfolio = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Découpage en initiatives et features…';
@@ -6478,6 +6524,9 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
+                  if (event.usage case final usage?) {
+                    _recordActiveTurnUsage(usage);
+                  }
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -6520,6 +6569,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMsg = SpecChatMessage(
               id: 'pfmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partial.isNotEmpty
                   ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -6557,6 +6607,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMsg = SpecChatMessage(
             id: 'pfmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
@@ -6589,6 +6640,7 @@ class SpecForgeController extends ChangeNotifier {
             final errMsg = SpecChatMessage(
               id: 'pfmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: 'Erreur lors du découpage produit : $cause',
               failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
             );
@@ -6612,6 +6664,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingPortfolio = false;
       _sendingStage = null;
@@ -6853,6 +6906,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingProjectAudit = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Audit transversal 360° du projet…';
@@ -6905,6 +6959,9 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
+                  if (event.usage case final usage?) {
+                    _recordActiveTurnUsage(usage);
+                  }
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -6947,6 +7004,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMsg = SpecChatMessage(
               id: 'audmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partial.isNotEmpty
                   ? '$partial\n\n[Audit IA interrompu par l’utilisateur.]'
                   : 'Audit IA interrompu par l’utilisateur.',
@@ -6982,6 +7040,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMsg = SpecChatMessage(
             id: 'audmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
@@ -7016,6 +7075,7 @@ class SpecForgeController extends ChangeNotifier {
             final errMsg = SpecChatMessage(
               id: 'audmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: 'Échec de l’audit IA : $cause',
               failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
             );
@@ -7041,6 +7101,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingProjectAudit = false;
       _sendingStage = null;
@@ -7072,6 +7133,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingGlossary = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Analyse du glossaire d’entreprise…';
@@ -7115,6 +7177,9 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
+                  if (event.usage case final usage?) {
+                    _recordActiveTurnUsage(usage);
+                  }
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -7153,6 +7218,7 @@ class SpecForgeController extends ChangeNotifier {
             final stoppedMsg = SpecChatMessage(
               id: 'cgmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: partial.isNotEmpty
                   ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
@@ -7183,6 +7249,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMsg = SpecChatMessage(
             id: 'cgmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
@@ -7210,6 +7277,7 @@ class SpecForgeController extends ChangeNotifier {
           final errMsg = SpecChatMessage(
             id: 'cgmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: 'Erreur lors de l’analyse du glossaire : $cause',
             failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
           );
@@ -7229,6 +7297,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingGlossary = false;
       _sendingStage = null;
@@ -7474,6 +7543,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingDomainModelKey = '$domainId/$entryId';
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Analyse du modèle ${entry.name}…';
@@ -7523,6 +7593,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'dmmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -7566,6 +7637,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'dmmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -7620,6 +7692,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'dmmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant du modèle '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -7638,6 +7711,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingDomainModelKey = null;
       _sendingStage = null;
@@ -7853,6 +7927,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingDomainLayerKey = '$domainId/$entryId';
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Conception de la couche Domain (${entry.name})…';
@@ -7902,6 +7977,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'dlmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -7932,6 +8008,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'dlmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -7986,6 +8063,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'dlmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Couche Domain '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -8004,6 +8082,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingDomainLayerKey = null;
       _sendingStage = null;
@@ -8236,6 +8315,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingUseCaseDomainId = domainId;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
@@ -8287,6 +8367,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'ucmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -8339,6 +8420,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'ucmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -8396,6 +8478,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'ucmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Cas d’usage & orchestration '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -8414,6 +8497,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingUseCaseDomainId = null;
       _sendingStage = null;
@@ -8650,6 +8734,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingInboundDomainId = domainId;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
@@ -8701,6 +8786,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'inbmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -8749,6 +8835,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'inbmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -8807,6 +8894,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'inbmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Points d’entrée entrants '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -8825,6 +8913,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingInboundDomainId = null;
       _sendingStage = null;
@@ -9044,6 +9133,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingOutboundDomainId = domainId;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
@@ -9095,6 +9185,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'outmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -9143,6 +9234,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'outmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -9201,6 +9293,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'outmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Mapping sortant '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -9219,6 +9312,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingOutboundDomainId = null;
       _sendingStage = null;
@@ -9433,6 +9527,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingSystemsServicesDomainId = domainId;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
@@ -9483,6 +9578,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'sysmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -9512,6 +9608,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'sysmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -9580,6 +9677,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'sysmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Applicatifs '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -9598,6 +9696,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingSystemsServicesDomainId = null;
       _sendingStage = null;
@@ -9840,6 +9939,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingSystemCapabilitiesKey = _systemCapabilitiesKey(domainId, serviceId);
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
@@ -9892,6 +9992,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'capmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -9918,6 +10019,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'capmsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -9991,6 +10093,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'capmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Capabilities '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -10009,6 +10112,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingSystemCapabilitiesKey = null;
       _sendingStage = null;
@@ -11172,6 +11276,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingValueObjectsKey = _valueObjectsScopeKey(scope, domainId);
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = scope == ValueObjectScope.shared
@@ -11232,6 +11337,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'vomsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -11294,6 +11400,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'vomsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -11366,6 +11473,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'vomsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’assistant Value Objects '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -11384,6 +11492,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingValueObjectsKey = null;
       _sendingStage = null;
@@ -12123,6 +12232,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingFrontendDesignKey = _frontendDesignScopeKey(domainId, mode);
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = switch (mode) {
@@ -12185,6 +12295,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'femsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -12210,6 +12321,7 @@ class SpecForgeController extends ChangeNotifier {
           final assistantMessage = SpecChatMessage(
             id: 'femsg_${shortid.generate()}',
             isUser: false,
+            usage: _consumeActiveTurnUsage(),
             text: response.message,
             toolTraces: traces,
             askUser: response.askUser,
@@ -12268,6 +12380,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'femsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’Architecte Frontend '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -12286,6 +12399,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingFrontendDesignKey = null;
       _sendingStage = null;
@@ -13752,6 +13866,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingAdr = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Arbitrage & rédaction ADR…';
@@ -13798,6 +13913,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'adrmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -13823,6 +13939,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'adrmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: response.message,
               toolTraces: traces,
               askUser: response.askUser,
@@ -13867,6 +13984,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'adrmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’Architecte ADR '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -13885,6 +14003,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingAdr = false;
       _sendingStage = null;
@@ -14445,6 +14564,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingRun = true;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Conception tâche Run & Ishikawa IT…';
@@ -14492,6 +14612,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'runmsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -14520,6 +14641,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'runmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: response.message,
               toolTraces: traces,
               askUser: response.askUser,
@@ -14564,6 +14686,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'runmsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de l’appel à l’Assistant Run '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -14582,6 +14705,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingRun = false;
       _sendingStage = null;
@@ -14903,6 +15027,7 @@ class SpecForgeController extends ChangeNotifier {
     _isSending = true;
     _sendingRuleDetailId = ruleId;
     _stopRequested = false;
+    _activeTurnUsage = null;
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus = 'Rédaction de la règle détaillée…';
@@ -14950,6 +15075,7 @@ class SpecForgeController extends ChangeNotifier {
               SpecChatMessage(
                 id: 'rulemsg_${shortid.generate()}',
                 isUser: false,
+                usage: _consumeActiveTurnUsage(),
                 text: partial.isNotEmpty
                     ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                     : 'Réflexion IA interrompue par l’utilisateur.',
@@ -14977,6 +15103,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'rulemsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text: response.message,
               toolTraces: traces,
               askUser: response.askUser,
@@ -15014,6 +15141,7 @@ class SpecForgeController extends ChangeNotifier {
             SpecChatMessage(
               id: 'rulemsg_${shortid.generate()}',
               isUser: false,
+              usage: _consumeActiveTurnUsage(),
               text:
                   'Erreur lors de la rédaction de la règle détaillée '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
@@ -15032,6 +15160,7 @@ class SpecForgeController extends ChangeNotifier {
       _activeStreamSubscription = null;
       _activeStreamCompleter = null;
       _stopRequested = false;
+      _activeTurnUsage = null;
       _isSending = false;
       _sendingRuleDetailId = null;
       _sendingStage = null;

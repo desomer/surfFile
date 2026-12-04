@@ -971,14 +971,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Ajoutez un domaine pour commencer.'), findsOneWidget);
+      expect(
+        find.text('Ajoutez un domaine applicatif pour commencer.'),
+        findsOneWidget,
+      );
       final manageBtn = find.byKey(const ValueKey('build-manage-domains-btn'));
       expect(manageBtn, findsOneWidget);
 
       await tester.tap(manageBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Design › Gestion des domaines'), findsOneWidget);
+      expect(
+        find.text('Design › Gestion des domaines applicatifs'),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('domain-manage-tech-stacks-btn')),
         findsNothing,
@@ -3880,7 +3886,7 @@ void main() {
         expect(
           find.descendant(
             of: appCrumb,
-            matching: find.text('Domaine global'),
+            matching: find.text('Domaine applicatif global'),
           ),
           findsOneWidget,
         );

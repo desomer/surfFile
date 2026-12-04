@@ -459,7 +459,7 @@ void main() {
         final activeLabelText = tester.widget<Text>(
           find.descendant(
             of: find.byKey(const ValueKey('design-link-domain_management')),
-            matching: find.text('Gestion des domaines'),
+            matching: find.text('Gestion des domaines applicatifs'),
           ),
         );
         final comingSoonLabelText = tester.widget<Text>(
@@ -703,7 +703,7 @@ void main() {
       // Section globale urbaniste = tout le workspace (2 domaines, 3 apps).
       expect(
         alphaItems['domain_management']!.subtitle,
-        '2 domaine(s) · 0 env. · 3 app.',
+        '2 domaine(s) applicatif(s) · 0 env. · 3 app.',
       );
       expect(
         alphaItems['systems_services']!.subtitle,
@@ -714,7 +714,10 @@ void main() {
         alphaItems['models_contracts']!.subtitle,
         '2 modèle(s) & contrat(s)',
       );
-      expect(alphaItems['value_objects']!.subtitle, '1 domaine · 1 partagé(s)');
+      expect(
+        alphaItems['value_objects']!.subtitle,
+        '1 domaine applicatif · 1 partagé(s)',
+      );
       expect(
         alphaItems['usecase_orchestration']!.subtitle,
         '1 cas d’usage défini(s)',
@@ -744,13 +747,16 @@ void main() {
       );
       expect(
         betaItems['domain_management']!.subtitle,
-        '2 domaine(s) · 0 env. · 3 app.',
+        '2 domaine(s) applicatif(s) · 0 env. · 3 app.',
       );
       expect(
         betaItems['models_contracts']!.subtitle,
         '0 modèle(s) & contrat(s)',
       );
-      expect(betaItems['value_objects']!.subtitle, '0 domaine · 1 partagé(s)');
+      expect(
+        betaItems['value_objects']!.subtitle,
+        '0 domaine applicatif · 1 partagé(s)',
+      );
       expect(betaItems['outbound_mapping']!.subtitle, '0 appel(s) sortant(s)');
       expect(
         betaItems['usecase_orchestration']!.subtitle,
@@ -785,7 +791,7 @@ void main() {
       );
       expect(
         betaFallbackItems['value_objects']!.subtitle,
-        '2 domaine · 1 partagé(s)',
+        '2 domaine applicatif · 1 partagé(s)',
       );
       expect(
         betaFallbackItems['bff_downstream']!.subtitle,
@@ -804,7 +810,10 @@ void main() {
         gammaItems['models_contracts']!.subtitle,
         '1 modèle(s) & contrat(s)',
       );
-      expect(gammaItems['value_objects']!.subtitle, '2 domaine · 1 partagé(s)');
+      expect(
+        gammaItems['value_objects']!.subtitle,
+        '2 domaine applicatif · 1 partagé(s)',
+      );
     });
 
     testWidgets(
@@ -912,8 +921,11 @@ void main() {
         expect(find.text('0 modèle(s) & contrat(s)'), findsOneWidget);
         expect(find.text('0 Value Object(s)'), findsOneWidget);
         expect(find.text('0 cas d’usage · 0 saga(s)'), findsOneWidget);
-        // La section globale conserve 1 domaine.
-        expect(find.text('1 domaine(s) · 0 env. · 0 app.'), findsOneWidget);
+        // La section globale conserve 1 domaine applicatif.
+        expect(
+          find.text('1 domaine(s) applicatif(s) · 0 env. · 0 app.'),
+          findsOneWidget,
+        );
       },
     );
   });

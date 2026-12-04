@@ -1,7 +1,8 @@
 /// Contrôleurs réactifs et persistants du fournisseur IA actif (`Gemini`,
-/// `Claude API`, `Claude Code CLI`) et de la clé API Anthropic
-/// ([SpecAiProvider], [SpecAiProviderSettings], [SpecAiProviderSettingsController],
-/// [ClaudeFallbackApiKeyController]).
+/// `Claude API`, `Claude Code CLI`, `OpenAI / Compatible`) et des clés API
+/// Anthropic et OpenAI ([SpecAiProvider], [SpecAiProviderSettings],
+/// [SpecAiProviderSettingsController], [ClaudeFallbackApiKeyController],
+/// [OpenAiFallbackApiKeyController]).
 library;
 
 import 'dart:async';
@@ -38,6 +39,15 @@ enum SpecAiProvider {
     label: 'Claude Code CLI',
     shortLabel: 'Claude CLI',
     description: 'CLI locale `claude` (abonnement Pro/Max)',
+  ),
+
+  /// API REST OpenAI ou serveur compatible (`llama.cpp`, Ollama, LM Studio, vLLM…).
+  openAi(
+    id: 'openai',
+    label: 'OpenAI / Compatible',
+    shortLabel: 'OpenAI',
+    description:
+        'API REST OpenAI ou serveur compatible (llama.cpp, Ollama, LM Studio…)',
   );
 
   const SpecAiProvider({
@@ -250,7 +260,8 @@ enum SpecAiChatLevel {
   }
 }
 
-/// Configuration immuable du fournisseur IA, du chemin CLI Claude Code et du
+/// Configuration immuable du fournisseur IA, du chemin CLI Claude Code, des
+/// paramètres OpenAI / compatibles (`llama.cpp`, Ollama, LM Studio…) et du
 /// profil métier/niveau utilisé pour calibrer les questions des chats IA.
 @immutable
 class SpecAiProviderSettings {
@@ -258,6 +269,8 @@ class SpecAiProviderSettings {
   const SpecAiProviderSettings({
     this.provider = SpecAiProvider.gemini,
     this.claudeCliPath = '',
+    this.openAiBaseUrl = '',
+    this.openAiModel = '',
     this.chatRole = SpecAiChatRole.general,
     this.chatLevel = SpecAiChatLevel.intermediate,
   });
@@ -267,6 +280,14 @@ class SpecAiProviderSettings {
 
   /// Chemin personnalisé optionnel vers le binaire `claude` (vide = `PATH`).
   final String claudeCliPath;
+
+  /// URL de base optionnelle pour OpenAI / serveur compatible
+  /// (vide = `https://api.openai.com/v1`, ou ex. `http://127.0.0.1:8080/v1` pour `llama.cpp`).
+  final String openAiBaseUrl;
+
+  /// Identifiant de modèle optionnel pour OpenAI / serveur compatible
+  /// (vide = sélection automatique selon le mode de vitesse ou découverte `/models`).
+  final String openAiModel;
 
   /// Profil métier ciblé pour les questions et réponses des chats IA.
   final SpecAiChatRole chatRole;
@@ -348,11 +369,15 @@ class SpecAiProviderSettings {
   SpecAiProviderSettings copyWith({
     SpecAiProvider? provider,
     String? claudeCliPath,
+    String? openAiBaseUrl,
+    String? openAiModel,
     SpecAiChatRole? chatRole,
     SpecAiChatLevel? chatLevel,
   }) => SpecAiProviderSettings(
     provider: provider ?? this.provider,
     claudeCliPath: claudeCliPath ?? this.claudeCliPath,
+    openAiBaseUrl: openAiBaseUrl ?? this.openAiBaseUrl,
+    openAiModel: openAiModel ?? this.openAiModel,
     chatRole: chatRole ?? this.chatRole,
     chatLevel: chatLevel ?? this.chatLevel,
   );
@@ -363,11 +388,20 @@ class SpecAiProviderSettings {
       other is SpecAiProviderSettings &&
           other.provider == provider &&
           other.claudeCliPath == claudeCliPath &&
+          other.openAiBaseUrl == openAiBaseUrl &&
+          other.openAiModel == openAiModel &&
           other.chatRole == chatRole &&
           other.chatLevel == chatLevel;
 
   @override
-  int get hashCode => Object.hash(provider, claudeCliPath, chatRole, chatLevel);
+  int get hashCode => Object.hash(
+    provider,
+    claudeCliPath,
+    openAiBaseUrl,
+    openAiModel,
+    chatRole,
+    chatLevel,
+  );
 }
 
 /// Contrôleur réactif des réglages de fournisseur IA persistés dans `SharedPreferences`.
@@ -377,23 +411,31 @@ class SpecAiProviderSettingsController
   SpecAiProviderSettingsController({
     SpecAiProvider initialProvider = SpecAiProvider.gemini,
     String initialClaudeCliPath = '',
+    String initialOpenAiBaseUrl = '',
+    String initialOpenAiModel = '',
     SpecAiChatRole initialChatRole = SpecAiChatRole.general,
     SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
     this.storageKeyPrefix = defaultStorageKeyPrefix,
     this.persist = true,
   }) : _hasExplicitProvider = initialProvider != SpecAiProvider.gemini,
        _hasExplicitCliPath = initialClaudeCliPath.trim().isNotEmpty,
+       _hasExplicitOpenAiBaseUrl = initialOpenAiBaseUrl.trim().isNotEmpty,
+       _hasExplicitOpenAiModel = initialOpenAiModel.trim().isNotEmpty,
        _hasExplicitChatRole = initialChatRole != SpecAiChatRole.general,
        _hasExplicitChatLevel = initialChatLevel != SpecAiChatLevel.intermediate,
        super(
          SpecAiProviderSettings(
            provider: initialProvider,
            claudeCliPath: initialClaudeCliPath.trim(),
+           openAiBaseUrl: initialOpenAiBaseUrl.trim(),
+           openAiModel: initialOpenAiModel.trim(),
            chatRole: initialChatRole,
            chatLevel: initialChatLevel,
          ),
        ) {
     ClaudeCliClient.setConfiguredExecutablePath(value.claudeCliPath);
+    OpenAiRestClient.setConfiguredBaseUrl(value.openAiBaseUrl);
+    OpenAiRestClient.setConfiguredModel(value.openAiModel);
   }
 
   /// Préfixe par défaut des clés `SharedPreferences`.
@@ -407,6 +449,8 @@ class SpecAiProviderSettingsController
 
   final bool _hasExplicitProvider;
   final bool _hasExplicitCliPath;
+  final bool _hasExplicitOpenAiBaseUrl;
+  final bool _hasExplicitOpenAiModel;
   final bool _hasExplicitChatRole;
   final bool _hasExplicitChatLevel;
   bool _dirty = false;
@@ -416,6 +460,8 @@ class SpecAiProviderSettingsController
 
   String get _providerKey => '${storageKeyPrefix!}.provider';
   String get _cliPathKey => '${storageKeyPrefix!}.claude_cli_path';
+  String get _openAiBaseUrlKey => '${storageKeyPrefix!}.openai_base_url';
+  String get _openAiModelKey => '${storageKeyPrefix!}.openai_model';
   String get _chatRoleKey => '${storageKeyPrefix!}.chat_role';
   String get _chatLevelKey => '${storageKeyPrefix!}.chat_level';
 
@@ -433,6 +479,12 @@ class SpecAiProviderSettingsController
       final storedCliPath = _hasExplicitCliPath
           ? null
           : prefs.getString(_cliPathKey);
+      final storedOpenAiBaseUrl = _hasExplicitOpenAiBaseUrl
+          ? null
+          : prefs.getString(_openAiBaseUrlKey);
+      final storedOpenAiModel = _hasExplicitOpenAiModel
+          ? null
+          : prefs.getString(_openAiModelKey);
       final storedChatRole = _hasExplicitChatRole
           ? null
           : prefs.getString(_chatRoleKey);
@@ -441,6 +493,8 @@ class SpecAiProviderSettingsController
           : prefs.getString(_chatLevelKey);
       if (storedProvider == null &&
           storedCliPath == null &&
+          storedOpenAiBaseUrl == null &&
+          storedOpenAiModel == null &&
           storedChatRole == null &&
           storedChatLevel == null) {
         return;
@@ -450,6 +504,8 @@ class SpecAiProviderSettingsController
             ? null
             : SpecAiProvider.fromId(storedProvider),
         claudeCliPath: storedCliPath?.trim(),
+        openAiBaseUrl: storedOpenAiBaseUrl?.trim(),
+        openAiModel: storedOpenAiModel?.trim(),
         chatRole: storedChatRole == null
             ? null
             : SpecAiChatRole.fromId(storedChatRole),
@@ -459,6 +515,8 @@ class SpecAiProviderSettingsController
       );
       value = next;
       ClaudeCliClient.setConfiguredExecutablePath(next.claudeCliPath);
+      OpenAiRestClient.setConfiguredBaseUrl(next.openAiBaseUrl);
+      OpenAiRestClient.setConfiguredModel(next.openAiModel);
     } catch (_) {
       // Environnements de test ou stockage indisponible.
     }
@@ -477,6 +535,33 @@ class SpecAiProviderSettingsController
     _update(value.copyWith(claudeCliPath: trimmed));
   }
 
+  /// Met à jour l'URL de base OpenAI / compatible (ex. `http://127.0.0.1:8080/v1`)
+  /// et sauvegarde.
+  void setOpenAiBaseUrl(String baseUrl) {
+    final trimmed = baseUrl.trim();
+    if (value.openAiBaseUrl == trimmed) return;
+    _update(value.copyWith(openAiBaseUrl: trimmed));
+  }
+
+  /// Met à jour le modèle OpenAI / compatible personnalisé et sauvegarde.
+  void setOpenAiModel(String model) {
+    final trimmed = model.trim();
+    if (value.openAiModel == trimmed) return;
+    _update(value.copyWith(openAiModel: trimmed));
+  }
+
+  /// Met à jour atomiquement l'URL de base et/ou le modèle OpenAI / compatible.
+  void setOpenAiConfig({String? baseUrl, String? model}) {
+    final nextBaseUrl = baseUrl == null ? value.openAiBaseUrl : baseUrl.trim();
+    final nextModel = model == null ? value.openAiModel : model.trim();
+    if (nextBaseUrl == value.openAiBaseUrl && nextModel == value.openAiModel) {
+      return;
+    }
+    _update(
+      value.copyWith(openAiBaseUrl: nextBaseUrl, openAiModel: nextModel),
+    );
+  }
+
   /// Met à jour le profil métier ciblé pour les questions du chat IA.
   void setChatRole(SpecAiChatRole role) {
     if (value.chatRole == role) return;
@@ -493,6 +578,8 @@ class SpecAiProviderSettingsController
     _dirty = true;
     value = next;
     ClaudeCliClient.setConfiguredExecutablePath(next.claudeCliPath);
+    OpenAiRestClient.setConfiguredBaseUrl(next.openAiBaseUrl);
+    OpenAiRestClient.setConfiguredModel(next.openAiModel);
     _scheduleSave(next);
   }
 
@@ -517,6 +604,16 @@ class SpecAiProviderSettingsController
           await prefs.remove(_cliPathKey);
         } else {
           await prefs.setString(_cliPathKey, next.claudeCliPath);
+        }
+        if (next.openAiBaseUrl.isEmpty) {
+          await prefs.remove(_openAiBaseUrlKey);
+        } else {
+          await prefs.setString(_openAiBaseUrlKey, next.openAiBaseUrl);
+        }
+        if (next.openAiModel.isEmpty) {
+          await prefs.remove(_openAiModelKey);
+        } else {
+          await prefs.setString(_openAiModelKey, next.openAiModel);
         }
         await prefs.setString(_chatRoleKey, next.chatRole.id);
         await prefs.setString(_chatLevelKey, next.chatLevel.id);
@@ -611,6 +708,118 @@ class ClaudeFallbackApiKeyController extends ValueNotifier<String> {
   }
 
   /// Supprime la clé API Anthropic enregistrée.
+  void clear() => setApiKey('');
+
+  void _scheduleSave(String key) {
+    if (!persist) return;
+    _pendingSave = key;
+    if (_isSaving) return;
+    _isSaving = true;
+    unawaited(_drainSaveQueue());
+  }
+
+  Future<void> _drainSaveQueue() async {
+    try {
+      while (_pendingSave != null) {
+        final next = _pendingSave!;
+        _pendingSave = null;
+        if (next.isEmpty) {
+          await _storage.deleteKey();
+        } else {
+          await _storage.writeKey(next);
+        }
+      }
+    } catch (_) {
+      _pendingSave = null;
+    } finally {
+      _isSaving = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// Adaptateur du coffre sécurisé natif pour la clé API OpenAI / compatible (`OPENAI_API_KEY`).
+class SecureOpenAiApiKeyStorage implements GeminiApiKeyStorage {
+  /// Crée l'adaptateur appuyé sur `FlutterSecureStorage`.
+  const SecureOpenAiApiKeyStorage({FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
+
+  static const String _storageKey = 'super_spec_forge.openai.api_key';
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> readKey() => _storage.read(key: _storageKey);
+
+  @override
+  Future<void> writeKey(String apiKey) =>
+      _storage.write(key: _storageKey, value: apiKey);
+
+  @override
+  Future<void> deleteKey() => _storage.delete(key: _storageKey);
+}
+
+/// Contrôleur réactif et persistant de la clé API OpenAI / serveur compatible
+/// (utilisée directement pour les endpoints personnalisés ou en repli si
+/// `OPENAI_API_KEY` est absente ou échoue ; optionnelle pour `llama.cpp` local).
+class OpenAiFallbackApiKeyController extends ValueNotifier<String> {
+  /// Crée le contrôleur avec un stockage injectable et une valeur initiale optionnelle.
+  OpenAiFallbackApiKeyController({
+    GeminiApiKeyStorage? storage,
+    String initialKey = '',
+    this.persist = true,
+  }) : _storage = storage ?? const SecureOpenAiApiKeyStorage(),
+       _hasExplicitInitialKey = initialKey.trim().isNotEmpty,
+       super(initialKey.trim()) {
+    if (value.isNotEmpty) {
+      setOpenAiFallbackApiKey(value);
+    }
+  }
+
+  /// Active la lecture et l'écriture dans le stockage persistant.
+  final bool persist;
+
+  final GeminiApiKeyStorage _storage;
+  final bool _hasExplicitInitialKey;
+  bool _dirty = false;
+  bool _disposed = false;
+  bool _isSaving = false;
+  String? _pendingSave;
+
+  /// Indique si une clé API OpenAI / compatible non vide est enregistrée.
+  bool get hasKey => value.trim().isNotEmpty;
+
+  /// Charge la clé persistée si aucune modification utilisateur n'a déjà eu lieu.
+  Future<void> load() async {
+    if (!persist) return;
+    try {
+      final stored = (await _storage.readKey())?.trim() ?? '';
+      if (_disposed || _dirty || _hasExplicitInitialKey) return;
+      if (stored.isEmpty) return;
+      value = stored;
+      setOpenAiFallbackApiKey(stored);
+    } catch (_) {
+      // Environnements de test ou stockage natif indisponible.
+    }
+  }
+
+  /// Met à jour la clé API OpenAI en mémoire, notifie `call_openai` et persiste.
+  void setApiKey(String rawKey) {
+    final normalized = rawKey.trim();
+    _dirty = true;
+    setOpenAiFallbackApiKey(normalized);
+    if (value != normalized) {
+      value = normalized;
+    }
+    _scheduleSave(normalized);
+  }
+
+  /// Supprime la clé API OpenAI enregistrée.
   void clear() => setApiKey('');
 
   void _scheduleSave(String key) {

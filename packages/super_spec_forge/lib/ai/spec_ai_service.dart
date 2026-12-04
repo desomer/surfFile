@@ -1,6 +1,7 @@
 /// Abstraction d'appel IA pour `super_spec_forge` ([SpecAiService]) et
 /// implémentations Gemini SSE ([GeminiSpecAiService]), Claude REST
-/// ([ClaudeRestSpecAiService]), Claude Code CLI ([ClaudeCliSpecAiService]) et
+/// ([ClaudeRestSpecAiService]), Claude Code CLI ([ClaudeCliSpecAiService]),
+/// OpenAI / serveurs compatibles `llama.cpp` ([OpenAiRestSpecAiService]) et
 /// routeur multi-fournisseur ([RoutingSpecAiService]).
 library;
 
@@ -184,6 +185,60 @@ class ClaudeCliSpecAiService implements SpecAiService {
   }) async {}
 }
 
+/// Implémentation appuyée sur l'API REST OpenAI Chat Completions et serveurs
+/// compatibles (`llama.cpp`, Ollama, LM Studio, vLLM, OpenRouter…).
+class OpenAiRestSpecAiService implements SpecAiService {
+  /// Crée le connecteur OpenAI / compatible pour `super_spec_forge`.
+  const OpenAiRestSpecAiService({OpenAiRestClient? client})
+    : _customClient = client;
+
+  final OpenAiRestClient? _customClient;
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) {
+    final client = _customClient ?? OpenAiRestClient.instance;
+    return client.streamGenerate(
+      prompt,
+      systemInstruction:
+          systemInstructionOverride ??
+          GeminiSpecAiService.defaultSystemInstructionFor(stage),
+      staticGuide:
+          staticGuideOverride ??
+          GeminiSpecAiService.defaultStaticGuideFor(stage),
+      attachments: attachments,
+      speedMode: speedMode,
+      tools: tools,
+      conversationContents: conversationContents,
+      enforceJsonResponse: enforceJsonResponse,
+    );
+  }
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) {
+    final client = _customClient ?? OpenAiRestClient.instance;
+    return client.warmUp(
+      systemInstruction: GeminiSpecAiService.defaultSystemInstructionFor(stage),
+      staticGuide: GeminiSpecAiService.defaultStaticGuideFor(stage),
+      speedMode: speedMode,
+      tools: tools,
+    );
+  }
+}
+
 /// Route dynamiquement les appels IA de `super_spec_forge` selon le [SpecAiProvider] actif.
 class RoutingSpecAiService implements SpecAiService {
   /// Crée le routeur multi-fournisseur.
@@ -193,6 +248,7 @@ class RoutingSpecAiService implements SpecAiService {
     this.geminiService = const GeminiSpecAiService(),
     this.claudeApiService = const ClaudeRestSpecAiService(),
     this.claudeCliService = const ClaudeCliSpecAiService(),
+    this.openAiService = const OpenAiRestSpecAiService(),
   });
 
   /// Lit le fournisseur IA actuellement sélectionné.
@@ -211,11 +267,15 @@ class RoutingSpecAiService implements SpecAiService {
   /// Implémentation CLI locale Claude Code.
   final SpecAiService claudeCliService;
 
+  /// Implémentation OpenAI REST et serveurs compatibles (`llama.cpp`, Ollama…).
+  final SpecAiService openAiService;
+
   /// Retourne l'implémentation [SpecAiService] associée au fournisseur courant.
   SpecAiService delegateFor(SpecAiProvider provider) => switch (provider) {
     SpecAiProvider.gemini => geminiService,
     SpecAiProvider.claudeApi => claudeApiService,
     SpecAiProvider.claudeCli => claudeCliService,
+    SpecAiProvider.openAi => openAiService,
   };
 
   @override

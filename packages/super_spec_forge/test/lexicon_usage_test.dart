@@ -455,7 +455,7 @@ void main() {
         expect(
           find.descendant(
             of: factureUsage,
-            matching: find.text('2 projets'),
+            matching: find.text('2 projets / évolutions'),
           ),
           findsOneWidget,
         );
@@ -479,7 +479,9 @@ void main() {
         expect(
           find.descendant(
             of: avoirUsage,
-            matching: find.text('Aucun projet, feature ou RG identifié'),
+            matching: find.text(
+              'Aucun projet / évolution, feature ou RG identifié',
+            ),
           ),
           findsOneWidget,
         );
@@ -598,7 +600,10 @@ void main() {
         );
         expect(termUsage, findsOneWidget);
         expect(
-          find.descendant(of: termUsage, matching: find.text('2 projets')),
+          find.descendant(
+            of: termUsage,
+            matching: find.text('2 projets / évolutions'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -614,7 +619,10 @@ void main() {
         prismController.setInfoLevel(SpecForgeInfoLevel.light);
         await tester.pumpAndSettle();
         expect(
-          find.descendant(of: termUsage, matching: find.text('2 projets')),
+          find.descendant(
+            of: termUsage,
+            matching: find.text('2 projets / évolutions'),
+          ),
           findsOneWidget,
         );
         expect(

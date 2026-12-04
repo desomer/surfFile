@@ -1317,14 +1317,16 @@ void main() {
         );
         expect(
           prompt,
-          contains('CARTOGRAPHIE « SYSTÈMES & SERVICES » DU WORKSPACE'),
+          contains('CARTOGRAPHIE « APPLICATIFS » DU WORKSPACE'),
         );
         expect(prompt, contains('EXT-SENDGRID -> « SendGrid »'));
         expect(prompt, contains('EXT-KEYCLOAK -> « Keycloak » [Tools openSource]'));
         expect(prompt, contains('Portail Checkout Web'));
         expect(
           prompt,
-          contains('[AUTRE DOMAINE -> candidat EXT-* inter-contexte : EXT-SERVICE_FACTURATION]'),
+          contains(
+            '[AUTRE DOMAINE APPLICATIF -> candidat EXT-* inter-contexte : EXT-SERVICE_FACTURATION]',
+          ),
         );
 
         final candidates = resolveEventStormExternalCandidates(

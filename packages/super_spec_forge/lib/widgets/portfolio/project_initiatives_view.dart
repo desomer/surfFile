@@ -705,7 +705,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   key: const ValueKey('portfolio-shared-lexicon-chip'),
                   avatar: const Icon(Icons.menu_book_outlined, size: 16),
                   tooltip:
-                      'Ouvrir le Lexique métier partagé entre toutes les features du projet',
+                      'Ouvrir le Lexique métier partagé entre toutes les features du projet / évolution',
                   label: Text(
                     'Lexique partagé (${project.lexicon.terms.length})',
                   ),
@@ -724,7 +724,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   key: const ValueKey('portfolio-project-audit-chip'),
                   avatar: const Icon(Icons.fact_check_outlined, size: 16),
                   tooltip:
-                      'Ouvrir la Revue & Audit projet 360° avant chiffrage IT',
+                      'Ouvrir la Revue & Audit projet / évolution 360° avant chiffrage IT',
                   label: Text(
                     'Revue & Audit (${project.projectAudit.decision.shortLabel})',
                   ),
@@ -1666,7 +1666,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
           if (!isLight) ...[
             const SizedBox(height: 4),
             Text(
-              'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX, BDD/TDD et Coûts IT, tout en partageant le Lexique métier du projet.',
+              'Chaque feature dispose de ses propres livrables de spécification (${feature.enabledSpecStages.length}/${SpecForgeStage.values.length} étapes actives), UX, BDD/TDD et Coûts IT, tout en partageant le Lexique métier du projet / évolution.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),

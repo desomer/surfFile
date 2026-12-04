@@ -2558,7 +2558,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Aucun objet correspondant trouvé dans les autres features du projet (${result.unresolvedReferences.join(', ')}).',
+            'Aucun objet correspondant trouvé dans les autres features du projet / évolution (${result.unresolvedReferences.join(', ')}).',
           ),
         ),
       );

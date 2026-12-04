@@ -145,7 +145,7 @@ class VisionEditorView extends StatelessWidget {
             children: [
               Chip(
                 visualDensity: VisualDensity.compact,
-                label: Text('Projet: ${project.id}'),
+                label: Text('Projet / Évolution: ${project.id}'),
               ),
               Chip(
                 visualDensity: VisualDensity.compact,

@@ -111,6 +111,8 @@ class SpecForgeShell extends StatefulWidget {
     this.aiProviderController,
     this.claudeApiKeyController,
     this.claudeCliClient,
+    this.openAiApiKeyController,
+    this.openAiClient,
     super.key,
   });
 
@@ -174,6 +176,12 @@ class SpecForgeShell extends StatefulWidget {
   /// Client CLI Claude optionnel pour le diagnostic de disponibilité (tests).
   final ClaudeCliClient? claudeCliClient;
 
+  /// Contrôleur optionnel de la clé API OpenAI / compatible.
+  final OpenAiFallbackApiKeyController? openAiApiKeyController;
+
+  /// Client REST OpenAI / compatible optionnel pour le test de connexion (tests).
+  final OpenAiRestClient? openAiClient;
+
   @override
   State<SpecForgeShell> createState() => _SpecForgeShellState();
 }
@@ -182,6 +190,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   GeminiFallbackApiKeyController? _ownedGeminiApiKeyController;
   SpecAiProviderSettingsController? _ownedAiProviderController;
   ClaudeFallbackApiKeyController? _ownedClaudeApiKeyController;
+  OpenAiFallbackApiKeyController? _ownedOpenAiApiKeyController;
   SpecForgePrismController? _ownedPrismController;
   SpecForgePageVisibilityController? _ownedPageVisibilityController;
 
@@ -232,6 +241,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       (_ownedClaudeApiKeyController ??= ClaudeFallbackApiKeyController(
         persist: false,
       ));
+
+  OpenAiFallbackApiKeyController get _effectiveOpenAiApiKeyController =>
+      widget.openAiApiKeyController ??
+      (_ownedOpenAiApiKeyController ??= OpenAiFallbackApiKeyController(
+        persist: false,
+      ));
   final GlobalKey _splitRowKey = GlobalKey();
   final GlobalKey _lexiconSplitRowKey = GlobalKey();
   final GlobalKey _uxSplitRowKey = GlobalKey();
@@ -275,6 +290,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _ownedGeminiApiKeyController?.dispose();
     _ownedAiProviderController?.dispose();
     _ownedClaudeApiKeyController?.dispose();
+    _ownedOpenAiApiKeyController?.dispose();
     _ownedPrismController?.dispose();
     _ownedPageVisibilityController?.dispose();
     _modelsNavController.dispose();
@@ -383,7 +399,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             'wizard' => 'Retour au Wizard de spécification',
             'ux_wizard' => 'Retour au Wizard UX & Parcours',
             'qa_wizard' => 'Retour au Wizard BDD / Gherkin & TDD',
-            'project_audit' => 'Retour à la Revue & Audit projet',
+            'project_audit' => 'Retour à la Revue & Audit projet / évolution',
             'cost_wizard' => 'Retour à l’Estimation de coût IT',
             _ => 'Retour',
           };
@@ -792,7 +808,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                     )) ...[
                   Tooltip(
                     message:
-                        'Ouvrir le référentiel transverse « Lexique du projet » (sans changer l’étape active)',
+                        'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
                     child: TextButton.icon(
                       key: const ValueKey('spec-appbar-project-lexicon-btn'),
                       style: TextButton.styleFrom(
@@ -859,12 +875,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   onWorkspaceChanged: _handleWorkspaceChanged,
                   aiProviderController: _effectiveAiProviderController,
                   claudeApiKeyController: _effectiveClaudeApiKeyController,
+                  openAiApiKeyController: _effectiveOpenAiApiKeyController,
                   onAiProviderChanged: widget.controller.setAiProvider,
                   pageVisibilityDescriptor:
                       _resolveCurrentPageVisibilityDescriptor(),
                   pageVisibilityController: _effectivePageVisibilityController,
                   prismController: _effectivePrismController,
                   claudeCliClient: widget.claudeCliClient,
+                  openAiClient: widget.openAiClient,
                 ),
               ),
               const SizedBox(width: 4),
@@ -1494,7 +1512,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ..showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'Aucun projet actif — ouvrez ou créez un projet dans Projets',
+                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
                   ),
                   behavior: SnackBarBehavior.floating,
                   duration: Duration(seconds: 2),
@@ -1541,7 +1559,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             ..showSnackBar(
               const SnackBar(
                 content: Text(
-                  'Aucun projet actif — ouvrez ou créez un projet dans Projets',
+                  'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
                 ),
                 behavior: SnackBarBehavior.floating,
                 duration: Duration(seconds: 2),
@@ -1666,7 +1684,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Référentiel transverse — Lexique du projet « ${project.name} »',
+                      'Référentiel transverse — Lexique du projet / évolution « ${project.name} »',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(

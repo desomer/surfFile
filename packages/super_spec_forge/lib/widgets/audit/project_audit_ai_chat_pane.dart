@@ -111,7 +111,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Auditeur Projet IA',
+                            'Auditeur Projet / Évolution IA',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall?.copyWith(
@@ -212,7 +212,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
                       if (index >= messages.length) {
                         return SpecStreamingBubble(
                           keyPrefix: projectAuditChatKeyPrefix,
-                          agentTitle: 'Auditeur Projet',
+                          agentTitle: 'Auditeur Projet / Évolution',
                           status: widget.controller.streamingStatus,
                           partialText: widget.controller.streamingMessage,
                           toolTraces: widget.controller.streamingToolTraces,
@@ -247,6 +247,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
                   ),
           ),
           SpecChatComposer(
+            conversationUsages: messages.map((m) => m.usage),
             keyPrefix: projectAuditChatKeyPrefix,
             sending: sending,
             hintText:

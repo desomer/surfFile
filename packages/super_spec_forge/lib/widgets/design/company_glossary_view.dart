@@ -403,7 +403,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                       ),
                     ),
                     Text(
-                      '$approvedCount validé(s) · $draftCount brouillon(s) · Référentiel partagé multi-projets'
+                      '$approvedCount validé(s) · $draftCount brouillon(s) · Référentiel partagé multi-projets / évolutions'
                       '${glossary.updatedAt != null ? ' · Dernière maj ${_formatGlossaryDateTime(glossary.updatedAt!)}' : ''}',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -440,7 +440,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                   key: const ValueKey('company-glossary-sync-project-btn'),
                   onPressed: () => _syncToActiveProject(context, glossary),
                   icon: const Icon(Icons.sync_alt_rounded, size: 16),
-                  label: const Text('Importer vers le projet'),
+                  label: const Text('Importer vers le projet / évolution'),
                 ),
               OutlinedButton.icon(
                 key: const ValueKey('company-glossary-import-export-btn'),
@@ -572,9 +572,9 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
           LexiconUsageSummaryCard(
             keyPrefix: 'company-glossary',
             summary: usageSummary,
-            title: 'Projets, features et RG utilisant ce glossaire',
+            title: 'Projets / Évolutions, features et RG utilisant ce glossaire',
             emptyMessage:
-                'Aucun projet, feature ni règle de gestion (RG) n’utilise encore les termes de ce glossaire.',
+                'Aucun projet / évolution, feature ni règle de gestion (RG) n’utilise encore les termes de ce glossaire.',
             isLoading: _loadingWorkspaceProjects,
             isExpert: prism.infoLevel.isExpert,
           ),
@@ -709,7 +709,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Sélectionnez les termes d’entreprise à copier dans le lexique du projet actif :',
+                  'Sélectionnez les termes d’entreprise à copier dans le lexique du projet / évolution actif :',
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 8),
@@ -747,7 +747,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                   contentPadding: EdgeInsets.zero,
                   value: overwriteExisting,
                   title: const Text(
-                    'Mettre à jour les termes déjà présents dans le projet',
+                    'Mettre à jour les termes déjà présents dans le projet / évolution',
                   ),
                   onChanged: (v) =>
                       setDialogState(() => overwriteExisting = v ?? false),
@@ -793,7 +793,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            'Projet mis à jour : +${res.added} terme(s), ${res.updated} mis à jour.',
+            'Projet / Évolution mis à jour : +${res.added} terme(s), ${res.updated} mis à jour.',
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -1877,6 +1877,14 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
             'company-glossary-chat-stop-indicator',
           ),
         ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: AiConversationCostBadge(
+            key: const ValueKey('company-glossary-chat-conversation-cost'),
+            usages: messages.map((m) => m.usage),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
+          ),
+        ),
       ],
     );
   }
@@ -1953,6 +1961,11 @@ class _GlossaryMessageBubble extends StatelessWidget {
               ],
             ),
           ),
+          if (!message.isUser)
+            AiMessageUsageBadge(
+              key: ValueKey('company-glossary-chat-usage-${message.id}'),
+              usage: message.usage,
+            ),
           if (!message.isUser &&
               message.askUser != null &&
               message.askUserAnswers == null &&

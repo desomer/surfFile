@@ -44,16 +44,16 @@ class SpecLinksView extends StatelessWidget {
   final DomainCatalog? domainCatalog;
 
   /// Libellés partagés par les cartes et le titre de la page ouverte.
-  static const projectsLabel = 'Nouveau projet';
-  static const projectSearchLabel = 'Recherche de projet';
+  static const projectsLabel = 'Nouveau projet / évolution';
+  static const projectSearchLabel = 'Recherche de projet / évolution';
   static const initiativesLabel = 'Initiatives & Features';
-  static const projectLexiconLabel = 'Lexique du projet';
+  static const projectLexiconLabel = 'Lexique du projet / évolution';
   static const glossaryLabel = 'Glossaire d’entreprise';
   static const modelingDictionaryLabel = 'Dictionnaire technique & Modèle';
   static const enterpriseRatesLabel = 'Grille TJM & Abaques IT';
   static const uxWizardLabel = 'Wizard UX & Parcours';
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
-  static const projectAuditLabel = 'Revue & Audit projet';
+  static const projectAuditLabel = 'Revue & Audit projet / évolution';
   static const costWizardLabel = 'Estimation de coût IT';
   static const promoteToDesignLabel = 'Promouvoir vers Design';
 
@@ -161,7 +161,7 @@ class SpecLinksView extends StatelessWidget {
             subtitle: companyGlossaryTermsCount > 0
                 ? '$companyGlossaryTermsCount terme(s)'
                 : 'Référentiel partagé',
-            tooltip: 'Gérer le glossaire terminologique d’entreprise partagé entre tous les projets',
+            tooltip: 'Gérer le glossaire terminologique d’entreprise partagé entre tous les projets / évolutions',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -194,7 +194,7 @@ class SpecLinksView extends StatelessWidget {
       ),
       DesignLinkSection(
         id: 'spec_workspace',
-        title: 'Projets',
+        title: 'Projets / Évolutions',
         showSeparatorAfter: true,
         items: <DesignLinkItem>[
           DesignLinkItem(
@@ -204,17 +204,17 @@ class SpecLinksView extends StatelessWidget {
             subtitle: recentProjectsCount > 0
                 ? 'Créer ou reprendre ($recentProjectsCount récent(s))'
                 : 'Démarrer depuis une idée',
-            tooltip: 'Démarrer une nouvelle forge depuis une idée ou reprendre un projet récent',
+            tooltip: 'Démarrer une nouvelle forge depuis une idée ou reprendre un projet / évolution récent',
           ),
           DesignLinkItem(
             id: 'project_search',
             label: projectSearchLabel,
             icon: Icons.search_rounded,
             subtitle: recentProjectsCount > 0
-                ? '$recentProjectsCount projet(s) · Filtres & domaines applicatifs'
+                ? '$recentProjectsCount projet(s) / évolution(s) · Filtres & domaines applicatifs'
                 : 'Filtrer par date, domaine applicatif, étape',
             tooltip:
-                'Rechercher un projet par date, domaine applicatif impacté, étape ou livrables',
+                'Rechercher un projet / évolution par date, domaine applicatif impacté, étape ou livrables',
           ),
         ],
       ),
@@ -229,10 +229,10 @@ class SpecLinksView extends StatelessWidget {
             icon: Icons.account_tree_rounded,
             subtitle: project != null
                 ? '${project.initiatives.length} initiative(s) · ${project.totalFeatureCount} feature(s)'
-                : 'Découpage produit par projet',
+                : 'Découpage produit par projet / évolution',
             tooltip: project != null
-                ? 'Gérer les initiatives et features du projet « ${project.name} » et lancer ses Wizards'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                ? 'Gérer les initiatives et features du projet / évolution « ${project.name} » et lancer ses Wizards'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -243,24 +243,24 @@ class SpecLinksView extends StatelessWidget {
             label: 'Wizard de spécification',
             icon: Icons.auto_awesome_rounded,
             subtitle: project == null
-                ? 'Aucun projet actif'
+                ? 'Aucun projet / évolution actif'
                 : (project.hasSingleDefaultFeature
                       ? project.name
                       : '${project.name} › ${project.activeFeature.displayLabel}'),
             tooltip: project != null
                 ? 'Ouvrir le wizard de la feature « ${project.activeFeature.name} » (${project.name})'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
             id: 'project_lexicon',
             label: projectLexiconLabel,
             icon: Icons.menu_book_rounded,
             subtitle: project == null
-                ? 'Référentiel partagé du projet'
+                ? 'Référentiel partagé du projet / évolution'
                 : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
             tooltip: project != null
-                ? 'Gérer le lexique métier partagé du projet « ${project.name} » (référentiel transverse hors stepper)'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                ? 'Gérer le lexique métier partagé du projet / évolution « ${project.name} » (référentiel transverse hors stepper)'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
             id: 'ux_wizard',
@@ -270,8 +270,8 @@ class SpecLinksView extends StatelessWidget {
                 ? 'Parcours, navigation & écrans'
                 : '${project.uxSpec.journeys.length} parcours · ${project.uxSpec.screens.length} écran(s)',
             tooltip: project != null
-                ? 'Concevoir les parcours, la navigation et les écrans UX du projet « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                ? 'Concevoir les parcours, la navigation et les écrans UX du projet / évolution « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -285,8 +285,8 @@ class SpecLinksView extends StatelessWidget {
                 ? 'Jeux d’essais, .feature & TDD'
                 : '${project.qaSpec.features.length} feature(s) · ${project.qaSpec.totalTddCaseCount} cas TDD',
             tooltip: project != null
-                ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet / évolution « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
             roles: const <SpecForgeRole>{
               SpecForgeRole.architect,
               SpecForgeRole.dev,
@@ -304,7 +304,7 @@ class SpecLinksView extends StatelessWidget {
             ),
             tooltip: project != null
                 ? 'Auditer la cohérence 360° (Spec, UX, BDD/TDD, inter-features, dérive Design) et statuer Go/No-Go avant chiffrage sur « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
             id: 'cost_wizard',
@@ -312,8 +312,8 @@ class SpecLinksView extends StatelessWidget {
             icon: Icons.calculate_rounded,
             subtitle: _buildCostSubtitle(project),
             tooltip: project != null
-                ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                ? 'Chiffrer les charges PERT (j/h), les coûts Build/Run, l’impact IA et le TCO du projet / évolution « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
@@ -330,13 +330,13 @@ class SpecLinksView extends StatelessWidget {
             label: promoteToDesignLabel,
             icon: Icons.rocket_launch_rounded,
             subtitle: project == null
-                ? 'Ouvrez d’abord un projet'
+                ? 'Ouvrez d’abord un projet / évolution'
                 : (project.businessObjects.isEmpty
                       ? 'Définissez au moins un objet métier'
                       : '${project.businessObjects.length} objet(s) · ${project.businessRules.length} RG'),
             tooltip: project != null
                 ? 'Ouvrir le wizard de promotion vers Design pour « ${project.name} »'
-                : 'Ouvrez ou créez d’abord un projet dans Projets',
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
         ],
       ),

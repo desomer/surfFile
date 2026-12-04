@@ -224,6 +224,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: uxChatKeyPrefix,
           sending: widget.controller.isSending,
           hintText:

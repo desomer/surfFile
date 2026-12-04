@@ -332,6 +332,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: focused != null

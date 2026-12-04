@@ -124,214 +124,253 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
     }
   }
 
+  Future<void> _confirmDeleteProject(SpecProjectSummary summary) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('idea-launcher-confirm-delete-dialog'),
+        title: const Text('Supprimer le projet / évolution'),
+        content: Text(
+          'Supprimer définitivement le projet / évolution « ${summary.name} » du workspace ?',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('idea-launcher-cancel-delete-btn'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Annuler'),
+          ),
+          FilledButton(
+            key: const ValueKey('idea-launcher-confirm-delete-btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await widget.controller.deleteProject(summary.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final recents = widget.controller.recentProjects;
 
-    final body = Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    return ListenableBuilder(
+      key: const ValueKey('spec-projects-view'),
+      listenable: widget.controller,
+      builder: (context, _) {
+        final recents = widget.controller.recentProjects;
+        return Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 960),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.auto_awesome_rounded,
-                      color: colors.onPrimaryContainer,
-                      size: 26,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'SuperSpecForge',
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Transformez une idée brute en lexique métier, cahier des charges, objets métiers et règles de gestion via un wizard de ${SpecForgeStage.values.length} agents IA spécialisés.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: colors.outlineVariant),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  Row(
                     children: [
-                      Text(
-                        'Nouvelle forge à partir d’une idée',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: colors.onPrimaryContainer,
+                          size: 26,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _nameController,
-                        decoration: const InputDecoration(
-                          labelText: 'Nom du projet (optionnel)',
-                          hintText: 'Ex. Portail de gestion des commandes B2B',
-                          border: OutlineInputBorder(),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'SuperSpecForge',
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Transformez une idée brute en lexique métier, cahier des charges, objets métiers et règles de gestion via un wizard de ${SpecForgeStage.values.length} agents IA spécialisés.',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _ideaController,
-                        minLines: 4,
-                        maxLines: 8,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          labelText: 'Décrivez votre idée d’application ou de produit *',
-                          hintText:
-                              'Décrivez les utilisateurs, le problème à résoudre, les opérations principales… L’assistant IA va ensuite vous poser des questions étape par étape.',
-                          border: OutlineInputBorder(),
-                          alignLabelWithHint: true,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            'Exemples :',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          for (final sample in _sampleIdeas)
-                            ActionChip(
-                              avatar: const Icon(Icons.bolt_rounded, size: 16),
-                              label: Text(sample.title),
-                              onPressed: () {
-                                _nameController.text = sample.title;
-                                _ideaController.text = sample.idea;
-                                setState(() {});
-                              },
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        alignment: WrapAlignment.end,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed:
-                                _ideaController.text.trim().isEmpty ||
-                                    _submitting
-                                ? null
-                                : () => _submit(openInitiatives: false),
-                            icon: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 18,
-                            ),
-                            label: const Text(
-                              'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
-                            ),
-                          ),
-                          FilledButton.icon(
-                            key: const ValueKey(
-                              'idea-launcher-open-initiatives-btn',
-                            ),
-                            onPressed:
-                                _ideaController.text.trim().isEmpty ||
-                                    _submitting
-                                ? null
-                                : () => _submit(openInitiatives: true),
-                            icon: _submitting
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.account_tree_rounded,
-                                    size: 18,
-                                  ),
-                            label: const Text(
-                              'Créer & découper en Initiatives / Features',
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),
-                ),
-              ),
-              if (recents.isNotEmpty) ...[
-                const SizedBox(height: 28),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Projets récents (${recents.length})',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                  const SizedBox(height: 24),
+                  Card(
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: colors.outlineVariant),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'Nouvelle forge à partir d’une idée',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          TextField(
+                            controller: _nameController,
+                            decoration: const InputDecoration(
+                              labelText: 'Nom du projet / évolution (optionnel)',
+                              hintText: 'Ex. Portail de gestion des commandes B2B',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          TextField(
+                            controller: _ideaController,
+                            minLines: 4,
+                            maxLines: 8,
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Décrivez votre idée d’application ou de produit *',
+                              hintText:
+                                  'Décrivez les utilisateurs, le problème à résoudre, les opérations principales… L’assistant IA va ensuite vous poser des questions étape par étape.',
+                              border: OutlineInputBorder(),
+                              alignLabelWithHint: true,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Exemples :',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                              for (final sample in _sampleIdeas)
+                                ActionChip(
+                                  avatar: const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(sample.title),
+                                  onPressed: () {
+                                    _nameController.text = sample.title;
+                                    _ideaController.text = sample.idea;
+                                    setState(() {});
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.end,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed:
+                                    _ideaController.text.trim().isEmpty ||
+                                        _submitting
+                                    ? null
+                                    : () => _submit(openInitiatives: false),
+                                icon: const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text(
+                                  'Démarrer le wizard (Étape 1 : Cadrage & Acteurs)',
+                                ),
+                              ),
+                              FilledButton.icon(
+                                key: const ValueKey(
+                                  'idea-launcher-open-initiatives-btn',
+                                ),
+                                onPressed:
+                                    _ideaController.text.trim().isEmpty ||
+                                        _submitting
+                                    ? null
+                                    : () => _submit(openInitiatives: true),
+                                icon: _submitting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.account_tree_rounded,
+                                        size: 18,
+                                      ),
+                                label: const Text(
+                                  'Créer & découper en Initiatives / Features',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    if (widget.onSelectWorkspace != null)
-                      TextButton.icon(
-                        onPressed: widget.onSelectWorkspace,
-                        icon: const Icon(Icons.folder_copy_outlined, size: 16),
-                        label: Text(
-                          widget.controller.workspaceDirectory.path,
-                          overflow: TextOverflow.ellipsis,
+                  ),
+                  if (recents.isNotEmpty) ...[
+                    const SizedBox(height: 28),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Projets / Évolutions récents (${recents.length})',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
+                        if (widget.onSelectWorkspace != null)
+                          TextButton.icon(
+                            onPressed: widget.onSelectWorkspace,
+                            icon: const Icon(
+                              Icons.folder_copy_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              widget.controller.workspaceDirectory.path,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    for (final summary in recents)
+                      _RecentProjectTile(
+                        summary: summary,
+                        onOpen: () => _openProject(summary.id),
+                        onDelete: () => _confirmDeleteProject(summary),
                       ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                for (final summary in recents)
-                  _RecentProjectTile(
-                    summary: summary,
-                    onOpen: () => _openProject(summary.id),
-                    onDelete: () => widget.controller.deleteProject(summary.id),
-                  ),
-              ],
-            ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-
-    return KeyedSubtree(
-      key: const ValueKey('spec-projects-view'),
-      child: body,
+        );
+      },
     );
   }
 }
@@ -385,7 +424,8 @@ class _RecentProjectTile extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
-              tooltip: 'Supprimer ce projet',
+              key: ValueKey('idea-launcher-delete-${summary.id}'),
+              tooltip: 'Supprimer ce projet / évolution',
               icon: const Icon(Icons.delete_outline_rounded),
               onPressed: onDelete,
             ),

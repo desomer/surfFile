@@ -302,6 +302,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           sending: widget.controller.isSending,
           hintText:
               'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
@@ -386,7 +387,7 @@ class _AgentHeader extends StatelessWidget {
                   children: [
                     Text(
                       isStandaloneProjectView
-                          ? '${stage.agentTitle} · Référentiel Projet'
+                          ? '${stage.agentTitle} · Référentiel Projet / Évolution'
                           : '${stage.agentTitle} · Étape $stepNumber/$totalSteps',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

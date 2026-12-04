@@ -848,7 +848,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     key: const ValueKey('domain-open-systems-services-btn'),
                     onPressed: () => widget.onOpenSystemsServices!(domain.id),
                     icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                    label: const Text('Applicatifs'),
+                    label: const Text('Atelier Applicatifs'),
                   ),
                 FilledButton.icon(
                   key: const ValueKey('domain-add-applicatif-btn'),

@@ -283,6 +283,7 @@ class _RunChatPaneState extends State<RunChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: selectedTask != null

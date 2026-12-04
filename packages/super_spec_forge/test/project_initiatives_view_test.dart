@@ -423,7 +423,7 @@ void main() {
       );
       expect(find.byType(SpecWizardStepper), findsNothing);
       expect(
-        _appBarText('Spec › AutoFleet › Lexique du projet'),
+        _appBarText('Spec › AutoFleet › Lexique du projet / évolution'),
         findsOneWidget,
       );
       expect(controller.project!.currentStage, SpecForgeStage.businessObjects);

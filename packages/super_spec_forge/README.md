@@ -89,17 +89,17 @@ Les données sont stockées dans un **dossier Workspace sélectionnable** (par d
 ## Espace Design (4 volets par rôle)
 
 L'onglet **Design** organise ses entrées sous quatre en-têtes repliables alignés sur les profils Build (`BuildTechStackProfile`) :
-1. **Pour l’urbaniste & architecte** : *Gestion des domaines*, *Systèmes & Services*, *Décisions d’architecture (ADR)* et *Cartes des flux système*.
+1. **Pour l’urbaniste & architecte** : *Gestion des domaines applicatifs*, *Applicatifs*, *Décisions d’architecture (ADR)* et *Cartes des flux système*.
 2. **Pour le concepteur backend** : *Modèles & Contrats*, *Catalogue des Value Objects*, *Mapping sortant*, *Cas d’usage & orchestration*, *Points d’entrée entrants* et *Adaptateurs d’infrastructure*.
 3. **Pour le concepteur frontend** : *Écrans, Vues & Formulaires* (`frontPresentation`), *Navigation, Shell & Guards* (`frontNavigation`), *Design System & Composants UI*, *Gestion d’état & Flux UI* (`frontState`), *Contrats API, DTOs & Cache client* (`frontData`) et *Capacités natives, Sécurité & Offline* (`frontPlatform`).
 4. **Pour le concepteur BFF** : *Contrats d’écran & ViewModels* (`bffContracts`), *Agrégation & Orchestration BFF* (`bffOrchestration`), *Clients Downstream & ACL* (`bffDownstream`) et *Sécurité, Sessions & Cache BFF* (`bffAuthSession`).
 
 Les trois en-têtes concepteurs (Backend, Frontend, BFF) — séparés visuellement de la catégorie globale **Pour l’urbaniste & architecte** — affichent automatiquement le nom du projet en cours lorsqu'un projet est ouvert (`— <Nom du projet>`, à l'image de `Spécifications — <Nom du projet> › <Feature active>` dans **Spec**). Les sous-titres des cartes de la section globale agrègent l'ensemble du workspace (`DomainCatalog` et `AdrCatalog`), tandis que ceux des trois sections concepteurs filtrent les compteurs du `DomainCatalog` sur les domaines impactés par le projet actif (promotions `specOrigin`, synchronisations `objectSyncBaselines`, Event Storming, promotions UX Frontend — avec repli sur le domaine Design actif sélectionné dans le fil d'Ariane), combinent les livrables UX du projet actif (`UxForgeSpec` : thème visuel, routes et écrans) et affichent explicitement les métriques à `0` lorsqu'un projet est sélectionné.
 
-## Gestion des domaines
+## Gestion des domaines applicatifs
 
-L'onglet **Design → Gestion des domaines** permet de gérer les domaines
-fonctionnels, leurs environnements logiques, les applicatifs (microservices,
+L'onglet **Design → Gestion des domaines applicatifs** permet de gérer les domaines
+applicatifs, leurs environnements logiques, les applicatifs (microservices,
 fronts Web/Mobile, BFF, monolithes, applications externes et outils open-source),
 les variables de configuration et les secrets. Les codes sont validés en `kebab-case`, les
 clés de configuration en `UPPER_SNAKE_CASE`. Le clonage copie les variables
@@ -114,10 +114,10 @@ append-only au niveau de l'application. L'authentification, les rôles
 DevOps/SRE, l'adresse IP et le User-Agent ne sont pas disponibles dans cette
 application locale et ne sont donc pas simulés.
 
-Dans **Design → Modèles & Contrats**, cliquez sur le domaine en bleu dans le
-fil d’Ariane, puis sur le badge du domaine voulu. Les badges proviennent du
+Dans **Design → Modèles & Contrats**, cliquez sur le domaine applicatif en bleu dans le
+fil d’Ariane, puis sur le badge du domaine applicatif voulu. Les badges proviennent du
 catalogue du workspace actif. Si le catalogue est vide, le bouton
-**Gestion des domaines** de la page permet d’en créer. Les segments du modèle
+**Gestion des domaines applicatifs** de la page permet d’en créer. Les segments du modèle
 et de sa version ne sont affichés que lorsque sa fiche est ouverte. Dans le
 fil d’Ariane, l’icône de grille revient au menu Design et la flèche remonte
 d’un niveau : de la fiche à la liste, puis de la liste au menu Design.
@@ -188,7 +188,7 @@ et **Persistence policy** (port sortant Repository, frontière transactionnelle,
 concurrence, suppression et méthodes du port).
 
 L'onglet **Design → Cas d’usage & orchestration** reprend le même fil d’Ariane
-contextualisé par le domaine en cours (partagé avec **Gestion des domaines**
+contextualisé par le domaine applicatif en cours (partagé avec **Gestion des domaines applicatifs**
 et **Modèles & Contrats**) et combine un chat IA dédié à gauche
 (`UseCaseOrchestrationAiAgent` — DDD, CQRS & Saga, nourri automatiquement par
 les capacités fonctionnelles, exigences, règles `RG-xxx`, flux Event Storming du projet actif
@@ -199,7 +199,7 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 
 ## Reverse engineering métier d’un dépôt
 
-Dans **Design → Systèmes & Services**, le bouton **Reverse engineering**, à côté
+Dans **Design → Applicatifs**, le bouton **Reverse engineering**, à côté
 de **Découvrir via l’IA**, ouvre un préparateur de prompt : chemins inclus/exclus
 et consignes métier. L’aperçu permet
 de consulter le prompt complet avant **Copier le prompt** dans le presse-papiers.
@@ -241,19 +241,19 @@ développer.
 ## Décisions d’architecture (ADR)
 
 Accessible depuis **Design → Pour l’urbaniste & architecte → Décisions d’architecture (ADR)**
-ainsi que depuis le **4e onglet `ADR`** de **Gestion des domaines**, la rubrique ADR
+ainsi que depuis le **4e onglet `ADR`** de **Gestion des domaines applicatifs**, la rubrique ADR
 permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 (`ADR-0001`, …) :
 - **Portée hybride** : décisions transverses à l’échelle du workspace (`AdrScope.workspace`)
-  ou rattachées à un domaine fonctionnel (`AdrScope.domain`), stockées fichier par fichier
+  ou rattachées à un domaine applicatif (`AdrScope.domain`), stockées fichier par fichier
   dans `<workspace>/adrs/records/` pour des diffs Git propres.
 - **Cycle de vie & remplacement** : statuts `Proposé`, `Accepté`, `Rejeté`, `Déprécié`,
   `Remplacé`, avec traçabilité bidirectionnelle `supersedesIds` / `supersededById` et clause de
   révision (`reviewDate` / `reviewTrigger`).
-- **Impacts sur les systèmes & services existants (`AdrSystemImpact`)** : qualification
+- **Impacts sur les applicatifs existants (`AdrSystemImpact`)** : qualification
   intra- ou inter-domaines (type d’impact, criticité, rupture/indisponibilité, actions requises),
   tableau MADR dédié et affichage croisé (badge + détail) directement sur les cartes de
-  **Design → Systèmes & Services**.
+  **Design → Applicatifs**.
 - **MADR enrichi & exécutable** : critères de décision (`decisionDrivers`), schéma Mermaid,
   règles impératives Build (`enforcementRules`), critères de vérification (`verificationCriteria`),
   plan d’action interactif (`implementationSteps`), impact FinOps (`costImpact`), axes qualité
@@ -261,11 +261,11 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 - **Architecte IA ADR** (`AdrArchitectAiAgent`) : chat dédié à gauche pour comparer les
   options (pour/contre), analyser les impacts sur l’existant, expliciter les compromis et
   détecter les contradictions avec les ADR déjà acceptés, avec injection automatique du
-  **scope privilégié de l’ADR sélectionné** (`scope` workspace/domaine, `kind` fonctionnel/build,
+  **scope privilégié de l’ADR sélectionné** (`scope` workspace/domaine applicatif, `kind` fonctionnel/build,
   `techStackId`, `buildLayers`, catégorie, filtres actifs et JSON complet) ainsi que les outils
   IA `inspect_adr` et `focus_adr`.
 - **Garde-fou actif dans Design & Build** : tout ADR au statut **Accepté** applicable est
-  injecté automatiquement dans les prompts des agents IA **Design** (*Systèmes & Services*,
+  injecté automatiquement dans les prompts des agents IA **Design** (*Applicatifs*,
   *Modèles & Contrats*, *Couche Domain*, *Cas d’usage & orchestration*) et dans les prompts
   **Build** générés par `BuildHexaPromptGenerator`.
 - **Navigation, tri & pagination** : liste triée par défaut du **plus récent au plus ancien**
@@ -277,7 +277,7 @@ permet de formaliser le *« pourquoi »* des choix structurants au format MADR
 ## Conception Frontend (Design System, Écrans, Maquettes & Figma MCP)
 
 Sous **Design → Pour le concepteur frontend**, trois ateliers interactifs structurent le pont technique entre **Spec › Wizard UX & Parcours** (`UxForgeSpec`) et la génération **Build** des applications Web et Mobiles (`FrontendDesignSpec`) :
-- **Portée Domaine & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Systèmes & Services**.
+- **Portée Domaine applicatif & Applicatif Front** (`FrontendApplicationScopeSelector`) : chaque artefact peut être partagé à tous les fronts du domaine applicatif ou rattaché à un applicatif précis (`Front Web` / `App Mobile`) recensé dans **Applicatifs**.
 - **Promotion 1-clic non destructive `Spec UX → Design`** (`FrontendDesignPromoter`) : importe la graine visuelle (`UxVisualThemeSeed`), fusionne les écrans (`UxScreenSpec`) et promeut la navigation (`UxNavigationSpec` → shell principal, routes typées avec extraction des `:pathParams`, liaisons écrans et guards initiaux Auth/RBAC) sans écraser les enrichissements techniques existants (jalons `ContractStage`, liens Figma, captures, `props`, `testKey`, guards et notes).
 - **Design System & Composants UI** (`DesignSystemComponentsView`) : définition des tokens (`primaryHex`, `secondaryHex`, `neutralHex`, typographie, unité d’espacement, densité, cible WCAG `AA`/`AAA`), lien vers la librairie Figma et catalogue d’atomes/molécules/organismes/templates typés (`props`, `variants`, `emittedEvents`, `testKeyPattern`).
 - **Écrans, Vues & Formulaires** (`FrontendScreensViewsView`) : découpage technique en 4 sous-onglets (**Composition & Zones** liées aux composants UI et contrats, **Formulaires & Règles** reliés aux `ValueObjectSpec` et `RG-xxx`, **4 États & Responsive** `loading`/`empty`/`error`/`data`, et **Maquettes & Figma**).
@@ -345,13 +345,13 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
 2. **Gouvernance `additive_warn_on_validated` & Impacts croisés (`RG`, `UX`, `QA`)** (`CrossFeatureObjectAnalyzer`) :
    - Les enrichissements additifs (nouveaux attributs optionnels, nouvelles valeurs d'énumération, nouveaux états/transitions) sont libres entre features.
    - Toute divergence cassante vis-à-vis d'une feature **Validée** ou impactant les règles `RG-xxx`, écrans **UX** ou fixtures/tests **QA** d'une feature sœur remonte des badges d'alerte cliquables dans `BusinessObjectsEditorView`, la carte *Objets métiers & Partage inter-features* de `ProjectInitiativesView` et les diagnostics `COH-FEAT-001` / `COH-FEAT-002` de `SpecCoherenceAnalyzer`.
-3. **Découverte IA multi-sources (Features sœurs + Domaines Design) & Auto-Baseline** (`SpecPromptBuilder`, `list_sibling_features_business_objects`, `list_design_domain_models`, `SpecPatchApplier`) :
-   - À l'étape **Objets métiers** (dès l'amorce et à chaque tour), l'IA reçoit le catalogue des objets des features sœurs **et** des modèles/composants (`model`, `part`, `component`) ainsi que des `ValueObjectSpec` déjà conçus dans tous les domaines actifs de l'espace **Design** (`buildDesignDomainsObjectsDirective`), inspectables en détail via `list_sibling_features_business_objects` et `list_design_domain_models`.
-   - Lorsqu'un `specPatch` IA réutilise un objet existant depuis une autre feature ou un domaine Design, `SpecPatchApplier` initialise automatiquement sa `FeatureObjectSyncBaseline` et produit dans le Chat IA un résumé détaillé par objet (`réutilisé …`, `Δ +a/~m/-r`, `+ nouveau`, `- supprimé`).
+3. **Découverte IA multi-sources (Features sœurs + Domaines applicatifs Design) & Auto-Baseline** (`SpecPromptBuilder`, `list_sibling_features_business_objects`, `list_design_domain_models`, `SpecPatchApplier`) :
+   - À l'étape **Objets métiers** (dès l'amorce et à chaque tour), l'IA reçoit le catalogue des objets des features sœurs **et** des modèles/composants (`model`, `part`, `component`) ainsi que des `ValueObjectSpec` déjà conçus dans tous les domaines applicatifs actifs de l'espace **Design** (`buildDesignDomainsObjectsDirective`), inspectables en détail via `list_sibling_features_business_objects` et `list_design_domain_models`.
+   - Lorsqu'un `specPatch` IA réutilise un objet existant depuis une autre feature ou un domaine applicatif Design, `SpecPatchApplier` initialise automatiquement sa `FeatureObjectSyncBaseline` et produit dans le Chat IA un résumé détaillé par objet (`réutilisé …`, `Δ +a/~m/-r`, `+ nouveau`, `- supprimé`).
 4. **Indicateurs visuels (`+ / ~ / -`) & Vue Diff 1-clic dans l'étape Objets métiers** (`BusinessObjectDiffAnalyzer`, `BusinessObjectDiffDialog`) :
-   - **En-tête d'objet** : affichage simultané des badges Feature sœur (`Partagé · FEAT-xx · =` ou `Δ +N · ~M`) et Domaine Design (`Design · <Domaine> · =` ou `Δ …`), plus bouton icône 1-clic d'ouverture du diff.
+   - **En-tête d'objet** : affichage simultané des badges Feature sœur (`Partagé · FEAT-xx · =` ou `Δ +N · ~M`) et Domaine applicatif Design (`Design · <Domaine> · =` ou `Δ …`), plus bouton icône 1-clic d'ouverture du diff.
    - **Arbre (`SuperTreeView`) & Inspecteurs** : pastilles `+` (`+ Nouveau`), `~` (`~ Modifié`) et `~•` (`Sous-champs modifiés`) sur chaque attribut, encart comparatif `Avant → Après` dans `AttributeInspectorPane` et liste des attributs `- Non repris` dans `BusinessObjectInspectorPane`.
-   - **Modale `BusinessObjectDiffDialog`** : comparateur complet attribut par attribut avec bascule multi-sources (`Baseline Sync`, `Feature sœur`, `Domaine Design`), filtre *Différences uniquement* et raccourci direct vers la synchronisation 3-voies.
+   - **Modale `BusinessObjectDiffDialog`** : comparateur complet attribut par attribut avec bascule multi-sources (`Baseline Sync`, `Feature sœur`, `Domaine applicatif Design`), filtre *Différences uniquement* et raccourci direct vers la synchronisation 3-voies.
 
 ## Gestion des évolutions inter-itérations (Spec → Design → Build)
 

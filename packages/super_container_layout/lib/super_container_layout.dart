@@ -6,8 +6,10 @@
 /// ([SuperContainer], [StyledSurface]), composants et éditeurs visuels/IA.
 library;
 
+export 'ai/ai_usage_metrics.dart';
 export 'ai/call_claude.dart';
 export 'ai/call_gemini.dart';
+export 'ai/call_openai.dart';
 export 'ai/claude_cli_client.dart';
 export 'ai/design_md_parser.dart';
 export 'ai/design_system_catalog.dart';
@@ -24,6 +26,7 @@ export 'services/inspection/vibe_diagnostics_inspector.dart';
 export 'services/inspection/vibe_ghost_component_detector.dart';
 export 'services/inspection/vibe_mounted_slot_index.dart';
 export 'services/inspection/vibe_page_audit.dart';
+export 'widgets/editing/ai/ai_usage_badges.dart';
 export 'widgets/editing/ai/design_system_catalog_dialog.dart';
 export 'widgets/editing/ai/design_system_preview_card.dart';
 export 'widgets/editing/ai/vibe_chat_dialog.dart';

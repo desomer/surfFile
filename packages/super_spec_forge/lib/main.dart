@@ -27,6 +27,7 @@ void main() {
       WidgetsFlutterBinding.ensureInitialized();
       final geminiKey = await resolveGeminiApiKey();
       final claudeKey = await resolveClaudeApiKey();
+      final openAiKey = await resolveOpenAiApiKey();
       if (!dotenv.isInitialized) {
         dotenv.loadFromString(envString: '', isOptional: true);
       }
@@ -34,6 +35,8 @@ void main() {
       await fallbackGeminiKeyController.load();
       final claudeKeyController = ClaudeFallbackApiKeyController();
       await claudeKeyController.load();
+      final openAiKeyController = OpenAiFallbackApiKeyController();
+      await openAiKeyController.load();
       final aiProviderController = SpecAiProviderSettingsController();
       await aiProviderController.load();
 
@@ -52,6 +55,18 @@ void main() {
           }
         case SpecAiProvider.claudeCli:
           break;
+        case SpecAiProvider.openAi:
+          final openAiBaseUrl = aiProviderController.value.openAiBaseUrl;
+          final isCustomOpenAi =
+              openAiBaseUrl.trim().isNotEmpty &&
+              !OpenAiRestClient.isOfficialOpenAiEndpoint(openAiBaseUrl);
+          if (isCustomOpenAi ||
+              openAiKey.isNotEmpty ||
+              openAiKeyController.hasKey) {
+            unawaited(
+              const OpenAiRestSpecAiService().warmUp(SpecForgeStage.vision),
+            );
+          }
       }
       // Contournement Flutter Windows (flutter/flutter#182444) : les Tooltips
       // dans les ListView corrompent ui::AXTree et font planter le processus
@@ -60,6 +75,7 @@ void main() {
         geminiApiKeyController: fallbackGeminiKeyController,
         aiProviderController: aiProviderController,
         claudeApiKeyController: claudeKeyController,
+        openAiApiKeyController: openAiKeyController,
       );
       if (!kIsWeb && Platform.isWindows) {
         app = ExcludeSemantics(child: app);
@@ -118,6 +134,10 @@ class SuperSpecForgeApp extends StatefulWidget {
     this.claudeApiKeyStorage,
     this.persistClaudeApiKey = true,
     this.claudeCliClient,
+    this.openAiApiKeyController,
+    this.openAiApiKeyStorage,
+    this.persistOpenAiApiKey = true,
+    this.openAiClient,
     super.key,
   });
 
@@ -208,6 +228,18 @@ class SuperSpecForgeApp extends StatefulWidget {
   /// Client CLI Claude optionnel pour le diagnostic de disponibilité (tests).
   final ClaudeCliClient? claudeCliClient;
 
+  /// Contrôleur injectable pour la clé API OpenAI / compatible.
+  final OpenAiFallbackApiKeyController? openAiApiKeyController;
+
+  /// Stockage sécurisé injectable pour la clé API OpenAI / compatible (tests).
+  final GeminiApiKeyStorage? openAiApiKeyStorage;
+
+  /// Persiste localement la clé API OpenAI / compatible.
+  final bool persistOpenAiApiKey;
+
+  /// Client REST OpenAI / compatible optionnel pour le test de connexion (tests).
+  final OpenAiRestClient? openAiClient;
+
   @override
   State<SuperSpecForgeApp> createState() => _SuperSpecForgeAppState();
 }
@@ -227,6 +259,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final bool _ownsAiProviderController;
   late final ClaudeFallbackApiKeyController _claudeApiKeyController;
   late final bool _ownsClaudeApiKeyController;
+  late final OpenAiFallbackApiKeyController _openAiApiKeyController;
+  late final bool _ownsOpenAiApiKeyController;
 
   void _syncAiProviderToController() {
     final settings = _aiProviderController.value;
@@ -303,6 +337,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     if (_ownsClaudeApiKeyController) {
       unawaited(_claudeApiKeyController.load());
     }
+    _ownsOpenAiApiKeyController = widget.openAiApiKeyController == null;
+    _openAiApiKeyController =
+        widget.openAiApiKeyController ??
+        OpenAiFallbackApiKeyController(
+          storage: widget.openAiApiKeyStorage,
+          persist: widget.persistOpenAiApiKey,
+        );
+    if (_ownsOpenAiApiKeyController) {
+      unawaited(_openAiApiKeyController.load());
+    }
     _ownsController = widget.controller == null;
     _controller =
         widget.controller ??
@@ -330,6 +374,9 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     }
     if (_ownsClaudeApiKeyController) {
       _claudeApiKeyController.dispose();
+    }
+    if (_ownsOpenAiApiKeyController) {
+      _openAiApiKeyController.dispose();
     }
     if (_ownsGeminiApiKeyController) {
       _geminiApiKeyController.dispose();
@@ -406,6 +453,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
             aiProviderController: _aiProviderController,
             claudeApiKeyController: _claudeApiKeyController,
             claudeCliClient: widget.claudeCliClient,
+            openAiApiKeyController: _openAiApiKeyController,
+            openAiClient: widget.openAiClient,
           ),
         );
       },

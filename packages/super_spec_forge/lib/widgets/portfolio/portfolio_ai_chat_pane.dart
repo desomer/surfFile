@@ -250,6 +250,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                   ),
           ),
           SpecChatComposer(
+            conversationUsages: messages.map((m) => m.usage),
             keyPrefix: portfolioChatKeyPrefix,
             sending: sending,
             hintText:

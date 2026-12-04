@@ -11,6 +11,7 @@ import '../../../ai/call_gemini.dart';
 import '../../../ai/vibe_plan.dart';
 import '../../../ai/vibe_speech_to_text.dart';
 import '../../../ai/vibe_stream_parser.dart';
+import 'ai_usage_badges.dart';
 import 'vibe_ask_user_card.dart';
 import 'vibe_chat_message.dart';
 import 'vibe_plan_card.dart';
@@ -217,17 +218,23 @@ class VibeMessageBubble extends StatelessWidget {
           alignment: message.isUser
               ? Alignment.centerRight
               : Alignment.centerLeft,
-          child: Container(
-            constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            margin: const EdgeInsets.symmetric(vertical: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-            decoration: BoxDecoration(
-              color: message.isUser
-                  ? scheme.primaryContainer
-                  : scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
+          child: Column(
+            crossAxisAlignment: message.isUser
+                ? CrossAxisAlignment.end
+                : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                margin: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: message.isUser
+                      ? scheme.primaryContainer
+                      : scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -426,6 +433,13 @@ class VibeMessageBubble extends StatelessWidget {
                 ],
               ],
             ),
+              ),
+              if (!message.isUser)
+                AiMessageUsageBadge(
+                  usage: message.usage,
+                  padding: const EdgeInsets.only(left: 6, bottom: 2),
+                ),
+            ],
           ),
         );
       },

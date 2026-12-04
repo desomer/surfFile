@@ -250,7 +250,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           LexiconUsageSummaryCard(
             keyPrefix: 'spec-lexicon',
             summary: usageSummary,
-            title: 'Projets, features et RG utilisant ce lexique',
+            title: 'Projets / Évolutions, features et RG utilisant ce lexique',
             emptyMessage:
                 'Aucune feature ni règle de gestion (RG) n’utilise encore les termes de ce lexique.',
             isLoading: _loadingWorkspaceProjects,
@@ -573,7 +573,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                           value: selectedIds.contains(t.id),
                           title: Text(
                             '${t.term} (${t.status.label})'
-                            '${existingNames.contains(t.term.trim().toLowerCase()) ? ' — déjà dans le projet' : ''}',
+                            '${existingNames.contains(t.term.trim().toLowerCase()) ? ' — déjà dans le projet / évolution' : ''}',
                           ),
                           subtitle: t.definition.isNotEmpty
                               ? Text(
@@ -968,7 +968,7 @@ class _CompanyGlossaryStatusBadge extends StatelessWidget {
             title: isForbidden
                 ? 'Terme proscrit par le glossaire d’entreprise'
                 : 'Terme déprécié dans le glossaire d’entreprise',
-            subtitle: 'Lexique projet : « ${term.term} »',
+            subtitle: 'Lexique projet / évolution : « ${term.term} »',
             items: <SpecAnomalyCauseItem>[
               if (isForbidden)
                 SpecAnomalyCauseItem(
@@ -981,7 +981,7 @@ class _CompanyGlossaryStatusBadge extends StatelessWidget {
                       '${cgTerm.domain.isNotEmpty ? ' (domaine : ${cgTerm.domain})' : ''}.\n'
                       '${cgTerm.definition.isNotEmpty ? 'Définition officielle : ${cgTerm.definition}' : ''}',
                   suggestion:
-                      'Renommez cette entrée du lexique projet en « ${cgTerm.term} » et alignez vos exigences, objets métiers et écrans.',
+                      'Renommez cette entrée du lexique projet / évolution en « ${cgTerm.term} » et alignez vos exigences, objets métiers et écrans.',
                 )
               else
                 SpecAnomalyCauseItem(

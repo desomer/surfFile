@@ -105,7 +105,7 @@ class _LexiconUsageSummaryCardState extends State<LexiconUsageSummaryCard> {
                         _UsageCountBadge(
                           icon: Icons.folder_outlined,
                           label:
-                              '${summary.projectsCount} projet${summary.projectsCount > 1 ? 's' : ''}',
+                              '${summary.projectsCount} projet${summary.projectsCount > 1 ? 's' : ''} / évolution${summary.projectsCount > 1 ? 's' : ''}',
                         ),
                         _UsageCountBadge(
                           icon: Icons.extension_outlined,
@@ -235,7 +235,7 @@ class LexiconTermUsageSection extends StatelessWidget {
               ),
               if (usage.isEmpty)
                 Text(
-                  'Aucun projet, feature ou RG identifié',
+                  'Aucun projet / évolution, feature ou RG identifié',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -244,7 +244,7 @@ class LexiconTermUsageSection extends StatelessWidget {
                 _UsageCountBadge(
                   icon: Icons.folder_outlined,
                   label:
-                      '${usage.projectsCount} projet${usage.projectsCount > 1 ? 's' : ''}',
+                      '${usage.projectsCount} projet${usage.projectsCount > 1 ? 's' : ''} / évolution${usage.projectsCount > 1 ? 's' : ''}',
                 ),
                 _UsageCountBadge(
                   icon: Icons.extension_outlined,
@@ -337,7 +337,7 @@ class _ProjectsUsageTree extends StatelessWidget {
             ),
             if (project.isActiveProject)
               _InlineTag(
-                label: 'Projet actif',
+                label: 'Projet / Évolution actif',
                 backgroundColor: colors.primaryContainer,
                 foregroundColor: colors.onPrimaryContainer,
               ),
@@ -357,7 +357,7 @@ class _ProjectsUsageTree extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 20, top: 3),
             child: Text(
-              'Présent dans le lexique du projet (aucune feature ni RG détectée).',
+              'Présent dans le lexique du projet / évolution (aucune feature ni RG détectée).',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),

@@ -600,7 +600,7 @@ class _ImportSyncBusinessObjectsDialogState
             key: const ValueKey('import-sync-mode-feature'),
             visualDensity: VisualDensity.compact,
             avatar: const Icon(Icons.auto_awesome_motion_rounded, size: 16),
-            label: const Text('Depuis une autre Feature du projet'),
+            label: const Text('Depuis une autre Feature du projet / évolution'),
             selected: _sourceKind == ObjectSyncSourceKind.feature,
             onSelected: _submitting
                 ? null
@@ -884,7 +884,7 @@ class _ImportSyncBusinessObjectsDialogState
     if (_sourceKind == ObjectSyncSourceKind.feature && siblings.isEmpty) {
       return Center(
         child: Text(
-          'Aucune autre Feature active n’est disponible dans ce projet.',
+          'Aucune autre Feature active n’est disponible dans ce projet / évolution.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,

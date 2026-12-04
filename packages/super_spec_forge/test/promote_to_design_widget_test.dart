@@ -302,9 +302,9 @@ void main() {
       await tester.tap(find.text('xresponsedto').last);
       await tester.pumpAndSettle();
 
-      // Indication de référence hors domaine sur Facture (Client est dans CRM)
+      // Indication de référence hors domaine applicatif sur Facture (Client est dans CRM)
       expect(
-        find.textContaining('référence(s) hors domaine convertie(s)'),
+        find.textContaining('référence(s) hors domaine applicatif convertie(s)'),
         findsOneWidget,
       );
 

@@ -2566,7 +2566,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                 const SizedBox(height: 8),
                 if (widget.project.businessRules.isEmpty)
                   Text(
-                    'Aucune règle de gestion définie dans le projet. Utilisez « + Règle RG » dans la barre supérieure pour en créer une.',
+                    'Aucune règle de gestion définie dans le projet / évolution. Utilisez « + Règle RG » dans la barre supérieure pour en créer une.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -3487,7 +3487,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
               const SizedBox(height: 6),
               if (rules.isEmpty)
                 Text(
-                  'Aucune règle RG définie dans le projet.',
+                  'Aucune règle RG définie dans le projet / évolution.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),

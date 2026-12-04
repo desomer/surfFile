@@ -304,7 +304,7 @@ void main() {
         find.byKey(const ValueKey('systems-services-view')),
         findsOneWidget,
       );
-      expect(find.text('Systèmes & Services › Commandes'), findsOneWidget);
+      expect(find.text('Applicatifs › Commandes'), findsOneWidget);
 
       await tester.tap(
         find.byKey(const ValueKey('systems-services-reverse-engineering-btn')),
@@ -384,7 +384,7 @@ void main() {
         find.byKey(const ValueKey('design-domain-option-dom_shipping')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Systèmes & Services › Logistique'), findsOneWidget);
+      expect(find.text('Applicatifs › Logistique'), findsOneWidget);
       expect(find.text('Service Transporteurs'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('design-domain-crumb')));
@@ -393,7 +393,7 @@ void main() {
         find.byKey(const ValueKey('design-domain-option-dom_orders')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Systèmes & Services › Commandes'), findsOneWidget);
+      expect(find.text('Applicatifs › Commandes'), findsOneWidget);
 
       // 5. Bascule directement vers l'Event Storming et importe les systèmes externes en 1 clic
       await tester.tap(
@@ -423,7 +423,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Tools openSource déclarés (1)'), findsOneWidget);
-      expect(find.text('Services des autres domaines (1)'), findsOneWidget);
+      expect(
+        find.text('Applicatifs des autres domaines applicatifs (1)'),
+        findsOneWidget,
+      );
 
       final meiliCand = controller.domainCatalog.microservices.firstWhere(
         (s) => s.serviceCode == 'meilisearch-engine',
@@ -602,7 +605,10 @@ void main() {
         }
       }
       // Compteurs dynamiques et libellés par défaut affichés sur l'accueil Design
-      expect(find.text('1 domaine(s) · 1 env. · 3 app.'), findsOneWidget);
+      expect(
+        find.text('1 domaine(s) applicatif(s) · 1 env. · 3 app.'),
+        findsOneWidget,
+      );
       expect(find.text('3 applicatif(s) · 1 ext./OSS'), findsOneWidget);
       expect(find.text('1 ADR · 1 accepté(s)'), findsOneWidget);
       expect(find.text('Modèles métier, DTO, messages & DSL'), findsOneWidget);
@@ -639,7 +645,7 @@ void main() {
 
       // Stack héritée du domaine pour le front Web sans stack explicite
       expect(
-        find.text('Stack : ${defaultStack.name} (domaine)'),
+        find.text('Stack : ${defaultStack.name} (domaine applicatif)'),
         findsOneWidget,
       );
       expect(find.text('Famille : Frontend'), findsOneWidget);
@@ -792,8 +798,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Nouveau projet'), findsOneWidget);
-      expect(find.text('Recherche de projet'), findsOneWidget);
+      expect(find.text('Projets / Évolutions'), findsOneWidget);
+      expect(find.text('Nouveau projet / évolution'), findsOneWidget);
+      expect(find.text('Recherche de projet / évolution'), findsOneWidget);
       expect(find.text('Spécifications'), findsOneWidget);
 
       final projectsPos = tester.getTopLeft(
@@ -946,7 +953,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('project-search-view')), findsOneWidget);
-      expect(find.text('Spec › Recherche de projet'), findsOneWidget);
+      expect(
+        find.text('Spec › Recherche de projet / évolution'),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('project-search-card-proj_atlas')),
         findsOneWidget,

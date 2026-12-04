@@ -498,7 +498,7 @@ void main() {
       await tester.tap(designTargetChip);
       await tester.pumpAndSettle();
       expect(tester.widget<ChoiceChip>(designTargetChip).selected, isTrue);
-      expect(find.text('Domaine Design'), findsOneWidget);
+      expect(find.text('Domaine applicatif Design'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('bobj-diff-close-btn')));
       await tester.pumpAndSettle();

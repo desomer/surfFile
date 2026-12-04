@@ -363,7 +363,7 @@ void main() {
 
       expect(
         find.text(
-          'Aucun projet actif — ouvrez ou créez un projet dans Projets',
+          'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
         ),
         findsOneWidget,
       );

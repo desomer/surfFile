@@ -313,6 +313,7 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
                 ),
         ),
         SpecChatComposer(
+          conversationUsages: messages.map((m) => m.usage),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Concevoir ou enrichir les Value Objects ($scopeTitle)…',

@@ -792,7 +792,7 @@ class DesignLinksView extends StatefulWidget {
             icon: Icons.diamond_outlined,
             subtitle: voSubtitle,
             tooltip:
-                'Définir les Value Objects immuables (Shared Kernel & par domaine) de l’Architecture Hexagonale',
+                'Définir les Value Objects immuables (Shared Kernel & par domaine applicatif) de l’Architecture Hexagonale',
           ),
           DesignLinkItem(
             id: 'outbound_mapping',

@@ -276,7 +276,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                           IconButton(
                             key: const ValueKey('project-audit-chat-expand-btn'),
                             visualDensity: VisualDensity.compact,
-                            tooltip: 'Afficher l’Auditeur Projet IA',
+                            tooltip: 'Afficher l’Auditeur Projet / Évolution IA',
                             onPressed: _toggleChatPane,
                             icon: const Icon(Icons.chevron_right_rounded),
                           ),
@@ -419,7 +419,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Revue & Audit projet — ${project.name}',
+                      'Revue & Audit projet / évolution — ${project.name}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
@@ -922,11 +922,11 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                         items: [
                           const DropdownMenuItem<String?>(
                             value: null,
-                            child: Text('Tout le projet'),
+                            child: Text('Tout le projet / évolution'),
                           ),
                           const DropdownMenuItem<String?>(
                             value: '__project__',
-                            child: Text('Transverse projet'),
+                            child: Text('Transverse projet / évolution'),
                           ),
                           for (final f in project.allFeatures)
                             DropdownMenuItem<String?>(
@@ -1536,7 +1536,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                     onPressed: () => showSpecMarkdownViewerDialog(
                       context,
                       markdown: markdownReport,
-                      title: 'Revue & Audit projet — ${project.name}',
+                      title: 'Revue & Audit projet / évolution — ${project.name}',
                       filenameStem: '${_safeName(project.name)}_audit_projet',
                       exportDirectory: exportDir,
                       openInBrowser: widget.markdownBrowserLauncher,

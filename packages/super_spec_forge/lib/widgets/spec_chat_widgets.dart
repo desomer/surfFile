@@ -198,6 +198,11 @@ class SpecChatMessageTile extends StatelessWidget {
               ],
             ),
           ),
+          if (!isUser)
+            AiMessageUsageBadge(
+              key: ValueKey('$keyPrefix-usage-${message.id}'),
+              usage: message.usage,
+            ),
           if (!isUser &&
               message.askUser != null &&
               message.askUserAnswers == null &&
@@ -460,6 +465,7 @@ class SpecChatComposer extends StatefulWidget {
     required this.onSend,
     required this.onStop,
     this.keyPrefix = specChatKeyPrefix,
+    this.conversationUsages,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -481,6 +487,9 @@ class SpecChatComposer extends StatefulWidget {
 
   /// Préfixe des clés de widgets.
   final String keyPrefix;
+
+  /// Métriques d'usage de la conversation pour afficher le coût cumulé en € dans le pied.
+  final Iterable<AiUsageMetrics?>? conversationUsages;
 
   /// Sélecteur optionnel de fichiers (remplace [VibeChatAttachment.pickFiles] en test).
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -731,6 +740,15 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
           stopButtonKey: ValueKey('$prefix-stop'),
           stopIndicatorKey: ValueKey('$prefix-stop-indicator'),
         ),
+        if (widget.conversationUsages case final usages?)
+          Align(
+            alignment: Alignment.centerRight,
+            child: AiConversationCostBadge(
+              key: ValueKey('$prefix-conversation-cost'),
+              usages: usages,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 5),
+            ),
+          ),
       ],
     );
   }

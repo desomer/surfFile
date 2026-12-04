@@ -452,6 +452,12 @@ class ClaudeRestClient {
         final toolBlocks = <int, _InProgressToolBlock>{};
         var usedCache = false;
         int? ttftMs;
+        var resolvedModel = model;
+        var inputTokens = 0;
+        var cacheReadTokens = 0;
+        var cacheWriteTokens = 0;
+        var outputTokens = 0;
+        var hasUsageData = false;
 
         final lineStream = utf8.decoder
             .bind(streamResponse.byteStream)
@@ -509,12 +515,55 @@ class ClaudeRestClient {
 
               case 'message_start':
                 final message = decoded['message'];
-                if (message is Map && message['usage'] is Map) {
-                  final usage = message['usage'] as Map;
+                if (message is Map) {
+                  final rawModel = message['model']?.toString().trim() ?? '';
+                  if (rawModel.isNotEmpty) {
+                    resolvedModel = rawModel;
+                  }
+                  if (message['usage'] is Map) {
+                    final usage = message['usage'] as Map;
+                    hasUsageData = true;
+                    inputTokens =
+                        (usage['input_tokens'] as num?)?.toInt() ?? inputTokens;
+                    cacheReadTokens =
+                        (usage['cache_read_input_tokens'] as num?)?.toInt() ??
+                        cacheReadTokens;
+                    cacheWriteTokens =
+                        (usage['cache_creation_input_tokens'] as num?)
+                            ?.toInt() ??
+                        cacheWriteTokens;
+                    final out = (usage['output_tokens'] as num?)?.toInt();
+                    if (out != null && out > outputTokens) {
+                      outputTokens = out;
+                    }
+                    if (cacheReadTokens > 0) {
+                      usedCache = true;
+                    }
+                  }
+                }
+
+              case 'message_delta':
+                if (decoded['usage'] is Map) {
+                  final usage = decoded['usage'] as Map;
+                  hasUsageData = true;
+                  final out = (usage['output_tokens'] as num?)?.toInt();
+                  if (out != null && out >= 0) {
+                    outputTokens = out;
+                  }
+                  final inp = (usage['input_tokens'] as num?)?.toInt();
+                  if (inp != null && inp > inputTokens) {
+                    inputTokens = inp;
+                  }
                   final cacheRead =
-                      (usage['cache_read_input_tokens'] as num?)?.toInt() ?? 0;
-                  if (cacheRead > 0) {
-                    usedCache = true;
+                      (usage['cache_read_input_tokens'] as num?)?.toInt();
+                  if (cacheRead != null && cacheRead > cacheReadTokens) {
+                    cacheReadTokens = cacheRead;
+                    if (cacheReadTokens > 0) usedCache = true;
+                  }
+                  final cacheWrite =
+                      (usage['cache_creation_input_tokens'] as num?)?.toInt();
+                  if (cacheWrite != null && cacheWrite > cacheWriteTokens) {
+                    cacheWriteTokens = cacheWrite;
                   }
                 }
 
@@ -701,6 +750,18 @@ class ClaudeRestClient {
           '${accumulatedCalls.isNotEmpty ? ", tools=${accumulatedCalls.length}" : ""}.',
         );
 
+        final usageMetrics = hasUsageData
+            ? AiUsageMetrics(
+                model: resolvedModel,
+                inputTokens: inputTokens,
+                cachedInputTokens: cacheReadTokens,
+                cacheWriteTokens: cacheWriteTokens,
+                outputTokens: outputTokens,
+                durationMs: totalStopwatch.elapsedMilliseconds,
+                ttftMs: ttftMs,
+              )
+            : null;
+
         controller.add(
           GeminiStreamEvent(
             deltaText: '',
@@ -711,6 +772,7 @@ class ClaudeRestClient {
             rawModelParts: List<Map<String, Object?>>.unmodifiable(
               accumulatedModelParts,
             ),
+            usage: usageMetrics,
           ),
         );
         await controller.close();
