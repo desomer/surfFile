@@ -1510,7 +1510,6 @@ class _MaximizedEventStormTimelineDialogState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final screenSize = MediaQuery.sizeOf(context);
 
     return Dialog(
       key: const ValueKey('spec-es-maximized-timeline-dialog'),
@@ -1518,8 +1517,8 @@ class _MaximizedEventStormTimelineDialogState
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         key: const ValueKey('spec-es-maximized-timeline-surface'),
-        width: math.max(360.0, screenSize.width - 16),
-        height: math.max(360.0, screenSize.height - 16),
+        width: double.infinity,
+        height: double.infinity,
         child: ListenableBuilder(
           listenable: widget.controller,
           builder: (context, _) {

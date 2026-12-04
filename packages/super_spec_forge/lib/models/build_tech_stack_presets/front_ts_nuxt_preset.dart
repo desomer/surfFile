@@ -21,14 +21,18 @@ const BuildTechStackProfile _frontTsNuxtPreset = BuildTechStackProfile(
       '- UI & Accessibilité : Composants atomiques typés (`defineProps<...>`, `defineEmits<...>`), Tailwind CSS / Nuxt UI (tokens Design System), WCAG 2.1 AA / ARIA, `@nuxtjs/i18n`\n'
       '- Tests : Vitest (`*.spec.ts`) + `@nuxt/test-utils` + `@vue/test-utils` + MSW (mocks HTTP) + Playwright (E2E)',
   aiDocumentation:
-      '## Mise à jour obligatoire de la documentation IA du projet Nuxt\n'
-      'À chaque génération ou modification, créer si besoin ou mettre à jour à la racine du projet UNIQUEMENT le périmètre de ce prompt IA :\n'
-      '### Règle de périmètre par `kind` :\n'
+      '## Documentation IA du projet Nuxt (mise à jour incrémentale & consolidation)\n'
+      'Ne pas réécrire les 6 fichiers de documentation à chaque micro-prompt : adapter la mise à jour au `kind` du prompt et appliquer la règle d’écriture cumulative ci-dessous.\n\n'
+      '### Périmètre par `kind` :\n'
       '- Si `kind` est `boilerplate-*` ou `dev-tools-*` :\n'
-      '  -> Générer UNIQUEMENT `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md`.\n'
-      '  -> INTERDICTION de générer `docs/architecture.md` et `docs/business-rules.md`.\n'
-      '- Si `kind` est `domain-*`, `model-*`, `value-object-*`, `front-*` ou `usecase-*` :\n'
-      '  -> `docs/architecture.md` et `docs/business-rules.md` deviennent obligatoires.\n\n'
+      '  -> Initialiser ou mettre à jour `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md` (sans inventer de règles métier dans `docs/architecture.md` ou `docs/business-rules.md`).\n'
+      '- Si `kind` est un micro-prompt d’implémentation ou de test (`domain-*`, `model-*`, `value-object-*`, `front-*`, `usecase-*`) :\n'
+      '  -> Ne mettre à jour `docs/architecture.md` ou `docs/business-rules.md` que de façon ciblée et incrémentale sur la feature `{{domain}}` lorsque de nouveaux concepts/règles sont ajoutés (jamais de réécriture globale ni d’obligation sur les prompts `*-unit-test`).\n'
+      '- Si `kind` est `check-integration-*` (phase finale de consolidation) :\n'
+      '  -> Parcourir l’ensemble du code généré sous `app/`, puis produire/consolider la version finale, cohérente et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/business-rules.md` (dédoublonnage et alignement sur le code réel).\n\n'
+      '### Règle de documentation (mode d’écriture cumulatif) :\n'
+      '- La documentation dans `docs/` doit être **cumulative et structurée par sections stables** (ne pas empiler de notes ou journaux à la fin).\n'
+      '- Si une section existe déjà (ex. `### Entities`, `### Value Objects`, `### Stores Pinia`, `### Routes`, `### Règles métier`), enrichir le tableau ou la liste existante sans créer de doublons.\n\n'
       '```text\n'
       '├── README.md\n'
       '├── CLAUDE.md\n'
@@ -40,11 +44,11 @@ const BuildTechStackProfile _frontTsNuxtPreset = BuildTechStackProfile(
       '```\n'
       '- `README.md` : Vue d’ensemble de l’application Nuxt, variables `NUXT_PUBLIC_*`, commandes (`dev`, `typecheck`, `lint`, `test`, `test:e2e`, `build`, `preview`).\n'
       '- `CLAUDE.md` & `AGENTS.md` : Garde-fous pour les agents IA (isolation stricte de `domain/` en TypeScript pur sans import Vue/Nuxt/Pinia, zéro `\$fetch` direct dans les composants `.vue`, règles SSR-safe sans fuite d’état entre requêtes, commandes de validation).\n'
-      '- `docs/architecture.md` : Cartographie de la feature `{{domain}}` (Entities, Value Objects, Repositories, UseCases, DTOs/DataSources, Stores Pinia, Composables, Pages, Middlewares et Routes).\n'
+      '- `docs/architecture.md` : Cartographie par sections stables de la feature `{{domain}}` (Entities, Value Objects, Repositories, UseCases, DTOs/DataSources, Stores Pinia, Composables, Pages, Middlewares et Routes).\n'
       '- `docs/conventions.md` : Conventions Vue 3 `<script setup lang="ts">`, Pinia, Zod, Neverthrow, SSR/hydratation, accessibilité WCAG et en-têtes JSDoc IA en français.\n'
-      '- `docs/business-rules.md` : Catalogue des règles métier côté client, invariants Value Objects, validations de formulaires, guards d’accès et états d’écran.\n\n'
-      '## Archivage de ce prompt IA :\n'
-      'Mets ce fichier dans le sous-dossier [dossier de ce fichier]/archive à la fin de son exécution terminée sans erreur.',
+      '- `docs/business-rules.md` : Catalogue des règles métier côté client, invariants Value Objects, validations de formulaires, guards d’accès et états d’écran (enrichi par section stable, consolidé en phase finale).\n\n'
+      '## Archivage automatique de ce prompt IA :\n'
+      'Enchaîne sans attendre de validation humaine et déplace automatiquement ce fichier dans le sous-dossier `[dossier de ce fichier]/archive` dès que le build, les tests et la checklist de conformité sont à 100 % au vert.',
   domainImplementationFolderStructure:
       'app/\n'
       '└── features/\n'
@@ -169,8 +173,8 @@ const BuildTechStackProfile _frontTsNuxtPreset = BuildTechStackProfile(
       '- `errors/` : Erreurs métier typées avec `code` stable (sans couplage HTTP ni texte UI hardcodé).\n'
       '- `repositories/` : Interfaces abstraites retournant `Promise<Result<T, DomainError>>`.\n'
       '- `use-cases/` : Cas d’usage front purs orchestrant les ports repositories et invariants.\n\n'
-      '## 3) Politique d’exécution & En-têtes JSDoc IA\n'
-      '- Proposer le plan + liste exacte des fichiers, attendre « GO », coder, exécuter `typecheck` & `test`, afficher la checklist.\n'
+      '## 3) Politique d’exécution (mode autonome / chaîne) & En-têtes JSDoc IA\n'
+      '- Enchaîner directement sans attendre de validation humaine intermédiaire : plan + liste exacte des fichiers → implémentation → `typecheck` & `test` → checklist de conformité → archivage automatique si 100 % vert.\n'
       '- Chaque fichier commence par un commentaire JSDoc en français (`@module`, `@layer`, `@role`, `@boundaries`, `@invariants`, `@ai-modification-guide`).',
   domainUnitTestExtension:
       '# TESTS UNITAIRES — COUCHE DOMAIN FRONT NUXT (`.spec.ts`)\n\n'
@@ -268,7 +272,8 @@ const BuildTechStackProfile _frontTsNuxtPreset = BuildTechStackProfile(
       '# CHECK INTEGRATION — FRONT NUXT\n'
       '- Vérifier le câblage complet des plugins Nuxt, stores Pinia, repositories et pages de la feature `{{domain}}` sans warning d’hydratation Vue/Nuxt.\n'
       '- Écrire des tests d’intégration (`*.int-spec.ts`) avec `@nuxt/test-utils` + MSW couvrant le parcours complet page → store Pinia → repository → mock BFF.\n'
-      '- Écrire au moins un test E2E Playwright (`*.e2e.ts`) vérifiant rendu SSR, hydratation sans erreur console, parcours utilisateur nominal, gestion d’erreur API et conformité accessibilité.',
+      '- Écrire au moins un test E2E Playwright (`*.e2e.ts`) vérifiant rendu SSR, hydratation sans erreur console, parcours utilisateur nominal, gestion d’erreur API et conformité accessibilité.\n'
+      '- Consolidation globale de la documentation et audit qualité : parcourir l’ensemble du code généré sous `app/` et produire/consolider la version finale, dédoublonnée et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/business-rules.md`.',
   checkIntegrationUnitTestExtension:
       '- Exécuter la chaîne complète : `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` et `npm run test:e2e`, et corriger toute erreur de typage, d’hydratation ou de contrat.',
   playgroundImplementationExtension:

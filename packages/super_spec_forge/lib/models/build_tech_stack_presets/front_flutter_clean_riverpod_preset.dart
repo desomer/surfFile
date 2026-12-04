@@ -24,14 +24,18 @@ const BuildTechStackProfile _frontFlutterCleanRiverpodPreset =
           '- Navigation : `go_router` (routes typées, `ShellRoute` / `StatefulShellRoute`, guards auth réactifs à Riverpod, deep links)\n'
           '- Tests : `flutter_test` + `mocktail` + `ProviderContainer` (tests providers isolés) + Widget tests + Golden tests + `integration_test`',
       aiDocumentation:
-          '## Mise à jour obligatoire de la documentation IA du projet Flutter\n'
-          'À chaque génération ou modification, créer si besoin ou mettre à jour à la racine du projet UNIQUEMENT le périmètre de ce prompt IA :\n'
-          '### Règle de périmètre par `kind` :\n'
+          '## Documentation IA du projet Flutter (mise à jour incrémentale & consolidation)\n'
+          'Ne pas réécrire les 6 fichiers de documentation à chaque micro-prompt : adapter la mise à jour au `kind` du prompt et appliquer la règle d’écriture cumulative ci-dessous.\n\n'
+          '### Périmètre par `kind` :\n'
           '- Si `kind` est `boilerplate-*` ou `dev-tools-*` :\n'
-          '  -> Générer UNIQUEMENT `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md`.\n'
-          '  -> INTERDICTION de générer `docs/architecture.md` et `docs/business-rules.md`.\n'
-          '- Si `kind` est `domain-*`, `model-*`, `value-object-*`, `front-*` ou `usecase-*` :\n'
-          '  -> `docs/architecture.md` et `docs/business-rules.md` deviennent obligatoires.\n\n'
+          '  -> Initialiser ou mettre à jour `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md` (sans inventer de règles métier dans `docs/architecture.md` ou `docs/business-rules.md`).\n'
+          '- Si `kind` est un micro-prompt d’implémentation ou de test (`domain-*`, `model-*`, `value-object-*`, `front-*`, `usecase-*`) :\n'
+          '  -> Ne mettre à jour `docs/architecture.md` ou `docs/business-rules.md` que de façon ciblée et incrémentale sur la feature `{{domain}}` lorsque de nouveaux concepts/règles sont ajoutés (jamais de réécriture globale ni d’obligation sur les prompts `*-unit-test`).\n'
+          '- Si `kind` est `check-integration-*` (phase finale de consolidation) :\n'
+          '  -> Parcourir l’ensemble du code généré sous `lib/`, puis produire/consolider la version finale, cohérente et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/business-rules.md` (dédoublonnage et alignement sur le code réel).\n\n'
+          '### Règle de documentation (mode d’écriture cumulatif) :\n'
+          '- La documentation dans `docs/` doit être **cumulative et structurée par sections stables** (ne pas empiler de notes ou journaux à la fin).\n'
+          '- Si une section existe déjà (ex. `### Entities`, `### Value Objects`, `### Providers Riverpod`, `### Routes`, `### Règles métier`), enrichir le tableau ou la liste existante sans créer de doublons.\n\n'
           '```text\n'
           '├── README.md\n'
           '├── CLAUDE.md\n'
@@ -43,11 +47,11 @@ const BuildTechStackProfile _frontFlutterCleanRiverpodPreset =
           '```\n'
           '- `README.md` : Vue d’ensemble de l’application Flutter, flavors (`dev`/`staging`/`prod`), prérequis SDK, commandes `build_runner`, `flutter analyze`, `flutter test` et lancement.\n'
           '- `CLAUDE.md` & `AGENTS.md` : Garde-fous pour les agents IA (domaine 100 % Dart pur sans import `flutter`/`dio`/`riverpod`, flux unidirectionnel `UI -> Riverpod Notifier -> UseCase -> Repository -> DataSource`, règles `ref.watch` / `ref.read` / `ref.listen`, commandes de validation).\n'
-          '- `docs/architecture.md` : Cartographie de la feature `{{domain}}` (Entities, Value Objects, Failures, Repositories, UseCases, DTOs/DataSources, Providers Riverpod, Routes GoRouter, Écrans & Widgets).\n'
+          '- `docs/architecture.md` : Cartographie par sections stables de la feature `{{domain}}` (Entities, Value Objects, Failures, Repositories, UseCases, DTOs/DataSources, Providers Riverpod, Routes GoRouter, Écrans & Widgets).\n'
           '- `docs/conventions.md` : Conventions Dart 3, Clean Architecture, Riverpod, Material 3 (tokens thème), accessibilité, gestion offline/erreurs et en-têtes Dartdoc `///` + `library;`.\n'
-          '- `docs/business-rules.md` : Catalogue des règles métier côté client, invariants des Value Objects, validations de formulaires, états d’écran et transitions.\n\n'
-          '## Archivage de ce prompt IA :\n'
-          'Mets ce fichier dans le sous-dossier [dossier de ce fichier]/archive à la fin de son exécution terminée sans erreur.',
+          '- `docs/business-rules.md` : Catalogue des règles métier côté client, invariants des Value Objects, validations de formulaires, états d’écran et transitions (enrichi par section stable, consolidé en phase finale).\n\n'
+          '## Archivage automatique de ce prompt IA :\n'
+          'Enchaîne sans attendre de validation humaine et déplace automatiquement ce fichier dans le sous-dossier `[dossier de ce fichier]/archive` dès que le build, les tests et la checklist de conformité sont à 100 % au vert.',
       domainImplementationFolderStructure:
           'lib/\n'
           '└── features/\n'
@@ -191,8 +195,8 @@ const BuildTechStackProfile _frontFlutterCleanRiverpodPreset =
           '- `failures/` : Hiérarchie `sealed class {{Domain}}Failure` exhaustive (ex. `ValidationFailure`, `NotFoundFailure`, `UnauthorizedFailure`, `NetworkFailure`, `CacheFailure`, `UnexpectedFailure`) avec code stable et message lisible.\n'
           '- `repositories/` : Contrats `abstract interface class` retournant `Future<Result<T, Failure>>` ou `Stream<Result<T, Failure>>`.\n'
           '- `usecases/` : Classes à responsabilité unique exposant `Future<Result<Out, Failure>> call(Params params)` (pas de logique UI, pas de référence Riverpod).\n\n'
-          '## 3) Politique d’exécution & En-têtes Dartdoc IA\n'
-          '- Proposer le plan + liste exacte des fichiers, attendre « GO », coder, vérifier `flutter analyze` & `flutter test`, afficher la checklist.\n'
+          '## 3) Politique d’exécution (mode autonome / chaîne) & En-têtes Dartdoc IA\n'
+          '- Enchaîner directement sans attendre de validation humaine intermédiaire : plan + liste exacte des fichiers → implémentation → `flutter analyze` & `flutter test` → checklist de conformité → archivage automatique si 100 % vert.\n'
           '- Chaque fichier `.dart` commence par un bloc Dartdoc `///` en français résumant couche, rôle, invariants et frontières, suivi immédiatement de `library;`.',
       domainUnitTestExtension:
           '# TESTS UNITAIRES — COUCHE DOMAIN FLUTTER (`*_test.dart`)\n\n'
@@ -321,7 +325,8 @@ const BuildTechStackProfile _frontFlutterCleanRiverpodPreset =
           '# CHECK INTEGRATION — FLUTTER CLEAN + RIVERPOD\n'
           '- Vérifier le câblage complet du graphe Riverpod (sonde de résolution des providers critiques de `{{domain}}` sans dépendance circulaire).\n'
           '- Écrire un test d’intégration (`test/features/{{domain}}/integration/` et/ou `integration_test/{{domain}}_flow_test.dart`) simulant un parcours utilisateur multi-écrans de bout en bout avec un Fake HTTP adapter (`Dio`) : navigation GoRouter → chargement Riverpod → action utilisateur → mise à jour état + retour UI.\n'
-          '- Vérifier `flutter analyze` à zéro warning/error.',
+          '- Vérifier `flutter analyze` à zéro warning/error.\n'
+          '- Consolidation globale de la documentation et audit qualité : parcourir l’ensemble du code généré sous `lib/` et produire/consolider la version finale, dédoublonnée et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/business-rules.md`.',
       checkIntegrationUnitTestExtension:
           '- Exécuter la chaîne complète de validation : `dart format --output=none --set-exit-if-changed .`, `flutter analyze`, `flutter test` (domain, data, providers, widgets, architecture, intégration) et corriger tout problème de câblage ou de régression.',
       playgroundImplementationExtension:

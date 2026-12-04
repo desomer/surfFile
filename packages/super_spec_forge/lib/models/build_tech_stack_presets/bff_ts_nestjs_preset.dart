@@ -22,14 +22,18 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
       '- Observabilité : `nestjs-pino` (logs JSON structurés + masquage secrets/tokens) · OpenTelemetry · sondes `/health` & `/ready`\n'
       '- Tests : Vitest (`*.spec.ts`) · `undici` `MockAgent` / MSW · Fastify `app.inject()` (sans dépendance réseau réelle)',
   aiDocumentation:
-      '## Mise à jour obligatoire de la documentation IA du projet BFF\n'
-      'À chaque génération ou modification, créer si besoin ou mettre à jour à la racine du projet UNIQUEMENT le périmètre de ce prompt IA :\n'
-      '### Règle de périmètre par `kind` :\n'
+      '## Documentation IA du projet BFF (mise à jour incrémentale & consolidation)\n'
+      'Ne pas réécrire les 6 fichiers de documentation à chaque micro-prompt : adapter la mise à jour au `kind` du prompt et appliquer la règle d’écriture cumulative ci-dessous.\n\n'
+      '### Périmètre par `kind` :\n'
       '- Si `kind` est `boilerplate-*` ou `dev-tools-*` :\n'
-      '  -> Générer UNIQUEMENT `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md`.\n'
-      '  -> INTERDICTION de générer `docs/architecture.md` et `docs/api-contracts.md`.\n'
-      '- Si `kind` est `bff-contracts-*`, `bff-orchestration-*`, `bff-downstream-*`, `bff-auth-session-*`, `model-*` ou `usecase-*` :\n'
-      '  -> `docs/architecture.md` et `docs/api-contracts.md` deviennent obligatoires.\n\n'
+      '  -> Initialiser ou mettre à jour `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md` (sans inventer de contrats dans `docs/architecture.md` ou `docs/api-contracts.md`).\n'
+      '- Si `kind` est un micro-prompt d’implémentation ou de test (`bff-contracts-*`, `bff-orchestration-*`, `bff-downstream-*`, `bff-auth-session-*`, `model-*`, `usecase-*`) :\n'
+      '  -> Ne mettre à jour `docs/architecture.md` ou `docs/api-contracts.md` que de façon ciblée et incrémentale sur le module `{{domain}}` lorsque de nouveaux endpoints, agrégateurs ou clients downstream sont ajoutés (jamais de réécriture globale ni d’obligation sur les prompts `*-unit-test`).\n'
+      '- Si `kind` est `check-integration-*` (phase finale de consolidation) :\n'
+      '  -> Parcourir l’ensemble du code généré sous `src/modules` et `src/shared`, puis produire/consolider la version finale, cohérente et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/api-contracts.md` (dédoublonnage et alignement sur le code réel).\n\n'
+      '### Règle de documentation (mode d’écriture cumulatif) :\n'
+      '- La documentation dans `docs/` doit être **cumulative et structurée par sections stables** (ne pas empiler de notes ou journaux à la fin).\n'
+      '- Si une section existe déjà (ex. `### Endpoints`, `### ViewModels`, `### Clients Downstream`, `### Cache Redis`), enrichir le tableau ou la liste existante sans créer de doublons.\n\n'
       '```text\n'
       '├── README.md\n'
       '├── CLAUDE.md\n'
@@ -41,11 +45,11 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
       '```\n'
       '- `README.md` : Rôle du BFF (canal client desservi), microservices downstream consommés, variables d’environnement, commandes de lancement/test/Docker.\n'
       '- `CLAUDE.md` & `AGENTS.md` : Garde-fous BFF pour les agents IA (interdiction d’introduire une base métier ou de la logique métier cœur dans le BFF, séparation stricte `inbound -> orchestration -> downstream`, validation Zod systématique, injections explicites `@Inject(...)`).\n'
-      '- `docs/architecture.md` : Cartographie des modules BFF `{{domain}}` (endpoints exposés, orchestrateurs fan-out/fan-in, clients downstream, politiques de timeout/retry/fallback et clés de cache Redis).\n'
+      '- `docs/architecture.md` : Cartographie par sections stables des modules BFF `{{domain}}` (endpoints exposés, orchestrateurs fan-out/fan-in, clients downstream, politiques de timeout/retry/fallback et clés de cache Redis).\n'
       '- `docs/conventions.md` : Conventions Fastify, Zod, Neverthrow, RFC 7807, propagation `x-correlation-id`, sécurité cookies/CSRF et en-têtes JSDoc IA en français.\n'
-      '- `docs/api-contracts.md` : Catalogue des endpoints BFF, ViewModels par écran, paramètres de pagination/filtrage, codes d’erreur exposés au front et exemples JSON.\n\n'
-      '## Archivage de ce prompt IA :\n'
-      'Mets ce fichier dans le sous-dossier [dossier de ce fichier]/archive à la fin de son exécution terminée sans erreur.',
+      '- `docs/api-contracts.md` : Catalogue des endpoints BFF, ViewModels par écran, paramètres de pagination/filtrage, codes d’erreur exposés au front et exemples JSON (enrichi par section stable, consolidé en phase finale).\n\n'
+      '## Archivage automatique de ce prompt IA :\n'
+      'Enchaîne sans attendre de validation humaine et déplace automatiquement ce fichier dans le sous-dossier `[dossier de ce fichier]/archive` dès que le build, les tests et la checklist de conformité sont à 100 % au vert.',
   sectionFolderStructures: <String, String>{
     'bffContracts:implementation':
         'src/\n'
@@ -177,8 +181,8 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
         '- Traduction exhaustive des `BffError` (Neverthrow) en réponses **RFC 7807 (`ProblemDetails`)** : `type`, `title`, `status`, `detail`, `code`, `correlationId`, `fieldErrors?`.\n'
         '- Documentation OpenAPI complète (`@ApiTags`, `@ApiOperation`, `@ApiOkResponse`, `@ApiProblemResponse`).\n'
         '- Compatibilité `emitDecoratorMetadata: false` : toutes les injections utilisent `@Inject(TOKEN)` explicite.\n\n'
-        '## 3) Politique d’exécution & En-têtes JSDoc IA\n'
-        '- Proposer d’abord le plan et la liste exacte des fichiers sous `src/modules/{{domain}}/inbound/rest/v1/`, attendre « GO », coder, vérifier build/tests, afficher la checklist.\n'
+        '## 3) Politique d’exécution (mode autonome / chaîne) & En-têtes JSDoc IA\n'
+        '- Enchaîner directement sans attendre de validation humaine intermédiaire sous `src/modules/{{domain}}/inbound/rest/v1/` : plan + liste exacte des fichiers → implémentation → build/tests → checklist de conformité → archivage automatique si 100 % vert.\n'
         '- Chaque fichier commence par un JSDoc en français (`@module`, `@layer`, `@role`, `@boundaries`, `@ai-modification-guide`).',
     'bffContracts:unitTest':
         '# TESTS UNITAIRES — CONTRATS & API BFF (`.spec.ts`)\n\n'
@@ -288,7 +292,8 @@ const BuildTechStackProfile _bffTsNestJsPreset = BuildTechStackProfile(
       '# CHECK INTEGRATION — BFF NestJS\n'
       '- Câbler explicitement `{{domain}}.module.ts` et `app.module.ts` (injections `@Inject(...)` compatibles `emitDecoratorMetadata: false`).\n'
       '- Créer une sonde DI `{{domain}}.probe.ts` vérifiant au bootstrap que tous les contrôleurs, use cases BFF, clients downstream, logger et `CachePort` sont résolus.\n'
-      '- Écrire des tests d’intégration (`*.int-spec.ts`) utilisant Fastify `app.inject()` + `undici` `MockAgent` (ou WireMock) vérifiant un parcours complet : validation entrée → orchestration parallèle → ACL downstream → ViewModel + headers sécurité (`x-correlation-id`, Helmet, CORS).',
+      '- Écrire des tests d’intégration (`*.int-spec.ts`) utilisant Fastify `app.inject()` + `undici` `MockAgent` (ou WireMock) vérifiant un parcours complet : validation entrée → orchestration parallèle → ACL downstream → ViewModel + headers sécurité (`x-correlation-id`, Helmet, CORS).\n'
+      '- Consolidation globale de la documentation et audit qualité : parcourir l’ensemble du code généré sous `src/modules` et `src/shared`, puis produire/consolider la version finale, dédoublonnée et exhaustive de `README.md`, `CLAUDE.md`, `AGENTS.md`, `docs/architecture.md`, `docs/conventions.md` et `docs/api-contracts.md`.',
   checkIntegrationUnitTestExtension:
       '- Exécuter la batterie complète (`typecheck`, `lint`, `build`, TU, tests d’intégration & contrats OpenAPI) et corriger toute erreur de câblage ou dérive de contrat.',
   playgroundImplementationExtension:

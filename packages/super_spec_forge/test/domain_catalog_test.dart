@@ -851,6 +851,27 @@ void main() {
       contains('app/\n└── features/\n    └── checkout/'),
     );
 
+    // Aucun preset ne doit contenir de blocage interactif (« GO » / « ARCHIVE OK »)
+    // ni d'injonction contradictoire de documentation sur chaque micro-prompt.
+    for (final preset in BuildTechStackProfile.defaults) {
+      final serialized = jsonEncode(preset.toJson());
+      expect(serialized, isNot(contains('« GO »')));
+      expect(serialized, isNot(contains('ARCHIVE OK')));
+      expect(serialized, isNot(contains('UNIQUEMENT le périmètre de ce prompt')));
+      expect(
+        preset.aiDocumentation,
+        allOf(
+          contains('cumulative et structurée par sections stables'),
+          contains('sans créer de doublons'),
+          contains('check-integration-*'),
+        ),
+      );
+      expect(
+        preset.checkIntegrationImplementationExtension,
+        contains('Consolidation globale de la documentation'),
+      );
+    }
+
     // Un domaine pointant sur une stack inexistante est rejeté.
     expect(
       () => DomainCatalog(

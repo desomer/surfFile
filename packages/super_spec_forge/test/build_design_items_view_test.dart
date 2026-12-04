@@ -1301,7 +1301,7 @@ void main() {
         prompt.promptMarkdown,
         allOf(
           contains(
-            '## Mise à jour obligatoire de la documentation IA du projet',
+            '## Documentation IA du projet (mise à jour incrémentale & consolidation)',
           ),
           contains('du module `billing`'),
         ),
