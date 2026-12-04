@@ -160,7 +160,7 @@ void main() {
   });
 
   group('UseCaseOrchestrationAiAgent', () {
-    test('injecte les cas d’usage du projet actif et les contrats du domaine dans le prompt', () {
+    test('injecte les capacités fonctionnelles du projet actif et les contrats du domaine dans le prompt', () {
       var contracts = DomainContracts.parse('models:\n  Produit: model\n');
       final produitEntry = contracts.groups.single.children.single;
       contracts = contracts.withDomainLayer(

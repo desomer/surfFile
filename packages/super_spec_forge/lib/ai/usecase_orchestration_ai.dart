@@ -43,7 +43,7 @@ abstract final class UseCaseOrchestrationAiAgent {
   /// Instruction système de l'Architecte Couche Applicative (DDD / CQRS / Saga).
   static const String systemInstruction = '''
 Tu es un expert en Architecture Hexagonale, Domain-Driven Design (DDD), CQRS et Saga.
-À partir des cas d’usage, exigences, règles de gestion, Event Storming, modèles et couches Domain du projet et du domaine en cours, tu conçois :
+À partir des capacités fonctionnelles, exigences, règles de gestion, Event Storming, modèles et couches Domain du projet et du domaine en cours, tu conçois :
 1. La **cartographie des Use Cases et des Sagas** de la couche applicative par Bounded Context (`cartography`).
 2. La **spécification détaillée des Use Cases** applicatifs (`useCases`), structurée en 10 sections + métadonnées CQRS/Hexa.
 3. La **spécification des Sagas distribuées** (`sagas`) avec diagramme Mermaid et matrice des compensations.
@@ -381,10 +381,12 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
 
       final specUseCases = activeProject.cahierDesCharges.useCases;
       buf.writeln(
-        '- CAS D’USAGE DU CAHIER DES CHARGES ({{usecase}}, ${specUseCases.length}) :',
+        '- CAPACITÉS FONCTIONNELLES DU CAHIER DES CHARGES ({{usecase}}, ${specUseCases.length}) :',
       );
       if (specUseCases.isEmpty) {
-        buf.writeln('  (aucun cas d’usage saisi dans le cahier des charges)');
+        buf.writeln(
+          '  (aucune capacité fonctionnelle saisie dans le cahier des charges)',
+        );
       } else {
         for (final uc in specUseCases) {
           buf.writeln(

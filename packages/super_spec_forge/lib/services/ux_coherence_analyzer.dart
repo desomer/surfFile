@@ -112,12 +112,12 @@ abstract final class UxCoherenceAnalyzer {
             severity: CoherenceSeverity.error,
             stage: UxForgeStage.userJourneys,
             code: 'COH-UX-JRN-002',
-            title: 'Cas d’usage inconnu sur $journeyRef',
+            title: 'Capacité fonctionnelle inconnue sur $journeyRef',
             description:
-                'Le parcours « ${journey.name} » référence le cas d’usage introuvable « $ucId ».',
+                'Le parcours « ${journey.name} » référence la capacité fonctionnelle introuvable « $ucId ».',
             targetRef: journeyRef,
             suggestion:
-                'Reliez un cas d’usage existant du cahier des charges ou retirez la référence obsolète.',
+                'Reliez une capacité fonctionnelle existante du cahier des charges ou retirez la référence obsolète.',
           );
         }
       }
@@ -345,11 +345,12 @@ abstract final class UxCoherenceAnalyzer {
             severity: CoherenceSeverity.error,
             stage: UxForgeStage.screenBlueprints,
             code: 'COH-UX-SCR-001',
-            title: 'Cas d’usage inconnu sur $screenRef',
+            title: 'Capacité fonctionnelle inconnue sur $screenRef',
             description:
-                'L’écran « ${screen.name} » référence le cas d’usage introuvable « $ucId ».',
+                'L’écran « ${screen.name} » référence la capacité fonctionnelle introuvable « $ucId ».',
             targetRef: screenRef,
-            suggestion: 'Associez un cas d’usage existant du cahier des charges.',
+            suggestion:
+                'Associez une capacité fonctionnelle existante du cahier des charges.',
           );
         }
       }
@@ -545,7 +546,7 @@ abstract final class UxCoherenceAnalyzer {
       }
     }
 
-    // 6. COH-UX-COV-001 : Couverture des exigences Must, cas d'usage et agrégats racines
+    // 6. COH-UX-COV-001 : Couverture des exigences Must, capacités fonctionnelles et agrégats racines
     for (final req in project.cahierDesCharges.functionalRequirements) {
       if (req.priority != RequirementPriority.must) continue;
       final coveredByJourney = ux.journeys.any(
@@ -584,9 +585,9 @@ abstract final class UxCoherenceAnalyzer {
           severity: CoherenceSeverity.warning,
           stage: UxForgeStage.uxReviewExport,
           code: 'COH-UX-COV-001',
-          title: 'Cas d’usage non couvert en UX : ${uc.title}',
+          title: 'Capacité fonctionnelle non couverte en UX : ${uc.title}',
           description:
-              'Le cas d’usage « ${uc.title} » (${uc.id}) n’est référencé par aucun parcours ni écran UX.',
+              'La capacité fonctionnelle « ${uc.title} » (${uc.id}) n’est référencée par aucun parcours ni écran UX.',
           targetRef: uc.id,
           suggestion:
               'Intégrez « ${uc.id} » dans un parcours utilisateur et/ou dans un écran correspondant.',

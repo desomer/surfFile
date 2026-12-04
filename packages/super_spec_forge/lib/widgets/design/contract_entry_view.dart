@@ -32,6 +32,7 @@ import '../workspace/business_objects/business_object_inspector_panes.dart';
 import '../workspace/business_objects/business_object_tree_models.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
+import 'contract_business_rules_tab.dart';
 import 'contract_model_chat_pane.dart';
 import 'iteration_snapshot_dialogs.dart';
 import 'value_object_editor_dialog.dart';
@@ -736,7 +737,7 @@ class _ContractEntryViewState extends State<ContractEntryView> {
               ),
             ),
             trailing: DefaultTabController(
-              length: 3,
+              length: 4,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -745,6 +746,10 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                       Tab(
                         key: ValueKey('contract-model-object-tab'),
                         text: 'Objet',
+                      ),
+                      Tab(
+                        key: ValueKey('contract-model-rg-tab'),
+                        text: 'RG',
                       ),
                       Tab(
                         key: ValueKey('contract-model-repository-tab'),
@@ -774,6 +779,14 @@ class _ContractEntryViewState extends State<ContractEntryView> {
                             key: const ValueKey('contract-model-inspector'),
                             child: _buildInspector(),
                           ),
+                        ),
+                        ContractBusinessRulesTab(
+                          key: const ValueKey('contract-model-rg-pane'),
+                          controller: widget.controller,
+                          domainId: widget.domainId,
+                          document: document,
+                          entry: entry,
+                          object: _model.object,
                         ),
                         _buildRepositoryTab(),
                         _buildYamlSourceTab(colors, theme),

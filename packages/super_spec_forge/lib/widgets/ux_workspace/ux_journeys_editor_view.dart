@@ -1701,7 +1701,7 @@ class _JourneyFormDialogState extends State<_JourneyFormDialog> {
               if (useCases.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Text(
-                  'Cas d’usage couverts',
+                  'Capacités fonctionnelles couvertes',
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),

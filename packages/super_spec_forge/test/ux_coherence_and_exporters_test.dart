@@ -870,7 +870,7 @@ void main() {
       expect(
         markdown,
         contains(
-          '### 5.2 Cas d’usage & Exigences fonctionnelles ↔ Parcours & Écrans',
+          '### 5.2 Capacités fonctionnelles & Exigences fonctionnelles ↔ Parcours & Écrans',
         ),
       );
       expect(markdown, contains('### 5.3 Objets métiers ↔ Écrans & Blocs UX'));

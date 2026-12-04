@@ -212,13 +212,13 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
       return <SpecChatQuickAction>[
         SpecChatQuickAction(
           id: 'spec-chat-specifications-complete-action',
-          label: 'Compléter EXF & cas d’usage',
+          label: 'Compléter EXF & capacités fonctionnelles',
           tooltip:
-              'Compléter les modules, exigences MoSCoW vérifiables et cas d’usage alternatifs',
+              'Compléter les modules, exigences MoSCoW vérifiables et capacités fonctionnelles alternatives',
           icon: Icons.playlist_add_check_rounded,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Analyse le cadrage et le lexique pour compléter les modules, les exigences fonctionnelles (EXF-xxx avec critères d’acceptation vérifiables) et les cas d’usage nominaux/alternatifs manquants.',
+            'Analyse le cadrage et le lexique pour compléter les modules, les exigences fonctionnelles (EXF-xxx avec critères d’acceptation vérifiables) et les capacités fonctionnelles nominales/alternatives manquantes.',
           ),
         ),
         SpecChatQuickAction(
@@ -239,7 +239,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
                 'Détecter les exigences redondantes, critères vagues et personas/objectifs non couverts',
             icon: Icons.fact_check_outlined,
             onPressed: () => onSendPrompt(
-              'Audite le cahier des charges actuel : détecte les exigences ou cas d’usage en doublon ou contradictoires, les critères d’acceptation trop vagues, et vérifie que chaque persona et objectif du cadrage est bien couvert.',
+              'Audite le cahier des charges actuel : détecte les exigences ou capacités fonctionnelles en doublon ou contradictoires, les critères d’acceptation trop vagues, et vérifie que chaque persona et objectif du cadrage est bien couvert.',
             ),
           ),
       ];
@@ -488,11 +488,11 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
           id: 'ux-chat-userJourneys-generate-action',
           label: 'Compléter les parcours',
           tooltip:
-              'Créer ou compléter les parcours JRN-xxx couvrant personas, cas d’usage et EXF Must',
+              'Créer ou compléter les parcours JRN-xxx couvrant personas, capacités fonctionnelles et EXF Must',
           icon: Icons.route_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Analyse les personas, cas d’usage et exigences Must de la spécification métier pour créer ou compléter les parcours utilisateurs (JRN-xxx) manquants avec leurs étapes et critères de succès.',
+            'Analyse les personas, capacités fonctionnelles et exigences Must de la spécification métier pour créer ou compléter les parcours utilisateurs (JRN-xxx) manquants avec leurs étapes et critères de succès.',
           ),
         ),
         if (hasJourneys)
@@ -514,7 +514,7 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
                 'Détecter les parcours redondants et vérifier que chaque persona / UC est couvert',
             icon: Icons.fact_check_outlined,
             onPressed: () => onSendPrompt(
-              'Vérifie la couverture des parcours JRN-xxx : signale les doublons, les personas ou cas d’usage non couverts, et les étapes sans objectif ou critère de succès mesurable.',
+              'Vérifie la couverture des parcours JRN-xxx : signale les doublons, les personas ou capacités fonctionnelles non couverts, et les étapes sans objectif ou critère de succès mesurable.',
             ),
           ),
       ];
@@ -689,7 +689,7 @@ List<SpecChatQuickAction> buildQaStageQuickActions({
           icon: Icons.fact_check_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Génère ou complète les fonctionnalités Gherkin (FEAT-xxx / SCN-xxx) pour couvrir toutes les exigences Must (EXF-xxx), cas d’usage et règles de gestion (RG-xxx) non encore testés.',
+            'Génère ou complète les fonctionnalités Gherkin (FEAT-xxx / SCN-xxx) pour couvrir toutes les exigences Must (EXF-xxx), capacités fonctionnelles et règles de gestion (RG-xxx) non encore testés.',
           ),
         ),
         if (hasFeatures)

@@ -801,7 +801,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Formalisez des spécifications exécutables (.feature) avec Contexte, Scénarios Given/When/Then et Plans de Scénario paramétrés par tables Exemples, ou générez un socle initial depuis vos cas d’usage et parcours UX.',
+                    'Formalisez des spécifications exécutables (.feature) avec Contexte, Scénarios Given/When/Then et Plans de Scénario paramétrés par tables Exemples, ou générez un socle initial depuis vos capacités fonctionnelles et parcours UX.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
@@ -2844,7 +2844,7 @@ class _ScenarioFormDialogState extends State<_ScenarioFormDialog> {
                 const SizedBox(height: 10),
                 _buildChipPickerSection(
                   context,
-                  title: 'Cas d’usage (UC)',
+                  title: 'Capacités fonctionnelles (UC)',
                   chips: [
                     for (final uc in useCases)
                       FilterChip(

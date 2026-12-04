@@ -53,8 +53,8 @@ enum SpecRefKind {
   /// Exigence non fonctionnelle (`ENF-xxx`).
   nonFunctionalRequirement('Exigence non fonctionnelle'),
 
-  /// Cas d'usage du cahier des charges (`UC-xxx`).
-  useCase('Cas d’usage Spec'),
+  /// Capacité fonctionnelle du cahier des charges (`UC-xxx`).
+  useCase('Capacité fonctionnelle Spec'),
 
   /// Référence Spec non reconnue.
   unknown('Référence Spec');
@@ -71,7 +71,7 @@ enum SpecRefDriftStatus {
   /// La règle ou exigence existe toujours mais son contenu (ou son statut actif) a changé.
   modifiedInSpec('Modifiée dans la Spec'),
 
-  /// La règle, l'exigence ou le cas d'usage référencé n'existe plus dans la Spec.
+  /// La règle, l'exigence ou la capacité fonctionnelle référencée n'existe plus dans la Spec.
   missingInSpec('Introuvable dans la Spec'),
 
   /// Une nouvelle règle de gestion ciblant l'objet métier a été ajoutée dans la Spec après promotion.
@@ -996,7 +996,7 @@ abstract final class SpecDesignDriftAnalyzer {
       return null;
     }
 
-    // 4. Cas d'usage du cahier des charges (UC-xxx).
+    // 4. Capacité fonctionnelle du cahier des charges (UC-xxx).
     if (inferredKind == SpecRefKind.useCase ||
         _findSpecUseCaseInProject(project, ref) != null) {
       final uc = _findSpecUseCaseInProject(project, ref);
@@ -1009,7 +1009,7 @@ abstract final class SpecDesignDriftAnalyzer {
           ownerId: useCaseId,
           ownerName: useCaseDisplayName,
           summary:
-              'Le cas d’usage Spec « $ref » référencé par « $useCaseDisplayName » est introuvable dans le cahier des charges.',
+              'La capacité fonctionnelle Spec « $ref » référencée par « $useCaseDisplayName » est introuvable dans le cahier des charges.',
         );
       }
       return null;

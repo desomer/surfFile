@@ -14,15 +14,15 @@ indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par pag
 
 1. **Lexique métier** (`Ubiquitous Language Expert`) : définition des termes canoniques, synonymes à unifier, sigles et conventions de vocabulaire.
 2. **Cadrage & Acteurs** (`Product Strategist`) : clarification de l'idée, objectifs, personas, contraintes et hors-périmètre.
-3. **Cahier des charges** (`Business Analyst`) : modules fonctionnels, exigences (MoSCoW), cas d'usage et exigences non fonctionnelles.
+3. **Cahier des charges** (`Business Analyst`) : modules fonctionnels, exigences (MoSCoW), capacités fonctionnelles et exigences non fonctionnelles.
 4. **Objets métiers** (`Domain Modeler`) : entités structurées JSON Schema avec sous-objets, attributs typés (≤ 200/objet, ≤ 200 lignes/tableau), relations (`1:1`, `1:N`, `N:M`) et cycles de vie.
 5. **Example Mapping** (`Example Mapper`) : atelier BDD à 4 couleurs (Story **Jaune**, Règles **Bleues**, Exemples concrets **Verts**, Questions ouvertes **Rouges**) pour affiner les objets métiers, injecter des exemples JSON Schema, promouvoir des règles en `RG-xxx` et alimenter les fixtures/Gherkin QA.
-6. **Règles de gestion** (`Rule Architect`) : règles `RG-xxx` de validation, calcul, transition d'état, permission et déclencheur (`Quand / Si / Alors`).
+6. **Règles de gestion** (`Rule Architect`) : règles `RG-xxx` de validation, calcul, transition d'état, permission et déclencheur (`Quand / Si / Alors`). Le bouton **Règle détaillée** de chaque carte ouvre un dialogue avec un chat IA dédié (Analyste règles de gestion) à gauche, un éditeur Markdown (barre d'outils, aperçu en direct, tableaux, Mermaid, images jointes via `attachment:nom`, collage d'images par Ctrl+V) et une zone de pièces jointes (Excel `.xlsx`, Word `.docx` convertis en Markdown pour l'IA, PDF, images, CSV…) à droite ; le tout est persisté dans `BusinessRuleSpec.detailedSpec` / `detailAttachments` / `detailChatMessages`.
 7. **Revue & Export** (`Consistency Auditor`) : analyse de cohérence inter-étapes, export des livrables, **promotion sélective des objets métiers vers l'espace Design** (choix du domaine cible, du type DSL et de la résolution de conflit par objet) et passerelle directe vers le **Wizard UX & Parcours** ou **BDD / TDD**.
 
 ## Wizard UX & Parcours (4 étapes en aval)
 
-Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bouton **Poursuivre vers le Wizard UX** à l'étape 6, ce second wizard exploite directement le `SpecForgeProject` actif (personas, cas d'usage, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
+Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bouton **Poursuivre vers le Wizard UX** à l'étape 6, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
 
 1. **Parcours utilisateurs & Flows** (`User Journey Architect`) : parcours bout-en-bout (`JRN-xxx`), étapes séquentielles, embranchements et critères de succès par persona et canal cible.
 2. **Architecture & Navigation** (`Information Architect`) : configuration du shell applicatif, identité visuelle avec aperçu live Material 3 (clair/sombre) & typographie, arborescence des routes typées (`EditorPageType`) et matrice d'accès par rôle.
@@ -34,7 +34,7 @@ Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bo
 Accessible dans l'onglet **Spec** via la carte **Wizard BDD / Gherkin & TDD** ou les boutons passerelles en fin des Wizards 1 et 2, ce troisième wizard couvre aussi bien les projets Backend/API sans UI que les projets Full-Stack avec écrans UX :
 
 1. **Jeux de données & Cas aux limites** (`Test Strategist & Fixture Designer`) : fixtures déterministes (`FIX-xxx`) nominales, valeurs aux bornes JSON Schema, cas d'erreur et habilitations, avec génération 1-clic depuis les schémas.
-2. **Features Gherkin BDD (`.feature`)** (`BDD & Gherkin Architect`) : fonctionnalités (`FEAT-xxx`), `Contexte`, `Scénario` et `Plan du Scénario` + table `Exemples` en français par défaut (`# language: fr` + sélecteur `FR / EN`), tags normalisés (`@exf`, `@rg`, `@jrn`, `@scr`) et génération 1-clic depuis les cas d'usage et parcours UX.
+2. **Features Gherkin BDD (`.feature`)** (`BDD & Gherkin Architect`) : fonctionnalités (`FEAT-xxx`), `Contexte`, `Scénario` et `Plan du Scénario` + table `Exemples` en français par défaut (`# language: fr` + sélecteur `FR / EN`), tags normalisés (`@exf`, `@rg`, `@jrn`, `@scr`) et génération 1-clic depuis les capacités fonctionnelles et parcours UX.
 3. **Suites TDD Unitaires & Contrats** (`TDD & Contract Engineer`) : suites (`TDD-xxx`) et cas atomiques `Arrange / Act / Assert` (`TC-xxx`) ordonnés en progression *Red → Green → Refactor* avec génération 1-clic depuis les règles `RG-xxx`.
 4. **Couverture 360° & Export BDD/TDD** (`QA Coverage Auditor & Export Lead`) : audit croisé Métier + UX ↔ Tests (`QaCoherenceAnalyzer`) et export sur disque (sans HTML) de `features/*.feature`, `fixtures/*.json`, `fixtures_bundle.json`, `specification_bdd_tdd.md`, `specification_qa.json` et `prompt_tdd_agent.md`.
 
@@ -144,10 +144,13 @@ version*. Cliquez sur « Liste des modèles et contrats » ou sur la flèche pou
 revenir à la liste, où le brouillon DSL est conservé. Changer de domaine ramène à la liste.
 La fiche reprend l’étape Spec **Objets métier** pour un seul objet : à gauche,
 un chat IA (Gemini) crée et modifie les attributs du modèle, pose des questions
-de clarification et accepte des pièces jointes ; à droite, trois onglets alignés
+de clarification et accepte des pièces jointes ; à droite, quatre onglets alignés
 sur l’étape Objets métier du wizard Spec : **Objet** (`SuperTreeView` et
 inspecteur avec description, jauge, aperçu JSON Schema, ajout, modification et
-suppression d’attributs), **Repository** (`SpecJsonSchemaViewerView` : inspecteur
+suppression d’attributs), **RG** (règles de gestion `RG-xxx` du contrat avec
+filtrage, création/édition/activation, règle détaillée Markdown, import/synchro
+depuis la Spec et synchronisation vers les invariants de la Couche Domain),
+**Repository** (`SpecJsonSchemaViewerView` : inspecteur
 JSON Schema Draft 2020-12, bac à sable Seed validé en direct et documentation
 HTML5) et **DSL** (éditeur `CodeEditor` YAML « JSON Schemas Light » avec
 validation en direct, boutons « Réinitialiser » et « Appliquer le YAML »). Un attribut
@@ -188,7 +191,7 @@ L'onglet **Design → Cas d’usage & orchestration** reprend le même fil d’A
 contextualisé par le domaine en cours (partagé avec **Gestion des domaines**
 et **Modèles & Contrats**) et combine un chat IA dédié à gauche
 (`UseCaseOrchestrationAiAgent` — DDD, CQRS & Saga, nourri automatiquement par
-les cas d’usage, exigences, règles `RG-xxx`, flux Event Storming du projet actif
+les capacités fonctionnelles, exigences, règles `RG-xxx`, flux Event Storming du projet actif
 et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droite :
 **Cartographie** (par Bounded Context), **Use Cases** (10 sections, ports,
 événements et scénarios `Given / When / Then`) et **Sagas & Compensations**

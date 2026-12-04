@@ -1,5 +1,5 @@
-/// Onglet enrichi des cas d'usage du Cahier des charges ([SpecificationsUseCasesTab])
-/// et boîte de dialogue pédagogique comparant la philosophie des Cas d'usage
+/// Onglet enrichi des capacités fonctionnelles du Cahier des charges ([SpecificationsUseCasesTab])
+/// et boîte de dialogue pédagogique comparant la philosophie des Capacités fonctionnelles
 /// et de l'Event Storming ([showUseCaseVsEventStormingHelpDialog]).
 library;
 
@@ -16,7 +16,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 
-/// Palette dédiée aux sections sémantiques des cartes de cas d'usage,
+/// Palette dédiée aux sections sémantiques des cartes de capacités fonctionnelles,
 /// adaptée aux thèmes clair et sombre.
 class _UseCaseSectionPalette {
   const _UseCaseSectionPalette({
@@ -208,7 +208,7 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
     final colors = theme.colorScheme;
     final cases = widget.project.cahierDesCharges.useCases;
 
-    // Collecte les acteurs distincts présents dans les cas d'usage pour le filtre.
+    // Collecte les acteurs distincts présents dans les capacités fonctionnelles pour le filtre.
     final actorFilterEntries = <String, String>{};
     for (final uc in cases) {
       final label = _actorDisplayLabel(uc.actorId);
@@ -250,7 +250,7 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
       key: const ValueKey('spec-use-cases-tab'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Barre d'outils dédiée aux cas d'usage
+        // Barre d'outils dédiée aux capacités fonctionnelles
         Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           decoration: BoxDecoration(
@@ -292,8 +292,8 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                           children: [
                             Text(
                               cases.isEmpty
-                                  ? 'Scénarios & cas d’usage métier'
-                                  : '${cases.length} cas d’usage formalisé(s)',
+                                  ? 'Scénarios & capacités fonctionnelles'
+                                  : '${cases.length} capacité(s) fonctionnelle(s) formalisée(s)',
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -329,14 +329,14 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                         onPressed: () =>
                             showUseCaseVsEventStormingHelpDialog(context),
                         icon: const Icon(Icons.help_outline_rounded, size: 16),
-                        label: const Text('Cas d’usage vs Event Storming'),
+                        label: const Text('Capacités fonctionnelles vs Event Storming'),
                       ),
                       if (SpecForgePrismScope.of(context).canEdit)
                         FilledButton.tonalIcon(
                           key: const ValueKey('spec-uc-add-btn'),
                           onPressed: () => _openUseCaseDialog(context),
                           icon: const Icon(Icons.add_rounded, size: 16),
-                          label: const Text('Ajouter un cas d’usage'),
+                          label: const Text('Ajouter une capacité fonctionnelle'),
                         ),
                     ],
                   ),
@@ -521,7 +521,7 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
         padding: const EdgeInsets.all(16),
         child: Center(
           child: Text(
-            'Aucun cas d’usage pour ce filtre.',
+            'Aucune capacité fonctionnelle pour ce filtre.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
               color: colors.onSurfaceVariant,
@@ -646,7 +646,7 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Text(
-            'Sélectionnez un cas d’usage dans la liste pour afficher sa fiche détaillée.',
+            'Sélectionnez une capacité fonctionnelle dans la liste pour afficher sa fiche détaillée.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant,
@@ -820,7 +820,9 @@ class _UseCaseFormDialogState extends State<_UseCaseFormDialog> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              isCreate ? 'Nouveau cas d’usage' : 'Modifier le cas d’usage',
+              isCreate
+                  ? 'Nouvelle capacité fonctionnelle'
+                  : 'Modifier la capacité fonctionnelle',
             ),
           ),
         ],
@@ -837,7 +839,7 @@ class _UseCaseFormDialogState extends State<_UseCaseFormDialog> {
                 key: const ValueKey('spec-uc-title-field'),
                 controller: _titleCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Titre du cas d’usage *',
+                  labelText: 'Titre de la capacité fonctionnelle *',
                   hintText: 'Ex. Valider une commande client',
                   border: OutlineInputBorder(),
                 ),
@@ -1018,7 +1020,7 @@ class _UseCasesEmptyState extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Aucun cas d’usage formalisé',
+                  'Aucune capacité fonctionnelle formalisée',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -1043,7 +1045,7 @@ class _UseCasesEmptyState extends StatelessWidget {
                     FilledButton.icon(
                       onPressed: onAdd,
                       icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Créer un cas d’usage'),
+                      label: const Text('Créer une capacité fonctionnelle'),
                     ),
                     OutlinedButton.icon(
                       onPressed: onOpenHelp,
@@ -1296,14 +1298,14 @@ class _UseCaseCard extends StatelessWidget {
                         if (cardPrism.canEdit) ...[
                           IconButton(
                             key: ValueKey('spec-uc-edit-${useCase.id}'),
-                            tooltip: 'Modifier le cas d’usage',
+                            tooltip: 'Modifier la capacité fonctionnelle',
                             icon: const Icon(Icons.edit_outlined, size: 18),
                             visualDensity: VisualDensity.compact,
                             onPressed: onEdit,
                           ),
                           IconButton(
                             key: ValueKey('spec-uc-delete-${useCase.id}'),
-                            tooltip: 'Supprimer le cas d’usage',
+                            tooltip: 'Supprimer la capacité fonctionnelle',
                             icon: const Icon(
                               Icons.delete_outline_rounded,
                               size: 18,
@@ -1315,8 +1317,8 @@ class _UseCaseCard extends StatelessWidget {
                         IconButton(
                           key: ValueKey('spec-uc-toggle-${useCase.id}'),
                           tooltip: isExpanded
-                              ? 'Replier le cas d’usage'
-                              : 'Déplier le cas d’usage',
+                              ? 'Replier la capacité fonctionnelle'
+                              : 'Déplier la capacité fonctionnelle',
                           visualDensity: VisualDensity.compact,
                           onPressed: onToggleExpanded,
                           icon: AnimatedRotation(
@@ -1371,7 +1373,7 @@ class _UseCaseCard extends StatelessWidget {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Ce cas d’usage ne détaille pas encore ses étapes. Cliquez sur « Modifier » ou demandez au Business Analyst de compléter le scénario.',
+                            'Cette capacité fonctionnelle ne détaille pas encore ses étapes. Cliquez sur « Modifier » ou demandez au Business Analyst de compléter le scénario.',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onSurfaceVariant,
                             ),
@@ -1818,7 +1820,7 @@ class _MetaPill extends StatelessWidget {
 }
 
 /// Affiche une boîte de dialogue pédagogique expliquant la différence de
-/// philosophie et la complémentarité entre les **Cas d'usage du Cahier des
+/// philosophie et la complémentarité entre les **Capacités fonctionnelles du Cahier des
 /// charges** (étape 3) et l'**Event Storming** (étape 4) dans SuperSpecForge.
 Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
   await showDialog<void>(
@@ -1853,13 +1855,13 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
           icon: Icons.bolt_rounded,
           title: '1. Amorçage (Étape 3 → Étape 4)',
           detail:
-              'Un clic sur « Amorcer depuis CdC » dans l’Event Storming transforme vos modules en Bounded Contexts et vos cas d’usage en commandes (infinitif), agrégats et événements/outcomes.',
+              'Un clic sur « Amorcer depuis CdC » dans l’Event Storming transforme vos modules en Bounded Contexts et vos capacités fonctionnelles en commandes (infinitif), agrégats et événements/outcomes.',
         ),
         (
           icon: Icons.fact_check_outlined,
-          title: '2. Fil rouge UX & QA (Cas d’usage)',
+          title: '2. Fil rouge UX & QA (Capacités fonctionnelles)',
           detail:
-              'Les Cas d’usage portent la traçabilité fonctionnelle (useCaseIds) vers l’Example Mapping, les Parcours & Écrans UX et les scénarios d’acceptation Gherkin.',
+              'Les Capacités fonctionnelles portent la traçabilité fonctionnelle (useCaseIds) vers l’Example Mapping, les Parcours & Écrans UX et les scénarios d’acceptation Gherkin.',
         ),
         (
           icon: Icons.hub_outlined,
@@ -1893,7 +1895,9 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
             ),
             const SizedBox(width: 10),
             const Expanded(
-              child: Text('Cas d’usage vs Event Storming : deux philosophies'),
+              child: Text(
+                'Capacités fonctionnelles vs Event Storming : deux philosophies',
+              ),
             ),
           ],
         ),
@@ -1924,7 +1928,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                         ),
                       ),
                       Text(
-                        'Ces deux étapes ne font pas doublon : les Cas d’usage capturent la promesse fonctionnelle vue par l’utilisateur (boîte noire), '
+                        'Ces deux étapes ne font pas doublon : les Capacités fonctionnelles capturent la promesse fonctionnelle vue par l’utilisateur (boîte noire), '
                         'tandis que l’Event Storming révèle la mécanique événementielle du domaine au fil du temps (boîte blanche DDD).',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
@@ -1940,7 +1944,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                   builder: (context, constraints) {
                     final leftCard = _PhilosophyComparisonCard(
                       badge: 'ÉTAPE 3 · CAHIER DES CHARGES',
-                      title: 'Cas d’usage',
+                      title: 'Capacités fonctionnelles',
                       subtitle: 'Centré Utilisateur & Contrat fonctionnel',
                       icon: Icons.auto_stories_rounded,
                       accent: useCaseAccent,
@@ -2102,7 +2106,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Règle pratique : formalisez toujours vos Cas d’usage d’abord pour aligner le métier sur le « quoi ». '
+                          'Règle pratique : formalisez toujours vos Capacités fonctionnelles d’abord pour aligner le métier sur le « quoi ». '
                           'Appuyez-vous ensuite sur l’Event Storming dès que le processus implique des réactions en chaîne, '
                           'des automatismes, plusieurs agrégats ou des services externes.',
                           style: theme.textTheme.bodySmall?.copyWith(

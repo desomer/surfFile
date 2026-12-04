@@ -753,5 +753,217 @@ void main() {
         );
       },
     );
+
+    test(
+      'persiste serviceId sur ContractDetails et synchronise les RG liées vers HexagonalDomainLayerSpec.invariants sans écraser les invariants manuels',
+      () {
+        final t1 = DateTime.utc(2026, 3, 1);
+        final client = BusinessObjectSpec(
+          id: 'obj_client',
+          name: 'Client',
+          technicalName: 'Client',
+          aggregateRoot: true,
+          attributes: [
+            BusinessAttribute(
+              id: 'attr_email',
+              name: 'email',
+              type: BusinessAttributeType.email,
+              required: true,
+            ),
+          ],
+        );
+        final rgEmail = BusinessRuleSpec(
+          id: 'rule_email',
+          code: 'RG-010',
+          title: 'Email professionnel requis',
+          targetObjectIds: const ['obj_client'],
+          targetAttributes: const ['Client.email'],
+          trigger: 'Création ou modification du Client',
+          condition: 'email non vide et domaine valide',
+          effect: 'Enregistrer le client',
+          errorMessage: 'InvalidClientEmailError',
+        );
+        final rgExtra = BusinessRuleSpec(
+          id: 'rule_extra',
+          code: 'RG-011',
+          title: 'Vérification manuelle SIRET',
+          targetObjectIds: const [],
+        );
+        final project = SpecForgeProject(
+          id: 'proj_rg_svc',
+          name: 'CRM Pro',
+          initialIdea: 'CRM',
+          createdAt: t1,
+          updatedAt: t1,
+          businessObjects: [client],
+          businessRules: [rgEmail, rgExtra],
+        );
+        final catalog = DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_crm', domainCode: 'crm', name: 'CRM'),
+            FunctionalDomain(id: 'dom_bill', domainCode: 'bill', name: 'Bill'),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_crm_api',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-api',
+              name: 'CRM API',
+            ),
+            Microservice(
+              id: 'svc_bill_api',
+              domainId: 'dom_bill',
+              serviceCode: 'bill-api',
+              name: 'Billing API',
+            ),
+          ],
+        );
+
+        // Validation : serviceId d'un autre domaine refusé
+        expect(
+          () => SpecDesignPromoter.promote(
+            project: project,
+            catalog: catalog,
+            now: t1,
+            choices: const [
+              ObjectPromotionChoice(
+                objectId: 'obj_client',
+                domainId: 'dom_crm',
+                contractType: 'model',
+                serviceId: 'svc_bill_api',
+              ),
+            ],
+          ),
+          throwsFormatException,
+        );
+
+        // 1re promotion avec serviceId + RG-010 liée
+        final promo1 = SpecDesignPromoter.promote(
+          project: project,
+          catalog: catalog,
+          now: t1,
+          choices: const [
+            ObjectPromotionChoice(
+              objectId: 'obj_client',
+              domainId: 'dom_crm',
+              contractType: 'model',
+              serviceId: 'svc_crm_api',
+              applyServiceId: true,
+              linkedRuleIds: {'rule_email'},
+            ),
+          ],
+        );
+
+        var crmDomain = promo1.updatedCatalog.domains.firstWhere(
+          (d) => d.id == 'dom_crm',
+        );
+        var contracts = crmDomain.contracts!;
+        final clientEntry = SpecDesignPromoter.findExistingEntry(
+          contracts,
+          'Client',
+        )!;
+        expect(contracts.details[clientEntry.id]?.serviceId, 'svc_crm_api');
+
+        final layer1 = contracts.domainLayerFor(clientEntry);
+        expect(layer1.invariants, hasLength(1));
+        final syncedInv = layer1.invariants.single;
+        expect(syncedInv.id, 'inv_rg_rule_email');
+        expect(syncedInv.code, 'RG-010');
+        expect(syncedInv.title, 'Email professionnel requis');
+        expect(syncedInv.relatedAttributes, ['email']);
+        expect(syncedInv.violationError, 'InvalidClientEmailError');
+
+        // Côté Design : l'architecte personnalise associatedMethods et ajoute un invariant manuel
+        contracts = contracts.withDomainLayer(
+          clientEntry.id,
+          layer: layer1.copyWith(
+            invariants: [
+              syncedInv.copyWith(
+                associatedMethods: const ['validateClientEmail(email)'],
+              ),
+              DomainInvariantSpec(
+                id: 'inv_manual_1',
+                code: 'INV-99',
+                title: 'Identifiant technique immuable',
+                associatedMethods: const ['validateIdentity(id)'],
+              ),
+            ],
+          ),
+        );
+        final catalogWithManual = promo1.updatedCatalog.copyWith(
+          domains: [
+            crmDomain.copyWith(contracts: contracts),
+            promo1.updatedCatalog.domains.firstWhere((d) => d.id == 'dom_bill'),
+          ],
+        );
+
+        // 2de promotion : on repasse au domaine partagé (serviceId: null, applyServiceId: true),
+        // on conserve RG-010 et on lie aussi RG-011.
+        final promo2 = SpecDesignPromoter.promote(
+          project: project,
+          catalog: catalogWithManual,
+          now: t1.add(const Duration(days: 1)),
+          choices: const [
+            ObjectPromotionChoice(
+              objectId: 'obj_client',
+              domainId: 'dom_crm',
+              contractType: 'model',
+              serviceId: null,
+              applyServiceId: true,
+              linkedRuleIds: {'rule_email', 'rule_extra'},
+            ),
+          ],
+        );
+
+        final contracts2 = promo2.updatedCatalog.domains
+            .firstWhere((d) => d.id == 'dom_crm')
+            .contracts!;
+        expect(contracts2.details[clientEntry.id]?.serviceId, isNull);
+        final layer2 = contracts2.domainLayerFor(clientEntry);
+        expect(layer2.invariants.map((i) => i.id), [
+          'inv_rg_rule_email',
+          'inv_manual_1',
+          'inv_rg_rule_extra',
+        ]);
+        // associatedMethods personnalisées préservées sur inv_rg_rule_email
+        expect(
+          layer2.invariants
+              .firstWhere((i) => i.id == 'inv_rg_rule_email')
+              .associatedMethods,
+          ['validateClientEmail(email)'],
+        );
+
+        // 3e promotion : on délie RG-010 (seulement RG-011) -> inv_rg_rule_email retiré, inv_manual_1 préservé
+        final promo3 = SpecDesignPromoter.promote(
+          project: project,
+          catalog: promo2.updatedCatalog,
+          now: t1.add(const Duration(days: 2)),
+          choices: const [
+            ObjectPromotionChoice(
+              objectId: 'obj_client',
+              domainId: 'dom_crm',
+              contractType: 'model',
+              linkedRuleIds: {'rule_extra'},
+            ),
+          ],
+        );
+        final contracts3 = promo3.updatedCatalog.domains
+            .firstWhere((d) => d.id == 'dom_crm')
+            .contracts!;
+        final layer3 = contracts3.domainLayerFor(clientEntry);
+        expect(layer3.invariants.map((i) => i.id), [
+          'inv_manual_1',
+          'inv_rg_rule_extra',
+        ]);
+        expect(
+          contracts3.details[clientEntry.id]?.specOrigin?.ruleFingerprints,
+          isNot(contains('RG-010')),
+        );
+        expect(
+          contracts3.details[clientEntry.id]?.specOrigin?.ruleFingerprints,
+          contains('RG-011'),
+        );
+      },
+    );
   });
 }

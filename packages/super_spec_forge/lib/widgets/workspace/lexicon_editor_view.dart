@@ -1,6 +1,9 @@
 /// Atelier structuré de l'étape 2 (et référentiel transverse de niveau projet) : Lexique métier / Ubiquitous Language ([LexiconEditorView]).
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
@@ -8,9 +11,11 @@ import '../../models/company_glossary.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
+import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
+import 'lexicon_usage_widgets.dart';
 
 /// Vue structurée et éditable du lexique métier ([SpecLexicon]).
 class LexiconEditorView extends StatefulWidget {
@@ -29,6 +34,71 @@ enum _LexiconCompanyFilter { all, inCompany, absent }
 class _LexiconEditorViewState extends State<LexiconEditorView> {
   String _search = '';
   _LexiconCompanyFilter _companyFilter = _LexiconCompanyFilter.all;
+  List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
+  bool _loadingWorkspaceProjects = false;
+  int _projectsLoadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _initWorkspaceProjects();
+  }
+
+  @override
+  void didUpdateWidget(LexiconEditorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _refreshWorkspaceProjects();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _initWorkspaceProjects() {
+    final cached = widget.controller.cachedWorkspaceProjects;
+    _workspaceProjects = cached;
+    _loadingWorkspaceProjects =
+        widget.controller.recentProjects.length > cached.length;
+    unawaited(_fetchWorkspaceProjects());
+  }
+
+  void _onControllerChanged() {
+    _refreshWorkspaceProjects();
+  }
+
+  Future<void> _refreshWorkspaceProjects() async {
+    final cached = widget.controller.cachedWorkspaceProjects;
+    final shouldLoad =
+        widget.controller.recentProjects.length > cached.length;
+    if (mounted &&
+        (!listEquals(_workspaceProjects, cached) ||
+            _loadingWorkspaceProjects != shouldLoad)) {
+      setState(() {
+        _workspaceProjects = cached;
+        _loadingWorkspaceProjects = shouldLoad;
+      });
+    }
+    await _fetchWorkspaceProjects();
+  }
+
+  Future<void> _fetchWorkspaceProjects() async {
+    final gen = ++_projectsLoadGeneration;
+    final loaded = await widget.controller.loadAllWorkspaceProjects();
+    if (!mounted || gen != _projectsLoadGeneration) return;
+    if (!listEquals(_workspaceProjects, loaded) || _loadingWorkspaceProjects) {
+      setState(() {
+        _workspaceProjects = loaded;
+        _loadingWorkspaceProjects = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +111,16 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         final glossary = widget.controller.companyGlossary;
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
+        final prism = SpecForgePrismScope.of(context);
+        final usageSummary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+          activeProject: project,
+          workspaceProjects: <SpecForgeProject>[
+            project,
+            ..._workspaceProjects,
+            ...widget.controller.cachedWorkspaceProjects,
+          ],
+          companyGlossary: glossary,
+        );
 
         final matchesByTerm = <LexiconTerm, CompanyGlossaryMatch?>{
           for (final t in lexicon.terms) t: glossary.matchLexiconTerm(t),
@@ -67,9 +147,11 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               (match?.term.term.toLowerCase().contains(query) ?? false);
         }).toList();
 
-        return ListView(
+        return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         Wrap(
           spacing: 12,
           runSpacing: 10,
@@ -164,6 +246,18 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           ),
         ],
         const SizedBox(height: 14),
+        if (lexicon.hasContent || !usageSummary.isEmpty) ...[
+          LexiconUsageSummaryCard(
+            keyPrefix: 'spec-lexicon',
+            summary: usageSummary,
+            title: 'Projets, features et RG utilisant ce lexique',
+            emptyMessage:
+                'Aucune feature ni règle de gestion (RG) n’utilise encore les termes de ce lexique.',
+            isLoading: _loadingWorkspaceProjects,
+            isExpert: prism.infoLevel.isExpert,
+          ),
+          const SizedBox(height: 14),
+        ],
         if (filteredTerms.isEmpty)
           Card(
             elevation: 0,
@@ -324,6 +418,16 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                               ),
                             ),
                         ],
+                        const SizedBox(height: 10),
+                        LexiconTermUsageSection(
+                          usage: usageSummary.usageForTerm(
+                            term.id,
+                            termLabel: term.term,
+                          ),
+                          keyPrefix: 'spec-lexicon-term',
+                          isLight: cardIsLight,
+                          isExpert: cardIsExpert,
+                        ),
                         if (cardIsExpert) ...[
                           const SizedBox(height: 6),
                           Text(
@@ -407,6 +511,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           ],
         ),
       ],
+      ),
     );
       },
     );

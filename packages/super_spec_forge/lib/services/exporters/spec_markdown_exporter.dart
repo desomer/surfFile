@@ -232,7 +232,7 @@ abstract final class SpecMarkdownExporter {
     }
 
     if (cdc.useCases.isNotEmpty) {
-      buf.writeln('### 3.3 Cas d’usage clés');
+      buf.writeln('### 3.3 Capacités fonctionnelles clés');
       for (final uc in cdc.useCases) {
         buf.writeln('#### ${uc.title}');
         if (uc.actorId.isNotEmpty) {

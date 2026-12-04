@@ -988,10 +988,12 @@ class _ImportSyncBusinessObjectsDialogState
         );
       } else if (preview.isIdentical &&
           preview.remainingBreakingDivergences.isEmpty) {
+        final isExactMatch =
+            preview.projectedSourceObject == preview.existingTargetObject;
         statusPills.add(
           _SyncStatusPill(
             key: ValueKey('import-sync-status-${candidate.id}'),
-            label: 'Identique',
+            label: isExactMatch ? 'Identique' : 'À jour (3-voies)',
             icon: Icons.check_circle_outline_rounded,
             backgroundColor: Colors.green.withValues(
               alpha: isDark ? 0.20 : 0.11,

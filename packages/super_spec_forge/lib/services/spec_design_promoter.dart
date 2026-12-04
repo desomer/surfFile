@@ -11,6 +11,7 @@ import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
+import '../models/domain_layer_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_origin_baseline.dart';
 import 'spec_design_merge_engine.dart';
@@ -44,6 +45,10 @@ class ObjectPromotionChoice {
     required this.objectId,
     required this.domainId,
     required this.contractType,
+    this.serviceId,
+    this.applyServiceId = false,
+    this.linkedRuleIds,
+    this.syncRulesToDomainInvariants = true,
     this.conflictResolution = PromotionConflictResolution.smartMerge,
     this.autoBumpVersion = false,
   });
@@ -56,6 +61,21 @@ class ObjectPromotionChoice {
 
   /// Type DSL cible dans [DomainContracts.types] (ex. `model`, `component`, `part`).
   final String contractType;
+
+  /// Identifiant du service/système cible dans le domaine (`null` = partagé ou conservé).
+  final String? serviceId;
+
+  /// Lorsqu'il est vrai, applique explicitement [serviceId] même s'il vaut `null`
+  /// (permettant de repasser un contrat existant à « Domaine global (partagé) »).
+  final bool applyServiceId;
+
+  /// Sous-ensemble explicite d'identifiants de [BusinessRuleSpec] associés à l'objet ;
+  /// si `null`, la détection automatique [SpecDesignPromoter.isRuleLinkedToSpecObject] est utilisée.
+  final Set<String>? linkedRuleIds;
+
+  /// Indique si les règles de gestion liées doivent aussi être synchronisées
+  /// dans les invariants de la couche Domain ([HexagonalDomainLayerSpec.invariants]).
+  final bool syncRulesToDomainInvariants;
 
   /// Stratégie appliquée si l'objet existe déjà dans le domaine cible.
   final PromotionConflictResolution conflictResolution;
@@ -73,12 +93,25 @@ class ObjectPromotionChoice {
     String? domainId,
     bool clearDomainId = false,
     String? contractType,
+    String? serviceId,
+    bool clearServiceId = false,
+    bool? applyServiceId,
+    Set<String>? linkedRuleIds,
+    bool clearLinkedRuleIds = false,
+    bool? syncRulesToDomainInvariants,
     PromotionConflictResolution? conflictResolution,
     bool? autoBumpVersion,
   }) => ObjectPromotionChoice(
     objectId: objectId ?? this.objectId,
     domainId: clearDomainId ? null : (domainId ?? this.domainId),
     contractType: contractType ?? this.contractType,
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    applyServiceId: applyServiceId ?? this.applyServiceId,
+    linkedRuleIds: clearLinkedRuleIds
+        ? null
+        : (linkedRuleIds ?? this.linkedRuleIds),
+    syncRulesToDomainInvariants:
+        syncRulesToDomainInvariants ?? this.syncRulesToDomainInvariants,
     conflictResolution: conflictResolution ?? this.conflictResolution,
     autoBumpVersion: autoBumpVersion ?? this.autoBumpVersion,
   );
@@ -90,6 +123,10 @@ class ObjectPromotionChoice {
           other.objectId == objectId &&
           other.domainId == domainId &&
           other.contractType == contractType &&
+          other.serviceId == serviceId &&
+          other.applyServiceId == applyServiceId &&
+          setEquals(other.linkedRuleIds, linkedRuleIds) &&
+          other.syncRulesToDomainInvariants == syncRulesToDomainInvariants &&
           other.conflictResolution == conflictResolution &&
           other.autoBumpVersion == autoBumpVersion;
 
@@ -98,6 +135,10 @@ class ObjectPromotionChoice {
     objectId,
     domainId,
     contractType,
+    serviceId,
+    applyServiceId,
+    linkedRuleIds == null ? null : Object.hashAllUnordered(linkedRuleIds!),
+    syncRulesToDomainInvariants,
     conflictResolution,
     autoBumpVersion,
   );
@@ -112,12 +153,15 @@ class ObjectPromotionPreview {
     required this.specObject,
     required this.targetDomainId,
     required this.targetDomainName,
+    this.targetServiceId,
+    this.targetServiceName,
     required this.isNewEntry,
     this.existingEntryId,
     this.existingEntryPath,
     required this.currentVersion,
     required this.suggestedVersion,
     required this.externalRefCount,
+    this.linkedRulesCount = 0,
     required this.resolvedSpecObject,
     this.mergeResult,
   });
@@ -133,6 +177,12 @@ class ObjectPromotionPreview {
 
   /// Nom affiché du domaine fonctionnel cible.
   final String targetDomainName;
+
+  /// Identifiant du service cible effectif, ou `null` si partagé au niveau du domaine.
+  final String? targetServiceId;
+
+  /// Nom affiché du service cible effectif, ou `null` si partagé au niveau du domaine.
+  final String? targetServiceName;
 
   /// Vrai lorsqu'aucune entrée correspondante n'existe encore dans le domaine cible.
   final bool isNewEntry;
@@ -151,6 +201,9 @@ class ObjectPromotionPreview {
 
   /// Nombre de références/relations hors domaine converties en identifiant scalaire.
   final int externalRefCount;
+
+  /// Nombre de règles de gestion actives associées à l'objet pour cette promotion.
+  final int linkedRulesCount;
 
   /// Projection résolue de l'objet Spec pour le domaine cible.
   final BusinessObjectSpec resolvedSpecObject;
@@ -181,12 +234,15 @@ class ObjectPromotionPreview {
           other.specObject == specObject &&
           other.targetDomainId == targetDomainId &&
           other.targetDomainName == targetDomainName &&
+          other.targetServiceId == targetServiceId &&
+          other.targetServiceName == targetServiceName &&
           other.isNewEntry == isNewEntry &&
           other.existingEntryId == existingEntryId &&
           other.existingEntryPath == existingEntryPath &&
           other.currentVersion == currentVersion &&
           other.suggestedVersion == suggestedVersion &&
           other.externalRefCount == externalRefCount &&
+          other.linkedRulesCount == linkedRulesCount &&
           other.resolvedSpecObject == resolvedSpecObject &&
           other.mergeResult == mergeResult;
 
@@ -196,12 +252,15 @@ class ObjectPromotionPreview {
     specObject,
     targetDomainId,
     targetDomainName,
+    targetServiceId,
+    targetServiceName,
     isNewEntry,
     existingEntryId,
     existingEntryPath,
     currentVersion,
     suggestedVersion,
     externalRefCount,
+    linkedRulesCount,
     resolvedSpecObject,
     mergeResult,
   );
@@ -412,21 +471,29 @@ abstract final class SpecDesignPromoter {
   }
 
   /// Construit l'empreinte d'origine [SpecOriginBaseline] capturant l'état de
+  /// Préfixe d'identifiant des invariants générés depuis une règle de gestion Spec (`RG-xxx`).
+  static const String specRuleInvariantIdPrefix = 'inv_rg_';
+
+  /// Construit l'empreinte d'origine [SpecOriginBaseline] capturant l'état de
   /// [specObject] et les empreintes canoniques des règles `RG-xxx` qui le ciblent.
   static SpecOriginBaseline buildSpecOriginBaseline({
     required SpecForgeProject project,
     required BusinessObjectSpec specObject,
     required DateTime promotedAt,
+    Set<String>? explicitRuleIds,
   }) {
     final fingerprints = <String, String>{};
-    for (final rule in project.businessRules) {
-      if (_isRuleLinkedToSpecObject(rule, specObject)) {
-        final key = rule.code.trim().isNotEmpty
-            ? rule.code.trim()
-            : rule.id.trim();
-        if (key.isNotEmpty) {
-          fingerprints[key] = SpecOriginBaseline.computeRuleFingerprint(rule);
-        }
+    final linkedRules = resolveLinkedRulesForObject(
+      project: project,
+      specObject: specObject,
+      explicitRuleIds: explicitRuleIds,
+    );
+    for (final rule in linkedRules) {
+      final key = rule.code.trim().isNotEmpty
+          ? rule.code.trim()
+          : rule.id.trim();
+      if (key.isNotEmpty) {
+        fingerprints[key] = SpecOriginBaseline.computeRuleFingerprint(rule);
       }
     }
     final activeFeature = project.activeFeature;
@@ -451,7 +518,8 @@ abstract final class SpecDesignPromoter {
     );
   }
 
-  static bool _isRuleLinkedToSpecObject(
+  /// Indique si [rule] cible explicitement [specObject] via `targetObjectIds`.
+  static bool isRuleExplicitlyLinkedToSpecObject(
     BusinessRuleSpec rule,
     BusinessObjectSpec specObject,
   ) {
@@ -466,6 +534,22 @@ abstract final class SpecDesignPromoter {
         return true;
       }
     }
+    return false;
+  }
+
+  /// Indique si [rule] est associée à [specObject] (lien explicite, attribut
+  /// préfixé ou mention textuelle du nom technique).
+  static bool isRuleLinkedToSpecObject(
+    BusinessRuleSpec rule,
+    BusinessObjectSpec specObject,
+  ) {
+    if (isRuleExplicitlyLinkedToSpecObject(rule, specObject)) {
+      return true;
+    }
+    final objIdLower = specObject.id.trim().toLowerCase();
+    final techLower = specObject.technicalName.trim().toLowerCase();
+    final nameLower = specObject.name.trim().toLowerCase();
+
     for (final attrRef in rule.targetAttributes) {
       final dot = attrRef.indexOf('.');
       if (dot > 0) {
@@ -494,6 +578,206 @@ abstract final class SpecDesignPromoter {
       }
     }
     return false;
+  }
+
+  /// Résout la liste des règles de gestion associées à [specObject].
+  ///
+  /// Lorsque [explicitRuleIds] est fourni, seules les règles correspondantes du
+  /// projet sont retenues ; sinon, la détection [isRuleLinkedToSpecObject] est appliquée.
+  static List<BusinessRuleSpec> resolveLinkedRulesForObject({
+    required SpecForgeProject project,
+    required BusinessObjectSpec specObject,
+    Set<String>? explicitRuleIds,
+  }) {
+    if (explicitRuleIds != null) {
+      return List<BusinessRuleSpec>.unmodifiable(<BusinessRuleSpec>[
+        for (final rule in project.businessRules)
+          if (explicitRuleIds.contains(rule.id)) rule,
+      ]);
+    }
+    return List<BusinessRuleSpec>.unmodifiable(<BusinessRuleSpec>[
+      for (final rule in project.businessRules)
+        if (isRuleLinkedToSpecObject(rule, specObject)) rule,
+    ]);
+  }
+
+  /// Fusionne les règles liées [linkedRules] issues d'un [project] Spec dans
+  /// les règles existantes [existingRules] d'une entrée Design, en préservant
+  /// les règles propres au Design et la spécification détaillée existante.
+  static List<BusinessRuleSpec> mergeLinkedRulesIntoContractRules({
+    required List<BusinessRuleSpec> existingRules,
+    required List<BusinessRuleSpec> linkedRules,
+    required List<BusinessRuleSpec> allProjectRules,
+  }) {
+    final projectRuleIds = {for (final r in allProjectRules) r.id};
+    final existingById = {for (final r in existingRules) r.id: r};
+    final linkedIds = {for (final r in linkedRules) r.id};
+    final linkedByCodeLower = {
+      for (final r in linkedRules)
+        if (r.code.trim().isNotEmpty) r.code.trim().toLowerCase(): r,
+    };
+
+    final merged = <BusinessRuleSpec>[];
+    final insertedIds = <String>{};
+
+    for (final existing in existingRules) {
+      final byId = linkedRules.where((r) => r.id == existing.id).firstOrNull;
+      final codeLower = existing.code.trim().toLowerCase();
+      final byCode = codeLower.isEmpty ? null : linkedByCodeLower[codeLower];
+      final specMatch = byId ?? byCode;
+
+      if (specMatch != null) {
+        if (insertedIds.add(specMatch.id)) {
+          merged.add(specMatch.withDetailFrom(existing));
+        }
+      } else if (!projectRuleIds.contains(existing.id)) {
+        // Règle propre au Design ou issue d'une autre feature : conservée.
+        if (insertedIds.add(existing.id)) {
+          merged.add(existing);
+        }
+      } else if (linkedIds.contains(existing.id)) {
+        if (insertedIds.add(existing.id)) {
+          merged.add(existing);
+        }
+      }
+    }
+
+    for (final rule in linkedRules) {
+      if (insertedIds.add(rule.id)) {
+        final prev = existingById[rule.id];
+        merged.add(prev == null ? rule : rule.withDetailFrom(prev));
+      }
+    }
+
+    return List<BusinessRuleSpec>.unmodifiable(merged);
+  }
+
+  /// Synchronise de façon idempotente les règles de gestion [linkedRules] vers
+  /// les invariants ([HexagonalDomainLayerSpec.invariants]) de [currentLayer].
+  ///
+  /// Les invariants saisis manuellement côté Design (hors préfixe [specRuleInvariantIdPrefix])
+  /// ainsi que les `associatedMethods` déjà personnalisées sont préservés.
+  static HexagonalDomainLayerSpec syncRulesIntoDomainLayer({
+    required HexagonalDomainLayerSpec currentLayer,
+    required BusinessObjectSpec specObject,
+    required List<BusinessRuleSpec> linkedRules,
+  }) {
+    final existingById = <String, DomainInvariantSpec>{
+      for (final inv in currentLayer.invariants) inv.id: inv,
+    };
+    final existingByCodeLower = <String, DomainInvariantSpec>{
+      for (final inv in currentLayer.invariants)
+        if (inv.code.trim().isNotEmpty) inv.code.trim().toLowerCase(): inv,
+    };
+
+    final activeRules = linkedRules.where((r) => r.active).toList();
+    final matchedExistingIds = <String>{};
+    final syncedInvariants = <DomainInvariantSpec>[];
+
+    for (final rule in activeRules) {
+      final deterministicId = '$specRuleInvariantIdPrefix${rule.id}';
+      final code = rule.code.trim();
+      final matchedExisting =
+          existingById[deterministicId] ??
+          (code.isEmpty ? null : existingByCodeLower[code.toLowerCase()]);
+      if (matchedExisting != null) {
+        matchedExistingIds.add(matchedExisting.id);
+      }
+
+      final rulesLines = <String>[
+        if (rule.trigger.trim().isNotEmpty) 'Quand ${rule.trigger.trim()}',
+        if (rule.condition.trim().isNotEmpty) 'Si ${rule.condition.trim()}',
+        if (rule.effect.trim().isNotEmpty) 'Alors ${rule.effect.trim()}',
+      ];
+      if (rulesLines.isEmpty && rule.description.trim().isNotEmpty) {
+        rulesLines.add(rule.description.trim());
+      }
+      final relatedAttrs = _extractRelatedAttributesForRule(rule, specObject);
+      final title = rule.title.trim().isNotEmpty
+          ? rule.title.trim()
+          : (code.isNotEmpty ? code : rule.id);
+
+      syncedInvariants.add(
+        DomainInvariantSpec(
+          id: matchedExisting?.id ?? deterministicId,
+          code: code,
+          title: title,
+          methodSignature: matchedExisting?.methodSignature ?? '',
+          expression: rule.condition.trim(),
+          rules: rulesLines,
+          associatedMethods:
+              matchedExisting?.associatedMethods ?? const <String>[],
+          relatedAttributes: relatedAttrs.isNotEmpty
+              ? relatedAttrs
+              : (matchedExisting?.relatedAttributes ?? const <String>[]),
+          violationError: rule.errorMessage.trim().isNotEmpty
+              ? rule.errorMessage.trim()
+              : (matchedExisting?.violationError ?? ''),
+          description: rule.description.trim(),
+        ),
+      );
+    }
+
+    final merged = <DomainInvariantSpec>[];
+    final insertedSyncedIds = <String>{};
+    for (final existing in currentLayer.invariants) {
+      if (matchedExistingIds.contains(existing.id)) {
+        final replacement = syncedInvariants.firstWhere(
+          (inv) => inv.id == existing.id,
+        );
+        merged.add(replacement);
+        insertedSyncedIds.add(replacement.id);
+      } else if (!existing.id.startsWith(specRuleInvariantIdPrefix)) {
+        merged.add(existing);
+      }
+    }
+    for (final inv in syncedInvariants) {
+      if (insertedSyncedIds.add(inv.id)) {
+        merged.add(inv);
+      }
+    }
+
+    return currentLayer.copyWith(invariants: merged);
+  }
+
+  static List<String> _extractRelatedAttributesForRule(
+    BusinessRuleSpec rule,
+    BusinessObjectSpec specObject,
+  ) {
+    if (rule.targetAttributes.isEmpty || specObject.attributes.isEmpty) {
+      return const <String>[];
+    }
+    final objIdLower = specObject.id.trim().toLowerCase();
+    final techLower = specObject.technicalName.trim().toLowerCase();
+    final nameLower = specObject.name.trim().toLowerCase();
+    final attrByLower = <String, String>{
+      for (final attr in specObject.attributes)
+        attr.name.trim().toLowerCase(): attr.name.trim(),
+    };
+    final out = <String>[];
+    final seen = <String>{};
+    for (final rawRef in rule.targetAttributes) {
+      final trimmed = rawRef.trim();
+      if (trimmed.isEmpty) continue;
+      final dot = trimmed.indexOf('.');
+      final String candidateName;
+      if (dot > 0) {
+        final prefix = trimmed.substring(0, dot).trim().toLowerCase();
+        if (prefix != techLower &&
+            prefix != nameLower &&
+            prefix != objIdLower) {
+          continue;
+        }
+        candidateName = trimmed.substring(dot + 1).trim();
+      } else {
+        candidateName = trimmed;
+      }
+      final matched = attrByLower[candidateName.toLowerCase()];
+      if (matched != null && seen.add(matched.toLowerCase())) {
+        out.add(matched);
+      }
+    }
+    return out;
   }
 
   /// Suggère la prochaine version sémantique `x.y.z` à partir de [currentVersion]
@@ -742,6 +1026,16 @@ abstract final class SpecDesignPromoter {
       if (specObj == null) {
         throw FormatException('Objet métier introuvable : ${choice.objectId}.');
       }
+      final rawServiceId = choice.serviceId?.trim();
+      if (rawServiceId != null &&
+          rawServiceId.isNotEmpty &&
+          !catalog.microservices.any(
+            (s) => s.id == rawServiceId && s.domainId == domainId,
+          )) {
+        throw FormatException(
+          'Service cible introuvable dans ce domaine : $rawServiceId.',
+        );
+      }
       activeChoices.add(choice);
       plannedDomainByObjectId[specObj.id] = domainId;
       plannedDomainBySpecObjectId[specObj.id] = domainId;
@@ -827,6 +1121,27 @@ abstract final class SpecDesignPromoter {
               targetDomainId: domainId,
               plannedDomainByObjectId: plannedDomainByObjectId,
             );
+      final linkedRulesCount = resolveLinkedRulesForObject(
+        project: project,
+        specObject: specObj,
+        explicitRuleIds: choice.linkedRuleIds,
+      ).where((r) => r.active).length;
+
+      final normalizedChoiceServiceId =
+          choice.serviceId?.trim().isEmpty ?? true
+          ? null
+          : choice.serviceId!.trim();
+      final String? effectiveServiceId;
+      if (existing == null || originalDoc == null) {
+        effectiveServiceId = normalizedChoiceServiceId;
+      } else if (normalizedChoiceServiceId != null || choice.applyServiceId) {
+        effectiveServiceId = normalizedChoiceServiceId;
+      } else {
+        effectiveServiceId = originalDoc.details[existing.id]?.serviceId;
+      }
+      final targetServiceName = effectiveServiceId == null
+          ? null
+          : catalog.serviceById(effectiveServiceId)?.name;
 
       if (existing == null || originalDoc == null) {
         previews.add(
@@ -835,10 +1150,13 @@ abstract final class SpecDesignPromoter {
             specObject: specObj,
             targetDomainId: domain.id,
             targetDomainName: domain.name,
+            targetServiceId: effectiveServiceId,
+            targetServiceName: targetServiceName,
             isNewEntry: true,
             currentVersion: '0.0.1',
             suggestedVersion: '0.0.1',
             externalRefCount: externalRefCount,
+            linkedRulesCount: linkedRulesCount,
             resolvedSpecObject: resolvedSpecObject,
           ),
         );
@@ -874,12 +1192,15 @@ abstract final class SpecDesignPromoter {
             specObject: specObj,
             targetDomainId: domain.id,
             targetDomainName: domain.name,
+            targetServiceId: effectiveServiceId,
+            targetServiceName: targetServiceName,
             isNewEntry: false,
             existingEntryId: existing.id,
             existingEntryPath: existing.path,
             currentVersion: prevDetails.version,
             suggestedVersion: suggestedVersion,
             externalRefCount: externalRefCount,
+            linkedRulesCount: linkedRulesCount,
             resolvedSpecObject: resolvedSpecObject,
             mergeResult: mergeResult,
           ),
@@ -930,6 +1251,16 @@ abstract final class SpecDesignPromoter {
           .firstOrNull;
       if (specObj == null) {
         throw FormatException('Objet métier introuvable : ${choice.objectId}.');
+      }
+      final rawServiceId = choice.serviceId?.trim();
+      if (rawServiceId != null &&
+          rawServiceId.isNotEmpty &&
+          !catalog.microservices.any(
+            (s) => s.id == rawServiceId && s.domainId == domainId,
+          )) {
+        throw FormatException(
+          'Service cible introuvable dans ce domaine : $rawServiceId.',
+        );
       }
       activeChoices.add(choice);
       plannedDomainBySpecObjectId[specObj.id] = domainId;
@@ -991,7 +1322,12 @@ abstract final class SpecDesignPromoter {
           project: project,
           specObject: specObj,
           promotedAt: timestamp,
+          explicitRuleIds: choice.linkedRuleIds,
         );
+        final normalizedServiceId =
+            choice.serviceId?.trim().isEmpty ?? true
+            ? null
+            : choice.serviceId!.trim();
 
         if (existing != null) {
           if (choice.conflictResolution ==
@@ -1006,12 +1342,22 @@ abstract final class SpecDesignPromoter {
           if (prevOrigin != null &&
               prevOrigin.projectId == project.id &&
               freshOrigin.contributingFeatures.isNotEmpty) {
-            nextOrigin = prevOrigin.mergeContribution(
+            final mergedOrigin = prevOrigin.mergeContribution(
               freshOrigin.contributingFeatures.single,
               nextBaseSpecObject: specObj,
               nextRuleFingerprints: freshOrigin.ruleFingerprints,
               projectName: project.name.trim(),
             );
+            final singleActiveFeature =
+                choice.linkedRuleIds != null &&
+                prevOrigin.contributingFeatures.every(
+                  (c) => c.featureId == project.activeFeature.id.trim(),
+                );
+            nextOrigin = singleActiveFeature
+                ? mergedOrigin.copyWith(
+                    ruleFingerprints: freshOrigin.ruleFingerprints,
+                  )
+                : mergedOrigin;
           } else {
             nextOrigin = freshOrigin;
           }
@@ -1024,11 +1370,16 @@ abstract final class SpecDesignPromoter {
               ContractStatus.pending) {
             prevStates[ContractStage.design] = ContractStatus.inProgress;
           }
+          final effectiveServiceId =
+              (normalizedServiceId != null || choice.applyServiceId)
+              ? normalizedServiceId
+              : prevDetails.serviceId;
           final nextDetails = ContractDetails(
             title: specObj.name.trim(),
             version: prevDetails.version,
             states: prevStates,
             specOrigin: nextOrigin,
+            serviceId: effectiveServiceId,
           );
           document = document.edit(existing, choice.contractType, nextDetails);
           updatedIds.add(existing.id);
@@ -1067,6 +1418,7 @@ abstract final class SpecDesignPromoter {
               ContractStage.design: ContractStatus.inProgress,
             },
             specOrigin: freshOrigin,
+            serviceId: normalizedServiceId,
           );
           document = document.edit(created, choice.contractType, details);
           createdIds.add(created.id);
@@ -1140,6 +1492,39 @@ abstract final class SpecDesignPromoter {
         }
 
         document = document.withModel(item.entryId, object: targetObject);
+
+        final linkedRules = resolveLinkedRulesForObject(
+          project: project,
+          specObject: item.specObject,
+          explicitRuleIds: item.choice.linkedRuleIds,
+        );
+        final mergedContractRules = mergeLinkedRulesIntoContractRules(
+          existingRules: document.businessRulesFor(entry),
+          linkedRules: linkedRules,
+          allProjectRules: project.businessRules,
+        );
+        if (!listEquals(
+          mergedContractRules,
+          document.businessRulesFor(entry),
+        )) {
+          document = document.withBusinessRules(
+            item.entryId,
+            mergedContractRules,
+          );
+        }
+
+        if (item.choice.syncRulesToDomainInvariants &&
+            HexagonalDomainLayerSpec.isEligibleType(entry.type)) {
+          final currentLayer = document.domainLayerFor(entry);
+          final nextLayer = syncRulesIntoDomainLayer(
+            currentLayer: currentLayer,
+            specObject: targetObject,
+            linkedRules: linkedRules,
+          );
+          if (nextLayer != currentLayer) {
+            document = document.withDomainLayer(entry.id, layer: nextLayer);
+          }
+        }
       }
 
       final summary = DomainPromotionSummary(

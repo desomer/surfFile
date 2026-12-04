@@ -366,7 +366,7 @@ class BuildTechStackProfile {
         '- Tests unitaires : Vitest ou Jest (fakes en mémoire sans base de données ni container NestJS)',
     aiDocumentation:
         '## Mise à jour obligatoire de la documentation IA du projet\n'
-        'À chaque génération ou modification, créer si besoin ou mettre à jour à la racine du projet mais UNIQUEMENT le périmètre de ce prompt IA :\n'
+        'À chaque génération ou modification, créer si besoin ou mettre à jour mais UNIQUEMENT le périmètre de ce prompt IA :\n'
         '### Règle de périmètre par `kind` :\n'
         '- Si `kind` est `boilerplate-*` ou `dev-tools-*` : \n'
         '  -> Générer UNIQUEMENT `README.md`, `CLAUDE.md`, `AGENTS.md` et `docs/conventions.md`.\n'
@@ -387,6 +387,7 @@ class BuildTechStackProfile {
         '- `docs/architecture.md` : Cartographie des couches et du module `{{domain}}` (Aggregates, Entities, Value Objects, Domain Services, Domain Events, Use Cases, Ports Inbound/Outbound, Schémas MongoDB, Index, Repositories et Tokens).\n'
         '- `docs/conventions.md` : Conventions techniques appliquées (factories `create()` / `reconstitute()`, `Neverthrow`, immutabilité, Mongoose `.lean()`, verrouillage optimiste `__v`, traduction des codes d’erreur Mongo `11000`/`112`/`121`/`50`, en-têtes JSDoc IA en français).\n'
         '- `docs/business-rules.md` : Catalogue exhaustif des règles et invariants métier, transitions d’état, contraintes d’unicité et erreurs domaine du module `{{domain}}`.\n\n'
+        '\n'
         '## archivage de ce prompts IA :\n'
         'Mets ce fichier dans le sous dossier [dossier de ce fichier]/archive à la fin de son exécution terminée sans erreur',
 

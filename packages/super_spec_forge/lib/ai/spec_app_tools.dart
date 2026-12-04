@@ -219,7 +219,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'get_requirements_summary',
-      'liste les modules, exigences fonctionnelles (EXF), cas d\'usage et exigences non fonctionnelles (ENF).',
+      'liste les modules, exigences fonctionnelles (EXF), capacités fonctionnelles et exigences non fonctionnelles (ENF).',
     ),
     (
       'get_event_storming',
@@ -291,7 +291,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'run_ux_coherence_audit',
-      'exécute l\'audit de cohérence et de traçabilité Métier↔UX (personas, EXF, cas d\'usage, routes, objets/attributs et règles `RG-xxx`).',
+      'exécute l\'audit de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, objets/attributs et règles `RG-xxx`).',
     ),
     (
       'focus_ux_item',
@@ -382,7 +382,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_requirements_summary',
-      description: 'Liste les modules, exigences fonctionnelles (EXF), cas d’usage et exigences non fonctionnelles (ENF) du cahier des charges.',
+      description: 'Liste les modules, exigences fonctionnelles (EXF), capacités fonctionnelles et exigences non fonctionnelles (ENF) du cahier des charges.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -4112,7 +4112,7 @@ abstract final class SpecForgeToolRegistry {
       case 'get_lexicon_and_synonyms':
         return '${data['termCount'] ?? 0} terme(s) lu(s)';
       case 'get_requirements_summary':
-        return '${data['functionalRequirementCount'] ?? 0} EXF, ${data['useCaseCount'] ?? 0} cas d’usage';
+        return '${data['functionalRequirementCount'] ?? 0} EXF, ${data['useCaseCount'] ?? 0} capacité(s) fonctionnelle(s)';
       case 'get_event_storming':
         return '${data['documentCount'] ?? 0} contexte(s), ${data['totalStepCount'] ?? 0} étape(s), ${data['openHotspotCount'] ?? 0} hotspot(s) ouvert(s)';
       case 'get_impact_analysis':

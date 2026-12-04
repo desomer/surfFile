@@ -22,6 +22,12 @@ class _MemoryStore extends SpecProjectStore {
   @override
   Future<SpecForgeProject?> loadProject(String projectId) async =>
       _projects[projectId];
+
+  @override
+  Future<String?> getLastActiveProjectId() async => null;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {}
 }
 
 void main() {

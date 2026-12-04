@@ -1279,7 +1279,7 @@ void main() {
     );
 
     testWidgets(
-      'Cahier des charges > Cas d’usage hides Préconditions, Alternatifs and Postconditions in Light and reveals them on card Expert toggle',
+      'Cahier des charges > Capacités fonctionnelles hides Préconditions, Alternatifs and Postconditions in Light and reveals them on card Expert toggle',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1400, 960);
         tester.view.devicePixelRatio = 1.0;
@@ -2069,10 +2069,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-json-tab')), findsOneWidget);
-        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
         expect(
           find.byKey(const ValueKey('spec-review-hidden-issues-banner')),
           findsNothing,
@@ -2107,7 +2107,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsNothing);
-        expect(find.byKey(const ValueKey('spec-review-export-disk-btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-review-export-disk-btn')), findsNothing);
       },
     );
   });

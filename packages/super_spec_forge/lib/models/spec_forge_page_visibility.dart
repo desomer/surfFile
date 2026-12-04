@@ -545,7 +545,7 @@ abstract final class SpecForgePageVisibilityCatalog {
             id: SpecWizardNotions.stageSpecifications,
             label: 'Étape Cahier des charges',
             description:
-                'Modules, exigences fonctionnelles (EXF), cas d’usage et ENF',
+                'Modules, exigences fonctionnelles (EXF), capacités fonctionnelles et ENF',
             group: 'Étapes du Wizard',
           ),
           PageVisibilityNotion(

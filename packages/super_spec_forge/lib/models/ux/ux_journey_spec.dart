@@ -203,7 +203,7 @@ class UxJourneyStep {
   );
 }
 
-/// Parcours utilisateur bout-en-bout rattaché à un persona, des cas d'usage et des exigences.
+/// Parcours utilisateur bout-en-bout rattaché à un persona, des capacités fonctionnelles et des exigences.
 @immutable
 class UxJourneySpec {
   /// Construit un parcours utilisateur immuable.
@@ -236,7 +236,7 @@ class UxJourneySpec {
   /// Identifiant du persona principal concerné.
   final String personaId;
 
-  /// Identifiants des cas d'usage (`UseCaseSpec`) couverts.
+  /// Identifiants des capacités fonctionnelles (`UseCaseSpec`) couvertes.
   final List<String> useCaseIds;
 
   /// Identifiants ou codes des exigences fonctionnelles (`EXF-xxx`) couvertes.

@@ -273,10 +273,10 @@ class FunctionalRequirement {
   );
 }
 
-/// Cas d'usage ou scénario utilisateur structuré.
+/// Capacité fonctionnelle ou scénario utilisateur structuré.
 @immutable
 class UseCaseSpec {
-  /// Construit un cas d'usage immuable.
+  /// Construit une capacité fonctionnelle immuable.
   UseCaseSpec({
     required this.id,
     required this.title,
@@ -293,7 +293,7 @@ class UseCaseSpec {
   /// Identifiant unique.
   final String id;
 
-  /// Titre du cas d'usage.
+  /// Titre de la capacité fonctionnelle.
   final String title;
 
   /// Acteur principal (id ou libellé).
@@ -340,7 +340,7 @@ class UseCaseSpec {
     postconditions: postconditions ?? this.postconditions,
   );
 
-  /// Sérialise le cas d'usage en JSON.
+  /// Sérialise la capacité fonctionnelle en JSON.
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'title': title,
@@ -360,7 +360,7 @@ class UseCaseSpec {
     final id = (raw['id'] as String?)?.trim() ?? '';
     final uc = UseCaseSpec(
       id: id.isEmpty ? 'uc_${title.hashCode.abs()}' : id,
-      title: title.isEmpty ? 'Cas d\'usage sans titre' : title,
+      title: title.isEmpty ? 'Capacité fonctionnelle sans titre' : title,
       actorId: (raw['actorId'] as String?)?.trim() ?? '',
       preconditions: _stringList(raw['preconditions']),
       mainFlow: _stringList(raw['mainFlow']),
@@ -534,7 +534,7 @@ class SpecCahierDesCharges {
   /// Exigences fonctionnelles.
   final List<FunctionalRequirement> functionalRequirements;
 
-  /// Cas d'usage clés.
+  /// Capacités fonctionnelles clés.
   final List<UseCaseSpec> useCases;
 
   /// Exigences non fonctionnelles.
@@ -547,7 +547,7 @@ class SpecCahierDesCharges {
       useCases.isNotEmpty ||
       nonFunctionalRequirements.isNotEmpty;
 
-  /// Valide l'ensemble des modules, exigences et cas d'usage.
+  /// Valide l'ensemble des modules, exigences et capacités fonctionnelles.
   void validate() {
     final modIds = <String>{};
     for (final m in modules) {
@@ -567,7 +567,7 @@ class SpecCahierDesCharges {
     for (final uc in useCases) {
       uc.validate();
       if (!ucIds.add(uc.id)) {
-        throw FormatException('Cas d\'usage dupliqué : ${uc.id}');
+        throw FormatException('Capacité fonctionnelle dupliquée : ${uc.id}');
       }
     }
     final enfIds = <String>{};

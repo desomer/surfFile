@@ -685,4 +685,234 @@ void main() {
       expect(find.text('autonomieKm'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Après synchro 3-voies depuis Design avec ajout local conservé et propriété hors-YAML alignée, la Card, SuperTreeView et l’inspecteur se mettent à jour en temps réel puis signalent toute dérive ultérieure',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 12, 1, 10, 0);
+      var contracts = DomainContracts.parse(
+        'models:\n  Vehicule: model\n\ncomponents:\n\ndto:\n\nmessage:\n',
+      );
+      final vehiculeEntry = contracts.groups
+          .expand((g) => g.children)
+          .firstWhere((e) => e.name == 'Vehicule');
+
+      final designVehiculeV1 = BusinessObjectSpec(
+        id: vehiculeEntry.id,
+        name: 'Véhicule',
+        technicalName: 'Vehicule',
+        description: 'Véhicule du parc.',
+        aggregateRoot: true,
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_veh_id',
+            name: 'id',
+            type: BusinessAttributeType.uuid,
+            required: true,
+            unique: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_autonomie',
+            name: 'autonomieKm',
+            type: BusinessAttributeType.integer,
+            required: true,
+            defaultValue: '400',
+          ),
+        ],
+      );
+      contracts = contracts.withModel(
+        vehiculeEntry.id,
+        object: designVehiculeV1,
+      );
+
+      final catalogV1 = DomainCatalog(
+        domains: <FunctionalDomain>[
+          FunctionalDomain(
+            id: 'dom_parc',
+            domainCode: 'parc_auto',
+            name: 'Parc Auto',
+            contracts: contracts,
+          ),
+        ],
+      );
+
+      // Objet local Spec : autonomieKm a defaultValue='200' (non représenté dans
+      // les nœuds JSON de SuperTreeView) + ajout local optionnel gpsTrackerId.
+      final specVehicule = BusinessObjectSpec(
+        id: 'obj_vehicule',
+        name: 'Véhicule',
+        technicalName: 'Vehicule',
+        description: 'Véhicule du parc.',
+        aggregateRoot: true,
+        attributes: <BusinessAttribute>[
+          BusinessAttribute(
+            id: 'attr_veh_id',
+            name: 'id',
+            type: BusinessAttributeType.uuid,
+            required: true,
+            unique: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_autonomie',
+            name: 'autonomieKm',
+            type: BusinessAttributeType.integer,
+            required: true,
+            defaultValue: '200',
+          ),
+          BusinessAttribute(
+            id: 'attr_veh_gps',
+            name: 'gpsTrackerId',
+            type: BusinessAttributeType.string,
+            required: false,
+          ),
+        ],
+      );
+
+      final project = SpecForgeProject(
+        id: 'proj_sync_card',
+        name: 'Parc Sync',
+        initialIdea: 'Test synchro 3-voies Card',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: <BusinessObjectSpec>[specVehicule],
+      );
+
+      final controller = await _initController(
+        project: project,
+        catalog: catalogV1,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BusinessObjectsEditorView(controller: controller),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Avant synchro : Design · Parc Auto · Δ +1 · ~1 et pastilles `+` / `~` dans SuperTreeView.
+      final designBadge = find.byKey(
+        ValueKey('spec-object-design-sync-badge-${specVehicule.id}'),
+      );
+      expect(
+        find.descendant(
+          of: designBadge,
+          matching: find.text('Design · Parc Auto · Δ +1 · ~1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey('spec-tree-attr-diff-${specVehicule.id}-attr_veh_autonomie'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey('spec-tree-attr-diff-${specVehicule.id}-attr_veh_gps'),
+        ),
+        findsOneWidget,
+      );
+
+      // Exécution de la synchronisation 3-voies depuis le dialogue unifié.
+      await tester.tap(designBadge);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bobj-diff-open-sync-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('import-sync-submit-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bobj-diff-close-btn')));
+      await tester.pumpAndSettle();
+
+      // Après synchro : le badge passe en « À jour · Δ +1 », la pastille `~` sur
+      // `autonomieKm` disparaît immédiatement dans SuperTreeView et l'inspecteur
+      // affiche le statut « Synchro 3-voies à jour ».
+      expect(
+        find.descendant(
+          of: designBadge,
+          matching: find.text('Sync · Design · Parc Auto'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: designBadge, matching: find.text('À jour · Δ +1')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: designBadge,
+          matching: find.byIcon(Icons.check_circle_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey('spec-tree-attr-diff-${specVehicule.id}-attr_veh_autonomie'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          ValueKey('spec-tree-attr-diff-${specVehicule.id}-attr_veh_gps'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(ValueKey('inspector-object-synced-pill-${specVehicule.id}')),
+        findsOneWidget,
+      );
+
+      // Si le modèle Design évolue ensuite (ajout de `poidsKg`), le badge passe
+      // immédiatement à « Sync requis · Δ +1 · -1 » et l'inspecteur le signale.
+      final designVehiculeV2 = designVehiculeV1.copyWith(
+        attributes: <BusinessAttribute>[
+          ...designVehiculeV1.attributes,
+          BusinessAttribute(
+            id: 'attr_veh_poids',
+            name: 'poidsKg',
+            type: BusinessAttributeType.integer,
+          ),
+        ],
+      );
+      await controller.updateDomainCatalog(
+        catalogV1.copyWith(
+          domains: <FunctionalDomain>[
+            catalogV1.domains.single.copyWith(
+              contracts: contracts.withModel(
+                vehiculeEntry.id,
+                object: designVehiculeV2,
+              ),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: designBadge,
+          matching: find.text('Sync requis · Δ +1 · -1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: designBadge,
+          matching: find.byIcon(Icons.sync_problem_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey('inspector-object-sync-needed-pill-${specVehicule.id}'),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }

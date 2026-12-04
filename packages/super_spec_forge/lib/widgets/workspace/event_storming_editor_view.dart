@@ -55,7 +55,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     if (!context.mounted) return;
     final msg = res.addedDocumentsCount > 0 || res.addedStepsCount > 0
         ? '${res.addedDocumentsCount} Bounded Context(s) et ${res.addedStepsCount} étape(s) amorcé(s).'
-        : 'Tous les modules et cas d’usage sont déjà couverts par l’Event Storming.';
+        : 'Tous les modules et capacités fonctionnelles sont déjà couverts par l’Event Storming.';
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(content: Text(msg)),
     );
@@ -837,6 +837,16 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                   onPressed: () => _deleteDocument(project, doc),
                 ),
                 const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Ouvrir en grand la frise des étapes',
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('spec-es-maximize-timeline-btn'),
+                    onPressed: () => _openMaximizedTimeline(context, doc.id),
+                    icon: const Icon(Icons.open_in_full_rounded, size: 16),
+                    label: const Text('Maximiser'),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 FilledButton.icon(
                   key: const ValueKey('spec-es-add-step-btn'),
                   onPressed: () => _addOrEditStep(context, project, doc),
@@ -888,6 +898,24 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     );
   }
 
+  Future<void> _openMaximizedTimeline(
+    BuildContext context,
+    String initialDocumentId,
+  ) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _MaximizedEventStormTimelineDialog(
+        controller: widget.controller,
+        initialDocumentId: initialDocumentId,
+        onAddOrEditStep: _addOrEditStep,
+        onDeleteStep: _deleteStep,
+        onSwapSteps: _swapSteps,
+        onPromotePolicy: _promotePolicy,
+        onToggleHotspotStatus: _toggleHotspotStatus,
+      ),
+    );
+  }
+
   Widget _buildFlowTimelineTab(
     BuildContext context,
     SpecForgeProject project,
@@ -897,143 +925,25 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     ColorScheme colors,
     bool isDark,
   ) {
-    final steps = doc.sortedSteps;
-    final focusedStepNum = int.tryParse(
-      widget.controller.focusedEventStormNodeId ?? '',
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (diagnostics.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            color: colors.secondaryContainer.withValues(alpha: 0.4),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 16,
-                  color: colors.onSecondaryContainer,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${diagnostics.length} remarque(s) DSL/grammaire — ${diagnostics.first.message}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.onSecondaryContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: steps.isEmpty
-              ? Center(
-                  child: Text(
-                    'Aucune étape dans `flow[]` pour « ${doc.meta.boundedContext} ».\n'
-                    'Cliquez sur « Nouvelle étape » ou demandez à l’agent IA de modéliser le parcours.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              : Scrollbar(
-                  key: const ValueKey('spec-es-timeline-h-scrollbar'),
-                  controller: _timelineScrollController,
-                  thumbVisibility: true,
-                  trackVisibility: true,
-                  interactive: true,
-                  scrollbarOrientation: ScrollbarOrientation.top,
-                  notificationPredicate: (notification) =>
-                      notification.metrics.axis == Axis.horizontal,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: SingleChildScrollView(
-                      key: const ValueKey('spec-es-timeline-v-scroll'),
-                      controller: _timelineVerticalScrollController,
-                      child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(scrollbars: false),
-                        child: SingleChildScrollView(
-                          key: const ValueKey('spec-es-timeline-h-scroll'),
-                          controller: _timelineScrollController,
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              for (var i = 0; i < steps.length; i++) ...[
-                                if (i > 0)
-                                  Padding(
-                                    padding: const EdgeInsets.only(
-                                      top: 96,
-                                      left: 6,
-                                      right: 6,
-                                    ),
-                                    child: Icon(
-                                      Icons.arrow_forward_rounded,
-                                      size: 20,
-                                      color: colors.outline,
-                                    ),
-                                  ),
-                                EventStormStepColumn(
-                                  key: ValueKey(
-                                    'spec-es-step-${doc.id}-${steps[i].step}',
-                                  ),
-                                  document: doc,
-                                  step: steps[i],
-                                  isFocused: focusedStepNum == steps[i].step,
-                                  isDark: isDark,
-                                  onTap: () => widget.controller
-                                      .focusEventStormSelection(
-                                        flowId: doc.id,
-                                        nodeId: steps[i].step.toString(),
-                                      ),
-                                  onMoveLeft: i == 0
-                                      ? null
-                                      : () => _swapSteps(project, doc, i, i - 1),
-                                  onMoveRight: i == steps.length - 1
-                                      ? null
-                                      : () => _swapSteps(project, doc, i, i + 1),
-                                  onEdit: () => _addOrEditStep(
-                                    context,
-                                    project,
-                                    doc,
-                                    step: steps[i],
-                                  ),
-                                  onDelete: () =>
-                                      _deleteStep(project, doc, steps[i].step),
-                                  onPromotePolicy: steps[i].policy != null
-                                      ? () => _promotePolicy(
-                                          context,
-                                          documentId: doc.id,
-                                          stepNumber: steps[i].step,
-                                        )
-                                      : null,
-                                  onToggleHotspotStatus: (hs) =>
-                                      _toggleHotspotStatus(
-                                        project,
-                                        doc,
-                                        steps[i],
-                                        hs,
-                                      ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-      ],
+    return _EventStormTimelineContent(
+      controller: widget.controller,
+      project: project,
+      doc: doc,
+      diagnostics: diagnostics,
+      horizontalController: _timelineScrollController,
+      verticalController: _timelineVerticalScrollController,
+      keyPrefix: 'spec-es',
+      onEditStep: (step) => _addOrEditStep(context, project, doc, step: step),
+      onDeleteStep: (stepNumber) => _deleteStep(project, doc, stepNumber),
+      onSwapSteps: (indexA, indexB) =>
+          _swapSteps(project, doc, indexA, indexB),
+      onPromotePolicy: (stepNumber) => _promotePolicy(
+        context,
+        documentId: doc.id,
+        stepNumber: stepNumber,
+      ),
+      onToggleHotspotStatus: (step, hs) =>
+          _toggleHotspotStatus(project, doc, step, hs),
     );
   }
 
@@ -1363,6 +1273,440 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Contenu réutilisable de la frise chronologique des étapes Event Storming.
+class _EventStormTimelineContent extends StatelessWidget {
+  const _EventStormTimelineContent({
+    required this.controller,
+    required this.project,
+    required this.doc,
+    required this.diagnostics,
+    required this.horizontalController,
+    required this.verticalController,
+    required this.keyPrefix,
+    required this.onEditStep,
+    required this.onDeleteStep,
+    required this.onSwapSteps,
+    required this.onPromotePolicy,
+    required this.onToggleHotspotStatus,
+  });
+
+  final SpecForgeController controller;
+  final SpecForgeProject project;
+  final EventStormDocument doc;
+  final List<EventStormDslDiagnostic> diagnostics;
+  final ScrollController horizontalController;
+  final ScrollController verticalController;
+  final String keyPrefix;
+  final ValueChanged<EventStormStep> onEditStep;
+  final ValueChanged<int> onDeleteStep;
+  final void Function(int indexA, int indexB) onSwapSteps;
+  final ValueChanged<int> onPromotePolicy;
+  final void Function(EventStormStep step, EventStormHotspot hotspot)
+  onToggleHotspotStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final steps = doc.sortedSteps;
+    final focusedStepNum = int.tryParse(
+      controller.focusedEventStormNodeId ?? '',
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (diagnostics.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            color: colors.secondaryContainer.withValues(alpha: 0.4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: colors.onSecondaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${diagnostics.length} remarque(s) DSL/grammaire — ${diagnostics.first.message}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: steps.isEmpty
+              ? Center(
+                  child: Text(
+                    'Aucune étape dans `flow[]` pour « ${doc.meta.boundedContext} ».\n'
+                    'Cliquez sur « Nouvelle étape » ou demandez à l’agent IA de modéliser le parcours.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : Scrollbar(
+                  key: ValueKey('$keyPrefix-timeline-h-scrollbar'),
+                  controller: horizontalController,
+                  thumbVisibility: true,
+                  trackVisibility: true,
+                  interactive: true,
+                  scrollbarOrientation: ScrollbarOrientation.top,
+                  notificationPredicate: (notification) =>
+                      notification.metrics.axis == Axis.horizontal,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: SingleChildScrollView(
+                      key: ValueKey('$keyPrefix-timeline-v-scroll'),
+                      controller: verticalController,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(scrollbars: false),
+                        child: SingleChildScrollView(
+                          key: ValueKey('$keyPrefix-timeline-h-scroll'),
+                          controller: horizontalController,
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var i = 0; i < steps.length; i++) ...[
+                                if (i > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      top: 96,
+                                      left: 6,
+                                      right: 6,
+                                    ),
+                                    child: Icon(
+                                      Icons.arrow_forward_rounded,
+                                      size: 20,
+                                      color: colors.outline,
+                                    ),
+                                  ),
+                                EventStormStepColumn(
+                                  key: ValueKey(
+                                    '$keyPrefix-step-${doc.id}-${steps[i].step}',
+                                  ),
+                                  document: doc,
+                                  step: steps[i],
+                                  isFocused: focusedStepNum == steps[i].step,
+                                  isDark: isDark,
+                                  onTap: () =>
+                                      controller.focusEventStormSelection(
+                                        flowId: doc.id,
+                                        nodeId: steps[i].step.toString(),
+                                      ),
+                                  onMoveLeft: i == 0
+                                      ? null
+                                      : () => onSwapSteps(i, i - 1),
+                                  onMoveRight: i == steps.length - 1
+                                      ? null
+                                      : () => onSwapSteps(i, i + 1),
+                                  onEdit: () => onEditStep(steps[i]),
+                                  onDelete: () => onDeleteStep(steps[i].step),
+                                  onPromotePolicy: steps[i].policy != null
+                                      ? () => onPromotePolicy(steps[i].step)
+                                      : null,
+                                  onToggleHotspotStatus: (hs) =>
+                                      onToggleHotspotStatus(steps[i], hs),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Fenêtre maximisée affichant en grand la frise des étapes d'un Bounded Context.
+class _MaximizedEventStormTimelineDialog extends StatefulWidget {
+  const _MaximizedEventStormTimelineDialog({
+    required this.controller,
+    required this.initialDocumentId,
+    required this.onAddOrEditStep,
+    required this.onDeleteStep,
+    required this.onSwapSteps,
+    required this.onPromotePolicy,
+    required this.onToggleHotspotStatus,
+  });
+
+  final SpecForgeController controller;
+  final String initialDocumentId;
+  final Future<void> Function(
+    BuildContext context,
+    SpecForgeProject project,
+    EventStormDocument doc, {
+    EventStormStep? step,
+  })
+  onAddOrEditStep;
+  final Future<void> Function(
+    SpecForgeProject project,
+    EventStormDocument doc,
+    int stepNumber,
+  )
+  onDeleteStep;
+  final Future<void> Function(
+    SpecForgeProject project,
+    EventStormDocument doc,
+    int indexA,
+    int indexB,
+  )
+  onSwapSteps;
+  final Future<void> Function(
+    BuildContext context, {
+    required String documentId,
+    required int stepNumber,
+  })
+  onPromotePolicy;
+  final Future<void> Function(
+    SpecForgeProject project,
+    EventStormDocument doc,
+    EventStormStep step,
+    EventStormHotspot hotspot,
+  )
+  onToggleHotspotStatus;
+
+  @override
+  State<_MaximizedEventStormTimelineDialog> createState() =>
+      _MaximizedEventStormTimelineDialogState();
+}
+
+class _MaximizedEventStormTimelineDialogState
+    extends State<_MaximizedEventStormTimelineDialog> {
+  final ScrollController _hScrollController = ScrollController();
+  final ScrollController _vScrollController = ScrollController();
+  late String _documentId = widget.initialDocumentId;
+
+  @override
+  void dispose() {
+    _hScrollController.dispose();
+    _vScrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final screenSize = MediaQuery.sizeOf(context);
+
+    return Dialog(
+      key: const ValueKey('spec-es-maximized-timeline-dialog'),
+      insetPadding: const EdgeInsets.all(8),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        key: const ValueKey('spec-es-maximized-timeline-surface'),
+        width: math.max(360.0, screenSize.width - 16),
+        height: math.max(360.0, screenSize.height - 16),
+        child: ListenableBuilder(
+          listenable: widget.controller,
+          builder: (context, _) {
+            final project = widget.controller.project;
+            final docs =
+                project?.eventStorming.documents ??
+                const <EventStormDocument>[];
+            final doc =
+                project?.eventStorming.findDocument(_documentId) ??
+                docs.firstOrNull;
+
+            if (project == null || doc == null) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    color: colors.surfaceContainerLow,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Frise Event Storming'),
+                        ),
+                        IconButton(
+                          key: const ValueKey('spec-es-max-close-btn'),
+                          tooltip: 'Fermer',
+                          icon: const Icon(Icons.close_fullscreen_rounded),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  const Expanded(
+                    child: Center(
+                      child: Text('Aucun Bounded Context disponible.'),
+                    ),
+                  ),
+                ],
+              );
+            }
+
+            final diagnostics = EventStormingDslCodec.validateDocument(
+              doc,
+              allDocuments: docs,
+            );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: colors.surfaceContainerLow,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.bolt_rounded,
+                        size: 20,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (docs.length > 1)
+                                  DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      key: const ValueKey(
+                                        'spec-es-max-doc-selector',
+                                      ),
+                                      isDense: true,
+                                      value: doc.id,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                      items: [
+                                        for (final d in docs)
+                                          DropdownMenuItem(
+                                            value: d.id,
+                                            child: Text(d.meta.boundedContext),
+                                          ),
+                                      ],
+                                      onChanged: (nextId) {
+                                        if (nextId == null) return;
+                                        setState(() => _documentId = nextId);
+                                        widget.controller.focusEventStormFlow(
+                                          nextId,
+                                        );
+                                      },
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    doc.meta.boundedContext,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(doc.fileName),
+                                  labelStyle: theme.textTheme.labelSmall
+                                      ?.copyWith(fontFamily: 'monospace'),
+                                ),
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(doc.meta.format.yamlValue),
+                                  labelStyle: theme.textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${doc.flow.length} étape(s) · ${doc.domainEventCount} événement(s) · '
+                              '${doc.policyCount} politique(s) · ${doc.openHotspotCount} hotspot(s) ouvert(s)',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        key: const ValueKey('spec-es-max-help-btn'),
+                        onPressed: () => showEventStormCardsHelpDialog(context),
+                        icon: const Icon(Icons.help_outline_rounded, size: 16),
+                        label: const Text('Aide cartes'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        key: const ValueKey('spec-es-max-add-step-btn'),
+                        onPressed: () =>
+                            widget.onAddOrEditStep(context, project, doc),
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('Nouvelle étape'),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        key: const ValueKey('spec-es-max-close-btn'),
+                        tooltip: 'Réduire la frise (Échap)',
+                        icon: const Icon(Icons.close_fullscreen_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _EventStormTimelineContent(
+                    controller: widget.controller,
+                    project: project,
+                    doc: doc,
+                    diagnostics: diagnostics,
+                    horizontalController: _hScrollController,
+                    verticalController: _vScrollController,
+                    keyPrefix: 'spec-es-max',
+                    onEditStep: (step) => widget.onAddOrEditStep(
+                      context,
+                      project,
+                      doc,
+                      step: step,
+                    ),
+                    onDeleteStep: (stepNumber) =>
+                        widget.onDeleteStep(project, doc, stepNumber),
+                    onSwapSteps: (indexA, indexB) =>
+                        widget.onSwapSteps(project, doc, indexA, indexB),
+                    onPromotePolicy: (stepNumber) => widget.onPromotePolicy(
+                      context,
+                      documentId: doc.id,
+                      stepNumber: stepNumber,
+                    ),
+                    onToggleHotspotStatus: (step, hs) =>
+                        widget.onToggleHotspotStatus(project, doc, step, hs),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

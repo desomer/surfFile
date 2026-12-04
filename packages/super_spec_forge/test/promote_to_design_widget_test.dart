@@ -229,15 +229,32 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Ouvre le wizard Spec (positionné sur la dernière étape reviewExport)
+      // Vérifie que la nouvelle section « Promouvoir vers Design — Suite ERP » et son item existent dans SpecLinksView,
+      // et que le bouton n'est plus dans Revue & Export du Wizard Spec.
+      expect(
+        find.byKey(const ValueKey('spec-section-header-spec_promote_to_design')),
+        findsOneWidget,
+      );
+      expect(find.text('Promouvoir vers Design — Suite ERP'), findsOneWidget);
+
       await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
       await tester.pumpAndSettle();
-
-      final promoteBtn = find.byKey(
-        const ValueKey('spec-review-promote-to-design-btn'),
+      expect(
+        find.byKey(const ValueKey('spec-review-promote-to-design-btn')),
+        findsNothing,
       );
-      expect(promoteBtn, findsOneWidget);
-      await tester.tap(promoteBtn);
+
+      // Retour au menu Spec pour ouvrir le wizard de promotion depuis la nouvelle carte
+      await tester.tap(find.byTooltip('Retour au menu Spec'));
+      await tester.pumpAndSettle();
+
+      final promoteLink = find.byKey(
+        const ValueKey('spec-link-promote_to_design'),
+      );
+      expect(promoteLink, findsOneWidget);
+      await tester.ensureVisible(promoteLink);
+      await tester.pumpAndSettle();
+      await tester.tap(promoteLink);
       await tester.pumpAndSettle();
 
       expect(
@@ -263,13 +280,16 @@ void main() {
 
       expect(controller.domainCatalog.domains, hasLength(2));
 
-      // Affecte Client -> CRM
+      // Affecte Client -> CRM (Client est actif par défaut dans le panneau de droite)
       await tester.tap(find.byKey(const ValueKey('promote-domain-obj_client')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('CRM').last);
       await tester.pumpAndSettle();
 
-      // Affecte Facture -> Facturation et change son type DSL en xresponsedto
+      // Sélectionne Facture dans la liste de gauche, puis affecte Facturation et change son type DSL en xresponsedto
+      await tester.tap(find.byKey(const ValueKey('promote-row-obj_facture')));
+      await tester.pumpAndSettle();
+
       await tester.tap(
         find.byKey(const ValueKey('promote-domain-obj_facture')),
       );
@@ -393,27 +413,35 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('spec-review-promote-to-design-btn')),
+      final promoteLink = find.byKey(
+        const ValueKey('spec-link-promote_to_design'),
       );
+      await tester.ensureVisible(promoteLink);
+      await tester.pumpAndSettle();
+      await tester.tap(promoteLink);
       await tester.pumpAndSettle();
 
       // Coche Client et Facture (le domaine CRM existant est déjà pré-identifié)
       await tester.tap(find.byKey(const ValueKey('promote-check-obj_client')));
-      await tester.tap(find.byKey(const ValueKey('promote-check-obj_facture')));
       await tester.pumpAndSettle();
-
       expect(
         find.textContaining('Déjà présent dans « CRM »'),
-        findsNWidgets(2),
+        findsOneWidget,
       );
 
-      // Sur Facture, bascule le choix de conflit sur "Ignorer"
+      await tester.tap(find.byKey(const ValueKey('promote-check-obj_facture')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Déjà présent dans « CRM »'),
+        findsOneWidget,
+      );
+
+      // Sur Facture (désormais sélectionné à droite), bascule le choix de conflit sur "Ignorer"
       final factureConflict = find.byKey(
         const ValueKey('promote-conflict-obj_facture'),
       );
+      await tester.ensureVisible(factureConflict);
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(of: factureConflict, matching: find.text('Ignorer')),
       );
@@ -1094,6 +1122,209 @@ void main() {
       expect(
         find.byKey(const ValueKey('models-spec-drift-banner-dom_notes')),
         findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'Modale maître-détail : sélection de service, création rapide de service inline et association des RG (Spec + invariants Design)',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final baseProject = _sampleReviewProject();
+      final projectWithRules = baseProject.copyWith(
+        businessRules: [
+          BusinessRuleSpec(
+            id: 'rule_1',
+            code: 'RG-001',
+            title: 'Nom client obligatoire',
+            targetObjectIds: const ['obj_client'],
+            condition: 'nom != ""',
+            effect: 'Valider la fiche client',
+          ),
+          BusinessRuleSpec(
+            id: 'rule_2',
+            code: 'RG-002',
+            title: 'Format SIRET valide',
+            targetObjectIds: const [],
+            condition: 'siret sur 14 chiffres',
+            effect: 'Valider le format réglementaire',
+          ),
+        ],
+      );
+
+      final projectStore = _MemorySpecProjectStore()..seed(projectWithRules);
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_crm', domainCode: 'crm', name: 'CRM'),
+            FunctionalDomain(
+              id: 'dom_bill',
+              domainCode: 'facturation',
+              name: 'Facturation',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_crm_api',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-api',
+              name: 'CRM API',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: projectStore,
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _NoopSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+      );
+      await tester.pumpAndSettle();
+
+      final promoteLink = find.byKey(
+        const ValueKey('spec-link-promote_to_design'),
+      );
+      await tester.ensureVisible(promoteLink);
+      await tester.pumpAndSettle();
+      await tester.tap(promoteLink);
+      await tester.pumpAndSettle();
+
+      // 1. Objet actif par défaut : Client (liste à gauche, panneau à droite)
+      expect(
+        find.byKey(const ValueKey('promote-objects-master-list')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('promote-detail-pane-obj_client')),
+        findsOneWidget,
+      );
+
+      // Affecte Client -> CRM et choisit le service CRM API
+      await tester.tap(find.byKey(const ValueKey('promote-domain-obj_client')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CRM').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('promote-service-obj_client')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CRM API (Service)').last);
+      await tester.pumpAndSettle();
+
+      // Sur Client : délie RG-001 et associe RG-002
+      final rg1Check = find.byKey(
+        const ValueKey('promote-rg-check-obj_client-rule_1'),
+      );
+      await tester.ensureVisible(rg1Check);
+      await tester.pumpAndSettle();
+      await tester.tap(rg1Check);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(rg1Check).value, isFalse);
+
+      final rg2Check = find.byKey(
+        const ValueKey('promote-rg-check-obj_client-rule_2'),
+      );
+      await tester.ensureVisible(rg2Check);
+      await tester.pumpAndSettle();
+      await tester.tap(rg2Check);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(rg2Check).value, isTrue);
+
+      // 2. Sélectionne Facture à gauche -> affecte Facturation et crée un service inline
+      await tester.tap(find.byKey(const ValueKey('promote-row-obj_facture')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('promote-detail-pane-obj_facture')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('promote-domain-obj_facture')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Facturation').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('promote-new-service-obj_facture')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('promote-quick-create-service-dialog')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('promote-new-service-name-field')),
+        'Billing API',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('promote-new-service-save-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // Le service créé est automatiquement disponible dans le catalogue et sélectionné
+      final billingService = controller.domainCatalog.microservices.firstWhere(
+        (s) => s.domainId == 'dom_bill' && s.serviceCode == 'billing-api',
+      );
+
+      // 3. Soumission de la promotion
+      await tester.tap(find.byKey(const ValueKey('promote-dialog-submit-btn')));
+      await tester.pumpAndSettle();
+
+      // Vérifie la mise à jour des RG dans la Spec
+      final updatedRules = controller.project!.businessRules;
+      expect(
+        updatedRules
+            .firstWhere((r) => r.id == 'rule_1')
+            .targetObjectIds,
+        isNot(contains('obj_client')),
+      );
+      expect(
+        updatedRules
+            .firstWhere((r) => r.id == 'rule_2')
+            .targetObjectIds,
+        contains('obj_client'),
+      );
+
+      // Vérifie Client dans CRM : serviceId, ruleFingerprints et invariant Domain
+      final crmContracts = controller.domainCatalog.domains
+          .firstWhere((d) => d.id == 'dom_crm')
+          .contracts!;
+      final clientEntry = SpecDesignPromoter.findExistingEntry(
+        crmContracts,
+        'Client',
+      )!;
+      final clientDetails = crmContracts.details[clientEntry.id]!;
+      expect(clientDetails.serviceId, 'svc_crm_api');
+      expect(clientDetails.specOrigin?.ruleFingerprints, contains('RG-002'));
+      expect(
+        clientDetails.specOrigin?.ruleFingerprints,
+        isNot(contains('RG-001')),
+      );
+      final clientLayer = crmContracts.domainLayerFor(clientEntry);
+      expect(clientLayer.invariants.map((i) => i.code), ['RG-002']);
+
+      // Vérifie Facture dans Facturation : serviceId = Billing API créé inline
+      final billContracts = controller.domainCatalog.domains
+          .firstWhere((d) => d.id == 'dom_bill')
+          .contracts!;
+      final factureEntry = SpecDesignPromoter.findExistingEntry(
+        billContracts,
+        'Facture',
+      )!;
+      expect(
+        billContracts.details[factureEntry.id]?.serviceId,
+        billingService.id,
       );
     },
   );

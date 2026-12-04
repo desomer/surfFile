@@ -121,7 +121,7 @@ class SpecForgeController extends ChangeNotifier {
   static const String eventStormingMasterPanelKey =
       'event_storming.master_width';
 
-  /// Clé de persistance de la largeur du panneau central des Cas d'usage.
+  /// Clé de persistance de la largeur du panneau central des Capacités fonctionnelles.
   static const String useCasesMasterPanelKey =
       'specifications.use_cases_master_width';
 
@@ -230,6 +230,9 @@ class SpecForgeController extends ChangeNotifier {
 
   SpecForgeProject? _project;
   List<SpecProjectSummary> _recentProjects = const <SpecProjectSummary>[];
+  final Map<String, ({DateTime updatedAt, SpecForgeProject project})>
+  _workspaceProjectsCache =
+      <String, ({DateTime updatedAt, SpecForgeProject project})>{};
   final List<SpecForgeProject> _undoStack = <SpecForgeProject>[];
   final List<SpecForgeProject> _redoStack = <SpecForgeProject>[];
 
@@ -1462,6 +1465,7 @@ class SpecForgeController extends ChangeNotifier {
   void _resetInMemoryState() {
     _project = null;
     _recentProjects = const <SpecProjectSummary>[];
+    _workspaceProjectsCache.clear();
     _undoStack.clear();
     _redoStack.clear();
     _companyGlossary = CompanyGlossary.empty;
@@ -1764,15 +1768,23 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Promeut une sélection d'objets métiers du projet courant vers les domaines
   /// fonctionnels choisis de l'espace Design et persiste le catalogue mis à jour.
+  ///
+  /// Lorsque [ruleIdsByObjectId] est fourni, met aussi à jour les liaisons
+  /// `targetObjectIds` des règles de gestion dans la Spec de façon atomique
+  /// avant d'exécuter la promotion vers Design.
   Future<PromotionExecutionResult> promoteBusinessObjectsToDesign(
-    List<ObjectPromotionChoice> choices,
-  ) async {
+    List<ObjectPromotionChoice> choices, {
+    Map<String, Set<String>>? ruleIdsByObjectId,
+  }) async {
     final currentProject = _project;
     if (currentProject == null) {
       throw StateError('Aucun projet actif pour la promotion.');
     }
+    final effectiveProject = ruleIdsByObjectId == null || ruleIdsByObjectId.isEmpty
+        ? currentProject
+        : _applyRuleLinksToProject(currentProject, ruleIdsByObjectId);
     final result = SpecDesignPromoter.promote(
-      project: currentProject,
+      project: effectiveProject,
       catalog: _domainCatalog,
       choices: choices,
       modelPreferences: _modelPreferences,
@@ -1798,10 +1810,57 @@ class SpecForgeController extends ChangeNotifier {
         ],
       );
     }
+    if (effectiveProject != currentProject) {
+      await updateProject(effectiveProject);
+    }
     if (nextCatalog != _domainCatalog) {
       await updateDomainCatalog(nextCatalog);
     }
     return result;
+  }
+
+  static SpecForgeProject _applyRuleLinksToProject(
+    SpecForgeProject project,
+    Map<String, Set<String>> ruleIdsByObjectId,
+  ) {
+    final objectsById = <String, BusinessObjectSpec>{
+      for (final obj in project.businessObjects) obj.id: obj,
+    };
+    var anyChanged = false;
+    final nextRules = <BusinessRuleSpec>[];
+    for (final rule in project.businessRules) {
+      var nextTargets = List<String>.from(rule.targetObjectIds);
+      var ruleChanged = false;
+      for (final entry in ruleIdsByObjectId.entries) {
+        final obj = objectsById[entry.key];
+        if (obj == null) continue;
+        final objIdLower = obj.id.trim().toLowerCase();
+        final techLower = obj.technicalName.trim().toLowerCase();
+        final nameLower = obj.name.trim().toLowerCase();
+        bool matchesObj(String raw) {
+          final norm = raw.trim().toLowerCase();
+          return norm.isNotEmpty &&
+              (norm == objIdLower || norm == techLower || norm == nameLower);
+        }
+
+        final shouldLink = entry.value.contains(rule.id);
+        final currentlyLinked = nextTargets.any(matchesObj);
+        if (shouldLink && !currentlyLinked) {
+          nextTargets.add(obj.id);
+          ruleChanged = true;
+        } else if (!shouldLink && currentlyLinked) {
+          nextTargets = nextTargets.where((t) => !matchesObj(t)).toList();
+          ruleChanged = true;
+        }
+      }
+      if (ruleChanged) {
+        anyChanged = true;
+        nextRules.add(rule.copyWith(targetObjectIds: nextTargets));
+      } else {
+        nextRules.add(rule);
+      }
+    }
+    return anyChanged ? project.copyWith(businessRules: nextRules) : project;
   }
 
   /// Mémorise (ou efface si [signature] est nul/vide) de manière persistante
@@ -1911,6 +1970,23 @@ class SpecForgeController extends ChangeNotifier {
     );
   }
 
+  /// Enregistre les règles de gestion (`RG-xxx`) rattachées à l'entrée
+  /// [entryId] du domaine [domainId].
+  Future<void> updateDomainModelBusinessRules(
+    String domainId,
+    String entryId,
+    List<BusinessRuleSpec> rules,
+  ) {
+    final contracts = _domainContractsOf(domainId);
+    if (contracts == null || contracts.entryById(entryId) == null) {
+      throw StateError('Le modèle sélectionné n’existe plus.');
+    }
+    return updateDomainContracts(
+      domainId,
+      contracts.withBusinessRules(entryId, rules),
+    );
+  }
+
   Future<bool> _updateDomainLayerChat(
     String domainId,
     String entryId,
@@ -1958,7 +2034,77 @@ class SpecForgeController extends ChangeNotifier {
   /// Rafraîchit la liste des projets sauvegardés.
   Future<void> refreshRecentProjects() async {
     _recentProjects = await _store.listProjects();
+    final validIds = <String>{for (final s in _recentProjects) s.id};
+    _workspaceProjectsCache.removeWhere((id, _) => !validIds.contains(id));
     notifyListeners();
+  }
+
+  /// Projets du workspace déjà disponibles en mémoire (projet actif en priorité
+  /// et projets précédemment chargés depuis le store).
+  List<SpecForgeProject> get cachedWorkspaceProjects {
+    final result = <SpecForgeProject>[];
+    final seenIds = <String>{};
+    if (_project != null) {
+      result.add(_project!);
+      seenIds.add(_project!.id);
+    }
+    for (final summary in _recentProjects) {
+      if (!seenIds.add(summary.id)) continue;
+      final cached = _workspaceProjectsCache[summary.id];
+      if (cached != null) {
+        result.add(cached.project);
+      }
+    }
+    for (final entry in _workspaceProjectsCache.entries) {
+      if (seenIds.add(entry.key)) {
+        result.add(entry.value.project);
+      }
+    }
+    return List<SpecForgeProject>.unmodifiable(result);
+  }
+
+  /// Charge de façon incrémentale et met en cache l'ensemble des projets du
+  /// workspace (en privilégiant toujours le projet actif en mémoire).
+  Future<List<SpecForgeProject>> loadAllWorkspaceProjects() async {
+    final summaries = _recentProjects.isNotEmpty
+        ? _recentProjects
+        : await _store.listProjects();
+    if (_recentProjects.isEmpty && summaries.isNotEmpty) {
+      _recentProjects = summaries;
+    }
+
+    final result = <SpecForgeProject>[];
+    final seenIds = <String>{};
+    if (_project != null) {
+      result.add(_project!);
+      seenIds.add(_project!.id);
+      _workspaceProjectsCache[_project!.id] = (
+        updatedAt: _project!.updatedAt,
+        project: _project!,
+      );
+    }
+
+    for (final summary in summaries) {
+      if (!seenIds.add(summary.id)) continue;
+      final cached = _workspaceProjectsCache[summary.id];
+      if (cached != null && cached.updatedAt == summary.updatedAt) {
+        result.add(cached.project);
+        continue;
+      }
+      try {
+        final loaded = await _store.loadProject(summary.id);
+        if (loaded != null) {
+          _workspaceProjectsCache[summary.id] = (
+            updatedAt: summary.updatedAt,
+            project: loaded,
+          );
+          result.add(loaded);
+        }
+      } catch (_) {
+        // Ignore un projet illisible sans bloquer l'analyse des autres projets.
+      }
+    }
+    return List<SpecForgeProject>.unmodifiable(result);
   }
 
   /// Met à jour le fournisseur IA actif (`Gemini`, `Claude API`, `Claude CLI`).
@@ -2061,6 +2207,7 @@ class SpecForgeController extends ChangeNotifier {
   /// Supprime un projet du disque.
   Future<void> deleteProject(String projectId) async {
     await _store.deleteProject(projectId);
+    _workspaceProjectsCache.remove(projectId);
     if (_project?.id == projectId) {
       _project = null;
       _undoStack.clear();
@@ -2484,7 +2631,7 @@ class SpecForgeController extends ChangeNotifier {
     return added.length;
   }
 
-  /// Génère en 1 clic des fonctionnalités Gherkin initiales à partir des parcours UX, cas d'usage et exigences non couverts.
+  /// Génère en 1 clic des fonctionnalités Gherkin initiales à partir des parcours UX, capacités fonctionnelles et exigences non couverts.
   Future<int> seedQaFeaturesFromSpecAndUx() async {
     final current = _project;
     if (current == null) return 0;
@@ -7399,10 +7546,22 @@ class SpecForgeController extends ChangeNotifier {
               referenceTargets: current.referenceTargetsOf(currentEntry),
               valueObjects: _domainCatalog.valueObjectsForDomain(domainId),
             );
+            final appliedRules = DomainModelAiAgent.applyBusinessRulesPatch(
+              current.businessRulesFor(currentEntry),
+              patch,
+              objectId: entryId,
+            );
+            final parts = <String>[
+              if (applied.summary.isNotEmpty) applied.summary,
+              if (appliedRules.summary.isNotEmpty) appliedRules.summary,
+            ];
             if (applied.summary.isNotEmpty) {
               next = next.withModel(entryId, object: applied.object);
-              patchSummary = applied.summary;
             }
+            if (appliedRules.summary.isNotEmpty) {
+              next = next.withBusinessRules(entryId, appliedRules.rules);
+            }
+            patchSummary = parts.join(', ');
           }
           final assistantMessage = SpecChatMessage(
             id: 'dmmsg_${shortid.generate()}',
@@ -12383,6 +12542,10 @@ class SpecForgeController extends ChangeNotifier {
     notifyListeners();
     try {
       await _store.saveProject(project);
+      _workspaceProjectsCache[project.id] = (
+        updatedAt: project.updatedAt,
+        project: project,
+      );
       _recentProjects = await _store.listProjects();
     } finally {
       if (gen == _saveGeneration) {

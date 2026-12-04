@@ -10,20 +10,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_prism.dart';
-import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/exporters/spec_json_exporter.dart';
-import '../../services/exporters/spec_json_schema_html_builder.dart';
 import '../../services/exporters/spec_markdown_exporter.dart';
-import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/spec_coherence_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import 'json_schema_viewer_dialog.dart';
 import 'markdown_viewer_dialog.dart';
-import 'promote_business_objects_dialog.dart';
 
 /// Vue de revue globale, audit de cohérence et export multi-formats.
 class ReviewExportView extends StatefulWidget {
@@ -32,7 +28,6 @@ class ReviewExportView extends StatefulWidget {
     required this.controller,
     this.onContinueToUxWizard,
     this.onContinueToQaWizard,
-    this.onOpenDesignModelsContracts,
     this.markdownViewerSurfaceBuilder,
     this.markdownBrowserLauncher,
     super.key,
@@ -46,9 +41,6 @@ class ReviewExportView extends StatefulWidget {
 
   /// Callback optionnel permettant d'enchaîner directement vers le Wizard BDD / Gherkin & TDD.
   final VoidCallback? onContinueToQaWizard;
-
-  /// Callback optionnel permettant d'ouvrir directement Design › Modèles & Contrats sur un domaine.
-  final ValueChanged<String?>? onOpenDesignModelsContracts;
 
   /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
   final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
@@ -163,14 +155,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
               descriptor: SpecForgePageVisibilityCatalog.specWizard,
               notionId: SpecWizardNotions.stageEventStorming,
             );
-        final showPromoteToDesign =
-            canEdit &&
-            !isLight &&
-            SpecForgePageVisibilityScope.isNotionVisible(
-              context,
-              descriptor: SpecForgePageVisibilityCatalog.specWizard,
-              notionId: SpecWizardNotions.reviewPromoteToDesign,
-            );
         final showQaHandoff =
             widget.onContinueToQaWizard != null &&
             !isLight &&
@@ -211,7 +195,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
           project,
           companyGlossary: widget.controller.companyGlossary,
         );
-        final yamlSchema = SpecSuperDesignerExporter.toYamlLightSchema(project);
         final bundle = SpecSuperDesignerExporter.toBundle(
           project,
           modelPreferencesOverride: widget.controller.modelPreferences,
@@ -238,7 +221,7 @@ class _ReviewExportViewState extends State<ReviewExportView>
         final tabCount =
             2 +
             (showEventStormingTab ? 1 : 0) +
-            (showTechnicalExports ? 2 : 0) +
+            (showTechnicalExports ? 1 : 0) +
             (showSchemaTab ? 1 : 0);
         final tabController = _ensureTabController(tabCount);
 
@@ -281,41 +264,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
                           icon: const Icon(Icons.science_rounded, size: 16),
                           label: const Text('BDD / TDD'),
                         ),
-                      if (showPromoteToDesign)
-                        Tooltip(
-                          message: project.businessObjects.isEmpty
-                              ? 'Définissez au moins un objet métier pour le promouvoir vers Design'
-                              : 'Promouvoir des objets métier vers un domaine de l’espace Design',
-                          child: FilledButton.tonalIcon(
-                            key: const ValueKey(
-                              'spec-review-promote-to-design-btn',
-                            ),
-                            onPressed:
-                                (project.businessObjects.isEmpty ||
-                                    widget.controller.isSending)
-                                ? null
-                                : () => _openPromoteDialog(context),
-                            icon: const Icon(
-                              Icons.rocket_launch_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Promouvoir vers Design'),
-                          ),
-                        ),
-                      FilledButton.icon(
-                        key: const ValueKey('spec-review-export-disk-btn'),
-                        onPressed: () => _exportAllDialog(
-                          context,
-                          project: project,
-                          markdown: markdown,
-                          yamlSchema: yamlSchema,
-                          fullJson: fullJson,
-                          showTechnicalExports: showTechnicalExports,
-                          showPromoteToDesign: showPromoteToDesign,
-                        ),
-                        icon: const Icon(Icons.save_alt_rounded, size: 16),
-                        label: const Text('Exporter sur disque'),
-                      ),
                       if (canEdit)
                         Tooltip(
                           message: isStageValidated
@@ -396,11 +344,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
                     key: const ValueKey('spec-review-es-tab'),
                     text:
                         'Event Storming (.es.yaml · ${project.eventStorming.documents.length})',
-                  ),
-                if (showTechnicalExports)
-                  const Tab(
-                    key: ValueKey('spec-review-yaml-tab'),
-                    text: 'YAML super_designer',
                   ),
                 if (showSchemaTab)
                   const Tab(
@@ -494,15 +437,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
                         colors: colors,
                       ),
                     ),
-                  if (showTechnicalExports)
-                    KeyedSubtree(
-                      key: const ValueKey('spec-review-yaml-content'),
-                      child: _ExportCodeTab(
-                        content: yamlSchema,
-                        filename: '${_safeName(project.name)}_schema.yaml',
-                        colors: colors,
-                      ),
-                    ),
                   if (showSchemaTab)
                     KeyedSubtree(
                       key: const ValueKey('spec-review-schema-content'),
@@ -579,171 +513,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
         );
       },
     );
-  }
-
-  Future<void> _exportAllDialog(
-    BuildContext context, {
-    required SpecForgeProject project,
-    required String markdown,
-    required String yamlSchema,
-    required String fullJson,
-    required bool showTechnicalExports,
-    required bool showPromoteToDesign,
-  }) async {
-    final defaultDir =
-        '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}';
-    final pathCtrl = TextEditingController(text: defaultDir);
-    var includeSandboxedApp = showPromoteToDesign;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Exporter les livrables'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: pathCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Dossier de destination',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  showTechnicalExports
-                      ? 'Fichiers générés : Cahier des charges (.md / .html), documentation JSON Schema (.html), schéma YAML et spécification JSON complète.'
-                      : 'Fichiers générés : Cahier des charges (.md et .html consultable dans le navigateur).',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                if (showPromoteToDesign) ...[
-                  const SizedBox(height: 12),
-                  CheckboxListTile(
-                    key: const ValueKey('spec-review-export-sandbox-checkbox'),
-                    contentPadding: EdgeInsets.zero,
-                    value: includeSandboxedApp,
-                    onChanged: (v) =>
-                        setDialogState(() => includeSandboxedApp = v ?? true),
-                    title: const Text(
-                      'Créer aussi un dossier d’application super_designer',
-                    ),
-                    subtitle: const Text(
-                      'Génère app.json + repositories/ avec JSON Schemas et données de seed prêts à ouvrir.',
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Exporter'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (confirmed == true && pathCtrl.text.trim().isNotEmpty) {
-      final dir = Directory(pathCtrl.text.trim());
-      await dir.create(recursive: true);
-      final sep = Platform.pathSeparator;
-      await File(
-        '${dir.path}${sep}cahier_des_charges.md',
-      ).writeAsString(markdown, flush: true);
-      final htmlAssets = await SpecMarkdownHtmlBuilder.loadAssets();
-      final html = SpecMarkdownHtmlBuilder.buildHtml(
-        markdown: markdown,
-        title: 'Cahier des charges — ${project.name}',
-        assets: htmlAssets,
-      );
-      await File(
-        '${dir.path}${sep}cahier_des_charges.html',
-      ).writeAsString(html, flush: true);
-
-      if (showTechnicalExports) {
-        final schemaDocHtml = SpecJsonSchemaHtmlBuilder.buildHtml(
-          bundle: SpecSuperDesignerExporter.toBundle(project),
-          title: 'JSON Schema & Seed — ${project.name}',
-          assets: htmlAssets,
-        );
-        await File(
-          '${dir.path}${sep}repositories_schema_doc.html',
-        ).writeAsString(schemaDocHtml, flush: true);
-        await File(
-          '${dir.path}${sep}schema_light.yaml',
-        ).writeAsString(yamlSchema, flush: true);
-        await File(
-          '${dir.path}${sep}specification_complete.json',
-        ).writeAsString(fullJson, flush: true);
-
-        if (project.eventStorming.hasContent) {
-          final esDir = Directory('${dir.path}${sep}event_storming');
-          await EventStormingDslCodec.writeAllToDirectory(
-            project.eventStorming,
-            esDir,
-          );
-        }
-      }
-
-      if (includeSandboxedApp) {
-        final appDir = Directory('${dir.path}${sep}super_designer_app');
-        await SpecSuperDesignerExporter.exportToSandboxedApplication(
-          project,
-          appDir,
-        );
-      }
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Exports enregistrés dans ${dir.path}')),
-        );
-      }
-    }
-    pathCtrl.dispose();
-  }
-
-  Future<void> _openPromoteDialog(BuildContext context) async {
-    final result = await PromoteBusinessObjectsDialog.show(
-      context,
-      controller: widget.controller,
-    );
-    if (result == null || !context.mounted) return;
-    final details = <String>[
-      if (result.createdCount > 0) '${result.createdCount} créé(s)',
-      if (result.updatedCount > 0) '${result.updatedCount} mis à jour',
-      if (result.skippedCount > 0) '${result.skippedCount} ignoré(s)',
-    ];
-    final summaryText = details.isEmpty
-        ? 'Aucune modification appliquée.'
-        : 'Promotion vers Design terminée (${details.join(', ')}).';
-    final openCallback = widget.onOpenDesignModelsContracts;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(summaryText),
-          behavior: SnackBarBehavior.floating,
-          showCloseIcon: true,
-          action: openCallback != null && result.firstPromotedDomainId != null
-              ? SnackBarAction(
-                  label: 'Ouvrir dans Design',
-                  onPressed: () => openCallback(result.firstPromotedDomainId),
-                )
-              : null,
-        ),
-      );
   }
 
   static String _safeName(String input) {

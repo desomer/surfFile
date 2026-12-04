@@ -1048,5 +1048,152 @@ void main() {
       expect(feat2Bundle.syncBaselineReport?.isIdentical, isTrue);
       expect(feat2Bundle.designDomainReports.single.isIdentical, isTrue);
     });
+
+    test('reconnaît sans faux positif une relation Design convertie en attribut scalaire lors d’un import Design → Spec et bascule primaryTarget sur la cible live si celle-ci dérive après sync', () {
+      var contracts = DomainContracts.parse(
+        'models:\n  FournisseurLeasing: model\n  Vehicule: model\n',
+      );
+      final fournisseurEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'FournisseurLeasing',
+      )!;
+      final vehiculeEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'Vehicule',
+      )!;
+
+      contracts = contracts.withModel(
+        fournisseurEntry.id,
+        object: BusinessObjectSpec(
+          id: fournisseurEntry.id,
+          name: 'Fournisseur leasing',
+          technicalName: 'FournisseurLeasing',
+          attributes: <BusinessAttribute>[
+            BusinessAttribute(
+              id: 'attr_four_id',
+              name: 'id',
+              type: BusinessAttributeType.integer,
+              required: true,
+              unique: true,
+            ),
+          ],
+        ),
+      );
+      contracts = contracts.withModel(
+        vehiculeEntry.id,
+        object: BusinessObjectSpec(
+          id: vehiculeEntry.id,
+          name: 'Véhicule',
+          technicalName: 'Vehicule',
+          attributes: <BusinessAttribute>[
+            BusinessAttribute(
+              id: 'attr_v_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+              unique: true,
+            ),
+            BusinessAttribute(
+              id: 'attr_v_four_ref',
+              name: 'fournisseurPrincipal',
+              type: BusinessAttributeType.reference,
+              referenceObjectId: fournisseurEntry.id,
+              required: true,
+            ),
+          ],
+          relations: <BusinessRelation>[
+            BusinessRelation(
+              id: 'rel_contrat_leasing',
+              name: 'contratLeasing',
+              targetObjectId: fournisseurEntry.id,
+              cardinality: BusinessRelationCardinality.oneToOne,
+              required: false,
+            ),
+          ],
+        ),
+      );
+
+      final catalog = DomainCatalog(
+        domains: <FunctionalDomain>[
+          FunctionalDomain(
+            id: 'dom_parc',
+            domainCode: 'parc',
+            name: 'Parc',
+            isActive: true,
+            contracts: contracts,
+          ),
+        ],
+      );
+
+      final emptyProject = SpecForgeProject(
+        id: 'proj_d2s',
+        name: 'DesignToSpec',
+        initialIdea: 'Import Design',
+        createdAt: t0,
+        updatedAt: t0,
+      );
+
+      // Import uniquement de Vehicule (sans FournisseurLeasing) -> la relation et
+      // la référence sont converties en attributs scalaires avec note externe.
+      final candidates = FeatureObjectSyncEngine.listCandidatesFromDesignDomain(
+        domain: catalog.domains.single,
+        catalog: catalog,
+        project: emptyProject,
+      );
+      final vehCandidate = candidates.firstWhere(
+        (c) => c.rawObject.technicalName == 'Vehicule',
+      );
+      final syncRes = FeatureObjectSyncEngine.executeSync(
+        project: emptyProject,
+        catalog: catalog,
+        choices: <FeatureObjectSyncChoice>[vehCandidate.toChoice()],
+        now: t0,
+      );
+
+      final importedVehicule = syncRes.updatedProject.businessObjects.single;
+      final bundle = BusinessObjectDiffAnalyzer.analyzeObject(
+        project: syncRes.updatedProject,
+        object: importedVehicule,
+        domainCatalog: catalog,
+      );
+      expect(bundle.designDomainReports.single.isIdentical, isTrue);
+      expect(bundle.designDomainReports.single.compactDeltaLabel, '=');
+      expect(bundle.primaryTarget?.kind, ObjectDiffReferenceKind.syncBaseline);
+
+      // Si le domaine Design évolue ensuite (ajout d'un attribut `poidsKg`),
+      // primaryTarget doit basculer sur la cible Design live au lieu du snapshot obsolète.
+      final evolvedDesignVeh = contracts
+          .objectFor(vehiculeEntry)
+          .copyWith(
+            attributes: <BusinessAttribute>[
+              ...contracts.objectFor(vehiculeEntry).attributes,
+              BusinessAttribute(
+                id: 'attr_v_poids',
+                name: 'poidsKg',
+                type: BusinessAttributeType.integer,
+              ),
+            ],
+          );
+      final evolvedCatalog = catalog.copyWith(
+        domains: <FunctionalDomain>[
+          catalog.domains.single.copyWith(
+            contracts: contracts.withModel(
+              vehiculeEntry.id,
+              object: evolvedDesignVeh,
+            ),
+          ),
+        ],
+      );
+      final driftedBundle = BusinessObjectDiffAnalyzer.analyzeObject(
+        project: syncRes.updatedProject,
+        object: importedVehicule,
+        domainCatalog: evolvedCatalog,
+      );
+      expect(
+        driftedBundle.primaryTarget?.kind,
+        ObjectDiffReferenceKind.designDomain,
+      );
+      expect(driftedBundle.primaryReport?.removedCount, 1);
+    });
   });
 }

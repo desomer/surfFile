@@ -745,6 +745,98 @@ abstract final class FeatureObjectSyncEngine {
     );
   }
 
+  /// Indique si l'objet métier [objectId] dans [targetFeatureId] (par défaut
+  /// `project.activeFeature`) dispose d'une baseline 3-voies alignée avec la
+  /// source désignée ([sourceKind], [sourceFeatureId] / [sourceDomainId]), sans
+  /// évolution amont en attente ni divergence cassante résiduelle.
+  static bool isSyncedUpToDateWithSource({
+    required SpecForgeProject project,
+    required String objectId,
+    required ObjectSyncSourceKind sourceKind,
+    String? sourceFeatureId,
+    String? sourceDomainId,
+    String? targetFeatureId,
+    DomainCatalog? catalog,
+    BusinessObjectModelPreferences? modelPreferences,
+  }) {
+    final effectiveTargetId =
+        (targetFeatureId != null && targetFeatureId.trim().isNotEmpty)
+        ? targetFeatureId.trim()
+        : project.activeFeature.id;
+    final targetFeature = project.featureById(effectiveTargetId);
+    if (targetFeature == null) return false;
+
+    final targetObject = targetFeature.businessObjects
+        .where((o) => o.id == objectId)
+        .firstOrNull;
+    if (targetObject == null) return false;
+
+    final baseline = targetFeature.syncBaselineFor(targetObject.id);
+    if (baseline == null || baseline.sourceKind != sourceKind) {
+      return false;
+    }
+
+    final List<FeatureObjectSyncCandidate> candidates;
+    switch (sourceKind) {
+      case ObjectSyncSourceKind.feature:
+        final cleanFeatureId = sourceFeatureId?.trim() ?? '';
+        if (cleanFeatureId.isEmpty ||
+            baseline.sourceFeatureId.trim() != cleanFeatureId) {
+          return false;
+        }
+        candidates = listCandidatesFromFeature(
+          project: project,
+          sourceFeatureId: cleanFeatureId,
+        );
+      case ObjectSyncSourceKind.designDomain:
+        final cleanDomainId = sourceDomainId?.trim() ?? '';
+        if (cleanDomainId.isEmpty ||
+            baseline.sourceDomainId.trim() != cleanDomainId) {
+          return false;
+        }
+        final domain = catalog?.domains
+            .where((d) => d.id == cleanDomainId)
+            .firstOrNull;
+        if (domain == null) return false;
+        candidates = listCandidatesFromDesignDomain(
+          domain: domain,
+          catalog: catalog,
+          project: project,
+          modelPreferences:
+              modelPreferences ?? project.businessObjectModelPreferences,
+          includeDtosAndMessages: true,
+        );
+    }
+
+    FeatureObjectSyncCandidate? matched;
+    if (baseline.sourceEntryId.trim().isNotEmpty) {
+      matched = _findCandidate(candidates, baseline.sourceEntryId);
+    }
+    matched ??= _findCandidate(candidates, targetObject.id);
+    matched ??= _findCandidate(candidates, targetObject.technicalName);
+    if (matched == null) return false;
+
+    try {
+      final previews = previewSync(
+        project: project,
+        targetFeatureId: effectiveTargetId,
+        catalog: catalog,
+        modelPreferences: modelPreferences,
+        choices: <FeatureObjectSyncChoice>[
+          matched.toChoice(resolution: FeatureObjectSyncResolution.smartMerge),
+        ],
+      );
+      if (previews.isEmpty) return false;
+      final preview = previews.single;
+      return !preview.isNewInTarget &&
+          preview.isIdentical &&
+          preview.remainingBreakingDivergences.isEmpty &&
+          baseline.baseObject == preview.projectedSourceObject;
+    } on Object {
+      return false;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Planification interne & recâblage des références
   // ---------------------------------------------------------------------------

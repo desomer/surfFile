@@ -539,7 +539,7 @@ abstract final class SpecPatchApplier {
 
       applyListSection('modules', 'module(s)');
       applyListSection('functionalRequirements', 'exigence(s)');
-      applyListSection('useCases', 'cas d’usage');
+      applyListSection('useCases', 'capacité(s) fonctionnelle(s)');
       applyListSection('nonFunctionalRequirements', 'ENF');
     }
 

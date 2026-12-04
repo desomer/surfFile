@@ -99,7 +99,7 @@ class FeatureAuditSummary {
   /// Nombre d'exigences non fonctionnelles (`ENF`).
   final int nonFunctionalRequirementsCount;
 
-  /// Nombre de cas d'usage (`UC`).
+  /// Nombre de capacités fonctionnelles (`UC`).
   final int useCasesCount;
 
   /// Nombre d'objets métiers modélisés.

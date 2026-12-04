@@ -346,12 +346,12 @@ abstract final class QaCoherenceAnalyzer {
               severity: CoherenceSeverity.error,
               stage: QaForgeStage.gherkinFeatures,
               code: 'COH-QA-GHK-002',
-              title: 'Cas d’usage inconnu sur « ${scenario.title} » ($ucId)',
+              title: 'Capacité fonctionnelle inconnue sur « ${scenario.title} » ($ucId)',
               description:
-                  'Le scénario « ${scenario.title} » ($scenarioRef) référence le cas d’usage introuvable « $ucId ».',
+                  'Le scénario « ${scenario.title} » ($scenarioRef) référence la capacité fonctionnelle introuvable « $ucId ».',
               targetRef: scenarioRef,
               suggestion:
-                  'Reliez un cas d’usage existant du cahier des charges ou retirez cette référence.',
+                  'Reliez une capacité fonctionnelle existante du cahier des charges ou retirez cette référence.',
             );
           }
         }
@@ -648,9 +648,9 @@ abstract final class QaCoherenceAnalyzer {
           severity: CoherenceSeverity.warning,
           stage: QaForgeStage.qaReviewExport,
           code: 'COH-QA-COV-001',
-          title: 'Cas d’usage sans scénario Gherkin : ${uc.title}',
+          title: 'Capacité fonctionnelle sans scénario Gherkin : ${uc.title}',
           description:
-              'Le cas d’usage « ${uc.title} » (${uc.id}) n’est couvert par aucun scénario Gherkin (GherkinScenarioSpec.useCaseIds).',
+              'La capacité fonctionnelle « ${uc.title} » (${uc.id}) n’est couverte par aucun scénario Gherkin (GherkinScenarioSpec.useCaseIds).',
           targetRef: uc.id,
           suggestion:
               'Créez un scénario d’acceptation BDD vérifiant le flux nominal de « ${uc.title} ».',

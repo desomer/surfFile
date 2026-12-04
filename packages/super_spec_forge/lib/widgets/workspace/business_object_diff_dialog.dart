@@ -12,6 +12,7 @@ import '../../models/feature_object_sync_baseline.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_initiative.dart';
 import '../../services/business_object_diff_analyzer.dart';
+import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
 import 'import_sync_business_objects_dialog.dart';
 
@@ -626,6 +627,17 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
                 liveProject: liveProject,
                 liveCatalog: liveCatalog,
               );
+        final isTargetSyncedUpToDate =
+            syncParams != null &&
+            FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+              project: liveProject,
+              objectId: liveObject.id,
+              sourceKind: syncParams.sourceKind,
+              sourceFeatureId: syncParams.featureId,
+              sourceDomainId: syncParams.domainId,
+              catalog: liveCatalog,
+              modelPreferences: widget.controller.modelPreferences,
+            );
 
         final dialogWidth = (screen.width - 64).clamp(260.0, 920.0);
         final dialogHeight = (screen.height - 196).clamp(180.0, 620.0);
@@ -707,6 +719,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
                                 theme: theme,
                                 colors: colors,
                                 report: report,
+                                isTargetSyncedUpToDate: isTargetSyncedUpToDate,
                               ),
                               ..._buildDiffBodySections(
                                 theme: theme,
@@ -722,16 +735,27 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
           ),
           actions: [
             if (syncParams != null)
-              FilledButton.tonalIcon(
-                key: const ValueKey('bobj-diff-open-sync-btn'),
-                onPressed: () => _openSyncDialog(
-                  context: context,
-                  liveObject: liveObject,
-                  syncParams: syncParams,
-                ),
-                icon: const Icon(Icons.sync_alt_rounded, size: 17),
-                label: const Text('Synchroniser / Fusionner 3-voies…'),
-              ),
+              isTargetSyncedUpToDate
+                  ? OutlinedButton.icon(
+                      key: const ValueKey('bobj-diff-open-sync-btn'),
+                      onPressed: () => _openSyncDialog(
+                        context: context,
+                        liveObject: liveObject,
+                        syncParams: syncParams,
+                      ),
+                      icon: const Icon(Icons.sync_alt_rounded, size: 17),
+                      label: const Text('Re-synchroniser / Options…'),
+                    )
+                  : FilledButton.tonalIcon(
+                      key: const ValueKey('bobj-diff-open-sync-btn'),
+                      onPressed: () => _openSyncDialog(
+                        context: context,
+                        liveObject: liveObject,
+                        syncParams: syncParams,
+                      ),
+                      icon: const Icon(Icons.sync_alt_rounded, size: 17),
+                      label: const Text('Synchroniser / Fusionner 3-voies…'),
+                    ),
             TextButton(
               key: const ValueKey('bobj-diff-close-btn'),
               onPressed: () => Navigator.of(context).pop(),
@@ -850,6 +874,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
     required ThemeData theme,
     required ColorScheme colors,
     required BusinessObjectDiffReport report,
+    bool isTargetSyncedUpToDate = false,
   }) {
     final identicalPalette = _paletteForDiffKind(
       AttributeDiffKind.unchanged,
@@ -897,6 +922,15 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
               key: const ValueKey('bobj-diff-validated-feature-badge'),
               label: 'Feature Validée',
               icon: Icons.verified_rounded,
+              backgroundColor: identicalPalette.bg,
+              foregroundColor: identicalPalette.fg,
+              borderColor: identicalPalette.border,
+            ),
+          if (isTargetSyncedUpToDate)
+            _SummaryPill(
+              key: const ValueKey('bobj-diff-synced-up-to-date-badge'),
+              label: 'Synchro 3-voies à jour',
+              icon: Icons.check_circle_outline_rounded,
               backgroundColor: identicalPalette.bg,
               foregroundColor: identicalPalette.fg,
               borderColor: identicalPalette.border,

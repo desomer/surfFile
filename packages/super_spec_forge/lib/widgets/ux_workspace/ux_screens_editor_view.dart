@@ -2954,7 +2954,7 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
               if (useCases.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Text(
-                  'Cas d’usage couverts',
+                  'Capacités fonctionnelles couvertes',
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 6),

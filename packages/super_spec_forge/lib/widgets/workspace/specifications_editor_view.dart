@@ -11,7 +11,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import 'specifications_use_cases_tab.dart';
 
-/// Vue structurée à onglets pour éditer modules, exigences MoSCoW, cas d'usage et ENF.
+/// Vue structurée à onglets pour éditer modules, exigences MoSCoW, capacités fonctionnelles et ENF.
 class SpecificationsEditorView extends StatelessWidget {
   /// Crée la vue connectée au [controller].
   const SpecificationsEditorView({required this.controller, super.key});
@@ -65,7 +65,7 @@ class SpecificationsEditorView extends StatelessWidget {
                 text: 'Exigences (${cdc.functionalRequirements.length})',
               ),
               Tab(text: 'Modules (${cdc.modules.length})'),
-              Tab(text: 'Cas d’usage (${cdc.useCases.length})'),
+              Tab(text: 'Capacités fonctionnelles (${cdc.useCases.length})'),
               if (showNfrTab)
                 Tab(
                   key: const ValueKey('spec-cdc-nfr-tab'),

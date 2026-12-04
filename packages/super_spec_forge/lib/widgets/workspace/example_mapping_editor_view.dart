@@ -269,7 +269,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                             Text(
                               project.businessObjects.isEmpty
                                   ? 'Modélisez d’abord au moins un objet métier ou créez une Story manuellement.'
-                                  : 'Aucun tableau d’Example Mapping pour ce filtre.\nInitialisez depuis vos Objets métiers & Cas d’usage ou lancez « Example Mapper » à gauche.',
+                                  : 'Aucun tableau d’Example Mapping pour ce filtre.\nInitialisez depuis vos Objets métiers & Capacités fonctionnelles ou lancez « Example Mapper » à gauche.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colors.onSurfaceVariant,
@@ -1349,7 +1349,7 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                           ? selectedUseCaseId
                           : '',
                       decoration: const InputDecoration(
-                        labelText: 'Cas d’usage lié (optionnel)',
+                        labelText: 'Capacité fonctionnelle liée (optionnel)',
                       ),
                       items: [
                         const DropdownMenuItem(

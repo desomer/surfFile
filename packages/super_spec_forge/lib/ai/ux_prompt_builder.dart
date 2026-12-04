@@ -62,7 +62,7 @@ abstract final class UxPromptBuilder {
   }) => switch (stage) {
     UxForgeStage.userJourneys =>
       'Nous démarrons l’étape UX 1 (Parcours utilisateurs & Flows) du projet « ${project.name} ». '
-          'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les cas d’usage du cahier des charges, '
+          'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les capacités fonctionnelles du cahier des charges, '
           'propose ou pose les questions nécessaires pour modéliser les parcours bout-en-bout (JRN-001…), leurs étapes, embranchements et critères de succès.',
     UxForgeStage.iaNavigation =>
       'Nous passons à l’étape UX 2 (Architecture & Navigation) du projet « ${project.name} ». '
@@ -75,7 +75,7 @@ abstract final class UxPromptBuilder {
           '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
     UxForgeStage.uxReviewExport =>
       'Nous passons à l’étape UX 4 (Audit UX & Export SuperDesigner) du projet « ${project.name} ». '
-          'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, cas d’usage, routes, objets/attributs et règles RG-xxx), '
+          'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, objets/attributs et règles RG-xxx), '
           'remonte les écarts éventuels et prépare le handoff vers SuperDesigner (DESIGN.md et squelettes d’écrans) ainsi que la suite BDD/TDD.',
   };
 

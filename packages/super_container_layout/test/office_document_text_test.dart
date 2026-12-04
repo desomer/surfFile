@@ -64,14 +64,14 @@ void main() {
 
   test('VibeChatAttachment.fromBytes converts xlsx and rejects legacy xls', () {
     final bytes = _sampleXlsx();
-    final attachment = VibeChatAttachment.fromBytes('tarifs.xlsx', bytes);
+    final attachment = VibeChatAttachment.fromBytes(bytes, name: 'tarifs.xlsx');
     expect(attachment.bytes, bytes);
     expect(attachment.textContent, contains('## Feuille : Tarifs'));
 
     expect(
       () => VibeChatAttachment.fromBytes(
-        'ancien.xls',
         Uint8List.fromList(<int>[0xD0, 0xCF, 0x11, 0xE0, 0, 0, 0, 0]),
+        name: 'ancien.xls',
       ),
       throwsA(isA<FormatException>()),
     );

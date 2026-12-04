@@ -766,6 +766,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required ObjectDiffReferenceTarget target,
     SpecForgeProject? currentProject,
     SpecForgeProject? referenceProject,
+    DomainCatalog? domainCatalog,
   }) {
     final refObj = target.referenceObject;
     final stripDesignMarkers =
@@ -869,11 +870,57 @@ abstract final class BusinessObjectDiffAnalyzer {
       }
     }
 
+    // Détection symétrique des relations Design converties en attributs scalaires
+    // `attr_${rel.id}` dans la Spec cible lorsque la cible est hors feature.
+    final materializedCurAttrIndices = <int, BusinessRelation>{};
+    final matchedRefRelIndicesFromCurAttr = <int, BusinessAttribute>{};
+    if (stripDesignMarkers && refObj.relations.isNotEmpty) {
+      final curRelIds = <String>{for (final r in current.relations) r.id};
+      final curRelNamesLower = <String>{
+        for (final r in current.relations) r.name.toLowerCase(),
+      };
+      for (var rIdx = 0; rIdx < refObj.relations.length; rIdx++) {
+        final rel = refObj.relations[rIdx];
+        if (curRelIds.contains(rel.id) ||
+            curRelNamesLower.contains(rel.name.toLowerCase())) {
+          continue;
+        }
+        var matchedIdx = -1;
+        for (var aIdx = 0; aIdx < current.attributes.length; aIdx++) {
+          if (materializedCurAttrIndices.containsKey(aIdx)) continue;
+          if (current.attributes[aIdx].id == 'attr_${rel.id}') {
+            matchedIdx = aIdx;
+            break;
+          }
+        }
+        if (matchedIdx < 0) {
+          for (var aIdx = 0; aIdx < current.attributes.length; aIdx++) {
+            if (materializedCurAttrIndices.containsKey(aIdx)) continue;
+            final cand = current.attributes[aIdx];
+            if (cand.name.toLowerCase() == rel.name.toLowerCase() &&
+                (cand.type == BusinessAttributeType.reference ||
+                    _syntheticExternalRefNotePattern.hasMatch(
+                      cand.description,
+                    ))) {
+              matchedIdx = aIdx;
+              break;
+            }
+          }
+        }
+        if (matchedIdx >= 0) {
+          materializedCurAttrIndices[matchedIdx] = rel;
+          matchedRefRelIndicesFromCurAttr[rIdx] =
+              current.attributes[matchedIdx];
+        }
+      }
+    }
+
     // 2. Arborescence récursive des attributs.
     final attributeDiffs = _compareAttributeLists(
       refAttrs: refObj.attributes,
       curAttrs: current.attributes,
       skippedRefIndices: materializedRefAttrIndices.keys.toSet(),
+      skippedCurIndices: materializedCurAttrIndices.keys.toSet(),
       parentCurrentIdPath: const <String>[],
       parentNamePath: const <String>[],
       currentObject: current,
@@ -881,6 +928,7 @@ abstract final class BusinessObjectDiffAnalyzer {
       target: target,
       currentProject: currentProject,
       referenceProject: referenceProject,
+      domainCatalog: domainCatalog,
       stripDesignMarkers: stripDesignMarkers,
     );
 
@@ -889,6 +937,7 @@ abstract final class BusinessObjectDiffAnalyzer {
       refRelations: refObj.relations,
       curRelations: current.relations,
       matchedFromDesignAttrs: matchedCurRelIndicesFromDesign,
+      matchedToCurrentAttrs: matchedRefRelIndicesFromCurAttr,
       currentObject: current,
       referenceObject: refObj,
       target: target,
@@ -1174,10 +1223,51 @@ abstract final class BusinessObjectDiffAnalyzer {
     }
 
     // Sélection déterministe de la cible principale :
-    // syncBaseline ?? validatedSibling ?? firstSibling ?? firstDesignDomain.
+    // si la cible amont associée à syncBaseline a évolué depuis le dernier sync,
+    // privilégier la cible live afin d'éviter un masque « Identique » obsolète ;
+    // sinon syncBaseline ?? validatedSibling ?? firstSibling ?? firstDesignDomain.
     final syncTarget = availableTargets
         .where((t) => t.kind == ObjectDiffReferenceKind.syncBaseline)
         .firstOrNull;
+    ObjectDiffReferenceTarget? driftedLiveTargetForSync;
+    if (syncTarget != null) {
+      ObjectDiffReferenceTarget? matchingLiveTarget;
+      if (syncTarget.featureId != null) {
+        matchingLiveTarget = availableTargets
+            .where(
+              (t) =>
+                  t.kind == ObjectDiffReferenceKind.siblingFeature &&
+                  t.featureId == syncTarget.featureId,
+            )
+            .firstOrNull;
+      } else if (syncTarget.domainId != null) {
+        matchingLiveTarget = availableTargets
+            .where(
+              (t) =>
+                  t.kind == ObjectDiffReferenceKind.designDomain &&
+                  t.domainId == syncTarget.domainId,
+            )
+            .firstOrNull;
+      }
+      if (matchingLiveTarget != null &&
+          matchingLiveTarget.referenceObject != syncTarget.referenceObject) {
+        final refProject =
+            matchingLiveTarget.featureId != null &&
+                project.featureById(matchingLiveTarget.featureId) != null
+            ? project.selectFeature(matchingLiveTarget.featureId!)
+            : project;
+        final driftCheck = compareObjects(
+          current: syncTarget.referenceObject,
+          target: matchingLiveTarget,
+          currentProject: effectiveCurrentProject,
+          referenceProject: refProject,
+          domainCatalog: domainCatalog,
+        );
+        if (!driftCheck.isIdentical) {
+          driftedLiveTargetForSync = matchingLiveTarget;
+        }
+      }
+    }
     final validatedSibling = availableTargets
         .where(
           (t) =>
@@ -1192,7 +1282,11 @@ abstract final class BusinessObjectDiffAnalyzer {
         .where((t) => t.kind == ObjectDiffReferenceKind.designDomain)
         .firstOrNull;
     final primaryTarget =
-        syncTarget ?? validatedSibling ?? firstSibling ?? firstDesignDomain;
+        driftedLiveTargetForSync ??
+        syncTarget ??
+        validatedSibling ??
+        firstSibling ??
+        firstDesignDomain;
 
     final reportsByTargetKey = <String, BusinessObjectDiffReport>{};
     for (final target in availableTargets) {
@@ -1206,6 +1300,7 @@ abstract final class BusinessObjectDiffAnalyzer {
         target: target,
         currentProject: effectiveCurrentProject,
         referenceProject: refProject,
+        domainCatalog: domainCatalog,
       );
     }
 
@@ -1225,6 +1320,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required List<BusinessAttribute> refAttrs,
     required List<BusinessAttribute> curAttrs,
     required Set<int> skippedRefIndices,
+    Set<int> skippedCurIndices = const <int>{},
     required List<String> parentCurrentIdPath,
     required List<String> parentNamePath,
     required BusinessObjectSpec currentObject,
@@ -1232,6 +1328,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required ObjectDiffReferenceTarget target,
     required SpecForgeProject? currentProject,
     required SpecForgeProject? referenceProject,
+    required DomainCatalog? domainCatalog,
     required bool stripDesignMarkers,
   }) {
     final matchedRefByCurIdx = <int, int>{};
@@ -1239,6 +1336,7 @@ abstract final class BusinessObjectDiffAnalyzer {
 
     // Passe 1 : correspondance exacte par `BusinessAttribute.id`.
     for (var cIdx = 0; cIdx < curAttrs.length; cIdx++) {
+      if (skippedCurIndices.contains(cIdx)) continue;
       final curId = curAttrs[cIdx].id;
       for (var rIdx = 0; rIdx < refAttrs.length; rIdx++) {
         if (usedRefIndices.contains(rIdx)) continue;
@@ -1252,6 +1350,7 @@ abstract final class BusinessObjectDiffAnalyzer {
 
     // Passe 2 : correspondance insensible à la casse par `BusinessAttribute.name`.
     for (var cIdx = 0; cIdx < curAttrs.length; cIdx++) {
+      if (skippedCurIndices.contains(cIdx)) continue;
       if (matchedRefByCurIdx.containsKey(cIdx)) continue;
       final curNameLower = curAttrs[cIdx].name.toLowerCase();
       for (var rIdx = 0; rIdx < refAttrs.length; rIdx++) {
@@ -1267,6 +1366,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     final entries = <AttributeDiffEntry>[];
 
     for (var cIdx = 0; cIdx < curAttrs.length; cIdx++) {
+      if (skippedCurIndices.contains(cIdx)) continue;
       final curAttr = curAttrs[cIdx];
       final nextCurrentIdPath = <String>[...parentCurrentIdPath, curAttr.id];
       final nextNamePath = <String>[...parentNamePath, curAttr.name];
@@ -1298,6 +1398,7 @@ abstract final class BusinessObjectDiffAnalyzer {
         target: target,
         currentProject: currentProject,
         referenceProject: referenceProject,
+        domainCatalog: domainCatalog,
         stripDesignMarkers: stripDesignMarkers,
       );
 
@@ -1315,6 +1416,7 @@ abstract final class BusinessObjectDiffAnalyzer {
               target: target,
               currentProject: currentProject,
               referenceProject: referenceProject,
+              domainCatalog: domainCatalog,
               stripDesignMarkers: stripDesignMarkers,
             );
 
@@ -1405,6 +1507,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required ObjectDiffReferenceTarget target,
     required SpecForgeProject? currentProject,
     required SpecForgeProject? referenceProject,
+    required DomainCatalog? domainCatalog,
     required bool stripDesignMarkers,
   }) {
     final diffs = <FieldPropertyDiff>[];
@@ -1429,6 +1532,7 @@ abstract final class BusinessObjectDiffAnalyzer {
       target: target,
       currentProject: currentProject,
       referenceProject: referenceProject,
+      domainCatalog: domainCatalog,
     );
 
     // 2. Type
@@ -1640,6 +1744,8 @@ abstract final class BusinessObjectDiffAnalyzer {
     required List<BusinessRelation> refRelations,
     required List<BusinessRelation> curRelations,
     required Map<int, BusinessAttribute> matchedFromDesignAttrs,
+    Map<int, BusinessAttribute> matchedToCurrentAttrs =
+        const <int, BusinessAttribute>{},
     required BusinessObjectSpec currentObject,
     required BusinessObjectSpec referenceObject,
     required ObjectDiffReferenceTarget target,
@@ -1648,7 +1754,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required bool stripDesignMarkers,
   }) {
     final matchedRefByCurIdx = <int, int>{};
-    final usedRefIndices = <int>{};
+    final usedRefIndices = <int>{...matchedToCurrentAttrs.keys};
 
     for (var cIdx = 0; cIdx < curRelations.length; cIdx++) {
       if (matchedFromDesignAttrs.containsKey(cIdx)) continue;
@@ -1781,6 +1887,64 @@ abstract final class BusinessObjectDiffAnalyzer {
     }
 
     for (var rIdx = 0; rIdx < refRelations.length; rIdx++) {
+      final materializedCurAttr = matchedToCurrentAttrs[rIdx];
+      if (materializedCurAttr != null) {
+        final refRel = refRelations[rIdx];
+        final expectedArray =
+            refRel.cardinality == BusinessRelationCardinality.oneToMany ||
+            refRel.cardinality == BusinessRelationCardinality.manyToMany;
+        final syntheticCurRelation = BusinessRelation(
+          id: refRel.id,
+          name: materializedCurAttr.name,
+          targetObjectId:
+              materializedCurAttr.type == BusinessAttributeType.reference &&
+                  materializedCurAttr.referenceObjectId.trim().isNotEmpty
+              ? materializedCurAttr.referenceObjectId
+              : refRel.targetObjectId,
+          cardinality: materializedCurAttr.isArray == expectedArray
+              ? refRel.cardinality
+              : (materializedCurAttr.isArray
+                    ? BusinessRelationCardinality.oneToMany
+                    : BusinessRelationCardinality.oneToOne),
+          required: materializedCurAttr.required,
+          inverseName: refRel.inverseName,
+          description: _normalizeDescriptionForComparison(
+            materializedCurAttr.description,
+            stripDesignMarkers: true,
+            stripExternalRefNote: true,
+          ),
+        );
+        final refTarget = _resolveCanonicalTarget(
+          rawId: refRel.targetObjectId,
+          primaryProject: referenceProject,
+          preferredFeatureId: target.featureId,
+          selfObject: referenceObject,
+          fallbackProject: currentProject,
+        );
+        final changes = _relationChangeDescriptions(
+          refRel: refRel,
+          curRel: syntheticCurRelation,
+          currentObject: currentObject,
+          referenceObject: referenceObject,
+          target: target,
+          currentProject: currentProject,
+          referenceProject: referenceProject,
+          stripDesignMarkers: true,
+        );
+        out.add(
+          RelationDiffEntry(
+            kind: changes.isEmpty
+                ? AttributeDiffKind.unchanged
+                : AttributeDiffKind.modified,
+            referenceRelation: refRel,
+            currentRelation: syntheticCurRelation,
+            summary: changes.isEmpty
+                ? 'Relation « ${refRel.name} » (${refRel.cardinality.symbol} → ${refTarget.displayLabel}) identique'
+                : 'Relation « ${refRel.name} » modifiée : ${changes.join(', ')}',
+          ),
+        );
+        continue;
+      }
       if (usedRefIndices.contains(rIdx)) continue;
       final refRel = refRelations[rIdx];
       final refTarget = _resolveCanonicalTarget(
@@ -2242,6 +2406,7 @@ abstract final class BusinessObjectDiffAnalyzer {
     required ObjectDiffReferenceTarget target,
     required SpecForgeProject? currentProject,
     required SpecForgeProject? referenceProject,
+    DomainCatalog? domainCatalog,
   }) {
     const scalarIdTypes = <BusinessAttributeType>{
       BusinessAttributeType.uuid,
@@ -2277,8 +2442,10 @@ abstract final class BusinessObjectDiffAnalyzer {
         fallbackProject: peerProject,
       );
 
-      // Recherche également le nom métier complet (`name`) de l'entité référencée.
+      // Recherche également le nom métier complet (`name`) de l'entité référencée
+      // dans le projet et le catalogue Design.
       String? resolvedHumanNameLower;
+      final refNeedleLower = referenceSide.referenceObjectId.trim().toLowerCase();
       for (final proj in <SpecForgeProject?>[
         referenceSideProject,
         peerProject,
@@ -2286,8 +2453,7 @@ abstract final class BusinessObjectDiffAnalyzer {
         if (proj == null) continue;
         for (final feat in proj.allFeatures) {
           for (final o in feat.businessObjects) {
-            if (o.id.toLowerCase() ==
-                    referenceSide.referenceObjectId.trim().toLowerCase() ||
+            if (o.id.toLowerCase() == refNeedleLower ||
                 o.technicalName.toLowerCase() == resolvedRef.canonicalKey) {
               resolvedHumanNameLower = o.name.trim().toLowerCase();
               break;
@@ -2296,6 +2462,33 @@ abstract final class BusinessObjectDiffAnalyzer {
           if (resolvedHumanNameLower != null) break;
         }
         if (resolvedHumanNameLower != null) break;
+      }
+      if (resolvedHumanNameLower == null && domainCatalog != null) {
+        for (final domain in domainCatalog.domains) {
+          final contracts = domain.contracts;
+          if (contracts == null) continue;
+          for (final group in contracts.groups) {
+            for (final entry in group.children) {
+              final modelObj = contracts.objectFor(entry);
+              final originId =
+                  contracts.details[entry.id]?.specOrigin?.specObjectId ?? '';
+              final slugId =
+                  'obj_${BusinessAttribute.normalizeDslIdentifier(entry.name, fallback: 'objet').toLowerCase()}';
+              if (entry.id.toLowerCase() == refNeedleLower ||
+                  entry.name.toLowerCase() == resolvedRef.canonicalKey ||
+                  modelObj.technicalName.toLowerCase() ==
+                      resolvedRef.canonicalKey ||
+                  slugId == refNeedleLower ||
+                  (originId.isNotEmpty &&
+                      originId.toLowerCase() == refNeedleLower)) {
+                resolvedHumanNameLower = modelObj.name.trim().toLowerCase();
+                break;
+              }
+            }
+            if (resolvedHumanNameLower != null) break;
+          }
+          if (resolvedHumanNameLower != null) break;
+        }
       }
 
       return mentionedTarget == resolvedRef.canonicalKey ||

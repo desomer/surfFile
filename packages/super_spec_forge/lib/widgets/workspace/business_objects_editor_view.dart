@@ -22,6 +22,7 @@ import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
+import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../spec_anomaly_dialog.dart';
@@ -1359,7 +1360,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             l.kind == AttributeDiffKind.added,
       );
 
-  Widget? _buildObjectSyncBadge({
+  ({
+    Widget? badge,
+    bool isFeatureSyncedUpToDate,
+    bool isDesignSyncedUpToDate,
+  }) _buildObjectSyncBadge({
     required BuildContext context,
     required SpecForgeProject project,
     required BusinessObjectSpec object,
@@ -1371,6 +1376,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     required bool isDark,
   }) {
     final badgeWidgets = <Widget>[];
+    var isFeatureSyncedUpToDate = false;
+    var isDesignSyncedUpToDate = false;
 
     BusinessObjectDiffReport? siblingDiffReport;
     if (bundle != null && bundle.siblingFeatureReports.isNotEmpty) {
@@ -1424,15 +1431,34 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         final isAdditive =
             siblingDiffReport != null &&
             _isPurelyAdditiveReport(siblingDiffReport);
+        final matchedSiblingId = siblingDiffReport?.target.featureId?.trim();
+        final hasFeatureSyncBase =
+            syncBase != null &&
+            syncBase.sourceKind == ObjectSyncSourceKind.feature &&
+            matchedSiblingId != null &&
+            matchedSiblingId.isNotEmpty &&
+            syncBase.sourceFeatureId.trim() == matchedSiblingId;
+        isFeatureSyncedUpToDate =
+            hasFeatureSyncBase &&
+            FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+              project: project,
+              objectId: object.id,
+              sourceKind: ObjectSyncSourceKind.feature,
+              sourceFeatureId: matchedSiblingId,
+              catalog: widget.controller.domainCatalog,
+              modelPreferences: widget.controller.modelPreferences,
+            );
+        final isFeatureDrifted =
+            hasFeatureSyncBase && !isFeatureSyncedUpToDate;
 
         final Color bgColor;
         final Color fgColor;
         final Color borderColor;
-        if (isIdentical) {
+        if (isIdentical || isFeatureSyncedUpToDate) {
           bgColor = Colors.teal.withValues(alpha: isDark ? 0.22 : 0.12);
           fgColor = isDark ? Colors.teal.shade200 : Colors.teal.shade800;
           borderColor = Colors.teal.withValues(alpha: isDark ? 0.48 : 0.34);
-        } else if (isAdditive) {
+        } else if (isAdditive && !isFeatureDrifted) {
           bgColor = Colors.blue.withValues(alpha: isDark ? 0.22 : 0.12);
           fgColor = isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800;
           borderColor = Colors.blue.withValues(alpha: isDark ? 0.48 : 0.36);
@@ -1442,18 +1468,40 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           borderColor = Colors.orange.withValues(alpha: isDark ? 0.50 : 0.38);
         }
 
+        final IconData pillIcon;
+        final String effectiveDeltaLabel;
+        final String pillTooltip;
+        if (isFeatureSyncedUpToDate) {
+          pillIcon = Icons.check_circle_outline_rounded;
+          effectiveDeltaLabel = isIdentical ? 'À jour · =' : 'À jour · $deltaLabel';
+          pillTooltip =
+              'Synchronisé en 3-voies avec ${objReport.sharedFeaturesSummary}'
+              '${isIdentical ? ' (identique)' : ' (source à jour · ${siblingDiffReport.detailedDeltaLabel})'}'
+              ' (cliquer pour voir le diff)';
+        } else if (isFeatureDrifted) {
+          pillIcon = Icons.sync_problem_rounded;
+          effectiveDeltaLabel = 'Sync requis · $deltaLabel';
+          pillTooltip =
+              'Source ${objReport.sharedFeaturesSummary} modifiée depuis la dernière synchro'
+              ' ($deltaLabel) (cliquer pour voir le diff)';
+        } else {
+          pillIcon = objReport.sharedWithValidatedFeature
+              ? Icons.verified_rounded
+              : Icons.share_outlined;
+          effectiveDeltaLabel = deltaLabel;
+          pillTooltip =
+              'Partagé · ${objReport.sharedFeaturesSummary} · $deltaLabel'
+              ' (cliquer pour voir le diff)';
+        }
+
         badgeWidgets.add(
           Flexible(
             child: _ObjectSyncBadgePill(
               key: ValueKey('spec-object-shared-badge-${object.id}'),
-              icon: objReport.sharedWithValidatedFeature
-                  ? Icons.verified_rounded
-                  : Icons.share_outlined,
+              icon: pillIcon,
               label: 'Partagé · ${objReport.sharedFeaturesSummary}',
-              deltaLabel: deltaLabel,
-              tooltip:
-                  'Partagé · ${objReport.sharedFeaturesSummary} · $deltaLabel'
-                  ' (cliquer pour voir le diff)',
+              deltaLabel: effectiveDeltaLabel,
+              tooltip: pillTooltip,
               backgroundColor: bgColor,
               foregroundColor: fgColor,
               borderColor: borderColor,
@@ -1494,35 +1542,64 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       final isAdditive =
           effectiveDesignReport != null &&
           _isPurelyAdditiveReport(effectiveDesignReport);
+      isDesignSyncedUpToDate =
+          FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+            project: project,
+            objectId: object.id,
+            sourceKind: ObjectSyncSourceKind.designDomain,
+            sourceDomainId: syncBase.sourceDomainId,
+            catalog: widget.controller.domainCatalog,
+            modelPreferences: widget.controller.modelPreferences,
+          );
 
       final Color bgColor;
       final Color fgColor;
       final Color borderColor;
-      if (isIdentical) {
+      if (isDesignSyncedUpToDate && isIdentical) {
         bgColor = Colors.indigo.withValues(alpha: isDark ? 0.22 : 0.11);
         fgColor = isDark ? Colors.indigo.shade200 : Colors.indigo.shade800;
         borderColor = Colors.indigo.withValues(alpha: isDark ? 0.48 : 0.34);
-      } else if (isAdditive) {
+      } else if (isDesignSyncedUpToDate && isAdditive) {
         bgColor = Colors.teal.withValues(alpha: isDark ? 0.22 : 0.12);
         fgColor = isDark ? Colors.teal.shade200 : Colors.teal.shade800;
         borderColor = Colors.teal.withValues(alpha: isDark ? 0.48 : 0.35);
+      } else if (isDesignSyncedUpToDate) {
+        bgColor = Colors.indigo.withValues(alpha: isDark ? 0.22 : 0.11);
+        fgColor = isDark ? Colors.indigo.shade200 : Colors.indigo.shade800;
+        borderColor = Colors.indigo.withValues(alpha: isDark ? 0.48 : 0.34);
       } else {
         bgColor = Colors.orange.withValues(alpha: isDark ? 0.22 : 0.13);
         fgColor = isDark ? Colors.amber.shade200 : Colors.orange.shade900;
         borderColor = Colors.orange.withValues(alpha: isDark ? 0.50 : 0.38);
       }
 
+      final IconData designIcon = isDesignSyncedUpToDate
+          ? Icons.check_circle_outline_rounded
+          : Icons.sync_problem_rounded;
+      final String designDeltaLabel = isDesignSyncedUpToDate
+          ? (isIdentical
+                ? 'À jour · ='
+                : 'À jour · ${effectiveDesignReport!.compactDeltaLabel}')
+          : (effectiveDesignReport == null
+                ? 'Sync requis'
+                : 'Sync requis · ${effectiveDesignReport.compactDeltaLabel}');
+      final String designTooltip = isDesignSyncedUpToDate
+          ? 'Synchronisé en 3-voies avec ${syncBase.sourceDisplayLabel}'
+                '${isIdentical ? ' (identique)' : ' (source à jour · ${effectiveDesignReport!.detailedDeltaLabel})'}'
+                ' (cliquer pour voir le diff)'
+          : (effectiveDesignReport == null
+                ? 'Domaine ${syncBase.sourceDisplayLabel} modifié depuis la dernière synchro (cliquer pour synchroniser)'
+                : '${effectiveDesignReport.target.label} — '
+                      '${effectiveDesignReport.detailedDeltaLabel} · synchro requise (cliquer pour voir le diff)');
+
       badgeWidgets.add(
         Flexible(
           child: _ObjectSyncBadgePill(
             key: ValueKey('spec-object-design-sync-badge-${object.id}'),
-            icon: Icons.architecture_rounded,
+            icon: designIcon,
             label: 'Sync · ${syncBase.sourceDisplayLabel}',
-            deltaLabel: effectiveDesignReport?.compactDeltaLabel,
-            tooltip: effectiveDesignReport == null
-                ? 'Synchronisé avec ${syncBase.sourceDisplayLabel}'
-                : '${effectiveDesignReport.target.label} — '
-                      '${effectiveDesignReport.detailedDeltaLabel} (cliquer pour voir le diff)',
+            deltaLabel: designDeltaLabel,
+            tooltip: designTooltip,
             backgroundColor: bgColor,
             foregroundColor: fgColor,
             borderColor: borderColor,
@@ -1584,14 +1661,24 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       );
     }
 
-    if (badgeWidgets.isEmpty) return null;
+    if (badgeWidgets.isEmpty) {
+      return (
+        badge: null,
+        isFeatureSyncedUpToDate: isFeatureSyncedUpToDate,
+        isDesignSyncedUpToDate: isDesignSyncedUpToDate,
+      );
+    }
 
-    return ClipRect(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 6,
-        children: badgeWidgets,
+    return (
+      badge: ClipRect(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: badgeWidgets,
+        ),
       ),
+      isFeatureSyncedUpToDate: isFeatureSyncedUpToDate,
+      isDesignSyncedUpToDate: isDesignSyncedUpToDate,
     );
   }
 
@@ -1623,7 +1710,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
 
     final objReport = crossReport.reportFor(obj.id);
     final syncBase = project.activeFeature.syncBaselineFor(obj.id);
-    final syncBadge = _buildObjectSyncBadge(
+    final syncBadgeInfo = _buildObjectSyncBadge(
       context: context,
       project: project,
       object: obj,
@@ -1634,6 +1721,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       colors: colors,
       isDark: isDark,
     );
+    final syncBadge = syncBadgeInfo.badge;
     final badgeSignature = <String>[
       if (objReport != null && objReport.isSharedAcrossFeatures)
         'shared:${objReport.hasBreakingValidatedWarning}:'
@@ -1642,7 +1730,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
             '${objReport.totalDownstreamImpactCount}',
       if (syncBase != null)
         'sync:${syncBase.sourceKind.name}:${syncBase.sourceFeatureId}:'
-            '${syncBase.sourceDomainId}:${syncBase.sourceDisplayLabel}',
+            '${syncBase.sourceDomainId}:${syncBase.sourceDisplayLabel}:'
+            '${syncBase.syncedAt.toIso8601String()}',
+      'upToDate:${syncBadgeInfo.isFeatureSyncedUpToDate}:'
+          '${syncBadgeInfo.isDesignSyncedUpToDate}',
       if (bundle != null && bundle.hasAnyReference)
         for (final t in bundle.availableTargets)
           'diff:${t.key}:'
@@ -1770,6 +1861,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                           child: SuperTreeView(
                             key: ValueKey('spec-objects-tree-${obj.id}'),
                             id: 'spec-objects-tree-${obj.id}',
+                            renderToken: badgeSignature,
                             scrollPhysics:
                                 const NeverScrollableScrollPhysics(),
                             showScrollbar: false,
@@ -2518,8 +2610,8 @@ class _ObjectSyncBadgePill extends StatelessWidget {
                   deltaLabel!.isNotEmpty &&
                   (!hasBoundedWidth || constraints.maxWidth >= 90);
               final maxDeltaWidth = hasBoundedWidth
-                  ? (constraints.maxWidth * 0.45).clamp(0.0, 96.0)
-                  : 96.0;
+                  ? (constraints.maxWidth * 0.52).clamp(0.0, 124.0)
+                  : 124.0;
               return Row(
                 mainAxisSize: MainAxisSize.min,
                 spacing: 4,

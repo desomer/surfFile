@@ -141,7 +141,7 @@ abstract final class UxMarkdownExporter {
       }
       if (journey.useCaseIds.isNotEmpty) {
         buf.writeln(
-          '- **Cas d’usage couverts** : ${journey.useCaseIds.map((id) => '`$id`').join(', ')}',
+          '- **Capacités fonctionnelles couvertes** : ${journey.useCaseIds.map((id) => '`$id`').join(', ')}',
         );
       }
       if (journey.requirementIds.isNotEmpty) {
@@ -315,7 +315,7 @@ abstract final class UxMarkdownExporter {
       }
       if (screen.useCaseIds.isNotEmpty) {
         buf.writeln(
-          '- **Cas d’usage liés** : ${screen.useCaseIds.map((u) => '`$u`').join(', ')}',
+          '- **Capacités fonctionnelles liées** : ${screen.useCaseIds.map((u) => '`$u`').join(', ')}',
         );
       }
       if (screen.requirementIds.isNotEmpty) {
@@ -450,15 +450,17 @@ abstract final class UxMarkdownExporter {
       buf.writeln();
     }
 
-    // 5.2 Cas d'usage & Exigences fonctionnelles
+    // 5.2 Capacités fonctionnelles & Exigences fonctionnelles
     buf.writeln(
-      '### 5.2 Cas d’usage & Exigences fonctionnelles ↔ Parcours & Écrans',
+      '### 5.2 Capacités fonctionnelles & Exigences fonctionnelles ↔ Parcours & Écrans',
     );
     final reqs = project.cahierDesCharges.functionalRequirements;
     final ucs = project.cahierDesCharges.useCases;
     if (reqs.isEmpty && ucs.isEmpty) {
       buf
-        ..writeln('_Aucun cas d’usage ni exigence fonctionnelle défini._')
+        ..writeln(
+          '_Aucune capacité fonctionnelle ni exigence fonctionnelle définie._',
+        )
         ..writeln();
     } else {
       buf
@@ -477,7 +479,7 @@ abstract final class UxMarkdownExporter {
               '`${s.code.isEmpty ? s.id : s.code}`',
         ];
         buf.writeln(
-          '| **${_esc(uc.title)}** (`${_esc(uc.id)}`) | Cas d’usage | ${jrns.isEmpty ? '—' : jrns.join(', ')} | ${scrs.isEmpty ? '—' : scrs.join(', ')} |',
+          '| **${_esc(uc.title)}** (`${_esc(uc.id)}`) | Capacité fonctionnelle | ${jrns.isEmpty ? '—' : jrns.join(', ')} | ${scrs.isEmpty ? '—' : scrs.join(', ')} |',
         );
       }
       for (final req in reqs) {

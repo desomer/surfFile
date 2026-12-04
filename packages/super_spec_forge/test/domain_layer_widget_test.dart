@@ -1134,4 +1134,224 @@ void main() {
       expect(clientModifiedText.style?.color, Colors.orange.shade900);
     },
   );
+
+  testWidgets(
+    'Treeview Modèles & Contrats : affiche le service associé avant les tags d’état et permet de le modifier au clic',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const svcBilling = Microservice(
+        id: 'svc_billing',
+        domainId: 'dom_sales',
+        serviceCode: 'billing-api',
+        name: 'Billing API',
+        kind: DomainSystemKind.microservice,
+      );
+      const svcShipping = Microservice(
+        id: 'svc_shipping',
+        domainId: 'dom_sales',
+        serviceCode: 'shipping-bff',
+        name: 'Shipping BFF',
+        kind: DomainSystemKind.bff,
+      );
+
+      var contracts = DomainContracts.parse(
+        'models:\n  CommandeClient: model\n  AdresseLivraison: model\n',
+      );
+      final cmdEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'CommandeClient',
+      )!;
+      final adrEntry = SpecDesignPromoter.findExistingEntry(
+        contracts,
+        'AdresseLivraison',
+      )!;
+
+      contracts = contracts
+          .edit(
+            cmdEntry,
+            'model',
+            ContractDetails(
+              title: 'Commande client',
+              version: '1.2.0',
+              states: const {ContractStage.design: ContractStatus.done},
+              serviceId: svcBilling.id,
+            ),
+          )
+          .edit(
+            adrEntry,
+            'model',
+            ContractDetails(
+              title: 'Adresse de livraison',
+              version: '0.1.0',
+            ),
+          );
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(
+          DomainCatalog(
+            domains: [
+              FunctionalDomain(
+                id: 'dom_sales',
+                domainCode: 'sales',
+                name: 'Ventes',
+                contracts: contracts,
+              ),
+            ],
+            microservices: const [svcBilling, svcShipping],
+          ),
+        ),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
+        aiService: _FakeDomainLayerAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      final prismController = SpecForgePrismController(persist: false);
+      addTearDown(prismController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpecForgePrismScope(
+            controller: prismController,
+            child: Scaffold(
+              body: ModelsContractsView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cmdServiceBadge = find.byKey(
+        const ValueKey('service-models.CommandeClient'),
+      );
+      final adrServiceBadge = find.byKey(
+        const ValueKey('service-models.AdresseLivraison'),
+      );
+
+      expect(cmdServiceBadge, findsOneWidget);
+      expect(adrServiceBadge, findsOneWidget);
+      expect(
+        find.descendant(
+          of: cmdServiceBadge,
+          matching: find.text('Billing API'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: adrServiceBadge,
+          matching: find.text('Domaine global'),
+        ),
+        findsOneWidget,
+      );
+
+      // Positionné après le titre et avant les tags d'état.
+      final cmdRow = find.byKey(const ValueKey('edit-models.CommandeClient'));
+      final firstStageIcon = find
+          .descendant(
+            of: cmdRow,
+            matching: find.byIcon(
+              contractStageIcons[ContractStage.values.first]!,
+            ),
+          )
+          .first;
+      expect(
+        tester.getTopLeft(cmdServiceBadge).dx,
+        greaterThan(
+          tester
+              .getTopRight(
+                find.byKey(const ValueKey('title-models.CommandeClient')),
+              )
+              .dx,
+        ),
+      );
+      expect(
+        tester.getTopRight(cmdServiceBadge).dx,
+        lessThanOrEqualTo(tester.getTopLeft(firstStageIcon).dx),
+      );
+
+      // Clic sur « Domaine global » -> affecte Shipping BFF sans ouvrir _ContractForm.
+      await tester.tap(adrServiceBadge);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(
+        find.byKey(
+          const ValueKey('service-option-models.AdresseLivraison-svc_shipping'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: adrServiceBadge,
+          matching: find.text('Shipping BFF'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        controller
+            .domainCatalog
+            .domains
+            .single
+            .contracts!
+            .details[adrEntry.id]
+            ?.serviceId,
+        svcShipping.id,
+      );
+
+      // Clic sur « Billing API » -> bascule vers Domaine global (partagé) en conservant titre/version/états.
+      await tester.tap(cmdServiceBadge);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('service-option-models.CommandeClient-global'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: cmdServiceBadge,
+          matching: find.text('Domaine global'),
+        ),
+        findsOneWidget,
+      );
+      final updatedCmdDetails = controller
+          .domainCatalog
+          .domains
+          .single
+          .contracts!
+          .details[cmdEntry.id]!;
+      expect(updatedCmdDetails.serviceId, isNull);
+      expect(updatedCmdDetails.title, 'Commande client');
+      expect(updatedCmdDetails.version, '1.2.0');
+      expect(
+        updatedCmdDetails.states[ContractStage.design],
+        ContractStatus.done,
+      );
+
+      // En mode lecteur, le clic sur le badge service ne modifie rien.
+      prismController.setInteractionMode(SpecForgeInteractionMode.reader);
+      await tester.pumpAndSettle();
+      await tester.tap(adrServiceBadge);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('service-option-models.AdresseLivraison-global'),
+        ),
+        findsNothing,
+      );
+    },
+  );
 }

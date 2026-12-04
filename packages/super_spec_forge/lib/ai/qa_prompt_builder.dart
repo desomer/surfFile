@@ -84,7 +84,7 @@ abstract final class QaPromptBuilder {
             '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
       QaForgeStage.gherkinFeatures =>
         'Nous passons à l’étape QA 2 (Features Gherkin BDD `.feature`, langue active : `${lang.name}`) du projet « ${project.name} ». '
-            'En t’appuyant sur le lexique canonique, les exigences fonctionnelles EXF-xxx, les cas d’usage, les règles RG-xxx, les fixtures FIX-xxx'
+            'En t’appuyant sur le lexique canonique, les exigences fonctionnelles EXF-xxx, les capacités fonctionnelles, les règles RG-xxx, les fixtures FIX-xxx'
             '${hasUx ? ' ainsi que les parcours JRN-xxx et écrans SCR-xxx du volet UX,' : ' (le volet UX étant vide, concentre-toi sur des scénarios domaine/API purs),'
             } '
             'pose tes questions ou structure les fonctionnalités Gherkin (FEAT-001…), contextes partagés, scénarios (SCN-001…) et plans de scénarios avec tables d’exemples.',

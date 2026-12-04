@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import 'build_tech_stack_profile.dart';
+import 'business_rule_spec.dart';
 import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
 import 'domain_iteration_snapshot.dart';
@@ -535,6 +536,21 @@ class FunctionalDomain {
     return true;
   }
 
+  static bool _businessRulesMapEquals(
+    Map<String, List<BusinessRuleSpec>> a,
+    Map<String, List<BusinessRuleSpec>> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      final otherList = b[entry.key];
+      if (otherList == null || !listEquals(entry.value, otherList)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static bool _contractsEqual(DomainContracts? a, DomainContracts? b) {
     if (identical(a, b)) return true;
     if (a == null || b == null) return false;
@@ -543,7 +559,8 @@ class FunctionalDomain {
         mapEquals(a.objects, b.objects) &&
         mapEquals(a.domainLayers, b.domainLayers) &&
         _chatMapEquals(a.chats, b.chats) &&
-        _chatMapEquals(a.domainLayerChats, b.domainLayerChats);
+        _chatMapEquals(a.domainLayerChats, b.domainLayerChats) &&
+        _businessRulesMapEquals(a.businessRules, b.businessRules);
   }
 
   @override

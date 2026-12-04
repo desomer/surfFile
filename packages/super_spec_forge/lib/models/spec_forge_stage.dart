@@ -26,13 +26,14 @@ enum SpecForgeStage {
     icon: Icons.menu_book_outlined,
   ),
 
-  /// Étape 3 : Cahier des charges fonctionnel, cas d'usage et exigences non fonctionnelles.
+  /// Étape 3 : Cahier des charges fonctionnel, capacités fonctionnelles et exigences non fonctionnelles.
   specifications(
     stepNumber: 3,
     shortLabel: 'Cahier des charges',
     title: 'Cahier des charges',
     agentTitle: 'Business Analyst',
-    agentSubtitle: 'Modules, exigences fonctionnelles, cas d’usage et ENF',
+    agentSubtitle:
+        'Modules, exigences fonctionnelles, capacités fonctionnelles et ENF',
     icon: Icons.assignment_outlined,
   ),
 

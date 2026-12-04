@@ -1,5 +1,5 @@
 /// Opérations métier pures pour l'Example Mapping ([ExampleMappingOperations]) :
-/// initialisation depuis les objets métiers & cas d'usage, promotion d'une carte
+/// initialisation depuis les objets métiers & capacités fonctionnelles, promotion d'une carte
 /// bleue en règle `RG-xxx` et enrichissement des exemples JSON Schema d'un objet métier.
 library;
 
@@ -154,7 +154,7 @@ abstract final class ExampleMappingOperations {
   }
 
   /// Initialise des tableaux Jaunes d'Example Mapping pour les objets métiers (et
-  /// cas d'usage associés) qui ne possèdent pas encore de tableau dans [project].
+  /// capacités fonctionnelles associées) qui ne possèdent pas encore de tableau dans [project].
   static List<ExampleMapStory> seedStoriesFromObjectsAndUseCases(
     SpecForgeProject project,
   ) {

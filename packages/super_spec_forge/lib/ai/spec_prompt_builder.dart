@@ -409,9 +409,9 @@ abstract final class SpecPromptBuilder {
                   'identifie les termes métier clés, sigles et ambiguïtés terminologiques à ajouter ou préciser.',
       SpecForgeStage.specifications =>
         'Nous passons à l’étape $step (Cahier des charges). En t’appuyant sur le cadrage, les acteurs et le lexique métier validés, '
-            'pose les questions nécessaires (ou propose la structure) pour détailler les modules, exigences fonctionnelles MoSCoW, cas d’usage et exigences non fonctionnelles.',
+            'pose les questions nécessaires (ou propose la structure) pour détailler les modules, exigences fonctionnelles MoSCoW, capacités fonctionnelles et exigences non fonctionnelles.',
       SpecForgeStage.eventStorming =>
-        'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier des charges (modules, exigences et cas d’usage), '
+        'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier des charges (modules, exigences et capacités fonctionnelles), '
             'modélise un document par Bounded Context (`dsl_version: "1.0"`, `meta`, `catalog` avec `ACT-*`/`AGG-*`/`EXT-*`, `flow[]` chronologique) : '
             'commandes à l’infinitif (bleu), événements au passé composé (orange) ou `outcomes` exclusifs, politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$catalogSuffix',
       SpecForgeStage.impactAnalysis =>
@@ -436,7 +436,7 @@ abstract final class SpecPromptBuilder {
                   'pose les questions nécessaires pour modéliser les entités métiers, leurs sous-objets, leurs attributs typés, leurs relations et leurs cycles de vie.\n\n'
                   '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix',
       SpecForgeStage.exampleMapping =>
-        'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les cas d’usage du cahier des charges, '
+        'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les capacités fonctionnelles du cahier des charges, '
             'explore avec l’utilisateur les règles (cartes bleues), exemples concrets et cas aux limites (cartes vertes) et zones d’ombre (cartes rouges) '
             'pour affiner les attributs, bornes JSON Schema, énumérations et cycles de vie des objets métiers.\n\n'
             '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',

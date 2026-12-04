@@ -530,7 +530,7 @@ class ExampleMapQuestion {
 }
 
 /// Carte jaune : tableau complet d'Example Mapping ancré sur un objet métier
-/// (et optionnellement sur un cas d'usage et des exigences fonctionnelles).
+/// (et optionnellement sur une capacité fonctionnelle et des exigences fonctionnelles).
 @immutable
 class ExampleMapStory {
   /// Construit un tableau d'Example Mapping immuable.

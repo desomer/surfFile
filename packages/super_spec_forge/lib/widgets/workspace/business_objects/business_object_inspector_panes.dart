@@ -7,12 +7,14 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/business_object_spec.dart';
+import '../../../models/feature_object_sync_baseline.dart';
 import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/spec_forge_project.dart';
 import '../../../models/value_object_spec.dart';
 import '../../../services/business_object_diff_analyzer.dart';
 import '../../../services/business_object_operations.dart';
 import '../../../services/exporters/spec_super_designer_exporter.dart';
+import '../../../services/feature_object_sync_engine.dart';
 import '../../../services/spec_forge_controller.dart';
 import '../../spec_forge_prism_scope.dart';
 import '../attribute_constraints_editor.dart';
@@ -195,12 +197,62 @@ class BusinessObjectInspectorPane extends StatelessWidget {
         ],
         if (primaryReport != null && activeBundle != null) ...[
           const SizedBox(height: 12),
-          _InspectorObjectDiffBanner(
-            key: ValueKey('inspector-object-diff-banner-${object.id}'),
-            objectId: object.id,
-            bundle: activeBundle,
-            primaryReport: primaryReport,
-            onOpenDiffDialog: onOpenDiffDialog,
+          Builder(
+            builder: (_) {
+              final target = primaryReport.target;
+              final syncBase = project.activeFeature.syncBaselineFor(object.id);
+              final ObjectSyncSourceKind? targetSourceKind;
+              String? targetFeatureId;
+              String? targetDomainId;
+              switch (target.kind) {
+                case ObjectDiffReferenceKind.siblingFeature:
+                  targetSourceKind = ObjectSyncSourceKind.feature;
+                  targetFeatureId = target.featureId;
+                case ObjectDiffReferenceKind.designDomain:
+                  targetSourceKind = ObjectSyncSourceKind.designDomain;
+                  targetDomainId = target.domainId;
+                case ObjectDiffReferenceKind.syncBaseline:
+                  if (target.domainId != null) {
+                    targetSourceKind = ObjectSyncSourceKind.designDomain;
+                    targetDomainId = target.domainId;
+                  } else if (target.featureId != null) {
+                    targetSourceKind = ObjectSyncSourceKind.feature;
+                    targetFeatureId = target.featureId;
+                  } else {
+                    targetSourceKind = null;
+                  }
+              }
+              final hasSyncBaselineForTarget =
+                  syncBase != null &&
+                  targetSourceKind != null &&
+                  syncBase.sourceKind == targetSourceKind &&
+                  ((targetSourceKind == ObjectSyncSourceKind.feature &&
+                          syncBase.sourceFeatureId.trim() ==
+                              (targetFeatureId ?? '').trim()) ||
+                      (targetSourceKind == ObjectSyncSourceKind.designDomain &&
+                          syncBase.sourceDomainId.trim() ==
+                              (targetDomainId ?? '').trim()));
+              final isSyncedUpToDate =
+                  hasSyncBaselineForTarget &&
+                  FeatureObjectSyncEngine.isSyncedUpToDateWithSource(
+                    project: project,
+                    objectId: object.id,
+                    sourceKind: targetSourceKind,
+                    sourceFeatureId: targetFeatureId,
+                    sourceDomainId: targetDomainId,
+                    catalog: controller.domainCatalog,
+                    modelPreferences: controller.modelPreferences,
+                  );
+              return _InspectorObjectDiffBanner(
+                key: ValueKey('inspector-object-diff-banner-${object.id}'),
+                objectId: object.id,
+                bundle: activeBundle,
+                primaryReport: primaryReport,
+                isThreeWaySyncedUpToDate: isSyncedUpToDate,
+                hasSyncBaselineForTarget: hasSyncBaselineForTarget,
+                onOpenDiffDialog: onOpenDiffDialog,
+              );
+            },
           ),
           if (removedAttributes.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -898,6 +950,8 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
     required this.objectId,
     required this.bundle,
     required this.primaryReport,
+    this.isThreeWaySyncedUpToDate = false,
+    this.hasSyncBaselineForTarget = false,
     this.onOpenDiffDialog,
     super.key,
   });
@@ -905,6 +959,8 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
   final String objectId;
   final ObjectMultiSourceDiffBundle bundle;
   final BusinessObjectDiffReport primaryReport;
+  final bool isThreeWaySyncedUpToDate;
+  final bool hasSyncBaselineForTarget;
   final VoidCallback? onOpenDiffDialog;
 
   @override
@@ -913,9 +969,10 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
     final colors = theme.colorScheme;
     final isDark = colors.brightness == Brightness.dark;
     final extraSourceCount = bundle.availableTargets.length - 1;
+    final upstreamDrifted = hasSyncBaselineForTarget && !isThreeWaySyncedUpToDate;
 
     final ({Color bg, Color fg, Color border, IconData icon}) palette;
-    if (primaryReport.isIdentical) {
+    if (primaryReport.isIdentical || isThreeWaySyncedUpToDate) {
       palette = (
         bg: Colors.teal.withValues(alpha: isDark ? 0.20 : 0.10),
         fg: isDark ? Colors.teal.shade200 : Colors.teal.shade800,
@@ -925,7 +982,8 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
     } else if (primaryReport.modifiedCount == 0 &&
         primaryReport.removedCount == 0 &&
         primaryReport.metadataDiffs.isEmpty &&
-        primaryReport.addedCount > 0) {
+        primaryReport.addedCount > 0 &&
+        !upstreamDrifted) {
       palette = (
         bg: Colors.blue.withValues(alpha: isDark ? 0.20 : 0.10),
         fg: isDark ? Colors.lightBlue.shade200 : Colors.blue.shade800,
@@ -937,7 +995,9 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
         bg: Colors.orange.withValues(alpha: isDark ? 0.20 : 0.11),
         fg: isDark ? Colors.amber.shade200 : Colors.orange.shade900,
         border: Colors.orange.withValues(alpha: isDark ? 0.48 : 0.36),
-        icon: Icons.compare_arrows_rounded,
+        icon: upstreamDrifted
+            ? Icons.sync_problem_rounded
+            : Icons.compare_arrows_rounded,
       );
     }
 
@@ -975,6 +1035,46 @@ class _InspectorObjectDiffBanner extends StatelessWidget {
                   ),
                 ],
               ),
+              if (isThreeWaySyncedUpToDate)
+                Container(
+                  key: ValueKey('inspector-object-synced-pill-$objectId'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Text(
+                    'Synchro 3-voies à jour',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.fg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                )
+              else if (upstreamDrifted)
+                Container(
+                  key: ValueKey('inspector-object-sync-needed-pill-$objectId'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: palette.border),
+                  ),
+                  child: Text(
+                    'Source modifiée · synchro requise',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: palette.fg,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               if (extraSourceCount > 0)
                 Container(
                   padding: const EdgeInsets.symmetric(

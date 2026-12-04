@@ -409,7 +409,7 @@ class GherkinScenarioSpec {
   /// Identifiants ou codes des exigences fonctionnelles (`EXF-xxx`) vérifiées.
   final List<String> requirementIds;
 
-  /// Identifiants des cas d'usage (`UseCaseSpec`) exercés.
+  /// Identifiants des capacités fonctionnelles (`UseCaseSpec`) exercées.
   final List<String> useCaseIds;
 
   /// Identifiants ou codes des règles de gestion (`RG-xxx`) testées.

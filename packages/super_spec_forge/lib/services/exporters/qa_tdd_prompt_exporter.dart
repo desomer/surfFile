@@ -751,7 +751,7 @@ abstract final class QaAutoSeeder {
   }
 
   /// Génère des fonctionnalités Gherkin initiales (`FEAT-...` avec étapes `Given / When / Then`)
-  /// pour les parcours UX, cas d'usage et exigences fonctionnelles non encore couverts.
+  /// pour les parcours UX, capacités fonctionnelles et exigences fonctionnelles non encore couverts.
   static List<GherkinFeatureSpec> seedFeaturesFromSpecAndUx(
     SpecForgeProject project,
   ) {
@@ -909,7 +909,7 @@ abstract final class QaAutoSeeder {
       );
     }
 
-    // 2. Cas d'usage non encore couverts
+    // 2. Capacités fonctionnelles non encore couvertes
     for (final uc in project.cahierDesCharges.useCases) {
       if (coveredUcIds.contains(uc.id)) continue;
       coveredUcIds.add(uc.id);
@@ -959,7 +959,7 @@ abstract final class QaAutoSeeder {
                 keyword: GherkinStepKeyword.given,
                 text: uc.preconditions.isNotEmpty
                     ? uc.preconditions.first
-                    : 'que l’acteur « $actorName » accède au cas d’usage « ${uc.title} »',
+                    : 'que l’acteur « $actorName » accède à la capacité fonctionnelle « ${uc.title} »',
               ),
               GherkinStep(
                 id: 'step_alt_when',
@@ -2070,7 +2070,7 @@ abstract final class QaAutoSeeder {
         GherkinStep(
           id: 'step_uc_when',
           keyword: GherkinStepKeyword.when,
-          text: 'il exécute le cas d’usage « ${uc.title} »',
+          text: 'il exécute la capacité fonctionnelle « ${uc.title} »',
         ),
       );
     } else {
@@ -2097,7 +2097,7 @@ abstract final class QaAutoSeeder {
         GherkinStep(
           id: 'step_uc_then',
           keyword: GherkinStepKeyword.then,
-          text: 'le cas d’usage « ${uc.title} » est validé et persisté',
+          text: 'la capacité fonctionnelle « ${uc.title} » est validée et persistée',
         ),
       );
     } else {

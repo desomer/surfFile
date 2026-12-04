@@ -1518,5 +1518,95 @@ void main() {
         expect(hScroll.controller!.offset, greaterThan(0));
       },
     );
+
+    testWidgets(
+      'EventStormingEditorView : le bouton Maximiser ouvre en presque plein écran la frise des étapes et synchronise les actions',
+      (tester) async {
+        const surfaceSize = Size(1360, 840);
+        await tester.binding.setSurfaceSize(surfaceSize);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final refDoc = EventStormingDslCodec.fromYaml(
+          _referenceGestionCommandesYaml,
+          idHint: 'gestion-commandes',
+        );
+        final store = _MemProjectStore()
+          ..seed(
+            _buildSampleProject(
+              eventStorming: EventStormingSpec(documents: [refDoc]),
+            ),
+          );
+        final controller = SpecForgeController(
+          store: store,
+          glossaryStore: _MemGlossaryStore(),
+          modelDictionaryStore: _MemDictStore(),
+          domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
+          aiService: _FakeEventStormingAi(),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.windows),
+            home: Scaffold(
+              body: EventStormingEditorView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final maxBtn = find.byKey(
+          const ValueKey('spec-es-maximize-timeline-btn'),
+        );
+        expect(maxBtn, findsOneWidget);
+        await tester.tap(maxBtn);
+        await tester.pumpAndSettle();
+
+        final dialogFinder = find.byKey(
+          const ValueKey('spec-es-maximized-timeline-dialog'),
+        );
+        expect(dialogFinder, findsOneWidget);
+
+        // Vérifie la taille presque plein écran (marge de 8 px de chaque côté).
+        final dialogSize = tester.getSize(
+          find.byKey(const ValueKey('spec-es-maximized-timeline-surface')),
+        );
+        expect(dialogSize.width, surfaceSize.width - 16);
+        expect(dialogSize.height, surfaceSize.height - 16);
+
+        expect(
+          find.byKey(const ValueKey('spec-es-max-timeline-h-scrollbar')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-es-max-step-gestion-commandes-1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-es-max-add-step-btn')),
+          findsOneWidget,
+        );
+
+        // Promotion d'une politique depuis la frise maximisée -> reflétée en direct.
+        final promoteInMax = find.descendant(
+          of: dialogFinder,
+          matching: find.byKey(
+            const ValueKey('spec-es-promote-policy-gestion-commandes-2'),
+          ),
+        );
+        await tester.ensureVisible(promoteInMax);
+        await tester.pumpAndSettle();
+        await tester.tap(promoteInMax);
+        await tester.pumpAndSettle();
+        expect(controller.project!.businessRules, hasLength(1));
+
+        // Fermeture de la vue maximisée.
+        await tester.tap(find.byKey(const ValueKey('spec-es-max-close-btn')));
+        await tester.pumpAndSettle();
+        expect(dialogFinder, findsNothing);
+      },
+    );
   });
 }

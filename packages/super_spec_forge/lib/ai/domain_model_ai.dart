@@ -11,6 +11,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../models/architecture_decision_record.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
+import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
@@ -167,7 +168,25 @@ SCHÉMA "specPatch" POUR LE DÉTAIL D'UN MODÈLE :
       "children": [ { "name": "rue", "type": "string" } ]
     }
   ],
-  "removeAttributes": ["id ou nom d'un attribut à supprimer"]
+  "removeAttributes": ["id ou nom d'un attribut à supprimer"],
+  "businessRules": [
+    {
+      "id": "rule_existant (optionnel pour mettre à jour une RG existante)",
+      "code": "RG-001",
+      "title": "Intitulé synthétique de la règle",
+      "category": "validation|calculation|stateTransition|permission|trigger",
+      "priority": "critical|high|medium|low",
+      "description": "Explication métier complète",
+      "targetAttributes": ["montantHt"],
+      "trigger": "Quand la commande est validée",
+      "condition": "Si montantHt < 0",
+      "effect": "Alors rejeter la validation",
+      "errorMessage": "Le montant doit être positif",
+      "examples": ["montantHt = -10 => erreur"],
+      "active": true
+    }
+  ],
+  "removeBusinessRules": ["id ou code RG-xxx d'une règle à supprimer"]
 }
 EXEMPLES D’ATTRIBUTS (communs avec l’étape Objets métier ; dans un domaine, "referenceObjectId" cible une entrée de « ENTRÉES RÉFÉRENÇABLES ») :
 [
@@ -176,6 +195,7 @@ ${SpecStageAgent.attributeExamplesJson}
 Règles de fusion :
 - Chaque élément de "attributes" remplace intégralement l'attribut racine de même "id" (sinon de même "name") : renvoie-le complet, sous-attributs "children" compris. Un attribut inconnu est ajouté à la fin.
 - "removeAttributes" supprime les attributs racine listés ; les attributs non mentionnés restent inchangés.
+- "businessRules" crée ou met à jour (par "id" ou "code") les règles de gestion de l'onglet « RG » du modèle ; "removeBusinessRules" supprime les règles listées par id ou code.
 - Un attribut "reference" doit cibler une entrée listée dans « ENTRÉES RÉFÉRENÇABLES » (ou le modèle lui-même).
 - Un attribut "valueObject" doit renseigner "valueObjectId" avec un id ou un technicalName listé dans « VALUE OBJECTS DISPONIBLES ».
 - Un attribut "object" porte ses sous-attributs dans "children" ; "isArray": true avec "estimatedMaxRows" ≤ 200 pour une collection.
@@ -203,9 +223,14 @@ Règles de fusion :
   }) {
     final details = contracts.details[entry.id] ?? ContractDetails.defaults;
     final object = contracts.objectFor(entry);
+    final rules = contracts.businessRulesFor(entry);
     final snapshot = const JsonEncoder.withIndent('  ').convert({
       'description': object.description,
       'attributes': [for (final a in object.attributes) a.toJson()],
+      if (rules.isNotEmpty)
+        'businessRules': [
+          for (final r in rules) r.toAiJson(maxDetailChars: 1200),
+        ],
     });
     final recent = history.length <= maxHistoryEntries
         ? history
@@ -433,6 +458,92 @@ Règles de fusion :
       summary: parts.isEmpty
           ? '${current.technicalName} mis à jour'
           : '${current.technicalName} (${parts.join(', ')})',
+    );
+  }
+
+  /// Applique les entrées `"businessRules"` et `"removeBusinessRules"` d'un
+  /// `"specPatch"` sur la liste [current] des règles de gestion du modèle.
+  static ({List<BusinessRuleSpec> rules, String summary})
+  applyBusinessRulesPatch(
+    List<BusinessRuleSpec> current,
+    Map<String, Object?> patch, {
+    required String objectId,
+  }) {
+    final removeKeys = <String>{
+      if (patch['removeBusinessRules'] case final List raw)
+        for (final item in raw)
+          if (item is String && item.trim().isNotEmpty)
+            item.trim().toLowerCase(),
+    };
+    final merged = <BusinessRuleSpec>[
+      for (final rule in current)
+        if (!removeKeys.contains(rule.id.toLowerCase()) &&
+            !removeKeys.contains(rule.code.trim().toLowerCase()))
+          rule,
+    ];
+    final removedCount = current.length - merged.length;
+
+    var addedCount = 0;
+    var updatedCount = 0;
+    if (patch['businessRules'] case final List rawRules) {
+      for (final item in rawRules) {
+        if (item is! Map) continue;
+        final parsed = BusinessRuleSpec.fromJson(item);
+        final hasId = item['id'] is String && (item['id'] as String).trim().isNotEmpty;
+        var index = hasId ? merged.indexWhere((r) => r.id == parsed.id) : -1;
+        if (index < 0 && parsed.code.trim().isNotEmpty) {
+          final codeLower = parsed.code.trim().toLowerCase();
+          index = merged.indexWhere(
+            (r) => r.code.trim().toLowerCase() == codeLower,
+          );
+        }
+        final targetIds = parsed.targetObjectIds.isEmpty
+            ? <String>[objectId]
+            : parsed.targetObjectIds;
+        if (index >= 0) {
+          final prev = merged[index];
+          final nextRule = parsed
+              .copyWith(
+                id: prev.id,
+                targetObjectIds: targetIds,
+              )
+              .withDetailFrom(prev);
+          if (prev != nextRule) {
+            merged[index] = nextRule;
+            updatedCount++;
+          }
+        } else {
+          final taken = merged.any((r) => r.id == parsed.id);
+          final nextCode =
+              parsed.code.trim().isEmpty || parsed.code.trim() == 'RG'
+              ? 'RG-${(merged.length + 1).toString().padLeft(3, '0')}'
+              : parsed.code.trim();
+          merged.add(
+            parsed.copyWith(
+              id: (hasId && !taken)
+                  ? parsed.id
+                  : 'rule_${shortid.generate()}',
+              code: nextCode,
+              targetObjectIds: targetIds,
+            ),
+          );
+          addedCount++;
+        }
+      }
+    }
+
+    if (addedCount == 0 && updatedCount == 0 && removedCount == 0) {
+      return (rules: current, summary: '');
+    }
+
+    final parts = <String>[
+      if (addedCount > 0) '+$addedCount RG',
+      if (updatedCount > 0) '$updatedCount RG mise(s) à jour',
+      if (removedCount > 0) '-$removedCount RG supprimée(s)',
+    ];
+    return (
+      rules: List<BusinessRuleSpec>.unmodifiable(merged),
+      summary: parts.join(', '),
     );
   }
 }

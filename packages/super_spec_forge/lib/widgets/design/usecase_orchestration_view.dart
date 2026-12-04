@@ -330,7 +330,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
             'et propose la cartographie par Bounded Context, les Use Cases CQRS '
             'détaillés (10 sections + scénarios Given/When/Then) ainsi que les '
             'Sagas en Mermaid avec leur matrice des compensations.'
-        : 'À partir des cas d’usage, exigences, règles de gestion, Event Storming '
+        : 'À partir des capacités fonctionnelles, exigences, règles de gestion, Event Storming '
             'du projet « ${project.name} » et des contrats du domaine « ${domain.name} », '
             'génère ou complète la cartographie par Bounded Context, la spécification '
             'détaillée des Use Cases CQRS (10 sections + scénarios Given/When/Then) '

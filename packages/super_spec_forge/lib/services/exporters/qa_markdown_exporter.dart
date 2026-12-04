@@ -148,7 +148,7 @@ abstract final class QaMarkdownExporter {
     }
     buf
       ..writeln(
-        '| **Cas d’usage (`UC`) en Gherkin** | $ucCovered / ${useCases.length} | ${_formatRate(ucCovered, useCases.length)} |',
+        '| **Capacités fonctionnelles (`UC`) en Gherkin** | $ucCovered / ${useCases.length} | ${_formatRate(ucCovered, useCases.length)} |',
       )
       ..writeln(
         '| **Règles de gestion actives (`RG-xxx`)** | $rulesCovered / ${activeRules.length} | ${_formatRate(rulesCovered, activeRules.length)} |',
@@ -339,7 +339,7 @@ abstract final class QaMarkdownExporter {
         if (allReqs.isNotEmpty)
           'Exigences : ${allReqs.map((e) => '`$e`').join(', ')}',
         if (allUcs.isNotEmpty)
-          'Cas d’usage : ${allUcs.map((e) => '`$e`').join(', ')}',
+          'Capacités fonctionnelles : ${allUcs.map((e) => '`$e`').join(', ')}',
         if (allRules.isNotEmpty)
           'Règles : ${allRules.map((e) => '`$e`').join(', ')}',
         if (allJrns.isNotEmpty)
@@ -482,13 +482,17 @@ abstract final class QaMarkdownExporter {
       ..writeln('## 5. Matrice de Traçabilité 360°')
       ..writeln();
 
-    // 5.1 Exigences EXF & Cas d'usage UC
-    buf.writeln('### 5.1 Exigences Fonctionnelles (`EXF`) & Cas d’Usage (`UC`)');
+    // 5.1 Exigences EXF & Capacités fonctionnelles UC
+    buf.writeln(
+      '### 5.1 Exigences Fonctionnelles (`EXF`) & Capacités fonctionnelles (`UC`)',
+    );
     final reqs = project.cahierDesCharges.functionalRequirements;
     final ucs = project.cahierDesCharges.useCases;
     if (reqs.isEmpty && ucs.isEmpty) {
       buf
-        ..writeln('_Aucune exigence fonctionnelle ni cas d’usage défini._')
+        ..writeln(
+          '_Aucune exigence fonctionnelle ni capacité fonctionnelle définie._',
+        )
         ..writeln();
     } else {
       buf
@@ -509,7 +513,7 @@ abstract final class QaMarkdownExporter {
       for (final uc in ucs) {
         final gherkinHits = _gherkinRefsForUseCase(qa.features, uc);
         buf.writeln(
-          '| **${_esc(uc.title)}** (`${_esc(uc.id)}`) | Cas d’usage | ${gherkinHits.isEmpty ? '—' : gherkinHits.join(', ')} | — |',
+          '| **${_esc(uc.title)}** (`${_esc(uc.id)}`) | Capacité fonctionnelle | ${gherkinHits.isEmpty ? '—' : gherkinHits.join(', ')} | — |',
         );
       }
       buf.writeln();

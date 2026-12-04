@@ -4,20 +4,24 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/company_glossary.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/spec_stage_chat.dart';
 import '../../services/exporters/company_glossary_codec.dart';
+import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
+import '../workspace/lexicon_usage_widgets.dart';
 
 /// Éditeur complet du glossaire terminologique d'entreprise avec assistant IA,
 /// filtrage par statut/domaine, import/export et passerelle vers le projet actif.
@@ -71,6 +75,73 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
   CompanyGlossaryStatus? _statusFilter;
   String? _domainFilter;
   _GlossarySortOrder _sortOrder = _GlossarySortOrder.defaultOrder;
+  List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
+  bool _loadingWorkspaceProjects = false;
+  int _projectsLoadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _initWorkspaceProjects();
+  }
+
+  @override
+  void didUpdateWidget(CompanyGlossaryView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _refreshWorkspaceProjects();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _initWorkspaceProjects() {
+    final cached = widget.controller.cachedWorkspaceProjects;
+    _workspaceProjects = cached;
+    _loadingWorkspaceProjects =
+        widget.controller.recentProjects.length > cached.length;
+    unawaited(_fetchWorkspaceProjects());
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _refreshWorkspaceProjects();
+  }
+
+  Future<void> _refreshWorkspaceProjects() async {
+    final cached = widget.controller.cachedWorkspaceProjects;
+    final shouldLoad =
+        widget.controller.recentProjects.length > cached.length;
+    if (mounted &&
+        (!listEquals(_workspaceProjects, cached) ||
+            _loadingWorkspaceProjects != shouldLoad)) {
+      setState(() {
+        _workspaceProjects = cached;
+        _loadingWorkspaceProjects = shouldLoad;
+      });
+    }
+    await _fetchWorkspaceProjects();
+  }
+
+  Future<void> _fetchWorkspaceProjects() async {
+    final gen = ++_projectsLoadGeneration;
+    final loaded = await widget.controller.loadAllWorkspaceProjects();
+    if (!mounted || gen != _projectsLoadGeneration) return;
+    if (!listEquals(_workspaceProjects, loaded) || _loadingWorkspaceProjects) {
+      setState(() {
+        _workspaceProjects = loaded;
+        _loadingWorkspaceProjects = false;
+      });
+    }
+  }
 
   void _cycleChatSize() {
     setState(() {
@@ -88,6 +159,15 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     final project = widget.controller.project;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final usageSummary = LexiconUsageAnalyzer.analyzeCompanyGlossary(
+      glossary: glossary,
+      projects: <SpecForgeProject>[
+        ?project,
+        ..._workspaceProjects,
+        ...widget.controller.cachedWorkspaceProjects,
+      ],
+      activeProjectId: project?.id,
+    );
 
     final domains = glossary.domains;
     final effectiveDomainFilter =
@@ -274,6 +354,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                       filteredTerms,
                       domains,
                       effectiveDomainFilter,
+                      usageSummary,
                     ),
                   ),
                 ],
@@ -388,10 +469,14 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     List<CompanyGlossaryTerm> filteredTerms,
     List<String> domains,
     String? effectiveDomainFilter,
+    LexiconUsageSummary usageSummary,
   ) {
-    return ListView(
+    final prism = SpecForgePrismScope.of(context);
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         Row(
           children: [
             Expanded(
@@ -483,6 +568,18 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
           ],
         ),
         const SizedBox(height: 16),
+        if (glossary.terms.isNotEmpty || !usageSummary.isEmpty) ...[
+          LexiconUsageSummaryCard(
+            keyPrefix: 'company-glossary',
+            summary: usageSummary,
+            title: 'Projets, features et RG utilisant ce glossaire',
+            emptyMessage:
+                'Aucun projet, feature ni règle de gestion (RG) n’utilise encore les termes de ce glossaire.',
+            isLoading: _loadingWorkspaceProjects,
+            isExpert: prism.infoLevel.isExpert,
+          ),
+          const SizedBox(height: 14),
+        ],
         if (filteredTerms.isEmpty)
           Card(
             elevation: 0,
@@ -507,6 +604,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
           for (final term in filteredTerms)
             _CompanyGlossaryTermCard(
               term: term,
+              usage: usageSummary.usageForTerm(term.id, termLabel: term.term),
               onEdit: () => _editTermDialog(context, existing: term),
               onDelete: () =>
                   widget.controller.deleteCompanyGlossaryTerm(term.id),
@@ -575,6 +673,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
           ],
         ),
       ],
+      ),
     );
   }
 
@@ -1053,11 +1152,13 @@ class _EditGlossaryTermDialogState extends State<_EditGlossaryTermDialog> {
 class _CompanyGlossaryTermCard extends StatelessWidget {
   const _CompanyGlossaryTermCard({
     required this.term,
+    required this.usage,
     required this.onEdit,
     required this.onDelete,
   });
 
   final CompanyGlossaryTerm term;
+  final LexiconTermUsage usage;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -1244,6 +1345,13 @@ class _CompanyGlossaryTermCard extends StatelessWidget {
                       ),
                     ),
                 ],
+                const SizedBox(height: 10),
+                LexiconTermUsageSection(
+                  usage: usage,
+                  keyPrefix: 'company-glossary-term',
+                  isLight: cardIsLight,
+                  isExpert: cardPrism.infoLevel.isExpert,
+                ),
                 if (term.createdAt != null || term.updatedAt != null) ...[
                   const SizedBox(height: 8),
                   Wrap(

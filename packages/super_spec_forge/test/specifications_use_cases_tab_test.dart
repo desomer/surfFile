@@ -252,8 +252,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Bascule sur l'onglet Cas d'usage
-      await tester.tap(find.text('Cas d’usage (2)'));
+      // Bascule sur l'onglet Capacités fonctionnelles
+      await tester.tap(find.text('Capacités fonctionnelles (2)'));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('spec-use-cases-tab')), findsOneWidget);
@@ -360,7 +360,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('Cas d’usage vs Event Storming : deux philosophies'),
+        find.text('Capacités fonctionnelles vs Event Storming : deux philosophies'),
         findsOneWidget,
       );
       expect(
@@ -386,7 +386,7 @@ void main() {
   );
 
   testWidgets(
-    'permet de créer et modifier un cas d’usage depuis l’onglet Cas d’usage',
+    'permet de créer et modifier une capacité fonctionnelle depuis l’onglet Capacités fonctionnelles',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -410,11 +410,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Cas d’usage (0)'));
+      await tester.tap(find.text('Capacités fonctionnelles (0)'));
       await tester.pumpAndSettle();
 
       // État vide enrichi avec accès au guide philosophie
-      expect(find.text('Aucun cas d’usage formalisé'), findsOneWidget);
+      expect(
+        find.text('Aucune capacité fonctionnelle formalisée'),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('spec-uc-philosophy-help-btn')),
         findsOneWidget,
@@ -495,7 +498,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Cas d’usage (2)'));
+    await tester.tap(find.text('Capacités fonctionnelles (2)'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('spec-uc-master-pane')), findsOneWidget);
     expect(find.text('Préconditions'), findsOneWidget);

@@ -118,6 +118,10 @@ class SuperTreeViewController {
   /// Replie tous les nœuds de l'arbre.
   void collapseAll() => _state?._setAllExpanded(false);
 
+  /// Force le rafraîchissement des lignes de l'arbre lorsque des décorateurs
+  /// visuels externes changent sans modifier les nœuds JSON du repository.
+  void refresh() => _state?._invalidateAllRows();
+
   void _attach(_SuperTreeViewState state) {
     _state = state;
     if (_singleExpand) {
@@ -148,6 +152,7 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
     this.treeController,
     this.scrollPhysics,
     this.showScrollbar = true,
+    this.renderToken,
     super.behaviours,
     super.key,
   });
@@ -195,6 +200,10 @@ class SuperTreeView extends SuperStatefulComponent<SuperTreeViewConfig?> {
 
   /// Affiche la barre de défilement verticale de l'arbre.
   final bool showScrollbar;
+
+  /// Jeton optionnel dont le changement force le recalcul des lignes en cache
+  /// lors d'une mise à jour de décorateurs externes (ex. pastilles de diff).
+  final Object? renderToken;
 
   SuperTreeViewConfig get _initialConfig {
     if (config != null) {
@@ -322,6 +331,11 @@ class _SuperTreeViewState extends State<SuperTreeView> {
     }
   }
 
+  void _invalidateAllRows() {
+    if (!mounted) return;
+    setState(() => _renderRevision++);
+  }
+
   static const List<NativeRegion> _regions = [
     NativeRegion(
       SuperTreeViewConfig.headerZone,
@@ -359,6 +373,9 @@ class _SuperTreeViewState extends State<SuperTreeView> {
     if (oldWidget.id != widget.id ||
         oldWidget.templateStyle != widget.templateStyle) {
       _localStyle.value = widget.templateStyle;
+      _renderRevision++;
+    }
+    if (oldWidget.renderToken != widget.renderToken) {
       _renderRevision++;
     }
   }

@@ -1,0 +1,641 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:super_spec_forge/super_spec_forge.dart';
+
+void main() {
+  group('LexiconUsageAnalyzer', () {
+    test(
+      'analyzeCompanyGlossary recense projets, features et RG sans faux positifs',
+      () {
+        final glossary = CompanyGlossary(
+          terms: [
+            CompanyGlossaryTerm(
+              id: 'cg_bl',
+              term: 'Bon de livraison',
+              synonyms: const ['BL'],
+              forbiddenTerms: const ['Ticket sortie'],
+              technicalNameHint: 'DeliveryNote',
+              status: CompanyGlossaryStatus.approved,
+            ),
+            CompanyGlossaryTerm(
+              id: 'cg_cmd',
+              term: 'Commande',
+              status: CompanyGlossaryStatus.approved,
+            ),
+            CompanyGlossaryTerm(
+              id: 'cg_unused',
+              term: 'Conteneur maritime',
+              status: CompanyGlossaryStatus.draft,
+            ),
+          ],
+        );
+
+        final blObject = BusinessObjectSpec(
+          id: 'obj_bl',
+          name: 'Bon de livraison',
+          technicalName: 'DeliveryNote',
+        );
+
+        final projectA = SpecForgeProject.fromIdea(
+          id: 'proj_a',
+          name: 'Logistique Entrepôt',
+          idea: 'Gestion des expéditions',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [
+              LexiconTerm(id: 'lex_bl', term: 'Bon de livraison'),
+            ],
+          ),
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-1',
+              name: 'Expéditions',
+              features: [
+                SpecFeatureSpec(
+                  id: 'feat_a1',
+                  code: 'FEAT-01',
+                  name: 'Préparation colis',
+                  vision: SpecVision(
+                    ideaSummary: 'Édition du tableau de bord des commandes.',
+                  ),
+                  businessObjects: [blObject],
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg_a1',
+                      code: 'RG-001',
+                      title: 'Signature obligatoire',
+                      targetObjectIds: const ['obj_bl'],
+                      effect: 'Bloquer la clôture sans signature.',
+                    ),
+                    BusinessRuleSpec(
+                      id: 'rg_a2',
+                      code: 'RG-002',
+                      title: 'Validation des commandes',
+                      condition: 'Si le BL est émis',
+                      effect: 'Passer la commande à livrée.',
+                    ),
+                  ],
+                ),
+                SpecFeatureSpec(
+                  id: 'feat_a2',
+                  code: 'FEAT-02',
+                  name: 'Paramétrage imprimantes',
+                  vision: SpecVision(
+                    ideaSummary:
+                        'Configuration réseau sans mention du mot tableau.',
+                  ),
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg_a3',
+                      code: 'RG-003',
+                      title: 'Recommander une imprimante',
+                      description: 'Vérifier le pilote.',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final projectB = SpecForgeProject.fromIdea(
+          id: 'proj_b',
+          name: 'Facturation Client',
+          idea: 'Suivi factures',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [
+              LexiconTerm(id: 'lex_forb', term: 'Ticket sortie'),
+            ],
+          ),
+          initiatives: [
+            SpecInitiative(
+              id: 'init_b1',
+              code: 'INIT-B1',
+              name: 'Factures',
+              features: [
+                SpecFeatureSpec(
+                  id: 'feat_b1',
+                  code: 'FEAT-B1',
+                  name: 'Facturation sur livraison',
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg_b1',
+                      code: 'RG-101',
+                      title: 'Contrôle commande avant facture',
+                      detailedSpec: 'Vérifier le numéro de BL rattaché.',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final projectUnused = SpecForgeProject.fromIdea(
+          id: 'proj_c',
+          name: 'RH Interne',
+          idea: 'Gestion des congés',
+        );
+
+        final summary = LexiconUsageAnalyzer.analyzeCompanyGlossary(
+          glossary: glossary,
+          projects: [projectB, projectA, projectUnused],
+          activeProjectId: projectA.id,
+        );
+
+        // Synthèse globale : proj_a (actif en premier) et proj_b uniquement.
+        expect(summary.projectsCount, 2);
+        expect(summary.projects.first.projectId, 'proj_a');
+        expect(summary.projects.first.isActiveProject, isTrue);
+        expect(summary.projects.last.projectId, 'proj_b');
+        expect(summary.featuresCount, 2);
+        expect(summary.rulesCount, 3);
+
+        // Terme "Bon de livraison" : utilisé dans proj_a (feat_a1: RG-001, RG-002)
+        // et proj_b (lexique proscrit + feat_b1: RG-101 via "BL").
+        // Note : "tableau" dans feat_a2 ne doit PAS matcher "BL".
+        final blUsage = summary.usageForTerm('cg_bl');
+        expect(blUsage.projectsCount, 2);
+        expect(blUsage.featuresCount, 2);
+        expect(blUsage.rulesCount, 3);
+
+        final blProjA = blUsage.projects.firstWhere(
+          (p) => p.projectId == 'proj_a',
+        );
+        expect(blProjA.inProjectLexicon, isTrue);
+        expect(blProjA.lexiconMatchKind, CompanyGlossaryMatchKind.exact);
+        expect(blProjA.features.single.featureId, 'feat_a1');
+        expect(blProjA.features.single.rules.map((r) => r.ruleCode), [
+          'RG-001',
+          'RG-002',
+        ]);
+
+        final blProjB = blUsage.projects.firstWhere(
+          (p) => p.projectId == 'proj_b',
+        );
+        expect(blProjB.inProjectLexicon, isTrue);
+        expect(blProjB.lexiconMatchKind, CompanyGlossaryMatchKind.forbidden);
+        expect(blProjB.features.single.featureId, 'feat_b1');
+        expect(blProjB.features.single.rules.single.ruleCode, 'RG-101');
+
+        // Terme "Commande" : "commandes" (pluriel) matche dans feat_a1 + RG-002 + RG-101,
+        // tandis que "Recommander" dans feat_a2/RG-003 ne doit PAS matcher.
+        final cmdUsage = summary.usageForTerm('cg_cmd');
+        expect(cmdUsage.projectsCount, 2);
+        expect(cmdUsage.featuresCount, 2);
+        expect(cmdUsage.rulesCount, 2);
+
+        // Terme inutilisé
+        final unusedUsage = summary.usageForTerm('cg_unused');
+        expect(unusedUsage.isEmpty, isTrue);
+      },
+    );
+
+    test(
+      'analyzeProjectLexicon détecte features, RG et autres projets du workspace',
+      () {
+        final active = SpecForgeProject.fromIdea(
+          id: 'proj_active',
+          name: 'CRM Commercial',
+          idea: 'Suivi des devis',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [
+              LexiconTerm(id: 't_devis', term: 'Devis'),
+              LexiconTerm(id: 't_remise', term: 'Remise exceptionnelle'),
+            ],
+          ),
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-1',
+              name: 'Ventes',
+              features: [
+                SpecFeatureSpec(
+                  id: 'f1',
+                  code: 'FEAT-01',
+                  name: 'Création de devis',
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg1',
+                      code: 'RG-010',
+                      title: 'Validité du devis',
+                      effect: 'Expiration après 30 jours.',
+                    ),
+                  ],
+                ),
+                SpecFeatureSpec(
+                  id: 'f2',
+                  code: 'FEAT-02',
+                  name: 'Validation tarifaire',
+                  status: SpecPortfolioStatus.archived,
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg2',
+                      code: 'RG-011',
+                      title: 'Plafond de remise exceptionnelle',
+                      condition: 'Si la remise exceptionnelle dépasse 15%',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final siblingProject = SpecForgeProject.fromIdea(
+          id: 'proj_erp',
+          name: 'ERP Facturation',
+          idea: 'Facturation clients',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [LexiconTerm(id: 'erp_devis', term: 'Devis')],
+          ),
+        );
+
+        final summary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+          activeProject: active,
+          workspaceProjects: [active, siblingProject],
+        );
+
+        expect(summary.projectsCount, 2);
+        expect(summary.featuresCount, 2);
+        expect(summary.rulesCount, 2);
+
+        final devisUsage = summary.usageForTerm('t_devis');
+        expect(devisUsage.projectsCount, 2);
+        expect(devisUsage.featuresCount, 1);
+        expect(devisUsage.rulesCount, 1);
+
+        final remiseUsage = summary.usageForTerm('t_remise');
+        expect(remiseUsage.projectsCount, 1);
+        expect(remiseUsage.featuresCount, 1);
+        expect(remiseUsage.projects.single.features.single.isArchived, isTrue);
+        expect(
+          remiseUsage.projects.single.features.single.rules.single.ruleCode,
+          'RG-011',
+        );
+      },
+    );
+  });
+
+  group('Widgets Lexiques — affichage Projets, Features et RG', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('lexicon_usage_ui_');
+    });
+
+    tearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    testWidgets(
+      'CompanyGlossaryView affiche la liste des projets, features et RG par terme et en synthèse',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = SpecProjectStore(tempDir);
+        final projectBeta = SpecForgeProject.fromIdea(
+          id: 'proj_beta',
+          name: 'Portail Client',
+          idea: 'Consultation des factures',
+        ).copyWith(
+          initiatives: [
+            SpecInitiative(
+              id: 'init_b',
+              code: 'INIT-B',
+              name: 'Portail',
+              features: [
+                SpecFeatureSpec(
+                  id: 'feat_b1',
+                  code: 'FEAT-B1',
+                  name: 'Téléchargement facture',
+                  businessRules: [
+                    BusinessRuleSpec(
+                      id: 'rg_b1',
+                      code: 'RG-201',
+                      title: 'Accès facture acquittée',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        late SpecForgeController controller;
+        await tester.runAsync(() async {
+          controller = SpecForgeController(store: store);
+          await store.saveProject(projectBeta);
+          await controller.updateCompanyGlossary(
+            CompanyGlossary(
+              terms: [
+                CompanyGlossaryTerm(
+                  id: 'cg_facture',
+                  term: 'Facture',
+                  definition: 'Pièce comptable client.',
+                  status: CompanyGlossaryStatus.approved,
+                ),
+                CompanyGlossaryTerm(
+                  id: 'cg_avoir',
+                  term: 'Avoir',
+                  definition: 'Note de crédit.',
+                  status: CompanyGlossaryStatus.draft,
+                ),
+              ],
+            ),
+          );
+          await controller.createProjectFromIdea(
+            name: 'Gestion Facturation',
+            idea: 'Émission de facture',
+            autoKickoff: false,
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              lexicon: SpecLexicon(
+                terms: [LexiconTerm(id: 'l_fac', term: 'Facture')],
+              ),
+              initiatives: [
+                SpecInitiative(
+                  id: 'init_a',
+                  code: 'INIT-A',
+                  name: 'Facturation',
+                  features: [
+                    SpecFeatureSpec(
+                      id: 'feat_a1',
+                      code: 'FEAT-01',
+                      name: 'Émission facture',
+                      businessRules: [
+                        BusinessRuleSpec(
+                          id: 'rg_a1',
+                          code: 'RG-001',
+                          title: 'Numérotation continue de facture',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        });
+        addTearDown(controller.dispose);
+
+        final loadedInTest = await tester.runAsync(
+          () => controller.loadAllWorkspaceProjects(),
+        );
+        expect(loadedInTest?.length, 2);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: CompanyGlossaryView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final summaryCard = find.byKey(
+          const ValueKey('company-glossary-usage-summary'),
+        );
+        expect(summaryCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Gestion Facturation'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Portail Client'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('FEAT-01 — Émission facture'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('FEAT-B1 — Téléchargement facture'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('RG-001 · Numérotation continue de facture'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('RG-201 · Accès facture acquittée'),
+          ),
+          findsOneWidget,
+        );
+
+        // Détail sur la carte du terme "Facture".
+        final factureUsage = find.byKey(
+          const ValueKey('company-glossary-term-usage-cg_facture'),
+        );
+        expect(factureUsage, findsOneWidget);
+        expect(
+          find.descendant(
+            of: factureUsage,
+            matching: find.text('2 projets'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: factureUsage,
+            matching: find.text('2 features'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: factureUsage, matching: find.text('2 RG')),
+          findsOneWidget,
+        );
+
+        // Terme "Avoir" inutilisé.
+        final avoirUsage = find.byKey(
+          const ValueKey('company-glossary-term-usage-cg_avoir'),
+        );
+        expect(avoirUsage, findsOneWidget);
+        expect(
+          find.descendant(
+            of: avoirUsage,
+            matching: find.text('Aucun projet, feature ou RG identifié'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'LexiconEditorView affiche les projets, features et RG et respecte Light / Expert',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = SpecProjectStore(tempDir);
+        final otherProject = SpecForgeProject.fromIdea(
+          id: 'proj_other',
+          name: 'Plateforme Partenaire',
+          idea: 'Partenariat commercial',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [LexiconTerm(id: 'other_devis', term: 'Devis')],
+          ),
+        );
+
+        late SpecForgeController controller;
+        await tester.runAsync(() async {
+          controller = SpecForgeController(store: store);
+          await store.saveProject(otherProject);
+          await controller.createProjectFromIdea(
+            name: 'Devis Artisans',
+            idea: 'Application devis',
+            autoKickoff: false,
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              lexicon: SpecLexicon(
+                terms: [LexiconTerm(id: 'term_devis', term: 'Devis')],
+              ),
+              initiatives: [
+                SpecInitiative(
+                  id: 'init_1',
+                  code: 'INIT-1',
+                  name: 'Chiffrage',
+                  features: [
+                    SpecFeatureSpec(
+                      id: 'feat_1',
+                      code: 'FEAT-01',
+                      name: 'Édition devis',
+                      businessRules: [
+                        BusinessRuleSpec(
+                          id: 'rg_1',
+                          code: 'RG-001',
+                          title: 'Durée de validité du devis',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        });
+        addTearDown(controller.dispose);
+
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+
+        final loadedInTest = await tester.runAsync(
+          () => controller.loadAllWorkspaceProjects(),
+        );
+        expect(loadedInTest?.length, 2);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgePrismScope(
+              controller: prismController,
+              child: Scaffold(body: LexiconEditorView(controller: controller)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final summaryCard = find.byKey(
+          const ValueKey('spec-lexicon-usage-summary'),
+        );
+        expect(summaryCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Devis Artisans'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('Plateforme Partenaire'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('FEAT-01 — Édition devis'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summaryCard,
+            matching: find.text('RG-001 · Durée de validité du devis'),
+          ),
+          findsOneWidget,
+        );
+
+        final termUsage = find.byKey(
+          const ValueKey('spec-lexicon-term-usage-term_devis'),
+        );
+        expect(termUsage, findsOneWidget);
+        expect(
+          find.descendant(of: termUsage, matching: find.text('2 projets')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: termUsage, matching: find.text('1 feature')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: termUsage, matching: find.text('1 RG')),
+          findsOneWidget,
+        );
+
+        // En mode Light, la carte du terme garde les compteurs mais masque l'arborescence.
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: termUsage, matching: find.text('2 projets')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: termUsage,
+            matching: find.text('RG-001 · Durée de validité du devis'),
+          ),
+          findsNothing,
+        );
+
+        // En mode Expert, l'origine exacte du match sur la RG est affichée.
+        prismController.setInfoLevel(SpecForgeInfoLevel.expert);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: termUsage,
+            matching: find.text('RG-001 · Durée de validité du devis [Titre]'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+}

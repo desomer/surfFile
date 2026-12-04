@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_extensions/super_container_extensions.dart'
     show SuperCode, SuperCodeConfig;
@@ -147,7 +148,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       _specDriftNotifier.value = widget.specDriftReport;
     }
     if (oldWidget.document != widget.document ||
-        oldWidget.selectedServiceId != widget.selectedServiceId) {
+        oldWidget.selectedServiceId != widget.selectedServiceId ||
+        !listEquals(oldWidget.backendServices, widget.backendServices)) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
     }
   }
@@ -310,7 +312,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
             builder: (context, bounds) => SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
-                width: math.max(700, bounds.maxWidth),
+                width: math.max(1100, bounds.maxWidth),
                 child: SuperTreeView(
                   id: 'domain-contracts-tree',
                   config: SuperTreeViewConfig(
@@ -318,8 +320,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                       repositoryId: _repo,
                       path: 'nodes',
                     ),
-                    headerSize: (bounds.maxWidth * 0.42)
-                        .clamp(340.0, 460.0)
+                    headerSize: (bounds.maxWidth * 0.36)
+                        .clamp(280.0, 380.0)
                         .toDouble(),
                     rowHeight: 28,
                     emptyText: 'Ajoutez une rubrique dans le DSL.',
@@ -330,6 +332,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                   ),
                   header: Builder(
                     builder: (context) {
+                      final rowCanEdit = SpecForgePrismScope.of(context).canEdit;
                       final node =
                           _byPath[JsonListScope.maybeOf(context)?.nodePath];
                       if (node == null) return const SizedBox.shrink();
@@ -379,7 +382,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                     ),
                             ),
                             if (node.parent != null)
-                              _typeBadge(node, canEdit: canEdit),
+                              _typeBadge(node, canEdit: rowCanEdit),
                           ],
                         ),
                       );
@@ -387,6 +390,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                   ),
                   data: Builder(
                     builder: (context) {
+                      final rowCanEdit = SpecForgePrismScope.of(context).canEdit;
                       final node =
                           _byPath[JsonListScope.maybeOf(context)?.nodePath];
                       if (node == null) return const SizedBox.shrink();
@@ -421,7 +425,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                         },
                         child: InkWell(
                           key: ValueKey('edit-${node.path}'),
-                          onTap: (_saving || !canEdit)
+                          onTap: (_saving || !rowCanEdit)
                               ? null
                               : () => _edit(node),
                           child: Row(
@@ -527,52 +531,12 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                   ],
                                 ),
                               ),
-                              if (detail.serviceId != null)
-                                () {
-                                  final svc = widget.backendServices
-                                      .where((s) => s.id == detail.serviceId)
-                                      .firstOrNull;
-                                  if (svc == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: theme
-                                          .colorScheme
-                                          .tertiaryContainer
-                                          .withValues(alpha: 0.7),
-                                      borderRadius: BorderRadius.circular(5),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      spacing: 4,
-                                      children: [
-                                        Icon(
-                                          iconForDomainSystemKind(svc.kind),
-                                          size: 11,
-                                          color: theme
-                                              .colorScheme
-                                              .onTertiaryContainer,
-                                        ),
-                                        Text(
-                                          svc.name,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w600,
-                                                color: theme
-                                                    .colorScheme
-                                                    .onTertiaryContainer,
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  );
-                                }(),
+                              _serviceBadge(
+                                context,
+                                node,
+                                detail,
+                                canEdit: rowCanEdit,
+                              ),
                               for (final stage in ContractStage.values)
                                 Tooltip(
                                   message:
@@ -587,7 +551,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                   ),
                                 ),
                               Text(detail.version),
-                              if (canEdit)
+                              if (rowCanEdit)
                                 const Icon(Icons.edit_outlined, size: 14),
                             ],
                           ),
@@ -745,6 +709,167 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
               ),
               const Icon(Icons.arrow_drop_down, color: Colors.white, size: 14),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _serviceBadge(
+    BuildContext context,
+    JsonNode node,
+    ContractDetails detail, {
+    required bool canEdit,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final svc = detail.serviceId == null
+        ? null
+        : widget.backendServices
+              .where((s) => s.id == detail.serviceId)
+              .firstOrNull;
+    final hasUnknownService = detail.serviceId != null && svc == null;
+    final currentValue = svc?.id ?? '';
+
+    final IconData icon;
+    final String label;
+    final Color bgColor;
+    final Color fgColor;
+    final Color borderColor;
+    if (svc != null) {
+      icon = iconForDomainSystemKind(svc.kind);
+      label = svc.name;
+      bgColor = colors.tertiaryContainer.withValues(alpha: 0.75);
+      fgColor = colors.onTertiaryContainer;
+      borderColor = colors.tertiary.withValues(alpha: 0.35);
+    } else if (hasUnknownService) {
+      icon = Icons.warning_amber_rounded;
+      label = 'Service inconnu';
+      bgColor = colors.errorContainer.withValues(alpha: 0.65);
+      fgColor = colors.onErrorContainer;
+      borderColor = colors.error.withValues(alpha: 0.4);
+    } else {
+      icon = Icons.domain_rounded;
+      label = 'Domaine global';
+      bgColor = colors.surfaceContainerHighest.withValues(alpha: 0.75);
+      fgColor = colors.onSurfaceVariant;
+      borderColor = colors.outlineVariant;
+    }
+
+    final tooltip = canEdit
+        ? (svc != null
+              ? 'Service associé : ${svc.name} (${svc.kind.shortLabel}) — cliquer pour modifier'
+              : (hasUnknownService
+                    ? 'Service introuvable (${detail.serviceId}) — cliquer pour modifier'
+                    : 'Domaine global (partagé) — cliquer pour associer un service'))
+        : 'Service associé : $label';
+
+    return PopupMenuButton<String>(
+      key: ValueKey('service-${node.path}'),
+      tooltip: tooltip,
+      enabled: !_saving && canEdit,
+      initialValue: hasUnknownService ? null : currentValue,
+      itemBuilder: (_) => [
+        PopupMenuItem<String>(
+          key: ValueKey('service-option-${node.path}-global'),
+          value: '',
+          child: Row(
+            spacing: 8,
+            children: [
+              Icon(
+                Icons.domain_rounded,
+                size: 15,
+                color: detail.serviceId == null
+                    ? colors.primary
+                    : colors.onSurfaceVariant,
+              ),
+              const Expanded(child: Text('Domaine global (partagé)')),
+              if (detail.serviceId == null)
+                Icon(Icons.check_rounded, size: 15, color: colors.primary),
+            ],
+          ),
+        ),
+        if (widget.backendServices.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          for (final item in widget.backendServices)
+            PopupMenuItem<String>(
+              key: ValueKey('service-option-${node.path}-${item.id}'),
+              value: item.id,
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(
+                    iconForDomainSystemKind(item.kind),
+                    size: 15,
+                    color: item.id == detail.serviceId
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                  ),
+                  Expanded(
+                    child: Text('${item.name} (${item.kind.shortLabel})'),
+                  ),
+                  if (item.id == detail.serviceId)
+                    Icon(Icons.check_rounded, size: 15, color: colors.primary),
+                ],
+              ),
+            ),
+        ] else ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<String>(
+            enabled: false,
+            value: '__empty__',
+            child: Text(
+              'Aucun service backend configuré',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontStyle: FontStyle.italic,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ],
+      onSelected: (value) {
+        final nextServiceId = value.isEmpty ? null : value;
+        if (nextServiceId == detail.serviceId) return;
+        _commit(
+          node,
+          node.type,
+          detail.copyWith(
+            serviceId: nextServiceId,
+            clearServiceId: nextServiceId == null,
+          ),
+        );
+      },
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 170),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(5),
+            border: Border.all(color: borderColor),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                Icon(icon, size: 11, color: fgColor),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: fgColor,
+                    ),
+                  ),
+                ),
+                if (canEdit) Icon(Icons.arrow_drop_down, size: 13, color: fgColor),
+              ],
+            ),
           ),
         ),
       ),

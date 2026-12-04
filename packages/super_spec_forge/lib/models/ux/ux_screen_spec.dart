@@ -849,7 +849,7 @@ class UxScreenSpec {
   /// Identifiants des personas utilisant cet écran.
   final List<String> personaIds;
 
-  /// Identifiants des cas d'usage réalisés sur cet écran.
+  /// Identifiants des capacités fonctionnelles réalisées sur cet écran.
   final List<String> useCaseIds;
 
   /// Identifiants ou codes des exigences fonctionnelles (`EXF-xxx`) couvertes.

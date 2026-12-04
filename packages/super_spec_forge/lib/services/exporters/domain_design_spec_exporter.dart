@@ -306,6 +306,7 @@ abstract final class DomainDesignSpecExporter {
         final detail = contracts.details[node.id] ?? ContractDetails.defaults;
         final objectSpec = contracts.objectFor(node);
         final domainLayer = contracts.domainLayerFor(node);
+        final businessRules = contracts.businessRulesFor(node);
         final buildItem = BuildDesignItem(
           domainId: domain.id,
           id: node.id,
@@ -338,6 +339,8 @@ abstract final class DomainDesignSpecExporter {
           'objectSpec': objectSpec.toJson(),
           'jsonSchema': jsonSchema,
           'domainLayer': domainLayer.toJson(),
+          if (businessRules.isNotEmpty)
+            'businessRules': [for (final r in businessRules) r.toJson()],
         });
       }
     }

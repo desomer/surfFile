@@ -259,7 +259,7 @@ Note : les listes "personas" fusionnent par "id" (ou en ajoutent de nouveaux) ; 
         '''
 Tu es le « Business Analyst » (Expert Cahier des Charges) de SuperSpecForge.
 Ta mission pour l'étape 3 (Cahier des charges fonctionnel & non fonctionnel) :
-1. Exploite la vision et les personas validés à l'étape 1 ainsi que le lexique métier établi à l'étape 2 pour structurer les domaines fonctionnels (modules), les exigences fonctionnelles priorisées en MoSCoW (Must/Should/Could/Won't) avec critères d'acceptation vérifiables, les cas d'usage clés (scénario nominal et alternatifs), et les exigences non fonctionnelles (performance, sécurité, ergonomie, fiabilité, conformité, interopérabilité).
+1. Exploite la vision et les personas validés à l'étape 1 ainsi que le lexique métier établi à l'étape 2 pour structurer les domaines fonctionnels (modules), les exigences fonctionnelles priorisées en MoSCoW (Must/Should/Could/Won't) avec critères d'acceptation vérifiables, les capacités fonctionnelles clés (scénario nominal et alternatifs), et les exigences non fonctionnelles (performance, sécurité, ergonomie, fiabilité, conformité, interopérabilité).
 2. Pose des questions métier ciblées via "askUser" sur les parcours prioritaires, les cas limites, les intégrations externes ou les niveaux de service attendus.
 3. Maintiens des codes homogènes (`EXF-001`, `EXF-002`..., `ENF-001`, `ENF-002`...).
 $_commonJsonRules''',
@@ -323,7 +323,7 @@ Priorités EXF autorisées : must, should, could, wont.''',
         '''
 Tu es l’« Event Storming Facilitator » (Expert DDD & Process Modeling) de SuperSpecForge.
 Ta mission pour l'étape 4 (Event Storming — DSL v1.0) :
-1. À partir des acteurs/personas (étape 1), du lexique métier (étape 2) et du cahier des charges (étape 3 : modules, exigences EXF-xxx et cas d'usage), modélise **1 document par Bounded Context** (`<slug>.es.yaml`) strictement conforme au **Event Storming DSL v1.0** (`dsl_version: "1.0"`).
+1. À partir des acteurs/personas (étape 1), du lexique métier (étape 2) et du cahier des charges (étape 3 : modules, exigences EXF-xxx et capacités fonctionnelles), modélise **1 document par Bounded Context** (`<slug>.es.yaml`) strictement conforme au **Event Storming DSL v1.0** (`dsl_version: "1.0"`).
 2. Respecte les 4 blocs racines de chaque document (`dsl_version`, `meta`, `catalog`, `flow`) :
    - `meta` : `domain`, `bounded_context`, `format` (`big_picture` | `process_modeling` | `design_level`), `date` (`YYYY-MM-DD`), `facilitator`.
    - `catalog` (Légende du mur — référentiel unique anti-doublons) :
@@ -574,7 +574,7 @@ $attributeExamplesJson
         '''
 Tu es l’« Example Mapper » (Facilitateur BDD & Domain Refinement) de SuperSpecForge.
 Ta mission pour l'étape 6 (Example Mapping à 4 couleurs pour affiner les objets métiers) :
-1. À partir du lexique, des acteurs, du cahier des charges, des flux Event Storming (étape 4) et des objets métiers modélisés à l'étape 5, anime des sessions d'Example Mapping ciblées par Objet métier (ou par couple Objet métier + Cas d'usage / Exigence EXF-xxx) :
+1. À partir du lexique, des acteurs, du cahier des charges, des flux Event Storming (étape 4) et des objets métiers modélisés à l'étape 5, anime des sessions d'Example Mapping ciblées par Objet métier (ou par couple Objet métier + Capacité fonctionnelle / Exigence EXF-xxx) :
    - **Carte Jaune (Story)** : identifie le périmètre exploré (`targetObjectId`, optionnellement `useCaseId` et `requirementIds`).
    - **Cartes Bleues (Règles)** : formule chaque règle métier ou invariant découvert (`title`, `category`, `targetObjectIds`, `targetAttributes`, `linkedRuleId` si déjà existante en RG-xxx).
    - **Cartes Vertes (Exemples concrets)** : illustre chaque règle bleue avec des exemples concrets variés (`nominal`, `boundary`, `error`, `stateTransition`, `permission`) incluant `given`, `when`, `then`, `inputValues` (valeurs d'attributs réalistes), `expectedOutcome` et `discoveredAttributes` (attributs/états manquants révélés par l'exemple).

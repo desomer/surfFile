@@ -8,6 +8,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import 'package:yaml/yaml.dart';
 
 import 'business_object_spec.dart';
+import 'business_rule_spec.dart';
 import 'contract_stage.dart';
 import 'domain_layer_spec.dart';
 import 'spec_origin_baseline.dart';
@@ -159,6 +160,7 @@ class DomainContracts {
     this.chats = const {},
     this.domainLayers = const {},
     this.domainLayerChats = const {},
+    this.businessRules = const {},
   });
 
   static const types = {
@@ -200,6 +202,10 @@ class DomainContracts {
 
   /// Historique du chat IA de la couche Domain de chaque entrée, indexé par [JsonNode.id].
   final Map<String, List<SpecChatMessage>> domainLayerChats;
+
+  /// Règles de gestion (`RG-xxx`) propres au Design rattachées à chaque entrée,
+  /// indexées par [JsonNode.id].
+  final Map<String, List<BusinessRuleSpec>> businessRules;
 
   static Yaml2JsonSchemasParser get _parser =>
       Yaml2JsonSchemasParser(externalTypes: types);
@@ -261,6 +267,10 @@ class DomainContracts {
   HexagonalDomainLayerSpec domainLayerFor(JsonNode entry) =>
       domainLayers[entry.id] ?? HexagonalDomainLayerSpec.empty;
 
+  /// Règles de gestion rattachées à [entry] côté Design.
+  List<BusinessRuleSpec> businessRulesFor(JsonNode entry) =>
+      businessRules[entry.id] ?? const <BusinessRuleSpec>[];
+
   /// Remplace le détail et/ou l'historique du chat de l'entrée [id].
   DomainContracts withModel(
     String id, {
@@ -290,6 +300,7 @@ class DomainContracts {
       }),
       domainLayers: domainLayers,
       domainLayerChats: domainLayerChats,
+      businessRules: businessRules,
     );
   }
 
@@ -325,6 +336,37 @@ class DomainContracts {
             ? domainLayerChats[id]
             : List<SpecChatMessage>.unmodifiable(chat)),
       }),
+      businessRules: businessRules,
+    );
+  }
+
+  /// Remplace la liste des règles de gestion associées à l'entrée [id].
+  DomainContracts withBusinessRules(
+    String id,
+    List<BusinessRuleSpec> rules,
+  ) {
+    if (entryById(id) == null) {
+      throw FormatException('Entrée introuvable : $id.');
+    }
+    for (final rule in rules) {
+      rule.validate();
+    }
+    final nextRules = <String, List<BusinessRuleSpec>>{...businessRules};
+    if (rules.isEmpty) {
+      nextRules.remove(id);
+    } else {
+      nextRules[id] = List<BusinessRuleSpec>.unmodifiable(rules);
+    }
+    return DomainContracts._(
+      source,
+      groups,
+      removed,
+      details,
+      objects: objects,
+      chats: chats,
+      domainLayers: domainLayers,
+      domainLayerChats: domainLayerChats,
+      businessRules: Map.unmodifiable(nextRules),
     );
   }
 
@@ -373,6 +415,7 @@ class DomainContracts {
       chats,
       domainLayers,
       domainLayerChats,
+      businessRules,
     );
   }
 
@@ -385,6 +428,7 @@ class DomainContracts {
     Map<String, List<SpecChatMessage>> chats = const {},
     Map<String, HexagonalDomainLayerSpec> domainLayers = const {},
     Map<String, List<SpecChatMessage>> domainLayerChats = const {},
+    Map<String, List<BusinessRuleSpec>> businessRules = const {},
   ]) {
     for (final group in groups) {
       if ((group.type != 'object' && group.type != 'null') ||
@@ -417,6 +461,7 @@ class DomainContracts {
       chats: alive(chats),
       domainLayers: alive(domainLayers),
       domainLayerChats: alive(domainLayerChats),
+      businessRules: alive(businessRules),
     );
   }
 
@@ -475,6 +520,12 @@ class DomainContracts {
         for (final e in domainLayerChats.entries)
           if (e.value.isNotEmpty)
             e.key: [for (final message in e.value) _messageToJson(message)],
+      },
+    if (businessRules.isNotEmpty)
+      'businessRules': {
+        for (final e in businessRules.entries)
+          if (e.value.isNotEmpty)
+            e.key: [for (final rule in e.value) rule.toJson()],
       },
   };
 
@@ -584,10 +635,13 @@ class DomainContracts {
       final rawDomainLayers = raw['domainLayers'] ?? const <String, Object?>{};
       final rawDomainLayerChats =
           raw['domainLayerChats'] ?? const <String, Object?>{};
+      final rawBusinessRules =
+          raw['businessRules'] ?? const <String, Object?>{};
       if (rawObjects is! Map ||
           rawChats is! Map ||
           rawDomainLayers is! Map ||
-          rawDomainLayerChats is! Map) {
+          rawDomainLayerChats is! Map ||
+          rawBusinessRules is! Map) {
         throw const FormatException('Détails des modèles invalides.');
       }
       return DomainContracts._(
@@ -624,6 +678,17 @@ class DomainContracts {
               ]),
               _ => throw const FormatException(
                 'Historique de couche Domain invalide.',
+              ),
+            },
+        },
+        businessRules: {
+          for (final MapEntry(:key, :value) in rawBusinessRules.entries)
+            '$key': switch (value) {
+              List rules => List<BusinessRuleSpec>.unmodifiable([
+                for (final rule in rules) BusinessRuleSpec.fromJson(rule),
+              ]),
+              _ => throw const FormatException(
+                'Règles de gestion du modèle invalides.',
               ),
             },
         },

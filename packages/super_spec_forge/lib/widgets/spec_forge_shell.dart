@@ -81,6 +81,7 @@ import 'workspace/example_mapping_editor_view.dart';
 import 'workspace/impact_analysis_editor_view.dart';
 import 'workspace/lexicon_editor_view.dart';
 import 'workspace/markdown_viewer_dialog.dart';
+import 'workspace/promote_business_objects_dialog.dart';
 import 'workspace/review_export_view.dart';
 import 'workspace/specifications_editor_view.dart';
 import 'workspace/vision_editor_view.dart';
@@ -1486,6 +1487,40 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           });
           return;
         }
+        if (item.id == 'promote_to_design') {
+          if (project == null) {
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Aucun projet actif — ouvrez ou créez un projet dans Projets',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            return;
+          }
+          if (project.businessObjects.isEmpty) {
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Définissez au moins un objet métier pour le promouvoir vers Design',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            return;
+          }
+          if (!widget.controller.isSending) {
+            _openPromoteToDesignWizard(context);
+          }
+          return;
+        }
         if (item.id == 'initiatives' ||
             item.id == 'project_lexicon' ||
             item.id == 'wizard' ||
@@ -2058,20 +2093,49 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               }
               setState(() => _activeSpecLinkId = 'qa_wizard');
             },
-      onOpenDesignModelsContracts: (domainId) {
-        if (domainId != null) {
-          widget.controller.setActiveDesignDomainId(domainId);
-        }
-        setState(() {
-          _selectedRailIndex = 1;
-          _activeDesignLinkId = 'models_contracts';
-          _initialModelsDomainId = domainId;
-          _designDetail = null;
-          _modelsNavController.reset();
-        });
-      },
     ),
   };
+
+  Future<void> _openPromoteToDesignWizard(BuildContext context) async {
+    final result = await PromoteBusinessObjectsDialog.show(
+      context,
+      controller: widget.controller,
+    );
+    if (result == null || !context.mounted) return;
+    final details = <String>[
+      if (result.createdCount > 0) '${result.createdCount} créé(s)',
+      if (result.updatedCount > 0) '${result.updatedCount} mis à jour',
+      if (result.skippedCount > 0) '${result.skippedCount} ignoré(s)',
+    ];
+    final summaryText = details.isEmpty
+        ? 'Aucune modification appliquée.'
+        : 'Promotion vers Design terminée (${details.join(', ')}).';
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(summaryText),
+          behavior: SnackBarBehavior.floating,
+          showCloseIcon: true,
+          action: result.firstPromotedDomainId != null
+              ? SnackBarAction(
+                  label: 'Ouvrir dans Design',
+                  onPressed: () {
+                    final domainId = result.firstPromotedDomainId!;
+                    widget.controller.setActiveDesignDomainId(domainId);
+                    setState(() {
+                      _selectedRailIndex = _railDesign;
+                      _activeDesignLinkId = 'models_contracts';
+                      _initialModelsDomainId = domainId;
+                      _designDetail = null;
+                      _modelsNavController.reset();
+                    });
+                  },
+                )
+              : null,
+        ),
+      );
+  }
 
   Widget _buildUxWizard(SpecForgeProject project, ColorScheme colors) {
     return Column(

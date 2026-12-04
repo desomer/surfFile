@@ -103,7 +103,7 @@ enum SpecAiChatRole {
     description: 'Parcours utilisateurs, règles métier et critères d’acceptation',
     promptGuidance:
         'Interlocuteur Product Owner / Business Analyst : centre les questions '
-        'sur les parcours utilisateurs, les règles métier, les cas d’usage et '
+        'sur les parcours utilisateurs, les règles métier, les capacités fonctionnelles et '
         'les critères d’acceptation.',
   ),
 

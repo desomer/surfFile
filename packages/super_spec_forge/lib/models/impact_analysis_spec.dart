@@ -413,7 +413,7 @@ class ImpactFindingSpec {
   /// Évolution, adaptation ou intégration recommandée.
   final String proposedChanges;
 
-  /// Codes ou identifiants d'exigences (`EXF-xxx`), cas d'usage ou agrégats (`AGG-xxx`) reliés.
+  /// Codes ou identifiants d'exigences (`EXF-xxx`), capacités fonctionnelles ou agrégats (`AGG-xxx`) reliés.
   final List<String> linkedRequirementIds;
 
   /// Décision utilisateur (`proposed`, `accepted`, `rejected`).
