@@ -1738,7 +1738,7 @@ abstract final class SpecForgeToolRegistry {
           name: call.name,
           data: <String, Object?>{
             'ruleCount': rules.length,
-            'rules': [for (final r in rules) r.toJson()],
+            'rules': [for (final r in rules) r.toAiJson()],
           },
         );
       },

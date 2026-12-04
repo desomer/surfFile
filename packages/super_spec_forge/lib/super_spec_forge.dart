@@ -11,6 +11,7 @@
 library;
 
 export 'ai/adr_architect_ai.dart';
+export 'ai/business_rule_detail_ai.dart';
 export 'ai/company_glossary_ai.dart';
 export 'ai/cost_patch_applier.dart';
 export 'ai/cost_prompt_builder.dart';
@@ -261,6 +262,7 @@ export 'widgets/ux_workspace/ux_screens_editor_view.dart';
 export 'widgets/workspace/attribute_constraints_editor.dart';
 export 'widgets/workspace/business_object_diff_dialog.dart';
 export 'widgets/workspace/business_objects_editor_view.dart';
+export 'widgets/workspace/business_rule_detail_dialog.dart';
 export 'widgets/workspace/business_rules_editor_view.dart';
 export 'widgets/workspace/cost_assumptions_editor_view.dart';
 export 'widgets/workspace/cost_run_editor_view.dart';

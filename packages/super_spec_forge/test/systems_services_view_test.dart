@@ -304,10 +304,19 @@ void main() {
         find.byKey(const ValueKey('systems-services-view')),
         findsOneWidget,
       );
+      expect(find.text('Systèmes & Services › Commandes'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-reverse-engineering-btn')),
+      );
+      await tester.pumpAndSettle();
       expect(
-        find.text('Systèmes & Services › Commandes'),
+        find.byKey(const ValueKey('reverse-engineering-dialog')),
         findsOneWidget,
       );
+      expect(fakeAi.lastPrompt, isNull);
+      await tester.tap(find.text('Fermer'));
+      await tester.pumpAndSettle();
 
       // 2. Ajoute manuellement une Application externe (Stripe) sur le domaine Commandes
       await tester.tap(

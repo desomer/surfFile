@@ -22,6 +22,7 @@ import '../workspace/event_storming/event_storming_step_column.dart'
     show EventStormPostItColors;
 import 'adr_management_view.dart' show adrStatusColor;
 import 'design_domain_breadcrumb.dart';
+import 'reverse_engineering_dialog.dart';
 import 'system_capabilities_view.dart';
 import 'systems_services_chat_pane.dart';
 
@@ -659,6 +660,12 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                         : () => _triggerDiscoverWithAi(domain, project),
                     icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                     label: const Text('Découvrir via l’IA'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('systems-services-reverse-engineering-btn'),
+                    onPressed: () => showReverseEngineeringDialog(context),
+                    icon: const Icon(Icons.manage_search_rounded, size: 16),
+                    label: const Text('Reverse engineering'),
                   ),
                   FilledButton.icon(
                     key: const ValueKey('systems-services-add-btn'),

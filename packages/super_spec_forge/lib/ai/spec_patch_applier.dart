@@ -321,10 +321,14 @@ abstract final class SpecPatchApplier {
     if (patch['businessRules'] is List ||
         patch['removeBusinessRuleIds'] is List) {
       final removeIds = _stringSet(patch['removeBusinessRuleIds']);
+      final existingRules = {for (final r in next.businessRules) r.id: r};
       final incoming = patch['businessRules'] is List
           ? [
               for (final item in patch['businessRules'] as List)
-                BusinessRuleSpec.fromJson(item),
+                _preserveRuleDetail(
+                  BusinessRuleSpec.fromJson(item),
+                  existingRules,
+                ),
             ]
           : const <BusinessRuleSpec>[];
       final merged = _mergeById<BusinessRuleSpec>(
@@ -1230,6 +1234,16 @@ abstract final class SpecPatchApplier {
           ],
         ),
     ];
+  }
+
+  /// Conserve la règle détaillée (Markdown, pièces jointes, chat) d'une règle
+  /// existante lorsque le patch IA la réécrit sans ces champs.
+  static BusinessRuleSpec _preserveRuleDetail(
+    BusinessRuleSpec incoming,
+    Map<String, BusinessRuleSpec> existing,
+  ) {
+    final previous = existing[incoming.id];
+    return previous == null ? incoming : incoming.withDetailFrom(previous);
   }
 
   static List<T> _mergeById<T>({

@@ -9,6 +9,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
+import 'business_rule_detail_dialog.dart';
 
 /// Vue structurée pour consulter, filtrer et éditer les règles de gestion (`RG-xxx`).
 class BusinessRulesEditorView extends StatefulWidget {
@@ -188,6 +189,18 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       ),
                                     ),
                                     expertToggle,
+                                    const SizedBox(width: 4),
+                                    _RuleDetailButton(
+                                      ruleId: rule.id,
+                                      hasDetail: rule.hasDetail,
+                                      onPressed: () =>
+                                          showBusinessRuleDetailDialog(
+                                            context,
+                                            controller: widget.controller,
+                                            ruleId: rule.id,
+                                            canEdit: cardPrism.canEdit,
+                                          ),
+                                    ),
                                     if (cardPrism.canEdit) ...[
                                       IconButton(
                                         icon: const Icon(
@@ -490,6 +503,9 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
         effect: effectCtrl.text.trim(),
         errorMessage: errCtrl.text.trim(),
         examples: existing?.examples ?? const [],
+        detailedSpec: existing?.detailedSpec ?? '',
+        detailAttachments: existing?.detailAttachments ?? const [],
+        detailChatMessages: existing?.detailChatMessages ?? const [],
       );
       final list = List<BusinessRuleSpec>.from(project.businessRules);
       final idx = list.indexWhere((r) => r.id == rule.id);
@@ -510,6 +526,45 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
     condCtrl.dispose();
     effectCtrl.dispose();
     errCtrl.dispose();
+  }
+}
+
+/// Bouton « Règle détaillée » d'une carte, mis en évidence si un détail existe.
+class _RuleDetailButton extends StatelessWidget {
+  const _RuleDetailButton({
+    required this.ruleId,
+    required this.hasDetail,
+    required this.onPressed,
+  });
+
+  final String ruleId;
+  final bool hasDetail;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = Icon(
+      hasDetail ? Icons.article_rounded : Icons.article_outlined,
+      size: 16,
+    );
+    const label = Text('Règle détaillée');
+    final key = ValueKey('rule-detail-open-$ruleId');
+    const style = ButtonStyle(visualDensity: VisualDensity.compact);
+    return hasDetail
+        ? FilledButton.tonalIcon(
+            key: key,
+            style: style,
+            onPressed: onPressed,
+            icon: icon,
+            label: label,
+          )
+        : OutlinedButton.icon(
+            key: key,
+            style: style,
+            onPressed: onPressed,
+            icon: icon,
+            label: label,
+          );
   }
 }
 

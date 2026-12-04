@@ -14,6 +14,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'office_document_text.dart';
+
 /// Fichier (image ou texte) joint à un message du chat IA Vibe.
 @immutable
 class VibeChatAttachment {
@@ -259,11 +261,36 @@ class VibeChatAttachment {
       );
     }
 
+    final extension = _extension(name);
+    if (OfficeDocumentText.supportsExtension(extension)) {
+      final isSpreadsheet = OfficeDocumentText.spreadsheetExtensions.contains(
+        extension,
+      );
+      return VibeChatAttachment(
+        name: name,
+        mimeType: isSpreadsheet
+            ? OfficeDocumentText.spreadsheetMimeType
+            : OfficeDocumentText.wordMimeType,
+        bytes: bytes,
+        textContent: isSpreadsheet
+            ? OfficeDocumentText.spreadsheetToMarkdown(bytes, name: name)
+            : OfficeDocumentText.wordToMarkdown(bytes, name: name),
+        path: path,
+      );
+    }
+    if (OfficeDocumentText.legacyExtensions.contains(extension)) {
+      throw FormatException(
+        'Format Office historique non pris en charge ("$name"). '
+        'Enregistrez le fichier au format .xlsx, .docx ou .csv.',
+      );
+    }
+
     final knownTextMime = _textMimeTypeForName(name);
     if (_looksBinary(bytes)) {
       throw FormatException(
         'Format de fichier non pris en charge ("$name"). '
-        'Importez une image (PNG, JPG, WEBP, GIF, BMP) ou un fichier texte.',
+        'Importez une image (PNG, JPG, WEBP, GIF, BMP), un fichier texte, '
+        'un classeur Excel (.xlsx) ou un document Word (.docx).',
       );
     }
 
@@ -1026,10 +1053,12 @@ List<String> _pickFilesWin32() {
   const maxFileChars = 32768;
   final fileBuffer = _allocZeroed<Uint16>(globalAlloc, maxFileChars * 2);
   final filterString =
-      'Fichiers pris en charge (Images, Texte)\x00'
-      '*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.txt;*.md;*.markdown;*.json;*.jsonc;*.yaml;*.yml;*.csv;*.xml;*.svg;*.html;*.htm;*.css;*.dart;*.js;*.ts;*.py;*.sql;*.log;*.ini;*.toml\x00'
+      'Fichiers pris en charge (Images, Texte, Excel, Word)\x00'
+      '*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.txt;*.md;*.markdown;*.json;*.jsonc;*.yaml;*.yml;*.csv;*.xml;*.svg;*.html;*.htm;*.css;*.dart;*.js;*.ts;*.py;*.sql;*.log;*.ini;*.toml;*.xlsx;*.xlsm;*.docx\x00'
       'Images (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)\x00'
       '*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\x00'
+      'Documents Office (*.xlsx;*.xlsm;*.docx)\x00'
+      '*.xlsx;*.xlsm;*.docx\x00'
       'Fichiers texte (*.txt;*.md;*.json;*.yaml;*.csv;*.xml;*.html;*.dart)\x00'
       '*.txt;*.md;*.markdown;*.json;*.jsonc;*.yaml;*.yml;*.csv;*.xml;*.html;*.htm;*.css;*.dart;*.js;*.ts;*.py;*.sql;*.log;*.ini;*.toml\x00'
       'Tous les fichiers (*.*)\x00*.*\x00\x00';

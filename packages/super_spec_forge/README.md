@@ -194,6 +194,47 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 événements et scénarios `Given / When / Then`) et **Sagas & Compensations**
 (diagrammes Mermaid, matrice de rollback à 8 colonnes et aperçu Markdown/Mermaid).
 
+## Reverse engineering métier d’un dépôt
+
+Dans **Design → Systèmes & Services**, le bouton **Reverse engineering**, à côté
+de **Découvrir via l’IA**, ouvre un préparateur de prompt : chemins inclus/exclus
+et consignes métier. L’aperçu permet
+de consulter le prompt complet avant **Copier le prompt** dans le presse-papiers.
+Il faut ensuite le transmettre à une IA disposant d’un accès au dépôt de son
+espace de travail courant. L’IA relève la branche et le commit inspectés.
+
+L’audit demandé est en lecture seule et couvre le dépôt entier, potentiellement
+multi-domaines, indépendamment du domaine sélectionné. Il recense les initiatives
+et features, personas et rôles/permissions, capacités macro, Bounded Contexts,
+objets métier nommés et RG macro/micro (Quand / Si / Alors, catégories, attributs,
+exemples). Il reconstruit aussi des parcours Event Storming légers par contexte :
+commandes ordonnées et événements métier émis, avec acteurs, agrégats, systèmes,
+règles et liens causaux quand ils sont connus. Les événements déduits mais non
+émis dans le code sont signalés comme inférés. Chaque constat doit être sourcé
+par fichier, symbole et lignes ; les contradictions et zones non inspectées
+restent explicites.
+
+Le prompt demande à l’IA de s’organiser en **sous-agents** : un coordinateur
+cartographie le dépôt et fige les identifiants des contextes, puis délègue à un
+sous-agent par Bounded Context et à des sous-agents spécialisés par tâche
+(personas/rôles, initiatives/features/capacités, RG macro, Event Storming
+inter-contextes, vérification). Le coordinateur consolide et rend seul le JSON
+final ; sans support des sous-agents, ces rôles sont joués séquentiellement.
+
+La sortie demandée est un **JSON intermédiaire versionné**
+(`super_spec_forge.reverse_engineering`, `schemaVersion: 1`) avec identifiants
+stables et références croisées, dont `boundedContexts`, `domainEvents` et
+`eventStormings`, preuves, questions ouvertes et couverture. Il contient aussi
+`contextFiles` : une entrée par contexte avec un chemin suggéré et son objet JSON
+complet, autonome et détaillé (mêmes identifiants globaux, données, règles,
+événements, parcours et preuves associés). Ces contenus sont fournis dans la
+réponse comme objets JSON afin de pouvoir les enregistrer séparément ; le
+dialogue ne crée pas de fichiers dans le dépôt. Les parcours restent un modèle
+léger, distinct du DSL Event Storming v1.0 natif ; la sortie ne s'importe pas
+directement. Ce n’est ni un export natif ni un `specPatch` : **aucun audit,
+appel IA ou import n’est exécuté par ce dialogue**, et l’importeur reste à
+développer.
+
 ## Décisions d’architecture (ADR)
 
 Accessible depuis **Design → Pour l’urbaniste & architecte → Décisions d’architecture (ADR)**

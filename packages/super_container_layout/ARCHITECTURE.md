@@ -1,6 +1,6 @@
 # Architecture et Index des Fichiers — `super_container_layout`
 
-Ce document cartographie l'architecture interne du package `super_container_layout` et dresse l'index exhaustif de ses **333 fichiers Dart** afin de permettre aux agents IA de localiser immédiatement les responsabilités et de modifier le code sans hallucination.
+Ce document cartographie l'architecture interne du package `super_container_layout` et dresse l'index exhaustif de ses **334 fichiers Dart** afin de permettre aux agents IA de localiser immédiatement les responsabilités et de modifier le code sans hallucination.
 
 ---
 
@@ -152,7 +152,7 @@ lecture seule, désabonnement et protection contre les réponses obsolètes.
 
 ---
 
-## 3. Index complet des 333 fichiers Dart (`packages/super_container_layout/lib/`)
+## 3. Index complet des 334 fichiers Dart (`packages/super_container_layout/lib/`)
 
 ### 3.1. Racine (`lib/` — 4 fichiers)
 | Fichier | Rôle et classes principales |
@@ -171,7 +171,8 @@ lecture seule, désabonnement et protection contre les réponses obsolètes.
 | `ai/vibe_app_tools.dart` | `VibeAppToolRegistry`, `VibeToolDeclaration`, `VibeToolCall`, `VibeToolResult`, `VibeToolTrace` : registre et contrats des outils IA exposés à Gemini (introspection runtime, schémas JSON, sélection et génération de `DESIGN.md` via `register_design_system`). |
 | `ai/gemini_rest_client.dart` | `GeminiRestClient`, `GeminiHttpTransport`, `DartIoGeminiHttpTransport`, `GeminiStreamEvent`, `VibeAiSpeedMode`, `GeminiApiException`, `VibeCancellationToken`, `VibeCancelledException` : client REST `v1beta` haute performance (Keep-Alive TLS, modes de vitesse et `thinkingBudget`, cache de contexte explicite `cachedContents` avec repli automatique sur `systemInstruction`, streaming SSE et annulation coopérative). |
 | `ai/vibe_ask_user.dart` | `VibeAskUserRequest`, `VibeAskUserQuestion`, `VibeAskUserFieldType`, `VibeQuestioningLevel` : modèles immuables du questionnaire de clarification interactif (`"askUser"`), niveaux de questionnement (`0..4` : Aucun, Léger, Équilibré, Approfondi, Exhaustif jusqu'à 10 questions), mode de relance « + de questions » (`followUpMaxQuestions = 4`, `forceFollowUpQuestions`, `formatMoreQuestionsPromptReply`), désérialisation tolérante, plafonnement `truncate` et formatage anti-boucle. |
-| `ai/vibe_chat_attachment.dart` | `VibeChatAttachment` : représentation immuable d'une pièce jointe (image binaire ou fichier texte/JSON) envoyée dans le chat Vibe IA, avec import natif Win32 depuis le sélecteur de fichiers et le presse-papiers (fichiers `CF_HDROP`, images `PNG`/`WEBP`/`JPEG`/`GIF` et bitmaps `CF_DIBV5`/`CF_DIB` convertis en PNG, ou texte). |
+| `ai/vibe_chat_attachment.dart` | `VibeChatAttachment` : représentation immuable d'une pièce jointe (image binaire, fichier texte/JSON ou document Excel/Word converti en texte) envoyée dans le chat Vibe IA, avec import natif Win32 depuis le sélecteur de fichiers et le presse-papiers (fichiers `CF_HDROP`, images `PNG`/`WEBP`/`JPEG`/`GIF` et bitmaps `CF_DIBV5`/`CF_DIB` convertis en PNG, ou texte). |
+| `ai/office_document_text.dart` | `OfficeDocumentText` : extraction texte des documents Office Open XML (classeurs `.xlsx`/`.xlsm` en tableaux Markdown par feuille, documents `.docx` en Markdown simple) pour joindre Excel/Word comme texte aux prompts IA via `VibeChatAttachment.fromBytes`. |
 | `ai/vibe_plan.dart` | `VibeExecutionPlan`, `VibePlanLot`, `VibePlanStatus`, `VibeLotStatus` : modèles immuables de planification et d'exécution automatique par lots pour le mode « Plan » (et sa combinaison avec « Reproduire à l'identique »). |
 | `ai/vibe_speech_to_text.dart` | `VibeSpeechTranscriber`, `DefaultVibeSpeechTranscriber`, `VibeSpeechSession`, `ControllableVibeSpeechSession`, `VibeSpeechState`, `VibeAudioWavEncoder`, `VibeSpeechTextInsertion` : capture vocale microphone sous Windows (`winmm.dll` via `dart:ffi`) avec détection automatique de silence (VAD), encodage WAV PCM 16 kHz et transcription Speech-to-Text via Gemini Audio (`transcribeSpeechWithGemini`) ou repli local Windows (`System.Speech`). |
 | `ai/vibe_stream_parser.dart` | `VibeIncrementalStreamParser`, `VibeStreamSnapshot` : automate d'analyse JSON incrémentale caractère par caractère extrayant en temps réel le champ `"message"`, les entrées complètes de `"repositories"` (`partialRepositoriesPatch`, `repositoriesRevision`, `hasRepositoriesObject`), le patch `"vibe"` (`partialVibePatch`, `patchRevision`, `hasVibeObject`, nombre de composants), `hasPlanObject` et `hasAskUserObject`. |

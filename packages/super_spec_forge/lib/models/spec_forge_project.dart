@@ -587,7 +587,9 @@ class SpecForgeProject {
           'exampleMappings': [for (final s in exampleMappings) s.toJson()],
         if (stage.index >= SpecForgeStage.businessRules.index ||
             businessRules.isNotEmpty)
-          'businessRules': [for (final r in businessRules) r.toJson()],
+          'businessRules': [
+            for (final r in businessRules) r.toAiJson(maxDetailChars: 1500),
+          ],
         if (stage == SpecForgeStage.reviewExport && coherenceIssues.isNotEmpty)
           'coherenceIssues': [for (final i in coherenceIssues) i.toJson()],
         if (uxSpec.hasContent)

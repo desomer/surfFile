@@ -1,7 +1,16 @@
 /// Modèles immuables des règles de gestion ([BusinessRuleSpec], [BusinessRuleCategory], [BusinessRulePriority]).
+///
+/// Une règle porte aussi sa « règle détaillée » : spécification Markdown
+/// complète, pièces jointes (Excel, Word, images…) et historique du chat IA
+/// de rédaction.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:super_container_layout/super_container_layout.dart';
+
+import 'spec_stage_chat.dart';
 
 /// Catégorie fonctionnelle d'une règle de gestion.
 enum BusinessRuleCategory {
@@ -104,9 +113,18 @@ class BusinessRuleSpec {
     this.errorMessage = '',
     List<String> examples = const <String>[],
     this.active = true,
+    this.detailedSpec = '',
+    List<VibeChatAttachment> detailAttachments = const <VibeChatAttachment>[],
+    List<SpecChatMessage> detailChatMessages = const <SpecChatMessage>[],
   }) : targetObjectIds = List<String>.unmodifiable(targetObjectIds),
        targetAttributes = List<String>.unmodifiable(targetAttributes),
-       examples = List<String>.unmodifiable(examples);
+       examples = List<String>.unmodifiable(examples),
+       detailAttachments = List<VibeChatAttachment>.unmodifiable(
+         detailAttachments,
+       ),
+       detailChatMessages = List<SpecChatMessage>.unmodifiable(
+         detailChatMessages,
+       );
 
   /// Identifiant technique unique.
   final String id;
@@ -150,6 +168,25 @@ class BusinessRuleSpec {
   /// Indique si la règle est active dans le périmètre courant.
   final bool active;
 
+  /// Spécification détaillée de la règle au format Markdown (tableaux,
+  /// images `attachment:<nom>`, blocs Mermaid…).
+  final String detailedSpec;
+
+  /// Pièces jointes de la règle détaillée (classeurs Excel, documents Word,
+  /// images, fichiers texte…), envoyées à l'IA à chaque tour.
+  final List<VibeChatAttachment> detailAttachments;
+
+  /// Historique du chat IA de rédaction de la règle détaillée.
+  final List<SpecChatMessage> detailChatMessages;
+
+  /// Indique si une règle détaillée (texte ou pièces jointes) est renseignée.
+  bool get hasDetail =>
+      detailedSpec.trim().isNotEmpty || detailAttachments.isNotEmpty;
+
+  /// Taille maximale d'une pièce jointe binaire conservée dans le JSON.
+  static const int maxPersistedAttachmentBytes =
+      VibeChatAttachment.maxFileSizeBytes;
+
   /// Vérifie les invariants de la règle.
   void validate() {
     if (id.trim().isEmpty) {
@@ -178,6 +215,9 @@ class BusinessRuleSpec {
     String? errorMessage,
     List<String>? examples,
     bool? active,
+    String? detailedSpec,
+    List<VibeChatAttachment>? detailAttachments,
+    List<SpecChatMessage>? detailChatMessages,
   }) => BusinessRuleSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -193,6 +233,23 @@ class BusinessRuleSpec {
     errorMessage: errorMessage ?? this.errorMessage,
     examples: examples ?? this.examples,
     active: active ?? this.active,
+    detailedSpec: detailedSpec ?? this.detailedSpec,
+    detailAttachments: detailAttachments ?? this.detailAttachments,
+    detailChatMessages: detailChatMessages ?? this.detailChatMessages,
+  );
+
+  /// Retourne cette règle enrichie des champs de règle détaillée de [source]
+  /// (texte détaillé conservé si celui de la règle courante est vide).
+  BusinessRuleSpec withDetailFrom(BusinessRuleSpec source) => copyWith(
+    detailedSpec: detailedSpec.trim().isEmpty
+        ? source.detailedSpec
+        : detailedSpec,
+    detailAttachments: detailAttachments.isEmpty
+        ? source.detailAttachments
+        : detailAttachments,
+    detailChatMessages: detailChatMessages.isEmpty
+        ? source.detailChatMessages
+        : detailChatMessages,
   );
 
   /// Sérialise la règle en JSON.
@@ -211,7 +268,33 @@ class BusinessRuleSpec {
     'errorMessage': errorMessage,
     'examples': examples,
     'active': active,
+    if (detailedSpec.isNotEmpty) 'detailedSpec': detailedSpec,
+    if (detailAttachments.isNotEmpty)
+      'detailAttachments': [
+        for (final a in detailAttachments) _attachmentToJson(a),
+      ],
+    if (detailChatMessages.isNotEmpty)
+      'detailChatMessages': [for (final m in detailChatMessages) m.toJson()],
   };
+
+  /// Vue compacte destinée aux prompts et outils IA : sans historique de chat
+  /// ni contenu binaire, règle détaillée tronquée à [maxDetailChars].
+  Map<String, Object?> toAiJson({int maxDetailChars = 4000}) {
+    final json = toJson()
+      ..remove('detailAttachments')
+      ..remove('detailChatMessages')
+      ..remove('detailedSpec');
+    final detail = detailedSpec.trim();
+    if (detail.isNotEmpty) {
+      json['detailedSpec'] = detail.length <= maxDetailChars
+          ? detail
+          : '${detail.substring(0, maxDetailChars)}\n…(règle détaillée tronquée)';
+    }
+    if (detailAttachments.isNotEmpty) {
+      json['detailAttachments'] = [for (final a in detailAttachments) a.name];
+    }
+    return json;
+  }
 
   /// Désérialise une règle depuis JSON.
   factory BusinessRuleSpec.fromJson(Object? raw) {
@@ -236,6 +319,21 @@ class BusinessRuleSpec {
       errorMessage: (raw['errorMessage'] as String?)?.trim() ?? '',
       examples: _stringList(raw['examples']),
       active: raw['active'] is bool ? raw['active'] as bool : true,
+      detailedSpec: raw['detailedSpec'] is String
+          ? raw['detailedSpec'] as String
+          : '',
+      detailAttachments: [
+        if (raw['detailAttachments'] case final List items)
+          for (final item in items)
+            if (SpecChatMessage.attachmentFromJson(item)
+                case final VibeChatAttachment parsed)
+              _restoreAttachmentBytes(parsed, item),
+      ],
+      detailChatMessages: [
+        if (raw['detailChatMessages'] case final List items)
+          for (final item in items)
+            if (item is Map) SpecChatMessage.fromJson(item),
+      ],
     );
     rule.validate();
     return rule;
@@ -258,7 +356,10 @@ class BusinessRuleSpec {
           other.effect == effect &&
           other.errorMessage == errorMessage &&
           listEquals(other.examples, examples) &&
-          other.active == active;
+          other.active == active &&
+          other.detailedSpec == detailedSpec &&
+          _attachmentsEqual(other.detailAttachments, detailAttachments) &&
+          listEquals(other.detailChatMessages, detailChatMessages);
 
   @override
   int get hashCode => Object.hash(
@@ -276,7 +377,68 @@ class BusinessRuleSpec {
     errorMessage,
     Object.hashAll(examples),
     active,
+    detailedSpec,
+    detailAttachments.length,
+    Object.hashAll(detailChatMessages),
   );
+
+  /// Sérialise une pièce jointe en conservant les octets d'origine (jusqu'à
+  /// [maxPersistedAttachmentBytes]) : les classeurs Excel et documents Word
+  /// gardent ainsi leur fichier source en plus du texte extrait.
+  static Map<String, Object?> _attachmentToJson(VibeChatAttachment a) {
+    final json = SpecChatMessage.attachmentToJson(a);
+    final isConvertedBinary =
+        a.textContent != null && !_isTextualMime(a.mimeType);
+    if ((a.textContent == null || isConvertedBinary) &&
+        a.bytes.isNotEmpty &&
+        a.bytes.length <= maxPersistedAttachmentBytes) {
+      json['bytesBase64'] = base64Encode(a.bytes);
+    }
+    return json;
+  }
+
+  static VibeChatAttachment _restoreAttachmentBytes(
+    VibeChatAttachment parsed,
+    Object? raw,
+  ) {
+    if (raw is! Map || parsed.textContent == null) return parsed;
+    final encoded = raw['bytesBase64'];
+    if (encoded is! String || encoded.isEmpty) return parsed;
+    try {
+      return VibeChatAttachment(
+        name: parsed.name,
+        mimeType: parsed.mimeType,
+        bytes: Uint8List.fromList(base64Decode(encoded)),
+        textContent: parsed.textContent,
+        path: parsed.path,
+      );
+    } on FormatException {
+      return parsed;
+    }
+  }
+
+  static bool _isTextualMime(String mime) =>
+      mime.startsWith('text/') ||
+      mime == 'application/json' ||
+      mime == 'application/xml' ||
+      mime == 'image/svg+xml';
+
+  static bool _attachmentsEqual(
+    List<VibeChatAttachment> a,
+    List<VibeChatAttachment> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].name != b[i].name ||
+          a[i].mimeType != b[i].mimeType ||
+          a[i].textContent != b[i].textContent ||
+          a[i].bytes.length != b[i].bytes.length) {
+        return false;
+      }
+    }
+    return true;
+  }
 }
 
 List<String> _stringList(Object? raw) {

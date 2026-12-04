@@ -26,6 +26,7 @@ import '../ai/project_audit_ai.dart';
 import '../ai/qa_patch_applier.dart';
 import '../ai/qa_prompt_builder.dart';
 import '../ai/qa_stage_agent.dart';
+import '../ai/business_rule_detail_ai.dart';
 import '../ai/run_recurring_tasks_ai.dart';
 import '../ai/spec_ai_service.dart';
 import '../ai/spec_app_tools.dart';
@@ -269,6 +270,10 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
   bool _sendingRun = false;
+
+  /// Identifiant de la règle de gestion dont le chat « Règle détaillée » est
+  /// en cours de génération IA.
+  String? _sendingRuleDetailId;
 
   /// `domaine/entrée` du modèle dont le tour IA est en cours.
   String? _sendingDomainModelKey;
@@ -887,6 +892,10 @@ class SpecForgeController extends ChangeNotifier {
   /// Vrai lorsqu'un tour IA de l'étape « Revue & Audit projet » est en cours.
   bool get isSendingProjectAudit => _isSending && _sendingProjectAudit;
 
+  /// Vrai lorsqu'un tour IA du chat « Règle détaillée » de [ruleId] est en cours.
+  bool isSendingBusinessRuleDetail(String ruleId) =>
+      _isSending && _sendingRuleDetailId == ruleId;
+
   /// Étape en cours de génération IA.
   SpecForgeStage? get sendingStage => _sendingStage;
 
@@ -1499,6 +1508,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingProjectAudit = false;
     _sendingAdr = false;
     _sendingRun = false;
+    _sendingRuleDetailId = null;
     _lastError = null;
   }
 
@@ -12395,6 +12405,8 @@ class SpecForgeController extends ChangeNotifier {
   static const String _adrContextKey = 'adr';
   static const String _runContextKey = 'run';
 
+  static String _ruleDetailContextKey(String ruleId) => 'ruleDetail:$ruleId';
+
   static String _specStageContextKey(SpecForgeStage stage) =>
       'spec:${stage.name}';
   static String _uxStageContextKey(UxForgeStage stage) => 'ux:${stage.name}';
@@ -14443,6 +14455,454 @@ class SpecForgeController extends ChangeNotifier {
       title: 'Assistant SRE & Run',
       systemInstruction: RunRecurringTasksAiAgent.systemInstruction,
       staticGuide: RunRecurringTasksAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ===========================================================================
+  // Règle détaillée d'une règle de gestion (chat IA + Markdown + pièces jointes)
+  // ===========================================================================
+
+  /// Règle de gestion [ruleId] du projet actif (ou `null`).
+  BusinessRuleSpec? businessRuleById(String ruleId) =>
+      _project?.businessRules.where((r) => r.id == ruleId).firstOrNull;
+
+  /// Remplace la règle de même identifiant que [rule] dans le projet actif.
+  ///
+  /// [recordUndo] vaut `false` pour les écritures techniques (historique du
+  /// chat) afin de ne pas polluer la pile d'annulation.
+  Future<void> updateBusinessRule(
+    BusinessRuleSpec rule, {
+    bool recordUndo = true,
+  }) async {
+    final current = _project;
+    if (current == null) return;
+    final index = current.businessRules.indexWhere((r) => r.id == rule.id);
+    if (index < 0 || current.businessRules[index] == rule) return;
+    final rules = List<BusinessRuleSpec>.of(current.businessRules);
+    rules[index] = rule;
+    await updateProject(
+      current.copyWith(businessRules: rules),
+      recordUndo: recordUndo,
+    );
+  }
+
+  /// Met à jour la spécification Markdown détaillée de la règle [ruleId].
+  Future<void> updateBusinessRuleDetailedSpec(
+    String ruleId,
+    String markdown,
+  ) async {
+    final rule = businessRuleById(ruleId);
+    if (rule == null || rule.detailedSpec == markdown) return;
+    await updateBusinessRule(rule.copyWith(detailedSpec: markdown));
+  }
+
+  /// Ajoute [attachments] aux pièces jointes de la règle [ruleId] (un fichier
+  /// de même nom est remplacé) et retourne le nombre de fichiers ajoutés.
+  Future<int> addBusinessRuleDetailAttachments(
+    String ruleId,
+    List<VibeChatAttachment> attachments,
+  ) async {
+    final rule = businessRuleById(ruleId);
+    if (rule == null || attachments.isEmpty) return 0;
+    final merged = _mergeRuleAttachments(rule.detailAttachments, attachments);
+    await updateBusinessRule(rule.copyWith(detailAttachments: merged));
+    return attachments.length;
+  }
+
+  /// Retire la pièce jointe [name] de la règle [ruleId].
+  Future<void> removeBusinessRuleDetailAttachment(
+    String ruleId,
+    String name,
+  ) async {
+    final rule = businessRuleById(ruleId);
+    if (rule == null) return;
+    final next = [
+      for (final a in rule.detailAttachments)
+        if (a.name != name) a,
+    ];
+    if (next.length == rule.detailAttachments.length) return;
+    await updateBusinessRule(rule.copyWith(detailAttachments: next));
+  }
+
+  static List<VibeChatAttachment> _mergeRuleAttachments(
+    List<VibeChatAttachment> existing,
+    List<VibeChatAttachment> added,
+  ) {
+    final byName = <String, VibeChatAttachment>{
+      for (final a in existing) a.name: a,
+    };
+    for (final a in added) {
+      byName[a.name] = a;
+    }
+    return byName.values.toList();
+  }
+
+  Future<void> _setRuleDetailChatMessages(
+    String ruleId,
+    List<SpecChatMessage> next,
+  ) async {
+    final rule = businessRuleById(ruleId);
+    if (rule == null) return;
+    await updateBusinessRule(
+      rule.copyWith(detailChatMessages: next),
+      recordUndo: false,
+    );
+  }
+
+  /// Envoie un message au chat IA « Règle détaillée » de la règle [ruleId].
+  ///
+  /// Les [attachments] du message sont aussi ajoutés aux pièces jointes de la
+  /// règle, qui sont toutes transmises à l'IA à chaque tour.
+  Future<void> sendBusinessRuleDetailMessage(
+    String ruleId,
+    String text, {
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending || businessRuleById(ruleId) == null) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour préciser la règle détaillée.'
+              : 'Analyse les pièces jointes et rédige ou complète la règle détaillée.');
+    if (attachments.isNotEmpty) {
+      await addBusinessRuleDetailAttachments(ruleId, attachments);
+    }
+    await _runRuleDetailTurn(
+      ruleId: ruleId,
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      messageAttachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat « Règle détaillée ».
+  Future<void> submitBusinessRuleDetailAskUserAnswers(
+    String ruleId,
+    String messageId,
+    Map<String, Object?> answers, {
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = businessRuleById(
+      ruleId,
+    )?.detailChatMessages.where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runRuleDetailTurn(
+      ruleId: ruleId,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat « Règle détaillée » (valeurs par défaut).
+  Future<void> skipBusinessRuleDetailAskUser(
+    String ruleId,
+    String messageId,
+  ) async {
+    if (_isSending) return;
+    final target = businessRuleById(
+      ruleId,
+    )?.detailChatMessages.where((m) => m.id == messageId).firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runRuleDetailTurn(
+      ruleId: ruleId,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat « Règle détaillée ».
+  Future<void> retryLastBusinessRuleDetailTurn(String ruleId) async {
+    if (_isSending) return;
+    final rule = businessRuleById(ruleId);
+    if (rule == null) return;
+    final lastUser = rule.detailChatMessages.lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et mets à jour la règle détaillée.',
+      ),
+    );
+    await _runRuleDetailTurn(
+      ruleId: ruleId,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat « Règle détaillée » de la règle [ruleId].
+  Future<void> clearBusinessRuleDetailChat(String ruleId) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_ruleDetailContextKey(ruleId));
+    await _setRuleDetailChatMessages(ruleId, const <SpecChatMessage>[]);
+  }
+
+  Future<void> _runRuleDetailTurn({
+    required String ruleId,
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> messageAttachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    final initialRule = businessRuleById(ruleId);
+    final initialProject = _project;
+    if (initialRule == null || initialProject == null) return;
+
+    String buildPrompt({required bool afterReply}) {
+      final project = _project ?? initialProject;
+      final rule = businessRuleById(ruleId) ?? initialRule;
+      return BusinessRuleDetailAiAgent.buildTurnPrompt(
+        project: project,
+        rule: rule,
+        history: rule.detailChatMessages,
+        userInput: promptInput,
+        questioningLevel: _questioningLevel,
+        afterAskUserReply: afterReply,
+        forceFollowUpQuestions: forceFollowUpQuestions,
+        companyGlossary: _companyGlossary,
+      );
+    }
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final attachments = List<VibeChatAttachment>.unmodifiable(
+      initialRule.detailAttachments,
+    );
+    final userMessage = SpecChatMessage(
+      id: 'rulemsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: messageAttachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<void> append(SpecChatMessage message) async {
+      final rule = businessRuleById(ruleId);
+      if (rule == null) return;
+      await _setRuleDetailChatMessages(ruleId, [
+        ...rule.detailChatMessages,
+        message,
+      ]);
+    }
+
+    const allowedTools = BusinessRuleDetailAiAgent.projectToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: allowedTools,
+        );
+
+    _isSending = true;
+    _sendingRuleDetailId = ruleId;
+    _stopRequested = false;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Rédaction de la règle détaillée…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _setRuleDetailChatMessages(ruleId, [
+        for (final message in initialRule.detailChatMessages)
+          if (message.id == answered?.id) answered! else message,
+        userMessage,
+      ]);
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.businessRules,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour de la règle détaillée…',
+            systemInstructionOverride:
+                BusinessRuleDetailAiAgent.systemInstruction,
+            staticGuideOverride: BusinessRuleDetailAiAgent.staticGuide,
+            allowedToolNames: allowedTools,
+            contextScopeKey: _ruleDetailContextKey(ruleId),
+            contextTitle: 'Règle détaillée ${initialRule.code}',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'rulemsg_${shortid.generate()}',
+                isUser: false,
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var patchSummary = '';
+          final patch = response.specPatch;
+          final currentRule = businessRuleById(ruleId);
+          if (patch != null && patch.isNotEmpty && currentRule != null) {
+            final applied = BusinessRuleDetailAiAgent.applyPatch(
+              currentRule,
+              patch,
+            );
+            if (applied.hasChanges) {
+              await updateBusinessRule(applied.rule);
+              patchSummary = applied.summary;
+            }
+          }
+          await append(
+            SpecChatMessage(
+              id: 'rulemsg_${shortid.generate()}',
+              isUser: false,
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+              appliedPatchSummary: patchSummary,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Règle détaillée IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                _project ?? initialProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'rulemsg_${shortid.generate()}',
+              isUser: false,
+              text:
+                  'Erreur lors de la rédaction de la règle détaillée '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _isSending = false;
+      _sendingRuleDetailId = null;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat « Règle détaillée » de [ruleId].
+  SpecAiContextInspection? inspectBusinessRuleDetailAiContext(String ruleId) {
+    final project = _project;
+    final rule = businessRuleById(ruleId);
+    if (project == null || rule == null) return null;
+    final prompt = BusinessRuleDetailAiAgent.buildTurnPrompt(
+      project: project,
+      rule: rule,
+      history: rule.detailChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      companyGlossary: _companyGlossary,
+    );
+    const allowedTools = BusinessRuleDetailAiAgent.projectToolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: allowedTools,
+      allowedToolNames: allowedTools,
+    );
+    return _buildInspection(
+      scopeKey: _ruleDetailContextKey(ruleId),
+      title: 'Règle détaillée ${rule.code}',
+      systemInstruction: BusinessRuleDetailAiAgent.systemInstruction,
+      staticGuide: BusinessRuleDetailAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );
