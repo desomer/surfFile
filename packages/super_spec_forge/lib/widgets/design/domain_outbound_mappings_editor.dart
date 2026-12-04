@@ -616,7 +616,7 @@ class _DomainOutboundMappingsEditorState
                   ),
                   Text(
                     '• Seuls les appels sortants (HTTP REST + PUBLISH/SEND) sont autorisés ici ; SUBSCRIBE/RECEIVE relèvent des Points d’entrée entrants.\n'
-                    '• Si le nom de la rubrique correspond au code d’un système de « Systèmes & Services » (ex. stripe), le rattachement visuel est automatique.',
+                    '• Si le nom de la rubrique correspond au code d’un applicatif de « Applicatifs » (ex. stripe), le rattachement visuel est automatique.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -1531,7 +1531,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Domaine global (partagé)'),
+                        child: Text('Domaine applicatif global (partagé)'),
                       ),
                       for (final svc in widget.backendServices)
                         DropdownMenuItem<String?>(
@@ -1547,7 +1547,7 @@ class _OutboundQuickMetaDialogState extends State<_OutboundQuickMetaDialog> {
                       ? _serviceId!
                       : '',
                   decoration: const InputDecoration(
-                    labelText: 'Système externe (« Systèmes & Services »)',
+                    labelText: 'Système externe (« Applicatifs »)',
                   ),
                   items: [
                     const DropdownMenuItem(

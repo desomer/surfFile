@@ -616,7 +616,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                   ),
                   ButtonSegment(
                     value: _AdrScopeFilter.domain,
-                    label: Text('Domaine'),
+                    label: Text('Domaine applicatif'),
                   ),
                 ],
                 selected: {_scopeFilter},
@@ -647,7 +647,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                         ? _domainFilterId
                         : null,
                     decoration: const InputDecoration(
-                      labelText: 'Domaine',
+                      labelText: 'Domaine applicatif',
                       border: OutlineInputBorder(),
                       contentPadding: EdgeInsets.symmetric(
                         horizontal: 10,
@@ -657,7 +657,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Tous les domaines'),
+                        child: Text('Tous les domaines applicatifs'),
                       ),
                       for (final d in domainCatalog.domains)
                         DropdownMenuItem<String?>(
@@ -1091,7 +1091,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         : domainCatalog.domains.where((d) => d.id == adr.domainId).firstOrNull;
     final scopeBadge = adr.scope == AdrScope.workspace
         ? 'Transverse'
-        : (domain?.domainCode ?? adr.domainId ?? 'Domaine');
+        : (domain?.domainCode ?? adr.domainId ?? 'Domaine applicatif');
     final stack = adr.techStackId == null
         ? null
         : domainCatalog.techStacks
@@ -1257,7 +1257,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                       label: Text(
                         adr.scope == AdrScope.workspace
                             ? 'Transverse (Workspace)'
-                            : 'Domaine : ${domain?.name ?? adr.domainId ?? ''}',
+                            : 'Domaine applicatif : ${domain?.name ?? adr.domainId ?? ''}',
                       ),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -1635,11 +1635,11 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         const SizedBox(height: 12),
         _sectionCard(
           context,
-          title: 'Impacts envisagés sur les systèmes & services existants',
+          title: 'Impacts envisagés sur les applicatifs existants',
           icon: Icons.hub_outlined,
           child: adr.systemImpacts.isEmpty
               ? const Text(
-                  'Aucun impact système/service qualifié pour le moment.',
+                  'Aucun impact applicatif qualifié pour le moment.',
                 )
               : Column(
                   key: const ValueKey('adr-system-impacts-list'),
@@ -1869,7 +1869,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
                 ],
                 if (adr.allImpactedServiceIds.isNotEmpty)
                   Text(
-                    'Systèmes & Services : ${adr.allImpactedServiceIds.map((id) => domainCatalog.microservices.where((m) => m.id == id).firstOrNull?.name ?? id).join(', ')}',
+                    'Applicatifs : ${adr.allImpactedServiceIds.map((id) => domainCatalog.microservices.where((m) => m.id == id).firstOrNull?.name ?? id).join(', ')}',
                   ),
                 if (adr.linkedContractIds.isNotEmpty)
                   Text(
@@ -2632,7 +2632,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                             const DropdownMenuItem(
                               value: AdrScope.domain,
                               child: Text(
-                                'Domaine spécifique',
+                                'Domaine applicatif spécifique',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -2656,7 +2656,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                           isExpanded: true,
                           initialValue: _domainId,
                           decoration: const InputDecoration(
-                            labelText: 'Domaine',
+                            labelText: 'Domaine applicatif',
                           ),
                           items: [
                             for (final d in domains)
@@ -2689,7 +2689,8 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                   maxLines: 2,
                   decoration: const InputDecoration(
                     labelText: 'Critères de décision / Drivers (1 par ligne)',
-                    hintText: 'Latence P99 < 100 ms\nIsolation des données par domaine',
+                    hintText:
+                        'Latence P99 < 100 ms\nIsolation des données par domaine applicatif',
                   ),
                 ),
                 TextFormField(
@@ -2819,7 +2820,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Impacts envisagés sur les systèmes & services (${_systemImpacts.length})',
+                        'Impacts envisagés sur les applicatifs (${_systemImpacts.length})',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ),
@@ -2847,7 +2848,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                         });
                       },
                       icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('Ajouter un impact système'),
+                      label: const Text('Ajouter un impact applicatif'),
                     ),
                   ],
                 ),
@@ -3385,7 +3386,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                       ? TextFormField(
                           controller: imp.systemLabelCtrl,
                           decoration: const InputDecoration(
-                            labelText: 'Système / service impacté',
+                            labelText: 'Applicatif impacté',
                           ),
                         )
                       : DropdownButtonFormField<String>(
@@ -3393,7 +3394,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
                           isExpanded: true,
                           initialValue: hasKnownService ? imp.systemId : null,
                           decoration: const InputDecoration(
-                            labelText: 'Système / service existant',
+                            labelText: 'Applicatif existant',
                           ),
                           items: [
                             for (final svc in allServices)
@@ -3489,7 +3490,7 @@ class _AdrEditDialogState extends State<_AdrEditDialog> {
               controller: imp.summaryCtrl,
               maxLines: 2,
               decoration: const InputDecoration(
-                labelText: 'Impact envisagé sur ce système/service',
+                labelText: 'Impact envisagé sur cet applicatif',
                 hintText: 'Ajout d’un endpoint webhook et migration du schéma client…',
               ),
             ),

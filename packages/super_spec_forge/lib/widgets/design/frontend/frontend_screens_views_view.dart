@@ -1119,7 +1119,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
                     selectedService: selectedFrontApp,
                     globalLabel: 'Tous les fronts',
                     globalTooltip:
-                        'Afficher et rattacher les écrans partagés sur tous les fronts du domaine',
+                        'Afficher et rattacher les écrans partagés sur tous les fronts du domaine applicatif',
                     tooltip: 'Choisir l’applicatif Frontend associé',
                     onServiceSelected: (nextAppId) {
                       setState(() {
@@ -1187,7 +1187,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
           spacing: 12,
           children: [
             Text(
-              'Ajoutez un domaine pour commencer.',
+              'Ajoutez un domaine applicatif pour commencer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -1195,7 +1195,7 @@ class _FrontendScreensViewsViewState extends State<FrontendScreensViewsView>
               key: const ValueKey('front-screens-manage-domains-btn'),
               onPressed: () => widget.onManageDomains?.call(),
               icon: const Icon(Icons.domain),
-              label: const Text('Gestion des domaines'),
+              label: const Text('Gestion des domaines applicatifs'),
             ),
           ],
         ),

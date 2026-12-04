@@ -84,6 +84,37 @@ enum BuildDesignItemKind {
   final String pluralLabel;
 }
 
+/// Condition de filtrage applicable individuellement à une étape ([ContractStage]).
+enum BuildStageFlagFilter {
+  /// Étape à l'état « À faire » ([ContractStatus.pending]).
+  pending(label: 'À faire', shortLabel: 'À faire'),
+
+  /// Étape à l'état « En cours » ([ContractStatus.inProgress]).
+  inProgress(label: 'En cours', shortLabel: 'En cours'),
+
+  /// Étape à l'état « Terminé » ([ContractStatus.done]).
+  done(label: 'Terminé', shortLabel: 'Terminé'),
+
+  /// Étape non encore terminée (`À faire` ou `En cours`, soit `!= done`).
+  notDone(label: 'Non terminé', shortLabel: '≠ Terminé');
+
+  const BuildStageFlagFilter({required this.label, required this.shortLabel});
+
+  /// Libellé complet affiché dans le menu du flag d'étape.
+  final String label;
+
+  /// Libellé compact affiché sur la puce active du flag d'étape.
+  final String shortLabel;
+
+  /// Indique si le statut réel [status] satisfait cette condition.
+  bool matches(ContractStatus status) => switch (this) {
+    BuildStageFlagFilter.pending => status == ContractStatus.pending,
+    BuildStageFlagFilter.inProgress => status == ContractStatus.inProgress,
+    BuildStageFlagFilter.done => status == ContractStatus.done,
+    BuildStageFlagFilter.notDone => status != ContractStatus.done,
+  };
+}
+
 /// Élément de conception d'un domaine muni des 4 indicateurs d'avancement
 /// (`Conception`, `Validation`, `Code`, `Livraison`) et d'un rapport optionnel
 /// d'évolution vis-à-vis du jalon actif (politique non-intrusive `badge_only`).
@@ -207,6 +238,12 @@ class BuildDesignItem {
         (serviceName?.toLowerCase().contains(q) ?? false);
   }
 
+  /// Indique si l'item est prêt pour l'implémentation Code
+  /// (`Validation == Terminé` et `Code != Terminé`).
+  bool get isCodeReady =>
+      statusOf(ContractStage.validation) == ContractStatus.done &&
+      statusOf(ContractStage.code) != ContractStatus.done;
+
   /// Indique si l'item satisfait le filtre combiné [stage] / [status].
   ///
   /// - Si [stage] et [status] sont fournis : l'étape [stage] doit valoir [status].
@@ -222,6 +259,17 @@ class BuildDesignItem {
       return ContractStage.values.any((s) => statusOf(s) == status);
     }
     return statusOf(stage!) != ContractStatus.pending;
+  }
+
+  /// Indique si l'item satisfait tous les flags par étape définis dans [stageFlags].
+  bool matchesStageFlags(Map<ContractStage, BuildStageFlagFilter> stageFlags) {
+    if (stageFlags.isEmpty) return true;
+    for (final entry in stageFlags.entries) {
+      if (!entry.value.matches(statusOf(entry.key))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Indique si l'item satisfait le filtre d'évolution [filter] ou [actionableOnly].
@@ -389,7 +437,7 @@ class BuildDomainDesignItems {
             final scope = resolved.scope;
             final trimmedLabel = vo.name.trim();
             final category = vo.category.trim().isEmpty
-                ? 'Domaine'
+                ? 'Domaine applicatif'
                 : vo.category.trim();
             return BuildDesignItem(
               domainId: domain.id,
@@ -678,8 +726,19 @@ class BuildDomainDesignItems {
   /// Artefacts présents dans [baselineSnapshot] mais supprimés dans l'état courant.
   final List<ArtifactEvolutionReport> removedArtifacts;
 
+  /// Combinaison prédéfinie de flags correspondant au filtre « Code ready »
+  /// (`Validation == Terminé` et `Code != Terminé`).
+  static const Map<ContractStage, BuildStageFlagFilter> codeReadyStageFlags =
+      <ContractStage, BuildStageFlagFilter>{
+        ContractStage.validation: BuildStageFlagFilter.done,
+        ContractStage.code: BuildStageFlagFilter.notDone,
+      };
+
   /// Indique si un jalon de baseline est actif pour cette projection.
   bool get hasBaseline => baselineSnapshot != null;
+
+  /// Nombre d'éléments prêts pour le code (`Validation == Terminé` et `Code != Terminé`).
+  int get codeReadyCount => allItems.where((item) => item.isCodeReady).length;
 
   /// Nombre d'éléments nécessitant une action suite à évolution (`added`, `modified`, `impacted`).
   int get actionableCount => allItems.where((item) => item.isEvolved).length;
@@ -722,13 +781,16 @@ class BuildDomainDesignItems {
     BuildDesignItemKind.frontGuard => frontGuards,
   };
 
-  /// Retourne les items de [kind] filtrés par recherche, catégorie, avancement et évolution.
+  /// Retourne les items de [kind] filtrés par recherche, catégorie, avancement,
+  /// flags par étape et évolution.
   List<BuildDesignItem> filterItems(
     BuildDesignItemKind kind, {
     String query = '',
     BuildDesignItemKind? kindFilter,
     ContractStage? stageFilter,
     ContractStatus? statusFilter,
+    Map<ContractStage, BuildStageFlagFilter> stageFlags =
+        const <ContractStage, BuildStageFlagFilter>{},
     ArtifactEvolutionState? evolutionFilter,
     bool actionableOnly = false,
   }) {
@@ -739,6 +801,7 @@ class BuildDomainDesignItems {
     if (query.trim().isEmpty &&
         stageFilter == null &&
         statusFilter == null &&
+        stageFlags.isEmpty &&
         evolutionFilter == null &&
         !actionableOnly) {
       return source;
@@ -747,6 +810,7 @@ class BuildDomainDesignItems {
       for (final item in source)
         if (item.matchesQuery(query) &&
             item.matchesStageFilter(stage: stageFilter, status: statusFilter) &&
+            item.matchesStageFlags(stageFlags) &&
             item.matchesEvolutionFilter(
               evolutionFilter,
               actionableOnly: actionableOnly,
@@ -756,13 +820,15 @@ class BuildDomainDesignItems {
   }
 
   /// Alias de [filterItems] filtrant les items de [kind] selon la recherche,
-  /// l'avancement et l'état d'évolution inter-itérations.
+  /// l'avancement, les flags par étape et l'état d'évolution inter-itérations.
   List<BuildDesignItem> filteredItemsOf(
     BuildDesignItemKind kind, {
     String query = '',
     BuildDesignItemKind? kindFilter,
     ContractStage? stageFilter,
     ContractStatus? statusFilter,
+    Map<ContractStage, BuildStageFlagFilter> stageFlags =
+        const <ContractStage, BuildStageFlagFilter>{},
     ArtifactEvolutionState? evolutionFilter,
     bool actionableOnly = false,
   }) => filterItems(
@@ -771,6 +837,7 @@ class BuildDomainDesignItems {
     kindFilter: kindFilter,
     stageFilter: stageFilter,
     statusFilter: statusFilter,
+    stageFlags: stageFlags,
     evolutionFilter: evolutionFilter,
     actionableOnly: actionableOnly,
   );

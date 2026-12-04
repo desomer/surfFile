@@ -1007,7 +1007,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                           ),
                         ),
                         Text(
-                          'Extensions ajoutées en fin de chaque prompt IA selon la stack du domaine.',
+                          'Extensions ajoutées en fin de chaque prompt IA selon la stack du domaine applicatif.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -1881,7 +1881,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                     decoration: InputDecoration(
                       labelText: 'Structure des dossiers — $roleTitle',
                       helperText:
-                          'Utilisez {{domain}} pour injecter automatiquement le code du domaine.',
+                          'Utilisez {{domain}} pour injecter automatiquement le code du domaine applicatif.',
                       alignLabelWithHint: true,
                       border: const OutlineInputBorder(),
                     ),

@@ -664,15 +664,15 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
           ),
           const Divider(height: 28),
 
-          // 2. Filtre par domaine impacté
+          // 2. Filtre par domaine applicatif impacté
           _FilterSectionTitle(
             icon: Icons.domain_rounded,
-            title: 'Domaines impactés',
+            title: 'Domaines applicatifs impactés',
           ),
           const SizedBox(height: 8),
           if (catalog.domains.isEmpty)
             Text(
-              'Aucun domaine déclaré dans Design › Gestion des domaines.',
+              'Aucun domaine applicatif déclaré dans Design › Gestion des domaines applicatifs.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -701,7 +701,9 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                 FilterChip(
                   key: const ValueKey('project-search-domain-unassigned'),
                   visualDensity: VisualDensity.compact,
-                  label: Text('Sans domaine lié ($unassignedDomainCount)'),
+                  label: Text(
+                    'Sans domaine applicatif lié ($unassignedDomainCount)',
+                  ),
                   selected: _selectedDomainIds.contains(_noDomainFilterId),
                   onSelected: (selected) => setState(() {
                     if (selected) {
@@ -818,7 +820,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                         isDense: true,
                         prefixIcon: const Icon(Icons.search_rounded, size: 19),
                         hintText:
-                            'Rechercher par nom, idée, feature, domaine ou identifiant…',
+                            'Rechercher par nom, idée, feature, domaine applicatif ou identifiant…',
                         border: const OutlineInputBorder(),
                         suffixIcon: _query.isEmpty
                             ? null
@@ -894,8 +896,8 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                         visualDensity: VisualDensity.compact,
                         label: Text(
                           domId == _noDomainFilterId
-                              ? 'Sans domaine lié'
-                              : 'Domaine : ${domainById[domId]?.name ?? domId}',
+                              ? 'Sans domaine applicatif lié'
+                              : 'Domaine applicatif : ${domainById[domId]?.name ?? domId}',
                         ),
                         onDeleted: () =>
                             setState(() => _selectedDomainIds.remove(domId)),
@@ -939,7 +941,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   icon: Icons.search_off_rounded,
                   title: 'Aucun projet ne correspond aux filtres actifs',
                   subtitle:
-                      'Essayez d’élargir la période, de désélectionner un domaine ou de réinitialiser les filtres.',
+                      'Essayez d’élargir la période, de désélectionner un domaine applicatif ou de réinitialiser les filtres.',
                   actionLabel: 'Réinitialiser les filtres',
                   onAction: _resetFilters,
                 )
@@ -1196,7 +1198,7 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   if (impactedDomains.isEmpty)
                     _SearchPill(
                       icon: Icons.domain_disabled_outlined,
-                      label: 'Aucun domaine lié',
+                      label: 'Aucun domaine applicatif lié',
                       foreground: colors.onSurfaceVariant,
                       background: colors.surfaceContainerHighest.withValues(
                         alpha: 0.45,

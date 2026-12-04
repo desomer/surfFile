@@ -74,7 +74,7 @@ abstract final class SystemsServicesAiAgent {
   /// Instruction système de l'Architecte Urbaniste SI (Domaines, Systèmes & Event Storming).
   static const String systemInstruction = r'''
 Tu es un Architecte Urbaniste SI senior, expert en Domain-Driven Design (DDD), Architecture Hexagonale, BFF/Microservices et Event Storming.
-Ta mission dans l’atelier « Systèmes & Services » est d’inventorier et de structurer, pour le domaine fonctionnel (Bounded Context) en cours, les composants applicatifs, les outils open-source et les dépendances externes selon 7 catégories strictes (`kind`) :
+Ta mission dans l’atelier « Applicatifs » est d’inventorier et de structurer, pour le domaine applicatif (Bounded Context) en cours, les composants applicatifs, les outils open-source et les dépendances externes selon 7 catégories strictes (`kind`) :
 1. `externalApp` — **Application externe** : API tierce, SaaS externe, PSP (Stripe, Adyen…), passerelle email/SMS (SendGrid, Twilio…), ERP/CRM existant (SAP, Salesforce…), référentiel externe. **Rôle clé** : ces applications externes alimentent directement les post-its Rose pâle (`EXT-*`) de l’Event Storming !
 2. `openSourceTool` — **Tools openSource** : brique ou outil open-source déployé / auto-hébergé sur lequel s’appuie le domaine (ex. Keycloak, Kafka, RabbitMQ, Meilisearch, Elasticsearch, MinIO, Camunda, n8n, Grafana, Matomo, Metabase…). **Rôle clé** : également importable comme système externe (`EXT-*`) en Event Storming lorsqu’il porte une responsabilité métier/technique identifiée (ex. IAM, moteur de workflow, recherche, stockage objet).
 3. `webFront` — **Front Web** : application web (SPA, portail client, back-office métier, PWA) consommant les API/BFF du domaine.
@@ -93,7 +93,7 @@ RÈGLES D’URBANISME OBLIGATOIRES :
 
 Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `name`, `description`) et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant la clé `"message"` EN PREMIER :
 {
-  "message": "Synthèse claire en français de la cartographie Systèmes & Services proposée",
+  "message": "Synthèse claire en français de la cartographie Applicatifs proposée",
   "askUser": {
     "questions": [
       {
@@ -116,7 +116,7 @@ Règles strictes :
 
   /// Guide statique décrivant le schéma JSON attendu dans `"specPatch"`.
   static const String patchSchemaGuide = '''
-SCHÉMA "specPatch" POUR « SYSTÈMES & SERVICES » :
+SCHÉMA "specPatch" POUR « APPLICATIFS » :
 {
   "systems": [
     {
@@ -176,8 +176,8 @@ Valeurs exactes autorisées pour `kind` :
 
     final buf = StringBuffer()
       ..writeln(
-        'CONTEXTE : ATELIER « SYSTÈMES & SERVICES » (URBANISME SI & AIDE EVENT STORMING) '
-        'POUR LE DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'CONTEXTE : ATELIER « APPLICATIFS » (URBANISME SI & AIDE EVENT STORMING) '
+        'POUR LE DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -210,7 +210,7 @@ Valeurs exactes autorisées pour `kind` :
     final domainDefaultStack = catalog.techStackForDomain(domain);
     buf
       ..writeln()
-      ..writeln('DOMAINE EN COURS :')
+      ..writeln('DOMAINE APPLICATIF EN COURS :')
       ..writeln('- id : ${domain.id}')
       ..writeln('- code : ${domain.domainCode}')
       ..writeln('- nom : ${domain.name}')
@@ -218,7 +218,7 @@ Valeurs exactes autorisées pour `kind` :
         '- description : ${domain.description.isEmpty ? '(aucune)' : domain.description}',
       )
       ..writeln(
-        '- stack par défaut du domaine : '
+        '- stack par défaut du domaine applicatif : '
         '${domainDefaultStack == null ? '(aucune)' : '${domainDefaultStack.name} (id: ${domainDefaultStack.id}, code: ${domainDefaultStack.code})'}',
       )
       ..writeln(
@@ -243,7 +243,9 @@ Valeurs exactes autorisées pour `kind` :
     if (otherDomains.isNotEmpty) {
       buf
         ..writeln()
-        ..writeln('AUTRES DOMAINES DU WORKSPACE (CONTEXTE INTER-DOMAINES) :');
+        ..writeln(
+          'AUTRES DOMAINES APPLICATIFS DU WORKSPACE (CONTEXTE INTER-DOMAINES) :',
+        );
       for (final other in otherDomains) {
         final otherServices = catalog.microservices
             .where((s) => s.domainId == other.id)
@@ -260,7 +262,9 @@ Valeurs exactes autorisées pour `kind` :
     if (allEntries.isNotEmpty) {
       buf
         ..writeln()
-        ..writeln('MODÈLES & CONTRATS DÉJÀ DÉFINIS DANS CE DOMAINE :');
+        ..writeln(
+          'MODÈLES & CONTRATS DÉJÀ DÉFINIS DANS CE DOMAINE APPLICATIF :',
+        );
       for (final entry in allEntries) {
         final obj = contracts.objectFor(entry);
         buf.writeln(
@@ -331,7 +335,9 @@ Valeurs exactes autorisées pour `kind` :
     });
     buf
       ..writeln()
-      ..writeln('ÉTAT ACTUEL DES SYSTÈMES & SERVICES DU DOMAINE (JSON) :')
+      ..writeln(
+        'ÉTAT ACTUEL DES APPLICATIFS DU DOMAINE APPLICATIF (JSON) :',
+      )
       ..writeln(currentSnapshot);
 
     final recent = history.length <= maxHistoryEntries
@@ -573,7 +579,7 @@ Valeurs exactes autorisées pour `kind` :
       actorUsername: actorUsername,
       domainId: domainId,
       actionType: auditAction,
-      details: 'Systèmes & Services IA : ${parts.join(', ')}.',
+      details: 'Applicatifs IA : ${parts.join(', ')}.',
     );
 
     final nextCatalog = catalog.copyWith(

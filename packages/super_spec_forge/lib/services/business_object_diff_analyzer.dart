@@ -24,8 +24,8 @@ enum ObjectDiffReferenceKind {
   /// Autre Feature active (non archivée) du même portefeuille projet.
   siblingFeature('Feature sœur'),
 
-  /// Domaine fonctionnel actif de l'espace Design.
-  designDomain('Domaine Design');
+  /// Domaine applicatif actif de l'espace Design.
+  designDomain('Domaine applicatif Design');
 
   /// Construit une catégorie de cible de comparaison.
   const ObjectDiffReferenceKind(this.label);

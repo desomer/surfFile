@@ -211,9 +211,10 @@ class SpecLinksView extends StatelessWidget {
             label: projectSearchLabel,
             icon: Icons.search_rounded,
             subtitle: recentProjectsCount > 0
-                ? '$recentProjectsCount projet(s) · Filtres & domaines'
-                : 'Filtrer par date, domaine, étape',
-            tooltip: 'Rechercher un projet par date, domaine impacté, étape ou livrables',
+                ? '$recentProjectsCount projet(s) · Filtres & domaines applicatifs'
+                : 'Filtrer par date, domaine applicatif, étape',
+            tooltip:
+                'Rechercher un projet par date, domaine applicatif impacté, étape ou livrables',
           ),
         ],
       ),

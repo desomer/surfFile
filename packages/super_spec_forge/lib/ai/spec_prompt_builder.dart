@@ -291,7 +291,7 @@ abstract final class SpecPromptBuilder {
 
       buf.writeln(
         '- `${obj.technicalName}` (id Spec recommandé: `${obj.id}`, nom: « ${obj.name} », type Design: `${candidate.contractType}`) '
-        '— domaine : **${domain.name}** (`${domain.domainCode}`) '
+        '— domaine applicatif : **${domain.name}** (`${domain.domainCode}`) '
         '— statut local : $presenceLabel '
         '— attributs : [$attrSummary]',
       );
@@ -320,7 +320,7 @@ abstract final class SpecPromptBuilder {
     buf
       ..writeln()
       ..writeln(
-        '1. **Recherche & Réutilisation depuis Design** : avant de créer un nouvel objet métier dans ${project.activeFeature.displayLabel}, vérifie s\'il existe déjà dans une autre feature (`list_sibling_features_business_objects`) OU dans un domaine Design actif du workspace (`list_design_domain_models`). S\'il existe déjà, réutilise **exactement son `id` et son `technicalName`** (et conserve les noms/types d\'attributs existants compatibles) en utilisant la projection Spec standard (les Value Objects scalaires deviennent leur type primitif contraint et les Value Objects composites deviennent des sous-objets `object` typés).',
+        '1. **Recherche & Réutilisation depuis Design** : avant de créer un nouvel objet métier dans ${project.activeFeature.displayLabel}, vérifie s\'il existe déjà dans une autre feature (`list_sibling_features_business_objects`) OU dans un domaine applicatif Design actif du workspace (`list_design_domain_models`). S\'il existe déjà, réutilise **exactement son `id` et son `technicalName`** (et conserve les noms/types d\'attributs existants compatibles) en utilisant la projection Spec standard (les Value Objects scalaires deviennent leur type primitif contraint et les Value Objects composites deviennent des sous-objets `object` typés).',
       )
       ..write(
         '2. **Modification maîtrisée** : tu peux reprendre un objet existant tel quel (sans le modifier) s\'il couvre déjà le besoin, ou l\'étendre de manière additive pour la feature courante en mentionnant clairement dans `"message"` quels objets existants (Features ou Design) ont été réutilisés et quels attributs ont été ajoutés ou adaptés.',
@@ -902,7 +902,7 @@ abstract final class SpecPromptBuilder {
 
     final buf = StringBuffer()
       ..writeln(
-        'PATRIMOINE ARCHITECTURAL EXISTANT DU WORKSPACE (DOMAINES, SERVICES, CAPACITÉS & PATTERNS DESIGN) :',
+        'PATRIMOINE ARCHITECTURAL EXISTANT DU WORKSPACE (DOMAINES APPLICATIFS, APPLICATIFS, CAPACITÉS & PATTERNS DESIGN) :',
       );
 
     for (final domain in activeDomains) {
@@ -924,7 +924,7 @@ abstract final class SpecPromptBuilder {
       }.where((p) => p.trim().isNotEmpty).toList();
 
       buf.writeln(
-        '### Domaine « ${domain.name} » (id: `${domain.id}`, code: `${domain.domainCode}`)'
+        '### Domaine applicatif « ${domain.name} » (id: `${domain.id}`, code: `${domain.domainCode}`)'
         '${domain.description.isEmpty ? '' : ' — ${domain.description}'}',
       );
       final archMeta = <String>[
@@ -1021,7 +1021,7 @@ abstract final class SpecPromptBuilder {
 
     final buf = StringBuffer()
       ..writeln(
-        'CARTOGRAPHIE « SYSTÈMES & SERVICES » DU WORKSPACE (RÉFÉRENTIEL POUR L’EVENT STORMING) :',
+        'CARTOGRAPHIE « APPLICATIFS » DU WORKSPACE (RÉFÉRENTIEL POUR L’EVENT STORMING) :',
       )
       ..writeln(
         'Exploite prioritairement ce référentiel d’urbanisme pour peupler `catalog.external_systems` (`EXT-*`), contextualiser les points d’entrée frontaux (`read_model` / `ACT-*`) et aligner les Bounded Contexts :',
@@ -1036,7 +1036,7 @@ abstract final class SpecPromptBuilder {
         final extId = suggestExtId(ext.name);
         buf.writeln(
           '   - $extId -> « ${ext.name} » (code: ${ext.serviceCode}'
-          '${dom == null ? '' : ', domaine: ${dom.name}'}'
+          '${dom == null ? '' : ', domaine applicatif: ${dom.name}'}'
           '${ext.vendor.isEmpty ? '' : ', fournisseur: ${ext.vendor}'})'
           '${ext.description.isEmpty ? '' : ' : ${ext.description}'}',
         );
@@ -1052,7 +1052,7 @@ abstract final class SpecPromptBuilder {
         final extId = suggestExtId(tool.name);
         buf.writeln(
           '   - $extId -> « ${tool.name} » [Tools openSource] (code: ${tool.serviceCode}'
-          '${dom == null ? '' : ', domaine: ${dom.name}'}'
+          '${dom == null ? '' : ', domaine applicatif: ${dom.name}'}'
           '${tool.vendor.isEmpty ? '' : ', projet/licence: ${tool.vendor}'})'
           '${tool.description.isEmpty ? '' : ' : ${tool.description}'}',
         );
@@ -1061,7 +1061,7 @@ abstract final class SpecPromptBuilder {
 
     if (backendApps.isNotEmpty) {
       buf.writeln(
-        '3. Services internes, BFF & Monolithes par domaine (pour un autre Bounded Context, tout appel synchrone vers un autre domaine peut être modélisé en `EXT-*` ou via événement inter-contexte `<CTX>:EVT-*`) :',
+        '3. Applicatifs internes, BFF & Monolithes par domaine applicatif (pour un autre Bounded Context, tout appel synchrone vers un autre domaine applicatif peut être modélisé en `EXT-*` ou via événement inter-contexte `<CTX>:EVT-*`) :',
       );
       for (final svc in backendApps) {
         final dom = domainsById[svc.domainId];
@@ -1069,11 +1069,11 @@ abstract final class SpecPromptBuilder {
             matchedDomainIds.isNotEmpty &&
             !matchedDomainIds.contains(svc.domainId);
         final crossHint = isOtherDomain
-            ? ' [AUTRE DOMAINE -> candidat EXT-* inter-contexte : ${suggestExtId(svc.name)}]'
+            ? ' [AUTRE DOMAINE APPLICATIF -> candidat EXT-* inter-contexte : ${suggestExtId(svc.name)}]'
             : '';
         buf.writeln(
           '   - [${svc.kind.label}] « ${svc.name} » (${svc.serviceCode}'
-          '${dom == null ? '' : ', domaine: ${dom.name} (${dom.domainCode})'})$crossHint'
+          '${dom == null ? '' : ', domaine applicatif: ${dom.name} (${dom.domainCode})'})$crossHint'
           '${svc.description.isEmpty ? '' : ' : ${svc.description}'}',
         );
       }
@@ -1087,7 +1087,7 @@ abstract final class SpecPromptBuilder {
         final dom = domainsById[front.domainId];
         buf.writeln(
           '   - [${front.kind.label}] « ${front.name} » (${front.serviceCode}'
-          '${dom == null ? '' : ', domaine: ${dom.name}'})'
+          '${dom == null ? '' : ', domaine applicatif: ${dom.name}'})'
           '${front.description.isEmpty ? '' : ' : ${front.description}'}',
         );
       }

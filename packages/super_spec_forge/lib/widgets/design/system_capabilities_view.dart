@@ -921,8 +921,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
               ),
               Text(
                 'Structurez les Capabilities (niveau 1) et Sous-capabilities (niveau 2) '
-                'de ce système avec leur classification stratégique (Core / Supporting / Generic), '
-                'leur maturité, leur équipe responsable et les systèmes associés du domaine.',
+                'de cet applicatif avec leur classification stratégique (Core / Supporting / Generic), '
+                'leur maturité, leur équipe responsable et les applicatifs associés du domaine applicatif.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
@@ -1634,7 +1634,7 @@ class _CapabilityFormDialogState extends State<_CapabilityFormDialog> {
                     spacing: 6,
                     children: [
                       Text(
-                        'Systèmes & Services associés du domaine',
+                        'Applicatifs associés du domaine applicatif',
                         style: theme.textTheme.labelMedium?.copyWith(
                           color: colors.onSurfaceVariant,
                           fontWeight: FontWeight.w600,

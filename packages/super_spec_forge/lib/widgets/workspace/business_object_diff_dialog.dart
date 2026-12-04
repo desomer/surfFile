@@ -686,7 +686,7 @@ class _BusinessObjectDiffDialogState extends State<BusinessObjectDiffDialog> {
             child: !bundle.hasAnyReference || report == null
                 ? Center(
                     child: Text(
-                      'Aucune référence disponible (Baseline Sync, Feature sœur ou Domaine Design) '
+                      'Aucune référence disponible (Baseline Sync, Feature sœur ou Domaine applicatif Design) '
                       'pour comparer « ${liveObject.name} ».',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(

@@ -71,8 +71,8 @@ class _SystemCapabilitiesChatPaneState
     final serviceName = widget.service.name;
     return <String>[
       'Cartographie les capabilities principales et leurs sous-capabilities pour « $serviceName » (${widget.service.kind.label}).',
-      'Classe chaque capability de « $serviceName » en Core, Supporting ou Generic avec son niveau de maturité et les systèmes liés du domaine.',
-      'Identifie les trous fonctionnels ou sous-capabilities manquantes de « $serviceName » au regard du domaine « ${widget.domain.name} ».',
+      'Classe chaque capability de « $serviceName » en Core, Supporting ou Generic avec son niveau de maturité et les applicatifs liés du domaine applicatif.',
+      'Identifie les trous fonctionnels ou sous-capabilities manquantes de « $serviceName » au regard du domaine applicatif « ${widget.domain.name} ».',
     ];
   }
 
@@ -237,7 +237,7 @@ class _SystemCapabilitiesChatPaneState
                         'Dialoguez avec l’Architecte Capacitaire pour créer, affiner ou restructurer '
                         'les Capabilities et Sous-capabilities de « ${widget.service.name} » '
                         '(classification Core / Supporting / Generic, maturité, équipes responsables '
-                        'et systèmes liés du domaine).',
+                        'et applicatifs liés du domaine applicatif).',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

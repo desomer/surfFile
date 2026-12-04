@@ -679,7 +679,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                         children: [
                           Tooltip(
                             message: canImportOrSync
-                                ? 'Importer ou synchroniser en 3-voies depuis une autre Feature ou un domaine Design'
+                                ? 'Importer ou synchroniser en 3-voies depuis une autre Feature ou un domaine applicatif Design'
                                 : 'Aucun objet dans une autre Feature ni contrat Design disponible',
                             child: OutlinedButton.icon(
                               key: const ValueKey(
@@ -1588,7 +1588,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                 '${isIdentical ? ' (identique)' : ' (source à jour · ${effectiveDesignReport!.detailedDeltaLabel})'}'
                 ' (cliquer pour voir le diff)'
           : (effectiveDesignReport == null
-                ? 'Domaine ${syncBase.sourceDisplayLabel} modifié depuis la dernière synchro (cliquer pour synchroniser)'
+                ? 'Domaine applicatif ${syncBase.sourceDisplayLabel} modifié depuis la dernière synchro (cliquer pour synchroniser)'
                 : '${effectiveDesignReport.target.label} — '
                       '${effectiveDesignReport.detailedDeltaLabel} · synchro requise (cliquer pour voir le diff)');
 

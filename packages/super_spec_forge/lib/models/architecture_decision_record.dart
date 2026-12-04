@@ -169,8 +169,8 @@ enum AdrScope {
   /// Décision transverse à l'ensemble du workspace et de ses domaines.
   workspace('Transverse (Workspace)'),
 
-  /// Décision spécifique à un domaine fonctionnel (Bounded Context).
-  domain('Domaine');
+  /// Décision spécifique à un domaine applicatif (Bounded Context).
+  domain('Domaine applicatif');
 
   /// Construit une portée d'ADR.
   const AdrScope(this.label);
@@ -1389,7 +1389,7 @@ class ArchitectureDecisionRecord {
     }
     if (scope == AdrScope.domain && (domainId == null || domainId!.isEmpty)) {
       throw const FormatException(
-        'Un ADR de portée « Domaine » doit référencer un domainId.',
+        'Un ADR de portée « Domaine applicatif » doit référencer un domainId.',
       );
     }
     for (final option in optionsConsidered) {
@@ -1941,7 +1941,7 @@ class AdrCatalog {
     for (final adr in applicable) {
       final scopeLabel = adr.scope == AdrScope.workspace
           ? 'Transverse'
-          : 'Domaine ${domainNames[adr.domainId] ?? adr.domainId ?? ''}';
+          : 'Domaine applicatif ${domainNames[adr.domainId] ?? adr.domainId ?? ''}';
       final badges = <String>[
         scopeLabel,
         adr.kind.label,
@@ -1971,7 +1971,7 @@ class AdrCatalog {
         );
       }
       if (adr.systemImpacts.isNotEmpty) {
-        buf.writeln('  - Impacts sur systèmes & services existants :');
+        buf.writeln('  - Impacts sur applicatifs existants :');
         for (final imp in adr.systemImpacts) {
           final svc = serviceById[imp.systemId];
           final svcName = svc != null

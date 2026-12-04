@@ -54,7 +54,7 @@ abstract final class AdrMarkdownExporter {
         : null;
     final scopeText = record.scope == AdrScope.workspace
         ? 'Transverse (Workspace)'
-        : 'Domaine : ${domain != null ? '${domain.name} (`${domain.domainCode}`)' : record.domainId ?? '—'}';
+        : 'Domaine applicatif : ${domain != null ? '${domain.name} (`${domain.domainCode}`)' : record.domainId ?? '—'}';
 
     final buf = StringBuffer()
       ..writeln('# ${record.code} — ${record.title}')
@@ -201,10 +201,10 @@ abstract final class AdrMarkdownExporter {
 
     if (record.systemImpacts.isNotEmpty) {
       buf
-        ..writeln('## Impacts envisagés sur les systèmes & services existants')
+        ..writeln('## Impacts envisagés sur les applicatifs existants')
         ..writeln()
         ..writeln(
-          '| Système / Service | Domaine | Type d’impact | Criticité | Rupture / Indispo | Description & Actions |',
+          '| Applicatif | Domaine applicatif | Type d’impact | Criticité | Rupture / Indispo | Description & Actions |',
         )
         ..writeln('| :--- | :--- | :--- | :--- | :--- | :--- |');
       for (final impact in record.systemImpacts) {
@@ -367,7 +367,7 @@ abstract final class AdrMarkdownExporter {
                   : '${svc.name} (`${svc.serviceCode}`)';
             }(),
         ];
-        buf.writeln('- **Systèmes & Services** : ${names.join(', ')}');
+        buf.writeln('- **Applicatifs** : ${names.join(', ')}');
       }
       if (record.linkedContractIds.isNotEmpty) {
         final names = <String>[
@@ -460,7 +460,9 @@ abstract final class AdrMarkdownExporter {
     for (final adr in adrCatalog.records) {
       final scopeLabel = adr.scope == AdrScope.workspace
           ? 'Transverse'
-          : (domainNames[adr.domainId] ?? adr.domainId ?? 'Domaine');
+          : (domainNames[adr.domainId] ??
+                adr.domainId ??
+                'Domaine applicatif');
       final date = adr.decidedAt ?? adr.updatedAt ?? adr.createdAt;
       final dateLabel = date == null ? '—' : _formatDate(date);
       final file = fileNameFor(adr);

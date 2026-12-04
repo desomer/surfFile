@@ -750,7 +750,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
       borderColor = colors.error.withValues(alpha: 0.4);
     } else {
       icon = Icons.domain_rounded;
-      label = 'Domaine global';
+      label = 'Domaine applicatif global';
       bgColor = colors.surfaceContainerHighest.withValues(alpha: 0.75);
       fgColor = colors.onSurfaceVariant;
       borderColor = colors.outlineVariant;
@@ -761,7 +761,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
               ? 'Service associé : ${svc.name} (${svc.kind.shortLabel}) — cliquer pour modifier'
               : (hasUnknownService
                     ? 'Service introuvable (${detail.serviceId}) — cliquer pour modifier'
-                    : 'Domaine global (partagé) — cliquer pour associer un service'))
+                    : 'Domaine applicatif global (partagé) — cliquer pour associer un service'))
         : 'Service associé : $label';
 
     return PopupMenuButton<String>(
@@ -783,7 +783,9 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                     ? colors.primary
                     : colors.onSurfaceVariant,
               ),
-              const Expanded(child: Text('Domaine global (partagé)')),
+              const Expanded(
+                child: Text('Domaine applicatif global (partagé)'),
+              ),
               if (detail.serviceId == null)
                 Icon(Icons.check_rounded, size: 15, color: colors.primary),
             ],
@@ -1318,7 +1320,7 @@ class _ContractFormState extends State<_ContractForm> {
                   items: [
                     const DropdownMenuItem<String?>(
                       value: null,
-                      child: Text('Domaine global (partagé)'),
+                      child: Text('Domaine applicatif global (partagé)'),
                     ),
                     for (final svc in widget.backendServices)
                       DropdownMenuItem<String?>(

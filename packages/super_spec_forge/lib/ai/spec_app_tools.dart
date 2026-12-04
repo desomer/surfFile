@@ -227,7 +227,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'get_impact_analysis',
-      'lit l\'analyse d\'impact (impacts sur domaines, services, capacités et objets métiers existants, similitudes d\'architecture et risques).',
+      'lit l\'analyse d\'impact (impacts sur domaines applicatifs, applicatifs, capacités et objets métiers existants, similitudes d\'architecture et risques).',
     ),
     (
       'inspect_business_object',
@@ -239,15 +239,15 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'list_design_domain_models',
-      'liste et inspecte en lecture seule les modèles et objets métiers déjà conçus dans les domaines fonctionnels actifs de l\'espace Design (attributs projetés au format Spec, Value Objects référencés, cycle de vie et origine Spec).',
+      'liste et inspecte en lecture seule les modèles et objets métiers déjà conçus dans les domaines applicatifs actifs de l\'espace Design (attributs projetés au format Spec, Value Objects référencés, cycle de vie et origine Spec).',
     ),
     (
       'list_domain_systems_and_capabilities',
-      'liste en lecture seule les systèmes et services (applications externes, outils open-source, fronts, BFF, microservices, monolithes) par domaine Design ainsi que leurs capabilities et sous-capabilities (filtrables par domaine, catégorie, type stratégique, maturité ou recherche texte).',
+      'liste en lecture seule les applicatifs (applications externes, outils open-source, fronts, BFF, microservices, monolithes) par domaine applicatif Design ainsi que leurs capabilities et sous-capabilities (filtrables par domaine applicatif, catégorie, type stratégique, maturité ou recherche texte).',
     ),
     (
       'inspect_system_capabilities',
-      'inspecte en détail l\'arbre complet des capabilities et sous-capabilities d\'un système/service précis (descriptions, classification Core/Supporting/Generic, maturité, équipe responsable et systèmes liés résolus).',
+      'inspecte en détail l\'arbre complet des capabilities et sous-capabilities d\'un applicatif précis (descriptions, classification Core/Supporting/Generic, maturité, équipe responsable et applicatifs liés résolus).',
     ),
     (
       'get_example_mapping',

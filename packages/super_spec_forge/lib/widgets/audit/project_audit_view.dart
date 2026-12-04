@@ -679,7 +679,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
               value:
                   '${report.portfolioCrossObjectSummary.sharedCanonicalObjectCount} partagé(s)',
               subtitle:
-                  '${report.driftedDomainsCount} domaine(s) Design en dérive',
+                  '${report.driftedDomainsCount} domaine(s) applicatif(s) Design en dérive',
               accentColor: report.driftedDomainsCount > 0
                   ? colors.tertiary
                   : colors.secondary,
@@ -1336,7 +1336,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
               ),
               const SizedBox(height: 10),
               Text(
-                'Aucun domaine Design n’est encore déclaré dans ce workspace.',
+                'Aucun domaine applicatif Design n’est encore déclaré dans ce workspace.',
                 style: theme.textTheme.titleSmall?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -1481,7 +1481,7 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Aucune dérive détectée entre la spécification et ce domaine Design.',
+                      'Aucune dérive détectée entre la spécification et ce domaine applicatif Design.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

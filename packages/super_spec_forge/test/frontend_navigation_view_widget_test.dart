@@ -372,6 +372,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const ValueKey('build-filter-code-ready')));
+      await tester.pumpAndSettle();
+
       expect(find.text('Routes Front (1)'), findsWidgets);
       expect(find.text('Guards Navigation (1)'), findsOneWidget);
       expect(find.text('OrdersListRoute'), findsOneWidget);

@@ -6,11 +6,11 @@ import 'package:flutter/foundation.dart';
 
 /// Catégorie d'actif existant impacté par la feature en cours de spécification.
 enum ImpactTargetKind {
-  /// Domaine fonctionnel (Bounded Context) du catalogue Design.
-  domain('Domaine', 'Domaines', 'DOM'),
+  /// Domaine applicatif (Bounded Context) du catalogue Design.
+  domain('Domaine applicatif', 'Domaines applicatifs', 'DOM'),
 
-  /// Système ou service (microservice, BFF, front, app externe, outil open-source).
-  service('Service / Système', 'Services', 'SVC'),
+  /// Applicatif (microservice, BFF, front, app externe, outil open-source).
+  service('Applicatif', 'Applicatifs', 'SVC'),
 
   /// Capacité ou sous-capacité métier/technique portée par un service.
   capability('Capacité', 'Capacités', 'CAP'),
@@ -42,6 +42,7 @@ enum ImpactTargetKind {
       switch (norm) {
         case 'domain':
         case 'domaine':
+        case 'domaine_applicatif':
         case 'dom':
         case 'bounded_context':
           return ImpactTargetKind.domain;
@@ -50,6 +51,8 @@ enum ImpactTargetKind {
         case 'system':
         case 'systeme':
         case 'système':
+        case 'applicatif':
+        case 'applicatifs':
         case 'svc':
           return ImpactTargetKind.service;
         case 'capability':

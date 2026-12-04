@@ -287,12 +287,12 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       setState(() => _chatFraction = _defaultChatFraction);
     }
     final prompt = project == null
-        ? 'Analyse le domaine « ${domain.name} » (${domain.domainCode}) et ses contrats, '
+        ? 'Analyse le domaine applicatif « ${domain.name} » (${domain.domainCode}) et ses contrats, '
             'puis propose la liste structurée des applications externes et Tools openSource (pour l’Event Storming EXT-*), '
             'des fronts (Web, App Mobile), BFF éventuels et (micro)services ou application monolithique.'
         : 'À partir du projet actif « ${project.name} » (vision, cahier des charges, Event Storming, écrans UX) '
-            'et du domaine « ${domain.name} », cartographie les applications externes et Tools openSource (pour alimenter les post-its EXT-*), '
-            'les fronts Web & Mobile, les BFF et les (micro)services ou monolithes du domaine.';
+            'et du domaine applicatif « ${domain.name} », cartographie les applications externes et Tools openSource (pour alimenter les post-its EXT-*), '
+            'les fronts Web & Mobile, les BFF et les (micro)services ou monolithes du domaine applicatif.';
     unawaited(
       widget.controller.sendSystemsServicesMessage(domain.id, prompt),
     );
@@ -351,7 +351,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       builder: (ctx) => AlertDialog(
         title: const Text('Confirmation'),
         content: Text(
-          'Supprimer « ${service.name} » (${service.kind.label}) du domaine « ${domain.name} » ?',
+          'Supprimer « ${service.name} » (${service.kind.label}) du domaine applicatif « ${domain.name} » ?',
         ),
         actions: [
           TextButton(
@@ -457,7 +457,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
               segments: [
                 DesignBreadcrumbSegment(
                   key: const ValueKey('systems-services-crumb'),
-                  label: 'Systèmes & Services',
+                  label: 'Applicatifs',
                   isParent: effectiveLevel > 0,
                   onTap: effectiveLevel > 0 ? () => _goTo(0) : null,
                 ),
@@ -468,7 +468,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     icon: _iconForSystemKind(openedService.kind),
                     badge: openedService.kind.shortLabel,
                     isParent: true,
-                    tooltip: 'Changer de système / service',
+                    tooltip: 'Changer d’applicatif',
                     menuOptions: [
                       for (final item in domainSystems)
                         DesignBreadcrumbMenuOption(
@@ -536,7 +536,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
           children: [
             Icon(Icons.apps_rounded, size: 42, color: colors.outline),
             Text(
-              'Aucun domaine fonctionnel défini.\nCréez d’abord un domaine pour inventorier ses systèmes externes, fronts, BFF et services.',
+              'Aucun domaine applicatif défini.\nCréez d’abord un domaine applicatif pour inventorier ses applications externes, fronts, BFF et services.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
@@ -546,7 +546,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
               key: const ValueKey('systems-services-manage-domains-btn'),
               onPressed: widget.onManageDomains,
               icon: const Icon(Icons.domain_rounded),
-              label: const Text('Gestion des domaines'),
+              label: const Text('Gestion des domaines applicatifs'),
             ),
           ],
         ),
@@ -605,7 +605,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'Systèmes & Services',
+                            'Applicatifs',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -946,7 +946,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'Aucun système ou service ne correspond au filtre actif.',
+                      'Aucun applicatif ne correspond au filtre actif.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -1004,7 +1004,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
             children: [
               Icon(Icons.hub_outlined, size: 44, color: colors.primary),
               Text(
-                'Aucun système ou service déclaré pour « ${domain.name} »',
+                'Aucun applicatif déclaré pour « ${domain.name} »',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
@@ -1615,7 +1615,7 @@ class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
     if (duplicate) {
       setState(
         () => _duplicateError =
-            'Le code « $trimmedCode » est déjà utilisé dans ce domaine.',
+            'Le code « $trimmedCode » est déjà utilisé dans ce domaine applicatif.',
       );
       return;
     }
@@ -1646,7 +1646,7 @@ class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
     return AlertDialog(
       title: Text(
         widget.existing == null
-            ? 'Nouveau système ou service'
+            ? 'Nouvel applicatif'
             : 'Modifier « ${widget.existing!.name} »',
       ),
       content: SizedBox(

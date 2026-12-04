@@ -136,7 +136,7 @@ class FrontendApplicationScopeSelector extends StatelessWidget {
         : null;
 
     return Tooltip(
-      message: 'Filtrer par applicatif Frontend cible du domaine',
+      message: 'Filtrer par applicatif Frontend cible du domaine applicatif',
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),

@@ -169,13 +169,13 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Gestion des domaines',
+                    'Gestion des domaines applicatifs',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
-                    '${catalog.domains.length} domaine(s) · '
+                    '${catalog.domains.length} domaine(s) applicatif(s) · '
                     '${catalog.environments.length} environnement(s) · '
                     '${catalog.microservices.length} applicatif(s)',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -214,13 +214,13 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               children: [
                 Expanded(
                   child: Text(
-                    'Domaines',
+                    'Domaines applicatifs',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ),
                 IconButton(
                   key: const ValueKey('domain-management-add-domain-btn'),
-                  tooltip: 'Nouveau domaine',
+                  tooltip: 'Nouveau domaine applicatif',
                   onPressed: () => _editDomain(context),
                   icon: const Icon(Icons.add_rounded),
                 ),
@@ -234,7 +234,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     child: Padding(
                       padding: const EdgeInsets.all(20),
                       child: Text(
-                        'Aucun domaine déclaré.\nAjoutez votre premier domaine fonctionnel.',
+                        'Aucun domaine applicatif déclaré.\nAjoutez votre premier domaine applicatif.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: colors.onSurfaceVariant),
@@ -255,7 +255,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               key: const ValueKey('domain-management-add-domain-wide-btn'),
               onPressed: () => _editDomain(context),
               icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text('Nouveau domaine'),
+              label: const Text('Nouveau domaine applicatif'),
             ),
           ),
         ],
@@ -324,7 +324,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           Icon(Icons.hub_outlined, size: 42, color: colors.outline),
           const SizedBox(height: 12),
           Text(
-            catalog.domains.isEmpty ? 'Créez un domaine pour commencer.' : 'Sélectionnez un domaine pour gérer ses environnements et applicatifs.',
+            catalog.domains.isEmpty
+                ? 'Créez un domaine applicatif pour commencer.'
+                : 'Sélectionnez un domaine applicatif pour gérer ses environnements et applicatifs.',
             style: Theme.of(context).textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),
@@ -407,12 +409,12 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Modifier le domaine',
+                      tooltip: 'Modifier le domaine applicatif',
                       onPressed: () => _editDomain(context, existing: domain),
                       icon: const Icon(Icons.edit_outlined),
                     ),
                     IconButton(
-                      tooltip: 'Supprimer le domaine',
+                      tooltip: 'Supprimer le domaine applicatif',
                       onPressed: () => _deleteDomain(context, catalog, domain),
                       icon: const Icon(Icons.delete_outline_rounded),
                     ),
@@ -821,7 +823,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Applicatifs du domaine (${services.length})',
+                  'Applicatifs du domaine applicatif (${services.length})',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -846,7 +848,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     key: const ValueKey('domain-open-systems-services-btn'),
                     onPressed: () => widget.onOpenSystemsServices!(domain.id),
                     icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                    label: const Text('Systèmes & Services'),
+                    label: const Text('Applicatifs'),
                   ),
                 FilledButton.icon(
                   key: const ValueKey('domain-add-applicatif-btn'),
@@ -908,13 +910,13 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 children: [
                   Icon(Icons.apps_rounded, size: 32, color: colors.outline),
                   Text(
-                    'Aucun applicatif inventorié pour ce domaine.',
+                    'Aucun applicatif inventorié pour ce domaine applicatif.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.titleSmall,
                   ),
                   Text(
                     'Recensez les fronts Web/Mobile, BFF, (micro)services, monolithes, '
-                    'applications externes ou outils open-source du domaine.',
+                    'applications externes ou outils open-source du domaine applicatif.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
@@ -1214,7 +1216,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     label: explicitStack != null
                         ? 'Stack : ${explicitStack.name}'
                         : (domainStack != null
-                              ? 'Stack : ${domainStack.name} (domaine)'
+                              ? 'Stack : ${domainStack.name} (domaine applicatif)'
                               : 'Stack : non définie'),
                     foreground: explicitStack != null
                         ? colors.onSecondaryContainer
@@ -1501,14 +1503,16 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         ),
         const SizedBox(height: 10),
         if (events.isEmpty)
-          const _DomainEmptyCard(message: 'Aucun événement pour ce domaine.'),
+          const _DomainEmptyCard(
+            message: 'Aucun événement pour ce domaine applicatif.',
+          ),
         for (final event in events)
           ListTile(
             leading: Icon(
               event.isSecret ? Icons.key_outlined : Icons.history_rounded,
             ),
             title: Text(
-              '${event.actionType.name} · ${event.targetKey ?? 'domaine/environnement'}',
+              '${event.actionType.name} · ${event.targetKey ?? 'domaine applicatif/environnement'}',
             ),
             subtitle: Text(
               '${event.recordedAt.toLocal()} · ${event.actorUsername} · ${event.details}',
@@ -1618,7 +1622,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   key: const ValueKey('domain-add-adr-btn'),
                   onPressed: () => openAdrDialog(),
                   icon: const Icon(Icons.add_rounded, size: 17),
-                  label: const Text('Nouvel ADR du domaine'),
+                  label: const Text('Nouvel ADR du domaine applicatif'),
                 ),
               ],
             ),
@@ -1628,7 +1632,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         if (domainAdrs.isEmpty)
           const _DomainEmptyCard(
             message:
-                'Aucun ADR propre à ce domaine. Ajoutez une décision ou ouvrez l’atelier ADR.',
+                'Aucun ADR propre à ce domaine applicatif. Ajoutez une décision ou ouvrez l’atelier ADR.',
           )
         else ...[
           for (final adr in pagedDomainAdrs)
@@ -1846,7 +1850,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         disposables: [code, name, description, active, selectedStackId],
         child: AlertDialog(
           title: Text(
-            existing == null ? 'Nouveau domaine' : 'Modifier le domaine',
+            existing == null
+                ? 'Nouveau domaine applicatif'
+                : 'Modifier le domaine applicatif',
           ),
           content: SizedBox(
             width: double.maxFinite,
@@ -1863,7 +1869,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       hintText: 'billing-domain',
                       helperText: 'kebab-case, 2 à 64 caractères',
                     ),
-                    validator: (value) => _validateCode(value, 'domaine'),
+                    validator: (value) =>
+                        _validateCode(value, 'domaine applicatif'),
                   ),
                   TextFormField(
                     key: const ValueKey('domain-name-field'),
@@ -1916,7 +1923,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                     valueListenable: active,
                     builder: (context, value, _) => SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Domaine actif'),
+                      title: const Text('Domaine applicatif actif'),
                       value: value,
                       onChanged: (next) => active.value = next,
                     ),
@@ -1942,7 +1949,9 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 if (duplicate) {
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
                     const SnackBar(
-                      content: Text('Ce code de domaine existe déjà.'),
+                      content: Text(
+                        'Ce code de domaine applicatif existe déjà.',
+                      ),
                     ),
                   );
                   return;
@@ -2000,8 +2009,8 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           domain.id,
           action: action,
           details: action == DomainAuditAction.create
-              ? 'Domaine créé.'
-              : 'Domaine modifié.',
+              ? 'Domaine applicatif créé.'
+              : 'Domaine applicatif modifié.',
         ),
       ).copyWith(updatedAt: now),
     );
@@ -2024,7 +2033,10 @@ class _DomainManagementViewState extends State<DomainManagementView> {
       );
       return;
     }
-    if (!await _confirm(context, 'Supprimer le domaine « ${domain.name} » ?')) {
+    if (!await _confirm(
+      context,
+      'Supprimer le domaine applicatif « ${domain.name} » ?',
+    )) {
       return;
     }
     final next = catalog.copyWith(
@@ -2034,7 +2046,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
         _audit(
           domain.id,
           action: DomainAuditAction.delete,
-          details: 'Domaine supprimé.',
+          details: 'Domaine applicatif supprimé.',
         ),
       ],
       updatedAt: DateTime.now().toUtc(),
@@ -2080,7 +2092,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       decoration: const InputDecoration(
                         labelText: 'Code',
                         hintText: 'review-pr-12',
-                        helperText: 'kebab-case, unique dans le domaine',
+                        helperText: 'kebab-case, unique dans le domaine applicatif',
                       ),
                       validator: (value) =>
                           _validateCode(value, 'environnement'),
@@ -2554,7 +2566,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                                 value: null,
                                 child: Text(
                                   domainStack != null
-                                      ? 'Hériter du domaine (${domainStack.name})'
+                                      ? 'Hériter du domaine applicatif (${domainStack.name})'
                                       : 'Aucune stack spécifique',
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -2804,7 +2816,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Domaine entier'),
+                          child: Text('Domaine applicatif entier'),
                         ),
                         for (final service in services)
                           DropdownMenuItem<String?>(
@@ -3034,7 +3046,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Génère le bundle JSON portable du domaine '
+                    'Génère le bundle JSON portable du domaine applicatif '
                     '(les valeurs chiffrées des secrets sont automatiquement exclues).',
                     style: Theme.of(dialogContext).textTheme.bodySmall,
                   ),
@@ -3050,7 +3062,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                       const DropdownMenuItem<String?>(
                         value: null,
                         child: Text(
-                          'État courant du domaine',
+                          'État courant du domaine applicatif',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

@@ -98,7 +98,7 @@ class DomainApplicationSelector extends StatelessWidget {
         : null;
 
     return Tooltip(
-      message: 'Applicatif cible du domaine pour les prompts agentiques',
+      message: 'Applicatif cible du domaine applicatif pour les prompts agentiques',
       child: Container(
         height: 32,
         padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -127,7 +127,7 @@ class DomainApplicationSelector extends StatelessWidget {
                 spacing: 6,
                 children: [
                   Icon(Icons.domain_rounded, size: 14),
-                  Text('Domaine global'),
+                  Text('Domaine applicatif global'),
                 ],
               ),
               for (final app in applications)
@@ -175,7 +175,7 @@ class DomainApplicationSelector extends StatelessWidget {
                   spacing: 6,
                   children: [
                     Icon(Icons.domain_rounded, size: 14),
-                    Text('Domaine global'),
+                    Text('Domaine applicatif global'),
                   ],
                 ),
               ),

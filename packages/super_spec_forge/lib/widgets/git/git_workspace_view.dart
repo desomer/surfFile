@@ -947,7 +947,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
             ),
             const SizedBox(height: 16),
             Text(
-              'SuperSpecForge stocke vos projets, domaines, glossaire et ADR sous forme de fichiers JSON/Markdown déterministes prêts pour Git.',
+              'SuperSpecForge stocke vos projets, domaines applicatifs, glossaire et ADR sous forme de fichiers JSON/Markdown déterministes prêts pour Git.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.onSurfaceVariant,
               ),

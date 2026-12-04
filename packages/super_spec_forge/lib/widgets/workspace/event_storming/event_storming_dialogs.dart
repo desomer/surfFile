@@ -54,7 +54,7 @@ class EventStormExternalSystemCandidate {
       return 'Tools openSource$vendorPart$domainPart';
     }
     return '${service.kind.shortLabel}'
-        '${domain != null ? ' · Domaine ${domain!.name}' : ''}';
+        '${domain != null ? ' · Domaine applicatif ${domain!.name}' : ''}';
   }
 }
 
@@ -353,7 +353,7 @@ Future<EventStormCatalogItem?> showEventStormCatalogItemDialog(
                     item == null &&
                     externalSuggestions.isNotEmpty) ...[
                   Text(
-                    'Suggestions depuis Systèmes & Services :',
+                    'Suggestions depuis Applicatifs :',
                     style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -555,14 +555,14 @@ Future<List<EventStormCatalogItem>?> showEventStormImportSystemsDialog(
         }
 
         return AlertDialog(
-          title: const Text('Importer depuis Systèmes & Services'),
+          title: const Text('Importer depuis Applicatifs'),
           content: SizedBox(
             width: double.maxFinite,
             child: candidates.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Text(
-                      'Tous les systèmes externes et services inter-domaines déclarés dans Systèmes & Services sont déjà présents dans ce catalogue.',
+                      'Tous les systèmes externes et applicatifs inter-domaines déclarés dans Applicatifs sont déjà présents dans ce catalogue.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -610,7 +610,7 @@ Future<List<EventStormCatalogItem>?> showEventStormImportSystemsDialog(
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),
                               child: Text(
-                                'Services des autres domaines (${crossList.length})',
+                                'Applicatifs des autres domaines applicatifs (${crossList.length})',
                                 style: theme.textTheme.labelLarge?.copyWith(
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -619,7 +619,7 @@ Future<List<EventStormCatalogItem>?> showEventStormImportSystemsDialog(
                             Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Text(
-                                'Cochez les services d’autres domaines appelés de façon synchrone par ce Bounded Context :',
+                                'Cochez les applicatifs d’autres domaines applicatifs appelés de façon synchrone par ce Bounded Context :',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: colors.onSurfaceVariant,
                                 ),

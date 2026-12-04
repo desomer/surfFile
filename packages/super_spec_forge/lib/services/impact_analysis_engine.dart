@@ -1018,7 +1018,7 @@ abstract final class ImpactAnalysisEngine {
       if (services.length >= 2) {
         final kinds = services.map((s) => s.kind.shortLabel).toSet().toList();
         final reusable = <String>[
-          'Domaine ${domain.name} (${domain.domainCode})',
+          'Domaine applicatif ${domain.name} (${domain.domainCode})',
           for (final s in services.take(5))
             '${s.kind.shortLabel} : ${s.name} (${s.serviceCode})',
         ];
@@ -1026,13 +1026,14 @@ abstract final class ImpactAnalysisEngine {
           ArchitectureSimilaritySpec(
             id: 'sim_topo_${_slugId(domain.id)}',
             title:
-                'S’aligner sur la topologie de services du domaine « ${domain.name} »',
+                'S’aligner sur la topologie d’applicatifs du domaine applicatif « ${domain.name} »',
             category: ArchitectureSimilarityCategory.serviceTopology,
-            sourceLabel: 'Domaine ${domain.name} (${domain.domainCode})',
+            sourceLabel:
+                'Domaine applicatif ${domain.name} (${domain.domainCode})',
             sourceDomainId: domain.id,
             similarityScore: (domainScore + 8).clamp(40, 95),
             similarityDescription:
-                'Le domaine « ${domain.name} » structure déjà ${services.length} composant(s) (${kinds.join(', ')}) couvrant un périmètre proche de cette feature.',
+                'Le domaine applicatif « ${domain.name} » structure déjà ${services.length} composant(s) (${kinds.join(', ')}) couvrant un périmètre proche de cette feature.',
             designRecommendation:
                 'Reproduire ou étendre ce découpage d’urbanisme (${kinds.join(' + ')}) plutôt que d’introduire une architecture parallèle, et réutiliser les connecteurs externes déjà déclarés.',
             reusableElements: reusable,
@@ -1074,11 +1075,12 @@ abstract final class ImpactAnalysisEngine {
             title:
                 'Réutiliser les patterns d’intégration & orchestration de « ${domain.name} »',
             category: ArchitectureSimilarityCategory.integrationPattern,
-            sourceLabel: 'Domaine ${domain.name} (${domain.domainCode})',
+            sourceLabel:
+                'Domaine applicatif ${domain.name} (${domain.domainCode})',
             sourceDomainId: domain.id,
             similarityScore: (domainScore + 5).clamp(40, 92),
             similarityDescription:
-                'Le domaine « ${domain.name} » formalise déjà ${patternParts.join(', ')}'
+                'Le domaine applicatif « ${domain.name} » formalise déjà ${patternParts.join(', ')}'
                 '${patterns.isNotEmpty ? ' avec les design patterns : ${patterns.take(5).join(', ')}' : ''}.',
             designRecommendation:
                 'Adopter les mêmes conventions d’exposition entrante, de couche anti-corruption (ACL) sortante et d’orchestration applicative pour garantir l’homogénéité du SI.',
@@ -1212,15 +1214,16 @@ abstract final class ImpactAnalysisEngine {
             title:
                 'Cartographier les Bounded Contexts Event Storming vers « ${domain.name} »',
             category: ArchitectureSimilarityCategory.domainBoundary,
-            sourceLabel: 'Domaine ${domain.name} (${domain.domainCode})',
+            sourceLabel:
+                'Domaine applicatif ${domain.name} (${domain.domainCode})',
             sourceDomainId: domain.id,
             similarityScore: topDomainEntry.value.clamp(45, 95),
             similarityDescription:
-                'Les Bounded Contexts modélisés en Event Storming (${ctxNames.join(', ')}) recoupent fortement le domaine fonctionnel existant « ${domain.name} ».',
+                'Les Bounded Contexts modélisés en Event Storming (${ctxNames.join(', ')}) recoupent fortement le domaine applicatif existant « ${domain.name} ».',
             designRecommendation:
-                'Confirmer si chaque Bounded Context enrichit le domaine « ${domain.name} » ou justifie un nouveau domaine autonome dialoguant par événements domaine.',
+                'Confirmer si chaque Bounded Context enrichit le domaine applicatif « ${domain.name} » ou justifie un nouveau domaine applicatif autonome dialoguant par événements domaine.',
             reusableElements: <String>[
-              'Domaine cible : ${domain.name} (${domain.domainCode})',
+              'Domaine applicatif cible : ${domain.name} (${domain.domainCode})',
               for (final c in ctxNames.take(4)) 'Bounded Context : $c',
             ],
             tradeoffs:
@@ -1282,10 +1285,10 @@ abstract final class ImpactAnalysisEngine {
     required ImpactWorkspaceInventory inventory,
   }) {
     if (!inventory.hasAnyAsset) {
-      return 'Aucun domaine, service, capacité ou objet métier existant n’est encore référencé dans le workspace : la feature peut être conçue en création nouvelle (greenfield).';
+      return 'Aucun domaine applicatif, applicatif, capacité ou objet métier existant n’est encore référencé dans le workspace : la feature peut être conçue en création nouvelle (greenfield).';
     }
     if (findings.isEmpty && similarities.isEmpty) {
-      return 'Analyse réalisée sur ${inventory.activeDomainsCount} domaine(s), ${inventory.activeServicesCount} service(s), ${inventory.activeCapabilitiesCount} capacité(s) et ${inventory.totalExistingObjectsCount} objet(s) métier existant(s) : aucun recoupement automatique significatif détecté.';
+      return 'Analyse réalisée sur ${inventory.activeDomainsCount} domaine(s) applicatif(s), ${inventory.activeServicesCount} applicatif(s), ${inventory.activeCapabilitiesCount} capacité(s) et ${inventory.totalExistingObjectsCount} objet(s) métier existant(s) : aucun recoupement automatique significatif détecté.';
     }
     final domCount = findings
         .where((f) => f.targetKind == ImpactTargetKind.domain)
@@ -1300,7 +1303,7 @@ abstract final class ImpactAnalysisEngine {
         .where((f) => f.targetKind == ImpactTargetKind.businessObject)
         .length;
     return 'Recherche d’impact exécutée sur le patrimoine existant : '
-        '$domCount domaine(s), $svcCount service(s), $capCount capacité(s) et $objCount objet(s) métier impacté(s), '
+        '$domCount domaine(s) applicatif(s), $svcCount applicatif(s), $capCount capacité(s) et $objCount objet(s) métier impacté(s), '
         'avec ${similarities.length} proposition(s) de similitude d’architecture à arbitrer avant l’étape Objets métiers.';
   }
 

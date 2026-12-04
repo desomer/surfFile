@@ -326,12 +326,12 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
       setState(() => _chatFraction = _defaultChatFraction);
     }
     final prompt = project == null
-        ? 'Analyse les contrats et couches Domain du domaine « ${domain.name} » '
+        ? 'Analyse les contrats et couches Domain du domaine applicatif « ${domain.name} » '
             'et propose la cartographie par Bounded Context, les Use Cases CQRS '
             'détaillés (10 sections + scénarios Given/When/Then) ainsi que les '
             'Sagas en Mermaid avec leur matrice des compensations.'
         : 'À partir des capacités fonctionnelles, exigences, règles de gestion, Event Storming '
-            'du projet « ${project.name} » et des contrats du domaine « ${domain.name} », '
+            'du projet « ${project.name} » et des contrats du domaine applicatif « ${domain.name} », '
             'génère ou complète la cartographie par Bounded Context, la spécification '
             'détaillée des Use Cases CQRS (10 sections + scénarios Given/When/Then) '
             'et les Sagas orchestrées (Mermaid + matrice des compensations).';
@@ -416,7 +416,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       spacing: 12,
                       children: [
                         Text(
-                          'Ajoutez un domaine pour commencer.',
+                          'Ajoutez un domaine applicatif pour commencer.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
@@ -424,7 +424,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                           key: const ValueKey('usecase-manage-domains-btn'),
                           onPressed: widget.onManageDomains,
                           icon: const Icon(Icons.domain),
-                          label: const Text('Gestion des domaines'),
+                          label: const Text('Gestion des domaines applicatifs'),
                         ),
                       ],
                     ),
@@ -1577,7 +1577,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Domaine global (partagé)'),
+                          child: Text('Domaine applicatif global (partagé)'),
                         ),
                         for (final svc in backendServices)
                           DropdownMenuItem<String?>(
@@ -1989,7 +1989,7 @@ class _UseCaseOrchestrationViewState extends State<UseCaseOrchestrationView>
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Domaine global (partagé)'),
+                          child: Text('Domaine applicatif global (partagé)'),
                         ),
                         for (final svc in backendServices)
                           DropdownMenuItem<String?>(

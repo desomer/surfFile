@@ -75,11 +75,11 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
         'Crée les Value Objects composites Money, DateRange et PostalAddress avec règles inter-champs strictes.',
       ];
     }
-    final domainName = widget.domain?.name ?? 'ce domaine';
+    final domainName = widget.domain?.name ?? 'ce domaine applicatif';
     return <String>[
-      'Analyse les modèles du domaine « $domainName » pour détecter la Primitive Obsession et propose les Value Objects manquants.',
-      'Conçois les Value Objects métier clés du domaine « $domainName » (scalaires et composites) sans dupliquer le Shared Kernel.',
-      'Complète les exemples valides et contre-exemples invalides TDD de tous les Value Objects du domaine « $domainName ».',
+      'Analyse les modèles du domaine applicatif « $domainName » pour détecter la Primitive Obsession et propose les Value Objects manquants.',
+      'Conçois les Value Objects métier clés du domaine applicatif « $domainName » (scalaires et composites) sans dupliquer le Shared Kernel.',
+      'Complète les exemples valides et contre-exemples invalides TDD de tous les Value Objects du domaine applicatif « $domainName ».',
     ];
   }
 
@@ -130,7 +130,7 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
     );
     final scopeTitle = widget.scope == ValueObjectScope.shared
         ? 'Shared Kernel'
-        : (widget.domain?.name ?? 'Domaine');
+        : (widget.domain?.name ?? 'Domaine applicatif');
     final prompts = _quickPrompts();
 
     return Column(
@@ -162,7 +162,7 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
                         Text(
                           widget.scope == ValueObjectScope.shared
                               ? 'Portée Shared Kernel (workspace)'
-                              : 'Portée Domaine (${widget.domain?.domainCode ?? ''})',
+                              : 'Portée Domaine applicatif (${widget.domain?.domainCode ?? ''})',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(

@@ -476,7 +476,7 @@ abstract final class BuildHexaPromptGenerator {
       )
       ..writeln()
       ..writeln(
-        'Exécute séquentiellement les **${list.length} prompts** ci-dessous pour le domaine **`${domain.domainCode}`** (**${domain.name}**), en respectant strictement l’isolation des couches **Domain → Application → Infrastructure (Ports & Adapters)** et la validation des tests à chaque étape.',
+        'Exécute séquentiellement les **${list.length} prompts** ci-dessous pour le domaine applicatif **`${domain.domainCode}`** (**${domain.name}**), en respectant strictement l’isolation des couches **Domain → Application → Infrastructure (Ports & Adapters)** et la validation des tests à chaque étape.',
       )
       ..writeln();
 

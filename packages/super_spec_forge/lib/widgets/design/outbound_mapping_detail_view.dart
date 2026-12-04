@@ -326,7 +326,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
     final colors = theme.colorScheme;
     final domain = _domain;
     if (domain == null) {
-      return const Center(child: Text('Domaine introuvable.'));
+      return const Center(child: Text('Domaine applicatif introuvable.'));
     }
     final call = _effectiveCall;
     final detail = _effectiveDetails;
@@ -442,7 +442,7 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                     PopupMenuButton<String>(
                       key: const ValueKey('outbound-detail-system-picker'),
                       tooltip:
-                          'Rattacher à une application de « Systèmes & Services »',
+                          'Rattacher à un applicatif de « Applicatifs »',
                       itemBuilder: (_) => [
                         const PopupMenuItem(
                           value: '__none__',
@@ -1005,7 +1005,8 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                               key: const ValueKey('outbound-secret-key-field'),
                               controller: _secretKeyCtrl,
                               decoration: const InputDecoration(
-                                labelText: 'Clé Secret / Config du domaine',
+                                labelText:
+                                    'Clé Secret / Config du domaine applicatif',
                                 hintText: 'STRIPE_SECRET_KEY',
                                 isDense: true,
                                 border: OutlineInputBorder(),
@@ -1555,7 +1556,7 @@ class _QuickCreateExternalSystemDialogState
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Nouveau système externe (« Systèmes & Services »)'),
+      title: const Text('Nouvel applicatif externe (« Applicatifs »)'),
       content: SizedBox(
         width: double.maxFinite,
         child: Form(

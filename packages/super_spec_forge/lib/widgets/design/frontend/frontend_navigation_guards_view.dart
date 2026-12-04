@@ -1931,7 +1931,7 @@ class _FrontendNavigationGuardsViewState
                     selectedService: selectedFrontApp,
                     globalLabel: 'Tous les fronts',
                     globalTooltip:
-                        'Afficher et rattacher la navigation partagée sur tous les fronts du domaine',
+                        'Afficher et rattacher la navigation partagée sur tous les fronts du domaine applicatif',
                     tooltip: 'Choisir l’applicatif Frontend associé',
                     onServiceSelected: (id) {
                       setState(() {
@@ -1995,11 +1995,11 @@ class _FrontendNavigationGuardsViewState
           children: [
             Icon(Icons.alt_route_rounded, size: 42, color: colors.outline),
             Text(
-              'Aucun domaine fonctionnel configuré',
+              'Aucun domaine applicatif configuré',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             Text(
-              'Créez un domaine pour concevoir ses shells, routes typées, guards et deep links.',
+              'Créez un domaine applicatif pour concevoir ses shells, routes typées, guards et deep links.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -2007,7 +2007,7 @@ class _FrontendNavigationGuardsViewState
               key: const ValueKey('front-nav-manage-domains-btn'),
               onPressed: () => widget.onManageDomains?.call(),
               icon: const Icon(Icons.domain),
-              label: const Text('Gestion des domaines'),
+              label: const Text('Gestion des domaines applicatifs'),
             ),
           ],
         ),

@@ -570,7 +570,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
               items: [
                 const DropdownMenuItem<String?>(
                   value: null,
-                  child: Text('Domaine global (partagé)'),
+                  child: Text('Domaine applicatif global (partagé)'),
                 ),
                 for (final svc in widget.backendServices)
                   DropdownMenuItem<String?>(
@@ -1124,7 +1124,7 @@ class _PromoteToValueObjectDialogState
                   segments: const [
                     ButtonSegment(
                       value: ValueObjectScope.domain,
-                      label: Text('Domaine actif'),
+                      label: Text('Domaine applicatif actif'),
                       icon: Icon(Icons.domain_rounded, size: 16),
                     ),
                     ButtonSegment(

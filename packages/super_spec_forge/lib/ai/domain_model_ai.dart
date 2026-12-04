@@ -239,7 +239,9 @@ Règles de fusion :
     final targets = contracts.referenceTargetsOf(entry);
 
     final buf = StringBuffer()
-      ..writeln('CONTEXTE : DÉTAIL D’UN MODÈLE DU DOMAINE « $domainName »')
+      ..writeln(
+        'CONTEXTE : DÉTAIL D’UN MODÈLE DU DOMAINE APPLICATIF « $domainName »',
+      )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
           level: questioningLevel,
@@ -282,7 +284,7 @@ Règles de fusion :
       ..writeln('ÉTAT ACTUEL DU DÉTAIL (JSON) :')
       ..writeln(snapshot)
       ..writeln()
-      ..writeln('ENTRÉES RÉFÉRENÇABLES DU DOMAINE :');
+      ..writeln('ENTRÉES RÉFÉRENÇABLES DU DOMAINE APPLICATIF :');
     if (targets.isEmpty) {
       buf.writeln('(aucune autre entrée)');
     }
@@ -298,7 +300,9 @@ Règles de fusion :
 
     buf
       ..writeln()
-      ..writeln('VALUE OBJECTS DISPONIBLES (DOMAINE & SHARED KERNEL) :');
+      ..writeln(
+        'VALUE OBJECTS DISPONIBLES (DOMAINE APPLICATIF & SHARED KERNEL) :',
+      );
     if (valueObjects.isEmpty) {
       buf.writeln('(aucun Value Object défini dans le catalogue)');
     } else {

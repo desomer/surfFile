@@ -422,7 +422,7 @@ class _PromoteBusinessObjectsDialogState
     if (_hasCheckedWithoutDomain) {
       setState(() {
         _errorMessage =
-            'Choisissez un domaine cible pour chaque objet coché (ou décochez-le).';
+            'Choisissez un domaine applicatif cible pour chaque objet coché (ou décochez-le).';
       });
       return;
     }
@@ -533,7 +533,7 @@ class _PromoteBusinessObjectsDialogState
                     const Text('Promouvoir des objets métier vers Design'),
                     Text(
                       '$_checkedCount / ${project.businessObjects.length} objet(s) sélectionné(s) · '
-                      'Domaine, service et règles de gestion associées',
+                      'Domaine applicatif, applicatif et règles de gestion associées',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -545,7 +545,7 @@ class _PromoteBusinessObjectsDialogState
                 key: const ValueKey('promote-dialog-new-domain-btn'),
                 onPressed: _submitting ? null : _openCreateDomainDialog,
                 icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('Nouveau domaine'),
+                label: const Text('Nouveau domaine applicatif'),
               ),
             ],
           ),
@@ -577,8 +577,8 @@ class _PromoteBusinessObjectsDialogState
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Aucun domaine fonctionnel n’existe encore dans ce workspace. '
-                            'Cliquez sur « Nouveau domaine » pour en créer un avant la promotion.',
+                            'Aucun domaine applicatif n’existe encore dans ce workspace. '
+                            'Cliquez sur « Nouveau domaine applicatif » pour en créer un avant la promotion.',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onSecondaryContainer,
                             ),
@@ -776,7 +776,7 @@ class _PromoteBusinessObjectsDialogState
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Choisir un domaine…'),
+                          child: Text('Choisir un domaine applicatif…'),
                         ),
                         for (final domain in domains)
                           DropdownMenuItem<String?>(
@@ -979,7 +979,7 @@ class _PromoteBusinessObjectsDialogState
                         children: [
                           if (missingDomain)
                             _CompactChip(
-                              label: 'Domaine requis',
+                              label: 'Domaine applicatif requis',
                               background: colors.errorContainer,
                               foreground: colors.onErrorContainer,
                             )
@@ -1168,7 +1168,7 @@ class _PromoteBusinessObjectsDialogState
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          '$externalRefCount référence(s) hors domaine convertie(s) en identifiant scalaire',
+                          '$externalRefCount référence(s) hors domaine applicatif convertie(s) en identifiant scalaire',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -1208,8 +1208,10 @@ class _PromoteBusinessObjectsDialogState
                       child: InputDecorator(
                         decoration: InputDecoration(
                           isDense: true,
-                          labelText: 'Domaine cible',
-                          errorText: missingDomain ? 'Domaine requis' : null,
+                          labelText: 'Domaine applicatif cible',
+                          errorText: missingDomain
+                              ? 'Domaine applicatif requis'
+                              : null,
                           border: const OutlineInputBorder(),
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1225,7 +1227,7 @@ class _PromoteBusinessObjectsDialogState
                             items: [
                               const DropdownMenuItem<String?>(
                                 value: null,
-                                child: Text('— Aucun domaine —'),
+                                child: Text('— Aucun domaine applicatif —'),
                               ),
                               for (final domain in domains)
                                 DropdownMenuItem<String?>(
@@ -1340,7 +1342,9 @@ class _PromoteBusinessObjectsDialogState
                             items: [
                               const DropdownMenuItem<String?>(
                                 value: null,
-                                child: Text('Domaine global (partagé)'),
+                                child: Text(
+                                  'Domaine applicatif global (partagé)',
+                                ),
                               ),
                               for (final svc in domainServices)
                                 DropdownMenuItem<String?>(
@@ -2163,7 +2167,7 @@ class _QuickCreateDomainDialogState extends State<_QuickCreateDomainDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       key: const ValueKey('promote-quick-create-domain-dialog'),
-      title: const Text('Nouveau domaine fonctionnel'),
+      title: const Text('Nouveau domaine applicatif'),
       content: SizedBox(
         width: double.maxFinite,
         child: Form(
@@ -2176,7 +2180,7 @@ class _QuickCreateDomainDialogState extends State<_QuickCreateDomainDialog> {
                 controller: _nameCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(
-                  labelText: 'Nom du domaine',
+                  labelText: 'Nom du domaine applicatif',
                   hintText: 'Facturation',
                 ),
                 onChanged: (value) {
@@ -2208,7 +2212,7 @@ class _QuickCreateDomainDialogState extends State<_QuickCreateDomainDialog> {
                   if (widget.controller.domainCatalog.domains.any(
                     (d) => d.domainCode == trimmed,
                   )) {
-                    return 'Ce code de domaine existe déjà.';
+                    return 'Ce code de domaine applicatif existe déjà.';
                   }
                   return null;
                 },
@@ -2409,7 +2413,7 @@ class _MergePreviewDialog extends StatelessWidget {
             ],
           ),
           Text(
-            'Domaine « ${preview.targetDomainName} »'
+            'Domaine applicatif « ${preview.targetDomainName} »'
             '${preview.existingEntryPath != null ? ' · ${preview.existingEntryPath}' : ''}'
             ' · Stratégie : ${preview.choice.conflictResolution.label}',
             style: theme.textTheme.bodySmall?.copyWith(

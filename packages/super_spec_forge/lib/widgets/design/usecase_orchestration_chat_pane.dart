@@ -71,11 +71,11 @@ class _UseCaseOrchestrationChatPaneState
   List<String> _quickPromptsFor(UseCaseOrchestrationTab tab) {
     final hasProject = _controller.project != null;
     final sourceHint = hasProject
-        ? 'du projet « ${_controller.project!.name} » et des contrats du domaine'
-        : 'des contrats du domaine « ${widget.domain.name} »';
+        ? 'du projet « ${_controller.project!.name} » et des contrats du domaine applicatif'
+        : 'des contrats du domaine applicatif « ${widget.domain.name} »';
     return <String>[
       'Génère la cartographie par Bounded Context, les Use Cases CQRS détaillés (10 sections) et les Sagas à partir $sourceHint.',
-      'Complète ou affine l’onglet « ${tab.label} » pour le domaine « ${widget.domain.name} ».',
+      'Complète ou affine l’onglet « ${tab.label} » pour le domaine applicatif « ${widget.domain.name} ».',
       'Conçois les Sagas en Mermaid et leur matrice complète de compensations (Rollback, Criticité, Idempotence, Retry, Timeout).',
     ];
   }
@@ -232,7 +232,7 @@ class _UseCaseOrchestrationChatPaneState
                     children: [
                       Text(
                         'Décrivez un besoin ou utilisez les actions ci-dessous pour '
-                        'cartographier les Use Cases CQRS et les Sagas du domaine '
+                        'cartographier les Use Cases CQRS et les Sagas du domaine applicatif '
                         '« ${widget.domain.name} » à partir des fichiers du projet en cours.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,

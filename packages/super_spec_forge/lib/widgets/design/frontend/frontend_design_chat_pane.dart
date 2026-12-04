@@ -80,17 +80,17 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
     final domainName = widget.domain.name;
     return switch (widget.mode) {
       FrontendDesignWorkspaceMode.designSystem => <String>[
-        'Déduis et structure les composants Atomic Design (atomes, molécules, organismes, templates) à partir des écrans et de la navigation (shells, routes, guards) du domaine « $domainName ».',
-        'Propose le DESIGN.md (règles UX, accessibilité, conventions responsive) et le TOKENS.json (couleurs, espacements, typographie) adaptés au domaine « $domainName ».',
+        'Déduis et structure les composants Atomic Design (atomes, molécules, organismes, templates) à partir des écrans et de la navigation (shells, routes, guards) du domaine applicatif « $domainName ».',
+        'Propose le DESIGN.md (règles UX, accessibilité, conventions responsive) et le TOKENS.json (couleurs, espacements, typographie) adaptés au domaine applicatif « $domainName ».',
         'Enrichis les composants UI existants avec leurs variantes, exigences d’accessibilité clavier/WCAG et motifs de clés de test.',
       ],
       FrontendDesignWorkspaceMode.screensAndForms => <String>[
-        'Conçois l’architecture technique des écrans du domaine « $domainName » (routes, zones cardinales, composants liés et contrats DTO/BFF).',
+        'Conçois l’architecture technique des écrans du domaine applicatif « $domainName » (routes, zones cardinales, composants liés et contrats DTO/BFF).',
         'Détaille les formulaires et règles de validation client reliés aux Value Objects et aux règles de gestion métier RG-xxx.',
         'Complète les 4 états visuels (loading, empty, error, data) et les consignes responsive Desktop/Tablette/Mobile de chaque écran.',
       ],
       FrontendDesignWorkspaceMode.navigationAndGuards => <String>[
-        'Structure les shells responsives, l’arborescence des routes typées et leurs paramètres (path/query) pour le domaine « $domainName ».',
+        'Structure les shells responsives, l’arborescence des routes typées et leurs paramètres (path/query) pour le domaine applicatif « $domainName ».',
         'Propose les guards d’authentification, guestOnly, RBAC (liés aux RG-xxx) et unsavedChanges avec protection anti-open-redirect.',
         'Audite la navigation actuelle (écrans sans route, boucles de redirection, routes sans guard, deep links et pages 404/403).',
       ],
@@ -161,8 +161,8 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
               .where((s) => s.id == widget.targetApplicationId)
               .firstOrNull;
     final scopeSubtitle = targetApp == null
-        ? 'Domaine ${widget.domain.domainCode} · Tous les fronts (Partagé)'
-        : 'Domaine ${widget.domain.domainCode} · ${targetApp.name} (${targetApp.kind.shortLabel})';
+        ? 'Domaine applicatif ${widget.domain.domainCode} · Tous les fronts (Partagé)'
+        : 'Domaine applicatif ${widget.domain.domainCode} · ${targetApp.name} (${targetApp.kind.shortLabel})';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

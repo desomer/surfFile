@@ -393,7 +393,7 @@ class DomainIterationSnapshotBar extends StatelessWidget {
         if (sortedSnapshots.isEmpty)
           const PopupMenuItem<String>(
             enabled: false,
-            child: Text('Aucun jalon capturé pour ce domaine'),
+            child: Text('Aucun jalon capturé pour ce domaine applicatif'),
           )
         else
           for (final snap in sortedSnapshots)
@@ -740,7 +740,7 @@ class EvolutionDriftBadge extends StatelessWidget {
         tooltip =
             'Artefact présent dans le jalon '
             '(v${currentReport.baselineVersion ?? currentReport.currentVersion}) '
-            'et supprimé du domaine.';
+            'et supprimé du domaine applicatif.';
       case ArtifactEvolutionState.noBaseline:
       case ArtifactEvolutionState.unchanged:
         return const SizedBox.shrink();
@@ -1117,7 +1117,7 @@ class _ManageIterationSnapshotsDialogState
             Text(
               'Le jalon Itération #${snapshot.iterationNumber} '
               '(« ${snapshot.label} ») sera définitivement retiré de '
-              'l’historique du domaine « ${domain.name} ».',
+              'l’historique du domaine applicatif « ${domain.name} ».',
             ),
             if (isActive)
               Text(
@@ -1166,7 +1166,7 @@ class _ManageIterationSnapshotsDialogState
         if (domain == null) {
           return AlertDialog(
             title: const Text('Historique des jalons'),
-            content: const Text('Ce domaine n’existe plus.'),
+            content: const Text('Ce domaine applicatif n’existe plus.'),
             actions: [
               TextButton(
                 key: const ValueKey('manage-snapshots-close-btn'),
@@ -1217,7 +1217,7 @@ class _ManageIterationSnapshotsDialogState
             child: snapshots.isEmpty
                 ? Center(
                     child: Text(
-                      'Aucun jalon d’itération n’a encore été capturé pour ce domaine.',
+                      'Aucun jalon d’itération n’a encore été capturé pour ce domaine applicatif.',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -1658,10 +1658,12 @@ class ArtifactEvolutionDiffDialog extends StatelessWidget {
                   child: Text(
                     switch (report.state) {
                       ArtifactEvolutionState.added => 'Cet artefact a été créé après la capture du jalon de référence.',
-                      ArtifactEvolutionState.removed => 'Cet artefact figurait dans le jalon de référence mais a été supprimé du domaine.',
-                      ArtifactEvolutionState.unchanged => 'Aucune différence structurelle ou documentaire détectée depuis le jalon.',
+                      ArtifactEvolutionState.removed =>
+                        'Cet artefact figurait dans le jalon de référence mais a été supprimé du domaine applicatif.',
+                      ArtifactEvolutionState.unchanged =>
+                        'Aucune différence structurelle ou documentaire détectée depuis le jalon.',
                       ArtifactEvolutionState.noBaseline =>
-                        'Aucun jalon de référence n’est actif sur ce domaine.',
+                        'Aucun jalon de référence n’est actif sur ce domaine applicatif.',
                       ArtifactEvolutionState.modified ||
                       ArtifactEvolutionState.impacted =>
                         'Évolution détectée par rapport au jalon de référence.',
@@ -1974,7 +1976,7 @@ class _DomainEvolutionSummaryDialogState
                       ? Center(
                           child: Text(
                             totalChanged == 0
-                                ? 'Tous les artefacts du domaine sont conformes au jalon de référence.'
+                                ? 'Tous les artefacts du domaine applicatif sont conformes au jalon de référence.'
                                 : 'Aucun artefact ne correspond au filtre sélectionné.',
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: colors.onSurfaceVariant,
@@ -2050,7 +2052,7 @@ class _DomainEvolutionSummaryDialogState
       ArtifactEvolutionState.impacted => item.impactedBy.join(' · '),
       ArtifactEvolutionState.added => 'Nouvel artefact ajouté depuis le jalon',
       ArtifactEvolutionState.removed =>
-        'Présent dans le jalon (v${item.baselineVersion ?? item.currentVersion}), supprimé du domaine',
+        'Présent dans le jalon (v${item.baselineVersion ?? item.currentVersion}), supprimé du domaine applicatif',
       ArtifactEvolutionState.unchanged ||
       ArtifactEvolutionState.noBaseline => '',
     };

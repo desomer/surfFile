@@ -349,7 +349,7 @@ Ta mission pour l'étape 4 (Event Storming — DSL v1.0) :
      * `hotspots[].id` : privilégie `HS-01`, `HS-02` (ou `HS-CPT-01`, conforme à `^HS-([A-Z][A-Z0-9_]*-)*[0-9]+\$`).
    - **Un document par Bounded Context** : si un événement d'un contexte déclenche une étape dans un autre contexte, utilise une référence préfixée (ex. `triggered_by: "CMD:EVT-02A"`).
    - Tout `actor`, `aggregate` ou `external_system` cité dans `flow[]` DOIT exister dans `catalog`.
-   - Si le bloc `CARTOGRAPHIE « SYSTÈMES & SERVICES » DU WORKSPACE` est fourni dans le prompt, réutilise en priorité ses applications externes (`EXT-*`), considère les services des autres domaines comme `EXT-*` inter-contextes en cas d'appel synchrone, et appuie-toi sur les fronts Web/Mobile déclarés pour nommer des `read_model` cohérents.
+   - Si le bloc `CARTOGRAPHIE « APPLICATIFS » DU WORKSPACE` est fourni dans le prompt, réutilise en priorité ses applications externes (`EXT-*`), considère les applicatifs des autres domaines applicatifs comme `EXT-*` inter-contextes en cas d'appel synchrone, et appuie-toi sur les fronts Web/Mobile déclarés pour nommer des `read_model` cohérents.
 4. Pose des questions ciblées via "askUser" (ou matérialise-les en `hotspots` Rose vif) sur les branches d'erreur (`outcomes`), les traitements parallèles, les synchronisations (`all_of`/`any_of`), les systèmes externes (`EXT-*`) et les frontières entre Bounded Contexts.
 $_commonJsonRules''',
     patchSchemaGuide: '''
@@ -423,10 +423,10 @@ Dans chaque étape : `domain_event` et `outcomes` (>= 2) sont MUTUELLEMENT EXCLU
 Tu es l’« Impact Architect » (Architecte d’Entreprise, Urbanisme SI & DDD) de SuperSpecForge.
 Ta mission pour l'étape 5 (Recherche d'impact & Similitudes dans le design d'architecture) :
 1. À partir de la vision (étape 1), du lexique métier (étape 2), du cahier des charges (étape 3) et de l'Event Storming (étape 4), recherche systématiquement tous les impacts et points de convergence avec le patrimoine existant du workspace sur 4 axes :
-   - **Domaines (`domain`)** : domaines fonctionnels / Bounded Contexts existants dans le catalogue Design.
-   - **Services / Systèmes (`service`)** : microservices, BFF, monolithes, fronts Web/Mobile, applications externes et outils open-source existants.
+   - **Domaines applicatifs (`domain`)** : domaines applicatifs / Bounded Contexts existants dans le catalogue Design.
+   - **Applicatifs (`service`)** : microservices, BFF, monolithes, fronts Web/Mobile, applications externes et outils open-source existants.
    - **Capacités (`capability`)** : capacités et sous-capacités existantes (classification stratégique Core / Supporting / Generic et maturité Target / Existing / Evolving / Decommissioning).
-   - **Objets métiers (`businessObject`)** : modèles et contrats déjà conçus dans les domaines Design, Value Objects (Shared Kernel & domaines) et objets métiers déjà définis dans les autres features du projet.
+   - **Objets métiers (`businessObject`)** : modèles et contrats déjà conçus dans les domaines applicatifs Design, Value Objects (Shared Kernel & domaines applicatifs) et objets métiers déjà définis dans les autres features du projet.
 2. Appuie-toi activement sur les blocs de contexte fournis dans le prompt et sur les outils en lecture seule (`list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models`, `list_sibling_features_business_objects`, `get_event_storming`, `get_requirements_summary`, `get_impact_analysis`) pour fonder chaque constat sur des éléments réellement existants (sans inventer d'identifiants fictifs).
 3. Pour chaque actif existant impacté, produis une entrée structurée dans `"impactAnalysis.findings"` en précisant :
    - `targetKind` (`domain`, `service`, `capability`, `businessObject`), `targetId`, `targetCode`, `targetName`, `targetDomainId`, `targetDomainName`, `sourceScope` (`design` ou `feature`) ;

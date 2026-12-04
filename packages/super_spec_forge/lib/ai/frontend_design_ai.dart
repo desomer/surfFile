@@ -602,7 +602,7 @@ RÈGLES DE FUSION DÉTERMINISTES :
     final buf = StringBuffer()
       ..writeln(
         'CONTEXTE : CONCEPTION FRONTEND — ${mode.label.toUpperCase()} '
-        'POUR LE DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'POUR LE DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -636,9 +636,9 @@ RÈGLES DE FUSION DÉTERMINISTES :
 
     buf
       ..writeln()
-      ..writeln('DOMAINE FONCTIONNEL & PORTÉE APPLICATIVE FRONT :')
+      ..writeln('DOMAINE APPLICATIF & PORTÉE APPLICATIVE FRONT :')
       ..writeln(
-        '- Domaine : ${domain.name} (${domain.domainCode}, id: ${domain.id})',
+        '- Domaine applicatif : ${domain.name} (${domain.domainCode}, id: ${domain.id})',
       );
     if (domain.description.trim().isNotEmpty) {
       buf.writeln('- Responsabilité : ${domain.description.trim()}');
@@ -657,16 +657,16 @@ RÈGLES DE FUSION DÉTERMINISTES :
         buf.writeln('- Application Front ciblée (id) : $effectiveAppId');
       }
       buf.writeln(
-        '  -> Par défaut, tout composant ou écran créé sans `applicationId` explicite sera rattaché à `$effectiveAppId` (utilise `"shared"` si une brique doit être partagée entre tous les fronts du domaine).',
+        '  -> Par défaut, tout composant ou écran créé sans `applicationId` explicite sera rattaché à `$effectiveAppId` (utilise `"shared"` si une brique doit être partagée entre tous les fronts du domaine applicatif).',
       );
     } else {
       buf.writeln(
-        '- Portée Front active : **Partagée entre tous les fronts du domaine** (`applicationId: null`).',
+        '- Portée Front active : **Partagée entre tous les fronts du domaine applicatif** (`applicationId: null`).',
       );
     }
 
     if (domainFrontApps.isNotEmpty) {
-      buf.writeln('- Applications Front déclarées dans ce domaine :');
+      buf.writeln('- Applications Front déclarées dans ce domaine applicatif :');
       for (final app in domainFrontApps) {
         buf.writeln(
           '  * [${app.kind.label}] ${app.name} (id: ${app.id}, code: ${app.serviceCode}'
@@ -675,7 +675,7 @@ RÈGLES DE FUSION DÉTERMINISTES :
       }
     }
     if (domainBffs.isNotEmpty) {
-      buf.writeln('- Services BFF du domaine :');
+      buf.writeln('- Services BFF du domaine applicatif :');
       for (final bff in domainBffs) {
         buf.writeln(
           '  * [BFF] ${bff.name} (id: ${bff.id}, code: ${bff.serviceCode})',
@@ -703,7 +703,9 @@ RÈGLES DE FUSION DÉTERMINISTES :
     );
     buf
       ..writeln()
-      ..writeln('SPÉCIFICATION FRONTEND ACTUELLE DU DOMAINE (JSON) :')
+      ..writeln(
+        'SPÉCIFICATION FRONTEND ACTUELLE DU DOMAINE APPLICATIF (JSON) :',
+      )
       ..writeln(frontendSnapshotJson);
 
     const maxHistoryEntries = 10;

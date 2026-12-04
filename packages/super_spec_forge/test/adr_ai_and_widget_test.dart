@@ -527,7 +527,7 @@ void main() {
       expect(
         prompt,
         contains(
-          'Portée de l’ADR sélectionné (`scope`) : "domain" — Domaine « Commandes » (code: "orders", id: "dom_orders")',
+          'Portée de l’ADR sélectionné (`scope`) : "domain" — Domaine applicatif « Commandes » (code: "orders", id: "dom_orders")',
         ),
       );
       expect(prompt, contains(stackBff.name));
@@ -601,7 +601,9 @@ void main() {
       expect(inspection.preview.prompt, contains('ADR-0002'));
       expect(
         inspection.preview.prompt,
-        contains('Domaine « Commandes » (code: "orders", id: "dom_orders")'),
+        contains(
+          'Domaine applicatif « Commandes » (code: "orders", id: "dom_orders")',
+        ),
       );
 
       final registry = SpecForgeToolRegistry.build(
@@ -752,7 +754,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Gestion des domaines'));
+        await tester.tap(find.text('Gestion des domaines applicatifs'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.byKey(const ValueKey('domain-item-dom_orders')));
@@ -1218,11 +1220,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // ADR-0002 (plus récent) est sélectionné par défaut avec son scope Domaine Commandes
+        // ADR-0002 (plus récent) est sélectionné par défaut avec son scope Domaine applicatif Commandes
         expect(find.byKey(const ValueKey('adr-detail-adr_2')), findsOneWidget);
-        expect(find.text('ADR-0002 (Domaine Commandes)'), findsOneWidget);
+        expect(
+          find.text('ADR-0002 (Domaine applicatif Commandes)'),
+          findsOneWidget,
+        );
 
-        // Envoi d'un message IA : le prompt reçoit ADR-0002 + Domaine Commandes,
+        // Envoi d'un message IA : le prompt reçoit ADR-0002 + Domaine applicatif Commandes,
         // et l'appel d'outil focus_adr('ADR-0001') bascule l'UI sur ADR-0001.
         await tester.tap(find.byKey(const ValueKey('adr-chat-quick-0')));
         await tester.pumpAndSettle();
@@ -1233,7 +1238,9 @@ void main() {
         );
         expect(
           ai.lastPrompt,
-          contains('Domaine « Commandes » (code: "orders", id: "dom_orders")'),
+          contains(
+            'Domaine applicatif « Commandes » (code: "orders", id: "dom_orders")',
+          ),
         );
         expect(
           ai.lastTools.map((t) => t.name).toSet(),

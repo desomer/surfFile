@@ -435,7 +435,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
                   widget.techStacks.first;
               final targetText = selectedApp != null
                   ? 'à l’applicatif « ${selectedApp.name} » (${selectedApp.kind.shortLabel})'
-                  : 'au domaine « ${widget.domain.name} »';
+                  : 'au domaine applicatif « ${widget.domain.name} »';
               return Container(
                 key: const ValueKey('build-prompts-no-stack-banner'),
                 padding: const EdgeInsets.symmetric(
@@ -681,7 +681,7 @@ class _BuildPromptsSelectionViewState extends State<BuildPromptsSelectionView> {
           ),
           Tooltip(
             message: _effectiveExportDirectory != null
-                ? 'Dossier du domaine : $_effectiveExportDirectory'
+                ? 'Dossier du domaine applicatif : $_effectiveExportDirectory'
                 : 'Choisir un dossier de destination pour exporter les prompts (.md)',
             child: FilledButton.icon(
               key: const ValueKey('build-export-selected-prompts-btn'),
@@ -869,7 +869,7 @@ class _ExportPromptsFolderDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Le dossier sélectionné sera mémorisé pour le domaine « ${widget.domain.name} » (${widget.domain.domainCode}).',
+              'Le dossier sélectionné sera mémorisé pour le domaine applicatif « ${widget.domain.name} » (${widget.domain.domainCode}).',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),

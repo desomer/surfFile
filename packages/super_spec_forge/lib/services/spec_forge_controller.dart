@@ -9270,8 +9270,8 @@ class SpecForgeController extends ChangeNotifier {
         ? trimmed
         : (requestsMoreQuestions
               ? 'Pose-moi des questions complémentaires pour affiner les '
-                    '${filterKind == null ? 'systèmes et services du domaine' : filterKind.pluralLabel.toLowerCase()}.'
-              : 'Analyse les pièces jointes et complète les systèmes et services du domaine.');
+                    '${filterKind == null ? 'applicatifs du domaine applicatif' : filterKind.pluralLabel.toLowerCase()}.'
+              : 'Analyse les pièces jointes et complète les applicatifs du domaine applicatif.');
     await _runSystemsServicesTurn(
       domainId,
       userDisplayText: effectiveText,
@@ -9348,7 +9348,7 @@ class SpecForgeController extends ChangeNotifier {
       orElse: () => SpecChatMessage(
         id: '',
         isUser: true,
-        text: 'La tentative précédente a échoué. Corrige le format JSON et complète la cartographie Systèmes & Services.',
+        text: 'La tentative précédente a échoué. Corrige le format JSON et complète la cartographie Applicatifs.',
       ),
     );
     await _runSystemsServicesTurn(
@@ -9436,7 +9436,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingStage = null;
     _streamingMessage = null;
     _streamingStatus =
-        'Cartographie Systèmes & Services (${initialDomain.name})…';
+        'Cartographie Applicatifs (${initialDomain.name})…';
     _streamingToolTraces = const <VibeToolTrace>[];
     _lastError = null;
     notifyListeners();
@@ -9469,7 +9469,7 @@ class SpecForgeController extends ChangeNotifier {
             attachments: attachments,
             registry: registry,
             toolTraces: turnToolTraces,
-            patchStatus: 'Mise à jour des Systèmes & Services…',
+            patchStatus: 'Mise à jour des Applicatifs…',
             systemInstructionOverride: SystemsServicesAiAgent.systemInstruction,
             staticGuideOverride: SystemsServicesAiAgent.staticGuide,
             allowedToolNames: activeTools,
@@ -9541,7 +9541,7 @@ class SpecForgeController extends ChangeNotifier {
             'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
           );
           saveError(
-            '[SpecForge Systèmes & Services IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            '[SpecForge Applicatifs IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
             stack,
           );
           final isValidationError =
@@ -9581,7 +9581,7 @@ class SpecForgeController extends ChangeNotifier {
               id: 'sysmsg_${shortid.generate()}',
               isUser: false,
               text:
-                  'Erreur lors de l’appel à l’assistant Systèmes & Services '
+                  'Erreur lors de l’appel à l’assistant Applicatifs '
                   '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
                   '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
               toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),

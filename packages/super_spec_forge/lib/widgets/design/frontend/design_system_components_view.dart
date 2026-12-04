@@ -1375,7 +1375,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
                     selectedService: selectedFrontApp,
                     globalLabel: 'Tous les fronts',
                     globalTooltip:
-                        'Afficher et rattacher les composants partagés sur tous les fronts du domaine',
+                        'Afficher et rattacher les composants partagés sur tous les fronts du domaine applicatif',
                     tooltip: 'Choisir l’applicatif Frontend associé',
                     onServiceSelected: (nextAppId) {
                       setState(() {
@@ -1443,7 +1443,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
           spacing: 12,
           children: [
             Text(
-              'Ajoutez un domaine pour commencer.',
+              'Ajoutez un domaine applicatif pour commencer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -1451,7 +1451,7 @@ class _DesignSystemComponentsViewState extends State<DesignSystemComponentsView>
               key: const ValueKey('front-ds-manage-domains-btn'),
               onPressed: () => widget.onManageDomains?.call(),
               icon: const Icon(Icons.domain),
-              label: const Text('Gestion des domaines'),
+              label: const Text('Gestion des domaines applicatifs'),
             ),
           ],
         ),

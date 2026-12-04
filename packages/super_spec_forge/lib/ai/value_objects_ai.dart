@@ -73,8 +73,8 @@ abstract final class ValueObjectsAiAgent {
   static const String systemInstruction = r'''
 Tu es l’« Architecte Value Objects (DDD / Architecture Hexagonale) » de SuperSpecForge.
 Ta mission est de concevoir, normaliser et enrichir le **Catalogue des Value Objects** pour la portée active :
-- **Shared Kernel (`shared`)** : Value Objects transverses réutilisables dans tous les domaines (`EmailAddress`, `Money`, `CurrencyCode`, `Iban`, `PhoneNumber`, `PostalAddress`, `DateRange`, `Percentage`, `Slug`…).
-- **Domaine (`domain`)** : Value Objects propres à un Bounded Context précis (ex. `InvoiceNumber`, `SkuCode`, `TrackingCode`, `ShippingWeight`, `DiscountPolicy`…).
+- **Shared Kernel (`shared`)** : Value Objects transverses réutilisables dans tous les domaines applicatifs (`EmailAddress`, `Money`, `CurrencyCode`, `Iban`, `PhoneNumber`, `PostalAddress`, `DateRange`, `Percentage`, `Slug`…).
+- **Domaine applicatif (`domain`)** : Value Objects propres à un Bounded Context précis (ex. `InvoiceNumber`, `SkuCode`, `TrackingCode`, `ShippingWeight`, `DiscountPolicy`…).
 
 PRINCIPES FONDAMENTAUX D’UN VALUE OBJECT HEXAGONAL :
 1. **Immuabilité & égalité structurelle** : un Value Object n’a pas d’identité propre (`id` technique) ; deux instances portant les mêmes valeurs sont égales.
@@ -189,7 +189,7 @@ Règles de fusion :
 
     final scopeLabel = scope == ValueObjectScope.shared
         ? 'SHARED KERNEL (TRANSVERSE AU WORKSPACE)'
-        : 'DOMAINE « ${domain?.name ?? ''} » (${domain?.domainCode ?? ''})';
+        : 'DOMAINE APPLICATIF « ${domain?.name ?? ''} » (${domain?.domainCode ?? ''})';
 
     final buf = StringBuffer()
       ..writeln('CONTEXTE : CATALOGUE DES VALUE OBJECTS — $scopeLabel')
@@ -215,7 +215,7 @@ Règles de fusion :
     if (scope == ValueObjectScope.domain && domain != null) {
       buf
         ..writeln()
-        ..writeln('DOMAINE CIBLÉ :')
+        ..writeln('DOMAINE APPLICATIF CIBLÉ :')
         ..writeln('- nom : ${domain.name} (${domain.domainCode})');
       if (domain.description.trim().isNotEmpty) {
         buf.writeln('- responsabilité : ${domain.description.trim()}');
@@ -247,7 +247,7 @@ Règles de fusion :
         }
         if (modelLines.isNotEmpty) {
           buf
-            ..writeln('\nMODÈLES & ATTRIBUTS ACTUELS DU DOMAINE :')
+            ..writeln('\nMODÈLES & ATTRIBUTS ACTUELS DU DOMAINE APPLICATIF :')
             ..writeln(modelLines.join('\n'));
         }
         final candidates = ValueObjectPrimitiveDetector.detectForDomain(
@@ -264,7 +264,7 @@ Règles de fusion :
         }
       }
     } else if (catalog.domains.isNotEmpty) {
-      buf.writeln('\nDOMAINES DU WORKSPACE :');
+      buf.writeln('\nDOMAINES APPLICATIFS DU WORKSPACE :');
       for (final d in catalog.domains) {
         buf.writeln(
           '- ${d.name} (${d.domainCode})${d.valueObjects.isNotEmpty ? ' · ${d.valueObjects.length} VO(s) locaux' : ''}',

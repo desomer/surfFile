@@ -289,7 +289,7 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
                       spacing: 12,
                       children: [
                         Text(
-                          'Ajoutez un domaine pour commencer.',
+                          'Ajoutez un domaine applicatif pour commencer.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
@@ -297,7 +297,7 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
                           key: const ValueKey('inbound-manage-domains-btn'),
                           onPressed: widget.onManageDomains,
                           icon: const Icon(Icons.domain),
-                          label: const Text('Gestion des domaines'),
+                          label: const Text('Gestion des domaines applicatifs'),
                         ),
                       ],
                     ),

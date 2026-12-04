@@ -49,14 +49,14 @@ enum SpecForgeStage {
     isOptional: true,
   ),
 
-  /// Étape 5 : Recherche d'impact sur les domaines, services, capacités et objets métiers existants & similitudes d'architecture.
+  /// Étape 5 : Recherche d'impact sur les domaines applicatifs, applicatifs, capacités et objets métiers existants & similitudes d'architecture.
   impactAnalysis(
     stepNumber: 5,
     shortLabel: 'Impact',
     title: 'Recherche d’impact',
     agentTitle: 'Impact Architect',
     agentSubtitle:
-        'Analyse d’impact sur les domaines, services, capacités et objets métiers existants & similitudes d’architecture',
+        'Analyse d’impact sur les domaines applicatifs, applicatifs, capacités et objets métiers existants & similitudes d’architecture',
     icon: Icons.radar_rounded,
     isOptional: true,
   ),

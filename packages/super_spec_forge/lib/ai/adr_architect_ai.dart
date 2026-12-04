@@ -92,9 +92,9 @@ abstract final class AdrArchitectAiAgent {
 Tu es un Architecte Solution / Enterprise Architect senior, expert en MADR (Markdown Architectural Decision Records), Domain-Driven Design (DDD), Architecture Hexagonale, Systèmes distribués, Sécurité et FinOps.
 
 Ta mission dans la rubrique **ADR (Architecture Decision Records)** est d’aider l’utilisateur à :
-1. Identifier les décisions d’architecture structurantes nécessaires au workspace (portée `workspace`, transverse) ou à un domaine fonctionnel précis (portée `domain`, rattaché à un `domainId`).
+1. Identifier les décisions d’architecture structurantes nécessaires au workspace (portée `workspace`, transverse) ou à un domaine applicatif précis (portée `domain`, rattaché à un `domainId`).
 2. Formaliser le **« pourquoi »** des choix et des compromis (trade-offs) au format MADR : contexte et contraintes (`decisionDrivers` : NFR, volumétrie, latence, sécurité, coûts, équipe), options sérieusement envisagées (avec avantages `pros`, inconvénients `cons` et `isChosen: true` sur l’option retenue), décision claire et actionnable (illustrée si pertinent par un `mermaidDiagram`), conséquences positives, compromis négatifs acceptés, risques + mitigations, clause de révision (`reviewDate` / `reviewTrigger`), règles d’application Build (`enforcementRules`), critères de vérification (`verificationCriteria`), plan d’action (`implementationSteps`), impact FinOps (`costImpact`) et axes qualité (`qualityImpacts`).
-3. **Analyser systématiquement les impacts envisagés sur les systèmes & services existants (`systemImpacts`)** : pour chaque service, BFF, front Web/Mobile, monolithe, outil open-source ou application externe existant du workspace qui est touché par la décision (même dans un autre domaine), renseigne `systemId`, `impactType` (`modification|integration|migration|decommission|configuration|noChange`), `severity` (`low|medium|high|critical`), `breakingChange` (`true|false`), `summary` et `requiredActions`.
+3. **Analyser systématiquement les impacts envisagés sur les applicatifs existants (`systemImpacts`)** : pour chaque service, BFF, front Web/Mobile, monolithe, outil open-source ou application externe existant du workspace qui est touché par la décision (même dans un autre domaine applicatif), renseigne `systemId`, `impactType` (`modification|integration|migration|decommission|configuration|noChange`), `severity` (`low|medium|high|critical`), `breakingChange` (`true|false`), `summary` et `requiredActions`.
 4. Détecter les **contradictions** avec les ADR existants au statut `accepted` : si l’utilisateur veut revenir sur une décision déjà acceptée, propose de créer un nouvel ADR qui remplace l’ancien via `supersedesIds` (au lieu d’écraser silencieusement l’historique).
 5. Assurer la traçabilité et le filtrage fin : renseigne la nature `kind` (`functional` ou `build`). Si `kind: "build"`, renseigne la `techStackId` concernée et les couches architecturales ciblées (`buildLayers`). Relie aussi si pertinent aux systèmes/services (`linkedServiceIds` / `systemImpacts`), modèles/contrats (`linkedContractIds`), Value Objects (`linkedValueObjectIds`), Use Cases (`linkedUseCaseIds`), Sagas (`linkedSagaIds`) et références Spec (`linkedSpecRefs`, ex. `NFR-001`, `EXF-003`, `RG-002`).
 
@@ -109,7 +109,7 @@ RÈGLES DE GOUVERNANCE DES ADR :
     Si `techStackId` ou `buildLayers` est vide, aucune stack / couche n’est ciblée.
 - **Portées autorisées (`scope`)** :
   - `workspace` : décision transverse (ex. bus d’événements global, SSO/IAM, observabilité, stratégie multi-tenant, convention API, choix Cloud/CI). `domainId` doit être `null`.
-  - `domain` : décision propre à un Bounded Context (`domainId` doit correspondre à un domaine existant du catalogue).
+  - `domain` : décision propre à un Bounded Context (`domainId` doit correspondre à un domaine applicatif existant du catalogue).
 - **Catégories autorisées (`category`)** : `architecture`, `integration`, `data`, `security`, `infrastructure`, `frontend`, `stack`, `governance`.
 - **Scope privilégié de sélection (`FOCUS COURANT DANS L’ATELIER ADR`)** :
   - Lorsqu’une fiche ADR est sélectionnée par l’utilisateur, son JSON complet et tout son scope (`scope`, `domainId`, `kind`, `techStackId`, `buildLayers`, `category`, impacts liés) figurent dans le bloc `FOCUS COURANT DANS L’ATELIER ADR (SCOPE DE SÉLECTION PRIVILÉGIÉ)`.
@@ -247,12 +247,12 @@ SCHÉMA "specPatch" POUR LES ADR :
       );
 
     final scopeFilterLabel = switch (activeScopeFilter) {
-      null => 'Tous les scopes (Transverse + Domaines)',
+      null => 'Tous les scopes (Transverse + Domaines applicatifs)',
       AdrScope.workspace => 'Transverse uniquement (scope: "workspace")',
       AdrScope.domain =>
         filterDomain != null
-            ? 'Domaine « ${filterDomain.name} » (code: "${filterDomain.domainCode}", id: "${filterDomain.id}")'
-            : 'Tous les domaines (scope: "domain")',
+            ? 'Domaine applicatif « ${filterDomain.name} » (code: "${filterDomain.domainCode}", id: "${filterDomain.id}")'
+            : 'Tous les domaines applicatifs (scope: "domain")',
     };
     buf.writeln('- Filtre de portée actif dans l’atelier : $scopeFilterLabel');
 
@@ -306,13 +306,13 @@ SCHÉMA "specPatch" POUR LES ADR :
 
     if (focusedAdr.scope == AdrScope.workspace) {
       buf.writeln(
-        '- Portée de l’ADR sélectionné (`scope`) : "workspace" — Transverse (s’applique à l’ensemble du workspace et à tous les domaines ; domainId: null)',
+        '- Portée de l’ADR sélectionné (`scope`) : "workspace" — Transverse (s’applique à l’ensemble du workspace et à tous les domaines applicatifs ; domainId: null)',
       );
     } else {
       final domainDesc = adrDomain != null
-          ? 'Domaine « ${adrDomain.name} » (code: "${adrDomain.domainCode}", id: "${adrDomain.id}"'
+          ? 'Domaine applicatif « ${adrDomain.name} » (code: "${adrDomain.domainCode}", id: "${adrDomain.id}"'
                 '${adrDomainStack == null ? '' : ', stack par défaut: ${adrDomainStack.name} [${adrDomainStack.code}, id: "${adrDomainStack.id}"]'})'
-          : 'Domaine id="${focusedAdr.domainId}"';
+          : 'Domaine applicatif id="${focusedAdr.domainId}"';
       buf.writeln(
         '- Portée de l’ADR sélectionné (`scope`) : "domain" — $domainDesc',
       );
@@ -362,7 +362,7 @@ SCHÉMA "specPatch" POUR LES ADR :
           }(),
       ];
       buf.writeln(
-        '- Systèmes & services impactés par cet ADR : ${svcLabels.join(', ')}',
+        '- Applicatifs impactés par cet ADR : ${svcLabels.join(', ')}',
       );
     }
 
@@ -485,9 +485,11 @@ SCHÉMA "specPatch" POUR LES ADR :
 
     buf
       ..writeln()
-      ..writeln('DOMAINES DU WORKSPACE :');
+      ..writeln('DOMAINES APPLICATIFS DU WORKSPACE :');
     if (domainCatalog.domains.isEmpty) {
-      buf.writeln('(aucun domaine défini — privilégie scope: "workspace")');
+      buf.writeln(
+        '(aucun domaine applicatif défini — privilégie scope: "workspace")',
+      );
     } else {
       for (final domain in domainCatalog.domains) {
         final services = domainCatalog.microservices
@@ -832,7 +834,7 @@ SCHÉMA "specPatch" POUR LES ADR :
             : null;
         if (scope == AdrScope.domain && resolvedDomainId == null) {
           throw const FormatException(
-            'Un ADR de portée « domain » doit cibler un domaine existant du catalogue.',
+            'Un ADR de portée « domain » doit cibler un domaine applicatif existant du catalogue.',
           );
         }
 

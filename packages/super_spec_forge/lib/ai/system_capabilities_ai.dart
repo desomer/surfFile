@@ -236,8 +236,8 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
   }) {
     final buf = StringBuffer()
       ..writeln(
-        'CONTEXTE : ATELIER « CAPABILITIES & SOUS-CAPABILITIES » DU SYSTÈME '
-        '« ${service.name} » (${service.serviceCode}) — DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'CONTEXTE : ATELIER « CAPABILITIES & SOUS-CAPABILITIES » DE L’APPLICATIF '
+        '« ${service.name} » (${service.serviceCode}) — DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -376,7 +376,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
 
     buf
       ..writeln()
-      ..writeln('DOMAINE EN COURS :')
+      ..writeln('DOMAINE APPLICATIF EN COURS :')
       ..writeln('- id : ${domain.id}')
       ..writeln('- code : ${domain.domainCode}')
       ..writeln('- nom : ${domain.name}')
@@ -384,7 +384,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
         '- description : ${domain.description.isEmpty ? '(aucune)' : domain.description}',
       )
       ..writeln()
-      ..writeln('SYSTÈME / SERVICE CIBLE :')
+      ..writeln('APPLICATIF CIBLE :')
       ..writeln('- id : ${service.id}')
       ..writeln('- serviceCode : ${service.serviceCode}')
       ..writeln('- nom : ${service.name}')
@@ -401,9 +401,13 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
 
     buf
       ..writeln()
-      ..writeln('AUTRES SYSTÈMES & SERVICES DU MÊME DOMAINE (UTILISABLES DANS linkedSystemIds) :');
+      ..writeln(
+        'AUTRES APPLICATIFS DU MÊME DOMAINE APPLICATIF (UTILISABLES DANS linkedSystemIds) :',
+      );
     if (siblingSystems.isEmpty) {
-      buf.writeln('(aucun autre système déclaré dans ce domaine — laisse linkedSystemIds vide [])');
+      buf.writeln(
+        '(aucun autre applicatif déclaré dans ce domaine applicatif — laisse linkedSystemIds vide [])',
+      );
     } else {
       for (final other in siblingSystems) {
         buf.writeln(
@@ -418,7 +422,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
     if (allEntries.isNotEmpty) {
       buf
         ..writeln()
-        ..writeln('MODÈLES & CONTRATS DU DOMAINE :');
+        ..writeln('MODÈLES & CONTRATS DU DOMAINE APPLICATIF :');
       for (final entry in allEntries.take(25)) {
         final obj = contracts.objectFor(entry);
         buf.writeln(

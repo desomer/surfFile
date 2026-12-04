@@ -615,7 +615,7 @@ class _ImportSyncBusinessObjectsDialogState
             key: const ValueKey('import-sync-mode-design'),
             visualDensity: VisualDensity.compact,
             avatar: const Icon(Icons.architecture_rounded, size: 16),
-            label: const Text('Depuis un Domaine Design'),
+            label: const Text('Depuis un Domaine applicatif Design'),
             selected: _sourceKind == ObjectSyncSourceKind.designDomain,
             onSelected: _submitting
                 ? null
@@ -695,7 +695,7 @@ class _ImportSyncBusinessObjectsDialogState
               child: InputDecorator(
                 decoration: const InputDecoration(
                   isDense: true,
-                  labelText: 'Domaine Design',
+                  labelText: 'Domaine applicatif Design',
                   border: OutlineInputBorder(),
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 10,
@@ -895,7 +895,7 @@ class _ImportSyncBusinessObjectsDialogState
     if (_sourceKind == ObjectSyncSourceKind.designDomain && domains.isEmpty) {
       return Center(
         child: Text(
-          'Aucun domaine fonctionnel Design n’est configuré dans ce workspace.',
+          'Aucun domaine applicatif Design n’est configuré dans ce workspace.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: colors.onSurfaceVariant,
@@ -908,7 +908,7 @@ class _ImportSyncBusinessObjectsDialogState
         child: Text(
           _sourceKind == ObjectSyncSourceKind.feature
               ? 'La Feature sélectionnée ne contient encore aucun objet métier.'
-              : 'Aucun contrat éligible dans ce domaine Design'
+              : 'Aucun contrat éligible dans ce domaine applicatif Design'
                     '${_includeDtos ? '.' : ' (cochez « Inclure DTOs & Messages » si nécessaire).'}',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodyMedium?.copyWith(

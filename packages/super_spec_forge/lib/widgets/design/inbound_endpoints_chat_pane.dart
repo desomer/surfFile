@@ -79,7 +79,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
           '${DomainInboundEndpoints.methodOf(focused)} '
           '${DomainInboundEndpoints.openApiPathOf(focused)}';
       return <String>[
-        'Complète les paramètres Request (path, query, header, body) et les réponses HTTP (200, 400, 404…) de la route $sig en t’appuyant sur les Cas d’usage et contrats du domaine.',
+        'Complète les paramètres Request (path, query, header, body) et les réponses HTTP (200, 400, 404…) de la route $sig en t’appuyant sur les Cas d’usage et contrats du domaine applicatif.',
         'Enrichis la documentation, les descriptions et les exemples OpenAPI 3.0.3 des champs de $sig.',
         'Vérifie la sécurité, les codes d’erreur métier et l’idempotence de la route $sig.',
       ];
@@ -90,9 +90,9 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
         : '(à partir des contrats et du projet actif)';
 
     return <String>[
-      'Propose les routes API REST (OpenAPI 3.0.3) et les canaux événementiels AsyncAPI 3.0.0 à partir de l’étape « Cas d’usage & orchestration » $ucSummary du domaine « ${widget.domain.name} ».',
-      'Propose uniquement les consommateurs AsyncAPI 3.0.0 entrants (SUBSCRIBE / RECEIVE Kafka/AMQP, headers, payload, DLQ) qui déclenchent les Use Cases et Sagas du domaine.',
-      'Complète les payloads, codes HTTP / DLQ et la documentation des endpoints existants en réutilisant les contrats et Value Objects du domaine.',
+      'Propose les routes API REST (OpenAPI 3.0.3) et les canaux événementiels AsyncAPI 3.0.0 à partir de l’étape « Cas d’usage & orchestration » $ucSummary du domaine applicatif « ${widget.domain.name} ».',
+      'Propose uniquement les consommateurs AsyncAPI 3.0.0 entrants (SUBSCRIBE / RECEIVE Kafka/AMQP, headers, payload, DLQ) qui déclenchent les Use Cases et Sagas du domaine applicatif.',
+      'Complète les payloads, codes HTTP / DLQ et la documentation des endpoints existants en réutilisant les contrats et Value Objects du domaine applicatif.',
     ];
   }
 
@@ -261,7 +261,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
                                   'contrats du domaine « ${widget.domain.name} » pour proposer '
                                   'des routes API REST complètes.'
                             : 'Décrivez vos besoins ou lancez une action rapide pour '
-                                  'concevoir les routes API OpenAPI 3.0.3 du domaine '
+                                  'concevoir les routes API OpenAPI 3.0.3 du domaine applicatif '
                                   '« ${widget.domain.name} ».',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,

@@ -459,7 +459,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         if (_activeDesignLinkId == 'systems_services') {
           final tooltip = _systemsServicesNavController.level == 0
               ? 'Retour au menu Design'
-              : 'Retour à la liste Systèmes & Services';
+              : 'Retour à la liste Applicatifs';
           return (
             tooltip: tooltip,
             onBack: _systemsServicesNavController.goBack,

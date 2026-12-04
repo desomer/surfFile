@@ -25,6 +25,7 @@ import '../design/contract_entry_view.dart'
         ContractPhaseStatusStrip,
         contractStageIcons,
         contractStageLabels,
+        contractStatusColor,
         contractStatusLabels,
         contractTypeColor;
 import '../design/design_domain_breadcrumb.dart';
@@ -156,9 +157,10 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   final Map<String, String?> _selectedServiceIdByDomain = <String, String?>{};
   String? _selectedDomainId;
   int _level = 0;
-  BuildDesignItemKind? _kindFilter;
   ContractStage? _stageFilter;
   ContractStatus? _statusFilter;
+  final Map<ContractStage, BuildStageFlagFilter> _stageFlags =
+      <ContractStage, BuildStageFlagFilter>{};
   ArtifactEvolutionState? _evolutionFilter;
   bool _actionableOnlyFilter = false;
   bool _removedBannerExpanded = true;
@@ -168,25 +170,35 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   static String _selectionKey(BuildDesignItem item) =>
       '${item.kind.name}:${item.id}';
 
+  bool get _isCodeReadyActive =>
+      _stageFlags.length ==
+          BuildDomainDesignItems.codeReadyStageFlags.length &&
+      BuildDomainDesignItems.codeReadyStageFlags.entries.every(
+        (entry) => _stageFlags[entry.key] == entry.value,
+      );
+
   bool get _hasActiveFilters =>
       _searchController.text.trim().isNotEmpty ||
-      _kindFilter != null ||
       _stageFilter != null ||
       _statusFilter != null ||
+      _stageFlags.isNotEmpty ||
       _evolutionFilter != null ||
       _actionableOnlyFilter;
 
   bool _hasEffectiveFilters(BuildDomainDesignItems projection) =>
       _searchController.text.trim().isNotEmpty ||
-      _kindFilter != null ||
       _stageFilter != null ||
       _statusFilter != null ||
+      _stageFlags.isNotEmpty ||
       (projection.hasBaseline &&
           (_evolutionFilter != null || _actionableOnlyFilter));
 
   @override
   void initState() {
     super.initState();
+    if (widget.showFilters) {
+      _stageFlags.addAll(BuildDomainDesignItems.codeReadyStageFlags);
+    }
     _selectedDomainId =
         widget.initialDomainId ?? widget.controller.activeDesignDomainId;
     _searchController.addListener(_onSearchChanged);
@@ -332,9 +344,9 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   void _resetFilters() {
     _searchController.clear();
     setState(() {
-      _kindFilter = null;
       _stageFilter = null;
       _statusFilter = null;
+      _stageFlags.clear();
       _evolutionFilter = null;
       _actionableOnlyFilter = false;
     });
@@ -615,7 +627,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                 optionKeyPrefix: 'build-application-option',
                 services: availableServices,
                 selectedService: targetService,
-                tooltip: 'Choisir l’applicatif cible du domaine',
+                tooltip: 'Choisir l’applicatif cible du domaine applicatif',
                 onServiceSelected: (serviceId) =>
                     _selectService(selected.id, serviceId),
               ),
@@ -669,7 +681,6 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
   void _selectService(String domainId, String? serviceId) {
     setState(() {
       _selectedServiceIdByDomain[domainId] = serviceId;
-      _kindFilter = null;
     });
   }
 
@@ -900,7 +911,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           spacing: 12,
           children: [
             Text(
-              'Ajoutez un domaine pour commencer.',
+              'Ajoutez un domaine applicatif pour commencer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
@@ -909,7 +920,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                 key: const ValueKey('build-manage-domains-btn'),
                 onPressed: widget.onManageDomains,
                 icon: const Icon(Icons.domain),
-                label: const Text('Gestion des domaines'),
+                label: const Text('Gestion des domaines applicatifs'),
               ),
           ],
         ),
@@ -950,7 +961,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         projection.frontGuards.isNotEmpty;
     return <BuildDesignItemKind>[
       for (final kind in BuildDesignItemKind.values)
-        if (hasFrontend || _kindFilter == kind || !_isFrontendKind(kind)) kind,
+        if (hasFrontend || !_isFrontendKind(kind)) kind,
     ];
   }
 
@@ -978,17 +989,15 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
         kind: projection.filterItems(
           kind,
           query: query,
-          kindFilter: _kindFilter,
           stageFilter: _stageFilter,
           statusFilter: _statusFilter,
+          stageFlags: _stageFlags,
           evolutionFilter: effectiveEvolutionFilter,
           actionableOnly: effectiveActionableOnly,
         ),
     };
     final visibleFilteredItems = <BuildDesignItem>[
-      for (final kind in availableKinds)
-        if (_kindFilter == null || _kindFilter == kind)
-          ...filteredByKind[kind]!,
+      for (final kind in availableKinds) ...filteredByKind[kind]!,
     ];
     final totalFiltered = filteredByKind.values.fold<int>(
       0,
@@ -997,8 +1006,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
 
     final visibleKinds = <BuildDesignItemKind>[
       for (final kind in availableKinds)
-        if (_kindFilter == null || _kindFilter == kind)
-          if (!hasEffectiveFilters || filteredByKind[kind]!.isNotEmpty) kind,
+        if (!hasEffectiveFilters || filteredByKind[kind]!.isNotEmpty) kind,
     ];
 
     return Column(
@@ -1148,29 +1156,6 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                       ),
                     ),
                   ),
-                  ChoiceChip(
-                    key: const ValueKey('build-filter-kind-all'),
-                    label: Text('Tous (${projection.totalCount})'),
-                    selected: _kindFilter == null,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() => _kindFilter = null),
-                  ),
-                  for (final kind in _availableKinds(
-                    domain,
-                    projection,
-                    targetService,
-                  ))
-                    ChoiceChip(
-                      key: ValueKey('build-filter-kind-${kind.name}'),
-                      avatar: Icon(_iconForKind(kind), size: 15),
-                      label: Text(
-                        '${kind.pluralLabel} (${projection.itemsOf(kind).length})',
-                      ),
-                      selected: _kindFilter == kind,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (selected) =>
-                          setState(() => _kindFilter = selected ? kind : null),
-                    ),
                   _StageFilterDropdown(
                     selectedStage: _stageFilter,
                     onChanged: (value) => setState(() => _stageFilter = value),
@@ -1179,6 +1164,34 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                     selectedStatus: _statusFilter,
                     onChanged: (value) => setState(() => _statusFilter = value),
                   ),
+                  FilterChip(
+                    key: const ValueKey('build-filter-code-ready'),
+                    avatar: const Icon(Icons.code_rounded, size: 15),
+                    label: Text('Code ready (${projection.codeReadyCount})'),
+                    tooltip: 'Validation = Terminé et Code ≠ Terminé',
+                    selected: _isCodeReadyActive,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (selected) => setState(() {
+                      _stageFlags.clear();
+                      if (selected) {
+                        _stageFlags.addAll(
+                          BuildDomainDesignItems.codeReadyStageFlags,
+                        );
+                      }
+                    }),
+                  ),
+                  for (final stage in ContractStage.values)
+                    _StageFlagFilterChip(
+                      stage: stage,
+                      activeFilter: _stageFlags[stage],
+                      onChanged: (value) => setState(() {
+                        if (value == null) {
+                          _stageFlags.remove(stage);
+                        } else {
+                          _stageFlags[stage] = value;
+                        }
+                      }),
+                    ),
                   if (projection.hasBaseline) ...[
                     FilterChip(
                       key: const ValueKey('build-filter-evolved-actionable'),
@@ -1288,8 +1301,8 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
           const SizedBox(width: 12),
           Tooltip(
             message: selectedItems.isEmpty
-                ? 'Accéder aux prompts du domaine (Boilerplate, Dev Tools, Outbound, Inbound, Playground…)'
-                : 'Ouvrir les prompts IA des ${selectedItems.length} item(s) sélectionné(s) et du domaine',
+                ? 'Accéder aux prompts du domaine applicatif (Boilerplate, Dev Tools, Outbound, Inbound, Playground…)'
+                : 'Ouvrir les prompts IA des ${selectedItems.length} item(s) sélectionné(s) et du domaine applicatif',
             child: FilledButton.icon(
               key: const ValueKey('build-next-prompts-btn'),
               style: FilledButton.styleFrom(
@@ -1331,7 +1344,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
             ),
             Text(
               targetService == null
-                  ? 'Aucun élément de design dans le domaine « ${domain.name} ».'
+                  ? 'Aucun élément de design dans le domaine applicatif « ${domain.name} ».'
                   : 'Aucun élément de design rattaché à « ${targetService.name} » dans « ${domain.name} ».',
               textAlign: TextAlign.center,
               style: theme.textTheme.titleSmall?.copyWith(
@@ -1342,7 +1355,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               targetService == null
                   ? 'Définissez vos modèles & contrats, cas d’usage ou sagas dans l’espace Design pour suivre leur avancement ici.\n'
                         'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt (Boilerplate, Dev Tools, Playground, adaptateurs…).'
-                  : 'Affectez des éléments à « ${targetService.name} » depuis l’espace Design (via le fil d’Ariane) ou basculez sur « Domaine global ».\n'
+                  : 'Affectez des éléments à « ${targetService.name} » depuis l’espace Design (via le fil d’Ariane) ou basculez sur « Domaine applicatif global ».\n'
                         'Vous pouvez tout de même accéder aux Prompts IA pour initier le dépôt.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -1360,7 +1373,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
                     key: const ValueKey('build-empty-switch-global-btn'),
                     onPressed: () => _selectService(domain.id, null),
                     icon: const Icon(Icons.domain_rounded, size: 17),
-                    label: const Text('Voir le Domaine global'),
+                    label: const Text('Voir le Domaine applicatif global'),
                   ),
                 FilledButton.tonalIcon(
                   key: const ValueKey('build-empty-next-prompts-btn'),
@@ -1395,7 +1408,16 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium,
             ),
+            if (_isCodeReadyActive)
+              Text(
+                'Filtre « Code ready » actif par défaut (Validation = Terminé et Code ≠ Terminé).',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
             FilledButton.tonalIcon(
+              key: const ValueKey('build-filtered-empty-reset-btn'),
               onPressed: _resetFilters,
               icon: const Icon(Icons.filter_alt_off_outlined, size: 16),
               label: const Text('Réinitialiser les filtres'),
@@ -1820,6 +1842,145 @@ class _StatusFilterDropdown extends StatelessWidget {
               ),
           ],
           onChanged: onChanged,
+        ),
+      ),
+    );
+  }
+}
+
+class _StageFlagFilterChip extends StatelessWidget {
+  const _StageFlagFilterChip({
+    required this.stage,
+    required this.activeFilter,
+    required this.onChanged,
+  });
+
+  final ContractStage stage;
+  final BuildStageFlagFilter? activeFilter;
+  final ValueChanged<BuildStageFlagFilter?> onChanged;
+
+  static const String _allChoice = '__all__';
+
+  Color _accentColor(ColorScheme colors) => switch (activeFilter) {
+    BuildStageFlagFilter.pending => contractStatusColor(
+      ContractStatus.pending,
+      colors,
+    ),
+    BuildStageFlagFilter.inProgress => contractStatusColor(
+      ContractStatus.inProgress,
+      colors,
+    ),
+    BuildStageFlagFilter.done => contractStatusColor(
+      ContractStatus.done,
+      colors,
+    ),
+    BuildStageFlagFilter.notDone => colors.primary,
+    null => colors.onSurfaceVariant,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isActive = activeFilter != null;
+    final stageLabel = contractStageLabels[stage]!;
+    final text = isActive
+        ? '$stageLabel : ${activeFilter!.shortLabel}'
+        : stageLabel;
+
+    return Tooltip(
+      message: 'Filtrer sur l’étape $stageLabel',
+      child: PopupMenuButton<String>(
+        key: ValueKey('build-filter-flag-${stage.name}'),
+        initialValue: activeFilter?.name ?? _allChoice,
+        onSelected: (choice) {
+          if (choice == _allChoice) {
+            onChanged(null);
+            return;
+          }
+          onChanged(
+            BuildStageFlagFilter.values.firstWhere((f) => f.name == choice),
+          );
+        },
+        itemBuilder: (context) => <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            key: ValueKey('build-filter-flag-${stage.name}-all'),
+            value: _allChoice,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (!isActive)
+                  Icon(Icons.check_rounded, size: 16, color: colors.primary)
+                else
+                  const SizedBox(width: 16, height: 16),
+                Flexible(
+                  child: Text(
+                    '$stageLabel : Tous',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(height: 6),
+          for (final filter in BuildStageFlagFilter.values)
+            PopupMenuItem<String>(
+              key: ValueKey('build-filter-flag-${stage.name}-${filter.name}'),
+              value: filter.name,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  if (activeFilter == filter)
+                    Icon(Icons.check_rounded, size: 16, color: colors.primary)
+                  else
+                    const SizedBox(width: 16, height: 16),
+                  Flexible(
+                    child: Text(
+                      filter.label,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: isActive ? colors.primary : colors.outlineVariant,
+            ),
+            color: isActive
+                ? colors.primaryContainer.withValues(alpha: 0.35)
+                : colors.surface,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [
+              Icon(
+                contractStageIcons[stage],
+                size: 14,
+                color: _accentColor(colors),
+              ),
+              Text(
+                text,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: isActive ? colors.onSurface : colors.onSurfaceVariant,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: 16,
+                color: isActive ? colors.primary : colors.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );

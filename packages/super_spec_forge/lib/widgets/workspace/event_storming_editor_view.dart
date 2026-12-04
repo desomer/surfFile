@@ -1022,7 +1022,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                                 doc,
                               ),
                           icon: const Icon(Icons.download_rounded, size: 16),
-                          label: const Text('Importer Systèmes & Services'),
+                          label: const Text('Importer Applicatifs'),
                         ),
                       TextButton.icon(
                         key: ValueKey('spec-es-cat-add-${category.name}'),

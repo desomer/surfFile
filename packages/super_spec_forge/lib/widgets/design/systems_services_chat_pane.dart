@@ -69,8 +69,8 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
   List<String> _quickPrompts() {
     final hasProject = _controller.project != null;
     final sourceHint = hasProject
-        ? 'du projet « ${_controller.project!.name} » et du domaine « ${widget.domain.name} »'
-        : 'du domaine « ${widget.domain.name} »';
+        ? 'du projet « ${_controller.project!.name} » et du domaine applicatif « ${widget.domain.name} »'
+        : 'du domaine applicatif « ${widget.domain.name} »';
     return <String>[
       'Cartographie les applications externes, Tools openSource, fronts (Web / Mobile), BFF et services/monolithe à partir $sourceHint.',
       'Identifie les applications externes (PSP, email/SMS, ERP) et Tools openSource (Keycloak, Kafka, MinIO…) pour préparer les post-its EXT-* de l’Event Storming.',
@@ -226,7 +226,7 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
                         'Décrivez votre paysage applicatif ou utilisez une suggestion ci-dessous pour '
                         'définir les applications externes et Tools openSource (utilisables en `EXT-*` '
                         'dans l’Event Storming), les fronts Web/Mobile, les BFF, les microservices '
-                        'et les applications monolithiques du domaine « ${widget.domain.name} ».',
+                        'et les applications monolithiques du domaine applicatif « ${widget.domain.name} ».',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -297,7 +297,7 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:
-              'Définir les systèmes & services de ${widget.domain.name} ($focusLabel)…',
+              'Définir les applicatifs de ${widget.domain.name} ($focusLabel)…',
           onSend: (text, attachments) => _send(text, attachments: attachments),
           onStop: _controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,

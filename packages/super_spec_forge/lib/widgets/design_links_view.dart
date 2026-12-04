@@ -128,9 +128,9 @@ class DesignLinksView extends StatefulWidget {
       items: <DesignLinkItem>[
         DesignLinkItem(
           id: 'domain_management',
-          label: 'Gestion des domaines',
+          label: 'Gestion des domaines applicatifs',
           icon: Icons.domain_rounded,
-          subtitle: 'Domaines, env., applicatifs & secrets',
+          subtitle: 'Domaines applicatifs, env., applicatifs & secrets',
           roles: <SpecForgeRole>{
             SpecForgeRole.product,
             SpecForgeRole.architect,
@@ -138,7 +138,7 @@ class DesignLinksView extends StatefulWidget {
         ),
         DesignLinkItem(
           id: 'systems_services',
-          label: 'Systèmes & Services',
+          label: 'Applicatifs',
           icon: Icons.apps_rounded,
           subtitle: 'Fronts, BFF, services, apps & capabilities',
           roles: <SpecForgeRole>{
@@ -151,9 +151,9 @@ class DesignLinksView extends StatefulWidget {
           id: 'architecture_decisions',
           label: 'Décisions d’architecture (ADR)',
           icon: Icons.gavel_rounded,
-          subtitle: 'Registre MADR · Transverse & domaines',
+          subtitle: 'Registre MADR · Transverse & domaines applicatifs',
           tooltip:
-              'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
+              'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
           roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
         ),
         DesignLinkItem(
@@ -183,7 +183,7 @@ class DesignLinksView extends StatefulWidget {
           icon: Icons.diamond_outlined,
           subtitle: 'Shared Kernel & Value Objects métier',
           tooltip:
-              'Définir les Value Objects immuables (Shared Kernel & par domaine) de l’Architecture Hexagonale',
+              'Définir les Value Objects immuables (Shared Kernel & par domaine applicatif) de l’Architecture Hexagonale',
         ),
         DesignLinkItem(
           id: 'outbound_mapping',
@@ -573,8 +573,8 @@ class DesignLinksView extends StatefulWidget {
     final sharedVosCount = catalog?.sharedValueObjects.length ?? 0;
 
     final domainSubtitle = domainsCount > 0
-        ? '$domainsCount domaine(s) · $envsCount env. · $appsCount app.'
-        : 'Domaines, env., applicatifs & secrets';
+        ? '$domainsCount domaine(s) applicatif(s) · $envsCount env. · $appsCount app.'
+        : 'Domaines applicatifs, env., applicatifs & secrets';
 
     final systemsSubtitle = appsCount > 0
         ? (extAppsCount > 0
@@ -588,11 +588,11 @@ class DesignLinksView extends StatefulWidget {
               : (proposedAdrs > 0
                     ? '$totalAdrs ADR · $proposedAdrs proposé(s)'
                     : '$totalAdrs ADR enregistré(s)'))
-        : 'Registre MADR · Transverse & domaines';
+        : 'Registre MADR · Transverse & domaines applicatifs';
 
     final contractsSubtitle = contractsCount > 0
         ? (domainsWithContracts > 1
-              ? '$contractsCount contrat(s) · $domainsWithContracts domaines'
+              ? '$contractsCount contrat(s) · $domainsWithContracts domaines applicatifs'
               : '$contractsCount modèle(s) & contrat(s)')
         : (hasActiveProject
               ? '0 modèle(s) & contrat(s)'
@@ -600,10 +600,10 @@ class DesignLinksView extends StatefulWidget {
 
     final voSubtitle = (domainVosCount + sharedVosCount) > 0
         ? (domainVosCount > 0 && sharedVosCount > 0
-              ? '$domainVosCount domaine · $sharedVosCount partagé(s)'
+              ? '$domainVosCount domaine applicatif · $sharedVosCount partagé(s)'
               : (sharedVosCount > 0
                     ? (hasActiveProject
-                          ? '0 domaine · $sharedVosCount partagé(s)'
+                          ? '0 domaine applicatif · $sharedVosCount partagé(s)'
                           : '$sharedVosCount partagé(s) (Shared Kernel)')
                     : '$domainVosCount Value Object(s)'))
         : (hasActiveProject
@@ -633,7 +633,7 @@ class DesignLinksView extends StatefulWidget {
               : (inboundAsyncCount > 0
                     ? '$inboundAsyncCount canal(aux) AsyncAPI'
                     : (domainsWithInboundEndpoints > 1
-                          ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines'
+                          ? '$inboundEndpointsCount endpoint(s) · $domainsWithInboundEndpoints domaines applicatifs'
                           : '$inboundEndpointsCount endpoint(s) défini(s)')))
         : (hasActiveProject
               ? '0 endpoint(s) défini(s)'
@@ -731,7 +731,7 @@ class DesignLinksView extends StatefulWidget {
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'domain_management',
-            label: 'Gestion des domaines',
+            label: 'Gestion des domaines applicatifs',
             icon: Icons.domain_rounded,
             subtitle: domainSubtitle,
             roles: const <SpecForgeRole>{
@@ -741,7 +741,7 @@ class DesignLinksView extends StatefulWidget {
           ),
           DesignLinkItem(
             id: 'systems_services',
-            label: 'Systèmes & Services',
+            label: 'Applicatifs',
             icon: Icons.apps_rounded,
             subtitle: systemsSubtitle,
             roles: const <SpecForgeRole>{
@@ -756,7 +756,7 @@ class DesignLinksView extends StatefulWidget {
             icon: Icons.gavel_rounded,
             subtitle: adrSubtitle,
             tooltip:
-                'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine)',
+                'Tracer, arbitrer avec l’IA et exporter les ADR (transverses et par domaine applicatif)',
             roles: const <SpecForgeRole>{
               SpecForgeRole.architect,
               SpecForgeRole.dev,

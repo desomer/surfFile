@@ -138,7 +138,9 @@ class FeatureObjectSyncCandidate {
         return 'Feature';
       case ObjectSyncSourceKind.designDomain:
         final domain = sourceDomainName.trim();
-        return domain.isNotEmpty ? 'Design · $domain' : 'Domaine Design';
+        return domain.isNotEmpty
+            ? 'Design · $domain'
+            : 'Domaine applicatif Design';
     }
   }
 

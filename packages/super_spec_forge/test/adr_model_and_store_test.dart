@@ -273,7 +273,10 @@ void main() {
       expect(md, contains('## Critères de décision (Drivers)'));
       expect(md, contains('Zéro perte d’événement'));
       expect(md, contains('```mermaid'));
-      expect(md, contains('## Impacts envisagés sur les systèmes & services existants'));
+      expect(
+        md,
+        contains('## Impacts envisagés sur les applicatifs existants'),
+      );
       expect(md, contains('Orders API (`orders-api`'));
       expect(md, contains('⚠️ Oui'));
       expect(md, contains('## Règles d’application & Vérification'));

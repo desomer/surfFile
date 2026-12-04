@@ -72,7 +72,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
       final totalFindings = result.spec.findings.length;
       final totalSims = result.spec.similarities.length;
       final msg = !result.inventory.hasAnyAsset
-          ? 'Aucun domaine, service, capacité ou objet existant dans le workspace à comparer.'
+          ? 'Aucun domaine applicatif, applicatif, capacité ou objet existant dans le workspace à comparer.'
           : 'Recherche terminée : $totalFindings impact(s) et $totalSims similitude(s) d’architecture '
                 '(+${result.addedFindingsCount} impact(s), +${result.addedSimilaritiesCount} similitude(s)).';
       ScaffoldMessenger.maybeOf(context)
@@ -297,8 +297,8 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                           ),
                         ),
                         Text(
-                          'Patrimoine indexé : ${inventory.activeDomainsCount} domaine(s) · '
-                          '${inventory.activeServicesCount} service(s) · '
+                          'Patrimoine indexé : ${inventory.activeDomainsCount} domaine(s) applicatif(s) · '
+                          '${inventory.activeServicesCount} applicatif(s) · '
                           '${inventory.activeCapabilitiesCount} capacité(s) · '
                           '${inventory.totalExistingObjectsCount} objet(s) métier',
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -446,7 +446,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                         isDense: true,
                         prefixIcon: const Icon(Icons.search_rounded, size: 18),
                         hintText:
-                            'Filtrer par domaine, service, capacité, objet ou mot-clé…',
+                            'Filtrer par domaine applicatif, applicatif, capacité, objet ou mot-clé…',
                         suffixIcon: _searchQuery.isEmpty
                             ? null
                             : IconButton(
@@ -517,10 +517,10 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                   title: 'Aucun impact encore identifié',
                   subtitle: inventory.hasAnyAsset
                       ? 'Cliquez sur « Analyser les impacts » pour rechercher automatiquement parmi les '
-                            '${inventory.activeDomainsCount} domaine(s), ${inventory.activeServicesCount} service(s), '
+                            '${inventory.activeDomainsCount} domaine(s) applicatif(s), ${inventory.activeServicesCount} applicatif(s), '
                             '${inventory.activeCapabilitiesCount} capacité(s) et ${inventory.totalExistingObjectsCount} objet(s) métier existant(s), '
                             'ou sollicitez l’agent Impact Architect dans le chat IA.'
-                      : 'Votre workspace ne contient encore aucun domaine, service, capacité ou objet métier existant. '
+                      : 'Votre workspace ne contient encore aucun domaine applicatif, applicatif, capacité ou objet métier existant. '
                             'Vous pouvez solliciter l’agent Impact Architect ou ajouter manuellement un constat d’impact.',
                   onPrimaryTap: () => _runScan(context),
                 )
@@ -581,9 +581,9 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
         title: 'Aucune similitude d’architecture proposée',
         subtitle: inventory.hasAnyAsset
             ? 'Lancez la recherche automatique ou demandez à l’agent Impact Architect de proposer '
-                  'des similitudes dans le design d’architecture (frontières de domaine, topologie de services, '
+                  'des similitudes dans le design d’architecture (frontières de domaine applicatif, topologie d’applicatifs, '
                   'mutualisation de capacités, modèles/Value Objects et patterns d’intégration).'
-            : 'Aucun domaine Design existant n’est encore renseigné. Ajoutez manuellement une proposition ou interrogez l’agent IA.',
+            : 'Aucun domaine applicatif Design existant n’est encore renseigné. Ajoutez manuellement une proposition ou interrogez l’agent IA.',
         onPrimaryTap: () => _runScan(context),
       );
     }
@@ -644,12 +644,12 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
           children: [
             _MetricChip(
               icon: Icons.domain_rounded,
-              label: 'Domaines actifs',
+              label: 'Domaines applicatifs actifs',
               value: '${inventory.activeDomainsCount}',
             ),
             _MetricChip(
               icon: Icons.dns_outlined,
-              label: 'Services / Systèmes',
+              label: 'Applicatifs',
               value: '${inventory.activeServicesCount}',
             ),
             _MetricChip(
@@ -690,7 +690,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
           decoration: const InputDecoration(
             border: OutlineInputBorder(),
             hintText:
-                'Résumez la stratégie de réutilisation, les frontières de domaine retenues et les impacts clés…',
+                'Résumez la stratégie de réutilisation, les frontières de domaine applicatif retenues et les impacts clés…',
           ),
         ),
         const SizedBox(height: 8),
@@ -1496,7 +1496,7 @@ class _ImpactFindingDialogState extends State<_ImpactFindingDialog> {
                     child: TextField(
                       controller: _domainController,
                       decoration: const InputDecoration(
-                        labelText: 'Domaine / Source',
+                        labelText: 'Domaine applicatif / Source',
                       ),
                     ),
                   ),
@@ -1706,7 +1706,8 @@ class _ArchitectureSimilarityDialogState
               TextField(
                 controller: _sourceController,
                 decoration: const InputDecoration(
-                  labelText: 'Référence existante (domaine, service, feature…)',
+                  labelText:
+                      'Référence existante (domaine applicatif, applicatif, feature…)',
                 ),
               ),
               const SizedBox(height: 10),

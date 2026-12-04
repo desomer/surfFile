@@ -177,6 +177,13 @@ Future<List<File>> _exportPromptsInDialog(
 String _combineExportedContents(List<File> files) =>
     files.map((f) => f.readAsStringSync()).join('\n');
 
+Future<void> _clearDefaultCodeReadyFilter(WidgetTester tester) async {
+  final codeReadyChip = find.byKey(const ValueKey('build-filter-code-ready'));
+  expect(codeReadyChip, findsOneWidget);
+  await tester.tap(codeReadyChip);
+  await tester.pumpAndSettle();
+}
+
 FunctionalDomain _buildBillingDomain() {
   var contracts = DomainContracts.parse(
     'models:\n'
@@ -487,6 +494,107 @@ void main() {
           statusFilter: ContractStatus.done,
         ),
         hasLength(1),
+      );
+    });
+
+    test('filtre par flags individuels sur les 4 étapes et preset Code ready', () {
+      var contracts = DomainContracts.parse(
+        'models:\n'
+        '  ReadyPendingCode: model\n'
+        '  ReadyInProgressCode: model\n'
+        '  AlreadyCoded: model\n'
+        '  NotValidated: model\n',
+      );
+      final readyPending = contracts.groups[0].children[0];
+      final readyInProgress = contracts.groups[0].children[1];
+      final alreadyCoded = contracts.groups[0].children[2];
+      final notValidated = contracts.groups[0].children[3];
+      contracts = contracts
+          .edit(
+            readyPending,
+            readyPending.type,
+            ContractDetails(
+              states: const <ContractStage, ContractStatus>{
+                ContractStage.design: ContractStatus.done,
+                ContractStage.validation: ContractStatus.done,
+              },
+            ),
+          )
+          .edit(
+            readyInProgress,
+            readyInProgress.type,
+            ContractDetails(
+              states: const <ContractStage, ContractStatus>{
+                ContractStage.design: ContractStatus.done,
+                ContractStage.validation: ContractStatus.done,
+                ContractStage.code: ContractStatus.inProgress,
+              },
+            ),
+          )
+          .edit(
+            alreadyCoded,
+            alreadyCoded.type,
+            ContractDetails(
+              states: const <ContractStage, ContractStatus>{
+                ContractStage.design: ContractStatus.done,
+                ContractStage.validation: ContractStatus.done,
+                ContractStage.code: ContractStatus.done,
+                ContractStage.delivery: ContractStatus.inProgress,
+              },
+            ),
+          )
+          .edit(
+            notValidated,
+            notValidated.type,
+            ContractDetails(
+              states: const <ContractStage, ContractStatus>{
+                ContractStage.design: ContractStatus.done,
+                ContractStage.validation: ContractStatus.inProgress,
+              },
+            ),
+          );
+
+      final domain = FunctionalDomain(
+        id: 'dom_flags',
+        domainCode: 'flags',
+        name: 'Flags',
+        contracts: contracts,
+      );
+      final projection = BuildDomainDesignItems.fromDomain(domain);
+
+      expect(projection.codeReadyCount, 2);
+      expect(
+        projection
+            .filterItems(
+              BuildDesignItemKind.model,
+              stageFlags: BuildDomainDesignItems.codeReadyStageFlags,
+            )
+            .map((i) => i.name),
+        equals(<String>['ReadyPendingCode', 'ReadyInProgressCode']),
+      );
+      expect(
+        projection
+            .filterItems(
+              BuildDesignItemKind.model,
+              stageFlags: const <ContractStage, BuildStageFlagFilter>{
+                ContractStage.design: BuildStageFlagFilter.done,
+                ContractStage.validation: BuildStageFlagFilter.done,
+                ContractStage.code: BuildStageFlagFilter.pending,
+              },
+            )
+            .map((i) => i.name),
+        equals(<String>['ReadyPendingCode']),
+      );
+      expect(
+        projection
+            .filterItems(
+              BuildDesignItemKind.model,
+              stageFlags: const <ContractStage, BuildStageFlagFilter>{
+                ContractStage.delivery: BuildStageFlagFilter.inProgress,
+              },
+            )
+            .map((i) => i.name),
+        equals(<String>['AlreadyCoded']),
       );
     });
 
@@ -903,6 +1011,21 @@ void main() {
         find.byKey(const ValueKey('build-link-agentic_prompts')),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
+
+      // Les puces de filtrage par catégorie ne doivent plus apparaître dans la barre d'outils.
+      expect(find.byKey(const ValueKey('build-search-field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('build-filter-stage')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('build-filter-kind-all')),
+        findsNothing,
+      );
+      for (final kind in BuildDesignItemKind.values) {
+        expect(
+          find.byKey(ValueKey('build-filter-kind-${kind.name}')),
+          findsNothing,
+        );
+      }
 
       // Vérifie l'affichage des 3 sections du premier domaine (Facturation).
       expect(find.text('Modèles & Contrats (4)'), findsOneWidget);
@@ -977,11 +1100,12 @@ void main() {
       );
 
       // Cycle direct d'un indicateur sur un Use Case et sur une Saga.
-      await tester.tap(
-        find.byKey(
-          const ValueKey('build-item-phase-useCase-uc_issue_invoice-delivery'),
-        ),
+      final ucDeliveryPhase = find.byKey(
+        const ValueKey('build-item-phase-useCase-uc_issue_invoice-delivery'),
       );
+      await tester.ensureVisible(ucDeliveryPhase);
+      await tester.pumpAndSettle();
+      await tester.tap(ucDeliveryPhase);
       await tester.pumpAndSettle();
       final sagaValidationPhase = find.byKey(
         const ValueKey(
@@ -1710,6 +1834,7 @@ void main() {
         find.byKey(const ValueKey('build-link-agentic_prompts')),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
 
       // Sélectionne la nouvelle stack pour le domaine Facturation.
       await tester.tap(
@@ -1807,6 +1932,7 @@ void main() {
         find.byKey(const ValueKey('build-link-agentic_prompts')),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
 
       // Sélectionne un item de Facturation (encore sans stack) puis ouvre Prompts IA.
       await tester.tap(
@@ -1983,6 +2109,7 @@ void main() {
         find.byKey(const ValueKey('build-link-agentic_prompts')),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
       await tester.tap(
         find.byKey(const ValueKey('build-item-useCase-uc_issue_invoice')),
       );
@@ -2156,6 +2283,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
 
       // Vérifie la présence de la section Value Objects avec les VO Domaine et Shared Kernel.
       expect(
@@ -2444,6 +2572,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await _clearDefaultCodeReadyFilter(tester);
 
       // 1. Capture du jalon d'Itération 1 depuis DomainIterationSnapshotBar.
       await tester.tap(
@@ -2925,6 +3054,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _clearDefaultCodeReadyFilter(tester);
 
         // Sélectionne le Use Case et ouvre la page Sélection des Prompts IA.
         await tester.tap(
@@ -3794,6 +3924,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _clearDefaultCodeReadyFilter(tester);
 
         // Sélectionne le 1er modèle (4 prompts) puis ouvre Sélection des Prompts IA.
         await tester.tap(
@@ -4206,6 +4337,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await _clearDefaultCodeReadyFilter(tester);
 
         // Par défaut, le 1er service interne (Billing API) est sélectionné :
         // seule la carte ApproveBudgetLine est visible (GenerateBudgetReport & BudgetPortalScreen masqués).
@@ -4255,6 +4387,146 @@ void main() {
         expect(find.text('ApproveBudgetLine'), findsOneWidget);
         expect(find.text('GenerateBudgetReport'), findsOneWidget);
         expect(find.text('BudgetPortalScreen'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Build : filtre Code ready actif par défaut et flags indépendants sur design, validation, code, delivery',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1500, 920));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        var contracts = DomainContracts.parse(
+          'models:\n'
+          '  OrderDraft: model\n'
+          '  OrderReady: model\n'
+          '  OrderCoded: model\n',
+        );
+        final draftNode = contracts.groups[0].children[0];
+        final readyNode = contracts.groups[0].children[1];
+        final codedNode = contracts.groups[0].children[2];
+        contracts = contracts
+            .edit(
+              draftNode,
+              draftNode.type,
+              ContractDetails(
+                states: const <ContractStage, ContractStatus>{
+                  ContractStage.design: ContractStatus.done,
+                  ContractStage.validation: ContractStatus.inProgress,
+                },
+              ),
+            )
+            .edit(
+              readyNode,
+              readyNode.type,
+              ContractDetails(
+                states: const <ContractStage, ContractStatus>{
+                  ContractStage.design: ContractStatus.done,
+                  ContractStage.validation: ContractStatus.done,
+                  ContractStage.code: ContractStatus.inProgress,
+                },
+              ),
+            )
+            .edit(
+              codedNode,
+              codedNode.type,
+              ContractDetails(
+                states: const <ContractStage, ContractStatus>{
+                  ContractStage.design: ContractStatus.done,
+                  ContractStage.validation: ContractStatus.done,
+                  ContractStage.code: ContractStatus.done,
+                  ContractStage.delivery: ContractStatus.done,
+                },
+              ),
+            );
+
+        final domain = FunctionalDomain(
+          id: 'dom_orders_flags',
+          domainCode: 'orders',
+          name: 'Commandes',
+          contracts: contracts,
+        );
+        final controller = _createController(
+          DomainCatalog(domains: <FunctionalDomain>[domain]),
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize(restoreLastProject: false);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: BuildDesignItemsView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Par défaut : « Code ready » actif -> seul OrderReady (validation=done & code!=done) est visible.
+        final codeReadyChip = tester.widget<FilterChip>(
+          find.byKey(const ValueKey('build-filter-code-ready')),
+        );
+        expect(codeReadyChip.selected, isTrue);
+        expect(find.text('Code ready (1)'), findsOneWidget);
+        expect(find.text('Validation : Terminé'), findsOneWidget);
+        expect(find.text('Code : ≠ Terminé'), findsOneWidget);
+        expect(find.text('OrderReady'), findsOneWidget);
+        expect(find.text('OrderDraft'), findsNothing);
+        expect(find.text('OrderCoded'), findsNothing);
+
+        // Désactive le preset « Code ready » -> les 3 items réapparaissent.
+        await tester.tap(find.byKey(const ValueKey('build-filter-code-ready')));
+        await tester.pumpAndSettle();
+        expect(find.text('OrderDraft'), findsOneWidget);
+        expect(find.text('OrderReady'), findsOneWidget);
+        expect(find.text('OrderCoded'), findsOneWidget);
+
+        // Filtre via le flag Livraison = Terminé -> seul OrderCoded reste visible.
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-delivery')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-delivery-done')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Livraison : Terminé'), findsOneWidget);
+        expect(find.text('OrderCoded'), findsOneWidget);
+        expect(find.text('OrderReady'), findsNothing);
+        expect(find.text('OrderDraft'), findsNothing);
+
+        // Filtre combiné Conception = Terminé + Validation = En cours -> OrderDraft uniquement.
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-delivery')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-delivery-all')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-design')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-design-done')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-validation')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('build-filter-flag-validation-inProgress')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('OrderDraft'), findsOneWidget);
+        expect(find.text('OrderReady'), findsNothing);
+        expect(find.text('OrderCoded'), findsNothing);
+
+        // Réinitialiser efface tous les flags et réaffiche les 3 cartes.
+        await tester.tap(find.byKey(const ValueKey('build-filter-reset-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('OrderDraft'), findsOneWidget);
+        expect(find.text('OrderReady'), findsOneWidget);
+        expect(find.text('OrderCoded'), findsOneWidget);
       },
     );
   });

@@ -173,7 +173,7 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
     final buf = StringBuffer()
       ..writeln(
         'CONTEXTE : POINTS D’ENTRÉE ENTRANTS (API REST / OPENAPI 3.0.3) '
-        'POUR LE DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'POUR LE DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -184,12 +184,14 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
       );
 
     if (domain.description.trim().isNotEmpty) {
-      buf.writeln('\nDESCRIPTION DU DOMAINE : ${domain.description.trim()}');
+      buf.writeln(
+        '\nDESCRIPTION DU DOMAINE APPLICATIF : ${domain.description.trim()}',
+      );
     }
 
     // 1. Étape précédente : Cas d'usage & orchestration (source primaire)
     buf.writeln(
-      '\n=== ÉTAPE PRÉCÉDENTE : CAS D’USAGE & ORCHESTRATION DU DOMAINE ===',
+      '\n=== ÉTAPE PRÉCÉDENTE : CAS D’USAGE & ORCHESTRATION DU DOMAINE APPLICATIF ===',
     );
     if (orchestration.isEmpty) {
       buf.writeln(
@@ -270,7 +272,7 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
     // 2. Types externes utilisables dans requestSource / responsesSource
     final sortedExternal = externalTypes.toList()..sort();
     buf.writeln(
-      '\n=== TYPES EXTERNES DISPONIBLES DANS CE DOMAINE (${sortedExternal.length}) ===',
+      '\n=== TYPES EXTERNES DISPONIBLES DANS CE DOMAINE APPLICATIF (${sortedExternal.length}) ===',
     );
     if (sortedExternal.isEmpty) {
       buf.writeln('(Aucun contrat/VO : utilise uniquement les types primitifs.)');
@@ -291,9 +293,9 @@ SCHÉMA "specPatch" POUR « POINTS D’ENTRÉE ENTRANTS » (REST OpenAPI 3.0.3 &
       }
     }
 
-    // 3. Systèmes & Environnements du domaine
+    // 3. Applicatifs & Environnements du domaine applicatif
     if (domainServices.isNotEmpty) {
-      buf.writeln('\nSYSTÈMES & SERVICES DU DOMAINE :');
+      buf.writeln('\nAPPLICATIFS DU DOMAINE APPLICATIF :');
       for (final svc in domainServices) {
         buf.writeln('- ${svc.name} (${svc.kind.shortLabel}, code=${svc.serviceCode})');
       }

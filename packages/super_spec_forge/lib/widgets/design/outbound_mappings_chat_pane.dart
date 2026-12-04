@@ -95,10 +95,10 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
 
     final contextHint = extServices.isNotEmpty || outboundPortsCount > 0
         ? '(${extServices.length} système(s) externe(s), $outboundPortsCount port(s) sortant(s))'
-        : 'du domaine « ${widget.domain.name} »';
+        : 'du domaine applicatif « ${widget.domain.name} »';
 
     return <String>[
-      'Propose les appels d’API externes et les mappings Modèle ↔ API (Aller, Retour, Erreurs) à partir des Systèmes & Services, Modèles et Ports sortants $contextHint.',
+      'Propose les appels d’API externes et les mappings Modèle ↔ API (Aller, Retour, Erreurs) à partir des Applicatifs, Modèles et Ports sortants $contextHint.',
       'Propose les publications d’événements sortants AsyncAPI 3.0.0 (PUBLISH / SEND) et leur mapping payload à partir des événements émis par les Use Cases.',
       'Audite l’Anti-Corruption Layer : traduction des erreurs HTTP/broker vers les erreurs métier, idempotence et timeouts.',
     ];
@@ -267,8 +267,8 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
                     spacing: 12,
                     children: [
                       Text(
-                        'L’assistant IA exploite vos Systèmes externes, Modèles et '
-                        'Ports sortants du domaine « ${widget.domain.name} » (ou un '
+                        'L’assistant IA exploite vos Applicatifs externes, Modèles et '
+                        'Ports sortants du domaine applicatif « ${widget.domain.name} » (ou un '
                         'extrait cURL / JSON / OpenAPI collé ici) pour générer les '
                         'appels externes et les règles de mapping Modèle ↔ API.',
                         style: theme.textTheme.bodySmall?.copyWith(

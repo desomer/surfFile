@@ -492,7 +492,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                 DesignBreadcrumbSegment(
                   label: effectiveScope == ValueObjectScope.shared
                       ? 'Shared Kernel'
-                      : (selectedDomain?.name ?? 'Domaine'),
+                      : (selectedDomain?.name ?? 'Domaine applicatif'),
                   isSecondary: true,
                 ),
               ],
@@ -677,7 +677,7 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
                     icon: const Icon(Icons.domain_rounded, size: 16),
                     label: Text(
                       selectedDomain == null
-                          ? 'Domaine (aucun)'
+                          ? 'Domaine applicatif (aucun)'
                           : '${selectedDomain.name} ($domainCount)',
                     ),
                   ),

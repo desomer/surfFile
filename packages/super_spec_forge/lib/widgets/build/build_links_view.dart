@@ -68,7 +68,7 @@ class BuildLinksView extends StatelessWidget {
             label: agenticPromptsLabel,
             icon: Icons.terminal_rounded,
             subtitle: domainsCount > 0
-                ? '$domainsCount domaine(s) · Architecture Hexagonale'
+                ? '$domainsCount domaine(s) applicatif(s) · Architecture Hexagonale'
                 : 'Suivi & prompts hexagonaux',
             tooltip: 'Suivre l’avancement des items de design et générer les prompts IA en Architecture Hexagonale',
           ),

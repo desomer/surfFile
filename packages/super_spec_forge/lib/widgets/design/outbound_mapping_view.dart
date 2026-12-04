@@ -281,7 +281,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
                       spacing: 12,
                       children: [
                         Text(
-                          'Ajoutez un domaine pour commencer.',
+                          'Ajoutez un domaine applicatif pour commencer.',
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodyMedium,
                         ),
@@ -289,7 +289,7 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
                           key: const ValueKey('outbound-manage-domains-btn'),
                           onPressed: widget.onManageDomains,
                           icon: const Icon(Icons.domain),
-                          label: const Text('Gestion des domaines'),
+                          label: const Text('Gestion des domaines applicatifs'),
                         ),
                       ],
                     ),

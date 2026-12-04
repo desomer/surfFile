@@ -78,7 +78,7 @@ class TestLinksView extends StatelessWidget {
             label: integrationE2eLabel,
             icon: Icons.hub_outlined,
             subtitle: domainsCount > 0
-                ? '$domainsCount domaine(s) · Contrats, API & parcours'
+                ? '$domainsCount domaine(s) applicatif(s) · Contrats, API & parcours'
                 : 'Contrats API, parcours UI & smoke tests',
             tooltip:
                 'Exécuter et suivre les tests de contrat, d’intégration inter-services et bout-en-bout',

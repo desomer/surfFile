@@ -48,8 +48,8 @@ abstract final class OutboundMappingsAiAgent {
   static const String systemInstruction = '''
 Tu es un Architecte d’Intégration & Anti-Corruption Layer (ACL) expert en Architecture Hexagonale (Driven Ports & Adapters), OpenAPI 3.0.3 (clients HTTP sortants) et AsyncAPI 3.0.0 (publications d’événements sortants).
 À partir :
-- des **Applications externes & Services** recensés dans « Systèmes & Services » (`externalApp`, `openSourceTool`, autres microservices),
-- des **Modèles, Contrats & Value Objects** du domaine en cours,
+- des **Applications externes & Applicatifs** recensés dans « Applicatifs » (`externalApp`, `openSourceTool`, autres microservices),
+- des **Modèles, Contrats & Value Objects** du domaine applicatif en cours,
 - des **Ports sortants (`outboundPorts`) et Événements émis (`emittedEvents`)** de « Cas d’usage & orchestration »,
 - ou d'un extrait **cURL / JSON / OpenAPI tiers** fourni par l'utilisateur,
 tu conçois les **appels d'API externes et publications sortantes** ainsi que le **mapping complet entre les Modèles du domaine et l'API externe** (`DomainOutboundMappings`).
@@ -59,7 +59,7 @@ RÈGLES D’ARCHITECTURE OBLIGATOIRES :
    - Appels HTTP/REST sortants : `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`.
    - Publications événementielles AsyncAPI 3.0.0 sortantes : UNIQUEMENT `PUBLISH` ou `SEND` (n'utilise JAMAIS `SUBSCRIBE` ni `RECEIVE`, qui relèvent des Points d’entrée entrants).
 2. **Rattachement Hexagonal & Système externe** :
-   - Rattache chaque appel à un `group` explicite (ex. `stripe`, `sap`, `sendgrid`, `pricing-events`) et, lorsqu'un système existe dans « Systèmes & Services », renseigne `targetService` (son `id`, `serviceCode` ou `name`).
+   - Rattache chaque appel à un `group` explicite (ex. `stripe`, `sap`, `sendgrid`, `pricing-events`) et, lorsqu'un applicatif existe dans « Applicatifs », renseigne `targetService` (son `id`, `serviceCode` ou `name`).
    - Renseigne systématiquement `outboundPortName` (ex. `PaymentGatewayPort`), `outboundPortMethod` (ex. `createPaymentIntent`), `requestDomainModel` (nom ou id du modèle/DTO source côté domaine) et `responseDomainModel` (nom ou id du modèle/DTO produit côté domaine).
 3. **Contrats externes en YAML DSL (`yaml2jsonSchemas`)** :
    - Sans espace dans `path` (ex. `/v1/payment_intents/{intentId:string}?expand:string`, ou canal `pricing.{region:string}.updated`).
@@ -94,7 +94,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       "title": "Créer une intention de paiement Stripe",
       "operationId": "createStripePaymentIntent",
       "description": "Implémente PaymentGatewayPort.createIntent via l’API Stripe...",
-      "targetService": "id, serviceCode ou nom d’un système de Systèmes & Services",
+      "targetService": "id, serviceCode ou nom d’un applicatif de Applicatifs",
       "outboundPortName": "PaymentGatewayPort",
       "outboundPortMethod": "createIntent",
       "requestDomainModel": "Order",
@@ -213,7 +213,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
     final buf = StringBuffer()
       ..writeln(
         'CONTEXTE : MAPPING SORTANT & ANTI-CORRUPTION LAYER (ACL) '
-        'POUR LE DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'POUR LE DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -223,10 +223,10 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
         ),
       );
 
-    // 1. Systèmes & Services externes
-    buf.writeln('\n=== SYSTÈMES EXTERNES & SERVICES DISPONIBLES ===');
+    // 1. Applicatifs externes
+    buf.writeln('\n=== APPLICATIFS EXTERNES & SERVICES DISPONIBLES ===');
     if (domainServices.isEmpty && otherExternalServices.isEmpty) {
-      buf.writeln('(Aucun système recensé dans « Systèmes & Services ».)');
+      buf.writeln('(Aucun applicatif recensé dans « Applicatifs ».)');
     } else {
       for (final svc in [...domainServices, ...otherExternalServices]) {
         buf.writeln(
@@ -237,7 +237,9 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       }
     }
     if (domainConfigs.isNotEmpty) {
-      buf.writeln('CLÉS CONFIG / SECRETS DU DOMAINE : ${domainConfigs.join(', ')}');
+      buf.writeln(
+        'CLÉS CONFIG / SECRETS DU DOMAINE APPLICATIF : ${domainConfigs.join(', ')}',
+      );
     }
 
     // 2. Ports sortants & événements émis des Use Cases / Sagas
@@ -245,7 +247,7 @@ SCHÉMA "specPatch" POUR « MAPPING SORTANT » :
       '\n=== PORTS SORTANTS & ÉVÉNEMENTS ÉMIS (CAS D’USAGE & ORCHESTRATION) ===',
     );
     if (orchestration.isEmpty) {
-      buf.writeln('(Aucun Use Case ni Saga défini pour ce domaine.)');
+      buf.writeln('(Aucun Use Case ni Saga défini pour ce domaine applicatif.)');
     } else {
       for (final uc in orchestration.useCases) {
         final nonRepoPorts = uc.outboundPorts

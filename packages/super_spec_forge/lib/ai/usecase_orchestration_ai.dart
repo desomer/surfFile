@@ -241,7 +241,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
     final buf = StringBuffer()
       ..writeln(
         'CONTEXTE : CAS D’USAGE & ORCHESTRATION (DDD / CQRS / SAGA) '
-        'POUR LE DOMAINE « ${domain.name} » (${domain.domainCode})',
+        'POUR LE DOMAINE APPLICATIF « ${domain.name} » (${domain.domainCode})',
       )
       ..writeln(
         SpecPromptBuilder.questioningDirective(
@@ -275,7 +275,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
 
     buf
       ..writeln()
-      ..writeln('DOMAINE EN COURS :')
+      ..writeln('DOMAINE APPLICATIF EN COURS :')
       ..writeln('- id : ${domain.id}')
       ..writeln('- code : ${domain.domainCode}')
       ..writeln('- nom : ${domain.name}')
@@ -288,7 +288,7 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
       );
 
     if (domainServices.isNotEmpty) {
-      buf.writeln('- systèmes et services du domaine :');
+      buf.writeln('- applicatifs du domaine applicatif :');
       for (final svc in domainServices) {
         buf.writeln(
           '  * [${svc.kind.label}] ${svc.serviceCode} (${svc.name})'
@@ -300,18 +300,20 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
 
     if (otherDomains.isNotEmpty) {
       buf.writeln(
-        '- autres domaines du workspace (pour identifier d’éventuelles Sagas inter-contextes) : '
+        '- autres domaines applicatifs du workspace (pour identifier d’éventuelles Sagas inter-contextes) : '
         '${otherDomains.map((d) => '${d.name} (${d.domainCode})').join(', ')}',
       );
     }
 
-    // Modèles, DTO, événements et couches Domain déjà modélisés dans le domaine.
+    // Modèles, DTO, événements et couches Domain déjà modélisés dans le domaine applicatif.
     buf
       ..writeln()
-      ..writeln('CONTRATS & COUCHES DOMAIN DU DOMAINE EN COURS :');
+      ..writeln('CONTRATS & COUCHES DOMAIN DU DOMAINE APPLICATIF EN COURS :');
     final allEntries = contracts.groups.expand((g) => g.children).toList();
     if (allEntries.isEmpty) {
-      buf.writeln('(aucun contrat défini dans Modèles & Contrats pour ce domaine)');
+      buf.writeln(
+        '(aucun contrat défini dans Modèles & Contrats pour ce domaine applicatif)',
+      );
     } else {
       for (final entry in allEntries) {
         final obj = contracts.objectFor(entry);
@@ -485,7 +487,9 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
     });
     buf
       ..writeln()
-      ..writeln('ÉTAT ACTUEL « CAS D’USAGE & ORCHESTRATION » DU DOMAINE (JSON) :')
+      ..writeln(
+        'ÉTAT ACTUEL « CAS D’USAGE & ORCHESTRATION » DU DOMAINE APPLICATIF (JSON) :',
+      )
       ..writeln(currentSnapshot);
 
     final recent = history.length <= maxHistoryEntries

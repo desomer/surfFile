@@ -662,7 +662,7 @@ abstract final class ProjectAuditAnalyzer {
                 'Référence Spec en dérive (${report.domainName}) : ${refDrift.refCode}',
             description: '${refDrift.ownerName} — ${refDrift.summary}',
             suggestion:
-                'Mettez à jour la référence « ${refDrift.refCode} » dans le domaine Design « ${report.domainName} ».',
+                'Mettez à jour la référence « ${refDrift.refCode} » dans le domaine applicatif Design « ${report.domainName} ».',
             targetWizard: 'design',
             targetDomainId: report.domainId,
             targetRef: refDrift.refCode,

@@ -910,6 +910,24 @@ void main() {
       expect(preset.playgroundUnitTestExtension, contains('GET /playground'));
     }
 
+    expect(
+      BuildTechStackProfile.tsNestJsPreset.persistenceImplementationExtension,
+      allOf(
+        contains('__v'),
+        contains(r'$inc: { __v: 1 }'),
+        contains('Ne jamais définir'),
+        contains('Séparer création et mise à jour'),
+      ),
+    );
+    expect(
+      BuildTechStackProfile.tsNestJsPreset.persistenceUnitTestExtension,
+      allOf(
+        contains('création initiale'),
+        contains('mise à jour valide'),
+        contains('version périmée'),
+      ),
+    );
+
     // Un domaine pointant sur une stack inexistante est rejeté.
     expect(
       () => DomainCatalog(

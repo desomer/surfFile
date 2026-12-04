@@ -1846,7 +1846,7 @@ class _EndpointMetaFormState extends State<_EndpointMetaForm> {
                     items: [
                       const DropdownMenuItem<String?>(
                         value: null,
-                        child: Text('Domaine global (partagé)'),
+                        child: Text('Domaine applicatif global (partagé)'),
                       ),
                       for (final svc in widget.backendServices)
                         DropdownMenuItem<String?>(

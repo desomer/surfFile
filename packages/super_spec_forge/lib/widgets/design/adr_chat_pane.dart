@@ -111,7 +111,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                 : catalog.domains
                       .where((d) => d.id == adr.domainId)
                       .firstOrNull;
-            return 'Domaine ${dom?.name ?? adr.domainId ?? ''}';
+            return 'Domaine applicatif ${dom?.name ?? adr.domainId ?? ''}';
           }();
     if (adr.kind == AdrKind.build) {
       final stack = adr.techStackId == null
@@ -137,7 +137,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
       if (effectiveDomain == null)
         'Analyse le workspace et propose les ADR transverses essentiels (messaging, auth/SSO, observabilité, persistance, CI/CD).'
       else
-        'Analyse le domaine « ${effectiveDomain.name} » (${effectiveDomain.domainCode}) et propose les ADR structurants adaptés à ses services, contrats et Sagas.',
+        'Analyse le domaine applicatif « ${effectiveDomain.name} » (${effectiveDomain.domainCode}) et propose les ADR structurants adaptés à ses applicatifs, contrats et Sagas.',
       if (adr != null)
         'Challenge ${adr.code} (« ${adr.title} ») : complète les options pour/contre, les compromis négatifs et les risques.',
       if (adr != null && adr.status == AdrStatus.accepted)
@@ -197,10 +197,10 @@ class _AdrChatPaneState extends State<AdrChatPane> {
     final sendingThis = _controller.isSendingAdr;
     final prompts = _quickPrompts();
     final filterLabel = widget.focusedDomain != null
-        ? 'Domaine : ${widget.focusedDomain!.name}'
+        ? 'Domaine applicatif : ${widget.focusedDomain!.name}'
         : switch (widget.activeScopeFilter) {
             AdrScope.workspace => 'Transverse (Workspace)',
-            AdrScope.domain => 'Domaine',
+            AdrScope.domain => 'Domaine applicatif',
             null =>
               widget.hasExplicitScopeFilter
                   ? 'Tous les scopes'

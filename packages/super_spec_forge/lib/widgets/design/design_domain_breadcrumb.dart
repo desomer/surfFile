@@ -19,8 +19,8 @@ DesignBreadcrumbSegment buildDesignServiceBreadcrumbSegment({
   required ValueChanged<String?> onServiceSelected,
   Key crumbKey = const ValueKey('design-service-crumb'),
   String optionKeyPrefix = 'design-service-option',
-  String globalLabel = 'Domaine global',
-  String globalTooltip = 'Cibler le domaine fonctionnel dans son ensemble',
+  String globalLabel = 'Domaine applicatif global',
+  String globalTooltip = 'Cibler le domaine applicatif dans son ensemble',
   String tooltip = 'Choisir le service associé',
 }) => DesignBreadcrumbSegment(
   key: crumbKey,
@@ -232,7 +232,7 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                     ),
                 ],
                 builder: (context, menu, _) => Tooltip(
-                  message: 'Choisir un domaine',
+                  message: 'Choisir un domaine applicatif',
                   child: InkWell(
                     key: widget.domainCrumbKey,
                     mouseCursor: selected == null
@@ -258,7 +258,7 @@ class _DesignDomainBreadcrumbBarState extends State<DesignDomainBreadcrumbBar> {
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 220),
                               child: Text(
-                                selected?.name ?? 'Aucun domaine',
+                                selected?.name ?? 'Aucun domaine applicatif',
                                 style: theme.textTheme.labelLarge?.copyWith(
                                   color: domainFg,
                                   fontWeight: FontWeight.w600,

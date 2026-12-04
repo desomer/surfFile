@@ -726,7 +726,7 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Formalisez la cadence, l’usage opérationnel, le scope technique (domaines, environnements, services, couches IT) et les actions possibles sous forme de diagramme d’Ishikawa IT.',
+                'Formalisez la cadence, l’usage opérationnel, le scope technique (domaines applicatifs, environnements, applicatifs, couches IT) et les actions possibles sous forme de diagramme d’Ishikawa IT.',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
@@ -1165,10 +1165,10 @@ class _RunTaskDetailPane extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   _ScopeChipSection(
-                    title: 'Domaines fonctionnels ciblés',
+                    title: 'Domaines applicatifs ciblés',
                     emptyText: scope.level == RunTaskScopeLevel.global
-                        ? 'Tous les domaines (scope transverse).'
-                        : 'Aucun domaine spécifique sélectionné.',
+                        ? 'Tous les domaines applicatifs (scope transverse).'
+                        : 'Aucun domaine applicatif spécifique sélectionné.',
                     labels: domains,
                   ),
                   const SizedBox(height: 12),
@@ -1745,7 +1745,10 @@ class _RunTaskEditDialogState extends State<_RunTaskEditDialog> {
                 ),
                 if (domains.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  Text('Domaines', style: theme.textTheme.labelMedium),
+                  Text(
+                    'Domaines applicatifs',
+                    style: theme.textTheme.labelMedium,
+                  ),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,

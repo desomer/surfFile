@@ -53,8 +53,8 @@ enum ValueObjectScope {
   /// Shared Kernel transverse partagé entre tous les domaines du workspace.
   shared('Shared Kernel', 'Partagé sur tout le workspace'),
 
-  /// Value Object propre à un domaine fonctionnel (Bounded Context).
-  domain('Domaine', 'Spécifique au domaine fonctionnel');
+  /// Value Object propre à un domaine applicatif (Bounded Context).
+  domain('Domaine applicatif', 'Spécifique au domaine applicatif');
 
   /// Construit une portée de Value Object.
   const ValueObjectScope(this.label, this.description);

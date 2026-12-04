@@ -410,7 +410,7 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 if (externalList.isNotEmpty) ...[
                   const Divider(),
                   Text(
-                    'Modèles, DTO & Value Objects disponibles dans ce domaine (${externalList.length}) :',
+                    'Modèles, DTO & Value Objects disponibles dans ce domaine applicatif (${externalList.length}) :',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   Wrap(
