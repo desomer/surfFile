@@ -123,6 +123,8 @@ export 'design_system_catalog_dialog.dart';
 export 'design_system_preview_card.dart';
 export 'vibe_ask_user_card.dart' show VibeAskUserCard;
 export 'vibe_chat_message.dart' show VibeChatMessage, VibeRetryTurnPayload;
+export 'vibe_chat_widgets.dart'
+    show VibeQuickAction, VibeQuickActionChip, VibeQuickActionsBar;
 export 'vibe_plan_card.dart' show VibePlanCard;
 export 'vibe_task_completion_alert.dart'
     show
@@ -945,6 +947,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
   static const Duration _completionGlowDuration = Duration(milliseconds: 1200);
 
   final _input = TextEditingController();
+  final _inputFocusNode = FocusNode();
   final _pendingAttachments = <VibeChatAttachment>[];
   bool _includePageSpecContext = true;
   bool _appliedInitialPrompt = false;
@@ -2398,6 +2401,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     }
     _pendingSnapshot = null;
     _streamingSnapshot.dispose();
+    _inputFocusNode.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -9246,11 +9250,117 @@ $response
       }
     }
     if (!mounted) return;
+    final prompt =
+        'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant intégralement sa spécification SuperSpecForge, ses slots, ses champs de formulaire, ses règles de gestion et les repositories JSON liés.';
     setState(() {
       _includePageSpecContext = true;
-      _input.text =
-          'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant intégralement sa spécification SuperSpecForge, ses slots, ses champs de formulaire, ses règles de gestion et les repositories JSON liés.';
+      _attachmentError = null;
+      _input.value = TextEditingValue(
+        text: prompt,
+        selection: TextSelection.collapsed(offset: prompt.length),
+      );
     });
+    _inputFocusNode.requestFocus();
+  }
+
+  void _prefillQuickPrompt(String prompt) {
+    if (_isBusy) return;
+    setState(() {
+      _attachmentError = null;
+      _input.value = TextEditingValue(
+        text: prompt,
+        selection: TextSelection.collapsed(offset: prompt.length),
+      );
+    });
+    _inputFocusNode.requestFocus();
+  }
+
+  String _quickActionTargetDescription() {
+    final activeScope = _scope;
+    if (activeScope != null) {
+      return 'le périmètre « ${activeScope.displayLabel} »';
+    }
+    if (_visibleOnlyMode) {
+      return 'la zone actuellement visible (onglet et scroll courants)';
+    }
+    return 'la page active';
+  }
+
+  List<VibeQuickAction> _buildQuickActions({
+    required SpecBridgeSessionController? activeSpecBridge,
+    required SpecBridgePageSpec? activePageSpec,
+  }) {
+    final target = _quickActionTargetDescription();
+    final isScoped = _scope != null;
+    return <VibeQuickAction>[
+      VibeQuickAction(
+        id: 'vibe-chat-quick-improve',
+        label: 'Améliorer',
+        tooltip: isScoped
+            ? 'Pré-remplir une demande d’amélioration UX, hiérarchie visuelle, espacements et états de surface sur ce périmètre'
+            : _visibleOnlyMode
+            ? 'Pré-remplir une demande d’amélioration UX et visuelle sur la zone visible'
+            : 'Pré-remplir une demande d’amélioration UX, hiérarchie visuelle, espacements et états de surface de la page active',
+        icon: Icons.auto_fix_high_outlined,
+        isPrimary: true,
+        onPressed: () => _prefillQuickPrompt(
+          'Améliore l’ergonomie, la hiérarchie visuelle, les espacements (grille 4/8px), la typographie et les états interactifs (hover/selected) sur $target, en préservant les identifiants, liaisons de données et comportements existants.',
+        ),
+      ),
+      VibeQuickAction(
+        id: 'vibe-chat-audit-page',
+        label: 'Audit & correction',
+        tooltip: VibeAuditActionChip.tooltipFor(
+          scoped: isScoped,
+          visibleOnly: _visibleOnlyMode,
+        ),
+        icon: Icons.troubleshoot_outlined,
+        isPrimary: true,
+        isImmediate: true,
+        onPressed: _runPageAudit,
+      ),
+      VibeQuickAction(
+        id: 'vibe-chat-quick-interactive',
+        label: 'Rendre interactif',
+        tooltip:
+            'Pré-remplir une demande d’ajout de comportements (behaviors), filtres/recherches, sélection Maître/Détail et valeurs calculées @calculs',
+        icon: Icons.touch_app_outlined,
+        onPressed: () => _prefillQuickPrompt(
+          'Rends $target pleinement interactif : câble les comportements (behaviors) d’actions et de formulaires, la synchronisation Maître/Détail ([?]), les filtres/tris (CollectionViewTransform) et les attributs calculés (@calculs) pertinents.',
+        ),
+      ),
+      VibeQuickAction(
+        id: 'vibe-chat-quick-seed-data',
+        label: 'Données réalistes',
+        tooltip:
+            'Pré-remplir une demande d’enrichissement des repositories JSON liés avec des données métier réalistes et des schémas complets',
+        icon: Icons.dataset_outlined,
+        onPressed: () => _prefillQuickPrompt(
+          'Enrichis les repositories JSON utilisés par $target avec un jeu de données métier cohérent, varié et réaliste en français, en complétant ou alignant leur jsonSchema (formats, masques, bornes et libellés de validation).',
+        ),
+      ),
+      VibeQuickAction(
+        id: 'vibe-chat-quick-complete',
+        label: 'Compléter',
+        tooltip:
+            'Pré-remplir une demande d’ajout des KPI, barre de recherche/tri, actions métier et retours visuels manquants',
+        icon: Icons.dashboard_customize_outlined,
+        onPressed: () => _prefillQuickPrompt(
+          'Complète $target avec les éléments fonctionnels manquants : indicateurs clés (KPI), barre de recherche/filtrage, actions métier principales/secondaires hiérarchisées et états de retour visuel.',
+        ),
+      ),
+      if (activePageSpec != null && activeSpecBridge != null)
+        VibeQuickAction(
+          id: 'vibe-chat-build-from-spec-chip',
+          label: 'Préparer depuis la spec',
+          tooltip:
+              'Pré-remplir le prompt et joindre les maquettes depuis la spécification SuperSpecForge de « ${activePageSpec.name} »',
+          icon: Icons.auto_fix_high_rounded,
+          isPrimary: true,
+          onPressed: () =>
+              _preparePromptFromPageSpec(activeSpecBridge, activePageSpec),
+        ),
+    ];
   }
 
   static IconData _iconForSpeedMode(VibeAiSpeedMode mode) => switch (mode) {
@@ -9681,13 +9791,7 @@ $response
                                         !_reactiveValuesEnabled,
                                       ),
                                     ),
-                                    VibeAuditActionChip(
-                                      enabled: !_isBusy,
-                                      scoped: _scope != null,
-                                      visibleOnly: _visibleOnlyMode,
-                                      onPressed: _runPageAudit,
-                                    ),
-                                    if (activePageSpec != null) ...[
+                                    if (activePageSpec != null)
                                       FilterChip(
                                         key: const ValueKey(
                                           'vibe-chat-page-spec-chip',
@@ -9709,26 +9813,6 @@ $response
                                                     selected,
                                               ),
                                       ),
-                                      ActionChip(
-                                        key: const ValueKey(
-                                          'vibe-chat-build-from-spec-chip',
-                                        ),
-                                        visualDensity: VisualDensity.compact,
-                                        avatar: const Icon(
-                                          Icons.auto_fix_high_rounded,
-                                          size: 14,
-                                        ),
-                                        label: const Text(
-                                          'Préparer depuis la spec',
-                                        ),
-                                        onPressed: _isBusy
-                                            ? null
-                                            : () => _preparePromptFromPageSpec(
-                                                activeSpecBridge!,
-                                                activePageSpec,
-                                              ),
-                                      ),
-                                    ],
                                   ],
                                 ),
                               ),
@@ -10038,6 +10122,14 @@ $response
               ),
             ),
             const Divider(height: 1),
+            VibeQuickActionsBar(
+              key: const ValueKey('vibe-chat-quick-actions'),
+              enabled: !_isBusy,
+              actions: _buildQuickActions(
+                activeSpecBridge: activeSpecBridge,
+                activePageSpec: activePageSpec,
+              ),
+            ),
             if (_attachmentError != null)
               Container(
                 key: const ValueKey('vibe-chat-attachment-error'),
@@ -10145,6 +10237,7 @@ $response
                       child: TextField(
                         key: const ValueKey('vibe-chat-input'),
                         controller: _input,
+                        focusNode: _inputFocusNode,
                         minLines: 1,
                         maxLines: 4,
                         textInputAction: TextInputAction.send,

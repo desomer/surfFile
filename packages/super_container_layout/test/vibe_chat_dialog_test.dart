@@ -13,6 +13,7 @@ import 'package:super_container_layout/models/component_behavior.dart';
 import 'package:super_container_layout/models/component_usage.dart';
 import 'package:super_container_layout/models/json_text_binding.dart';
 import 'package:super_container_layout/models/registry.dart';
+import 'package:super_container_layout/models/spec_bridge/spec_bridge_models.dart';
 import 'package:super_container_layout/models/super_action_config.dart';
 import 'package:super_container_layout/models/super_layout_config.dart';
 import 'package:super_container_layout/models/super_list_view_config.dart';
@@ -26,6 +27,7 @@ import 'package:super_container_layout/services/fonts/dynamic_font_manager.dart'
 import 'package:super_container_layout/services/pages/editor_page_router.dart';
 import 'package:super_container_layout/services/repositories/json_repository_scope.dart';
 import 'package:super_container_layout/services/repositories/json_repository_store.dart';
+import 'package:super_container_layout/services/spec_bridge/spec_bridge_session_controller.dart';
 import 'package:super_container_layout/super_app.dart';
 import 'package:super_container_layout/super_page.dart';
 import 'package:super_container_layout/theme/appearance.dart';
@@ -5168,27 +5170,36 @@ void main() {
         expect(appearance.value.components.containsKey('hero-title'), isFalse);
         expect(find.byKey(const ValueKey('vibe-plan-start')), findsOneWidget);
 
-        await tester.tap(
-          find.byKey(const ValueKey('vibe-plan-lot-toggle-lot-2')),
+        final lot2Toggle = find.byKey(
+          const ValueKey('vibe-plan-lot-toggle-lot-2'),
         );
+        await tester.ensureVisible(lot2Toggle);
+        await tester.pump();
+        await tester.tap(lot2Toggle);
         await tester.pumpAndSettle();
         expect(find.text('Exécuter le lot'), findsOneWidget);
-        await tester.tap(
-          find.byKey(const ValueKey('vibe-plan-lot-toggle-lot-1')),
+        final lot1Toggle = find.byKey(
+          const ValueKey('vibe-plan-lot-toggle-lot-1'),
         );
+        await tester.ensureVisible(lot1Toggle);
+        await tester.pump();
+        await tester.tap(lot1Toggle);
         await tester.pumpAndSettle();
         final startButton = tester.widget<FilledButton>(
           find.byKey(const ValueKey('vibe-plan-start')),
         );
         expect(startButton.onPressed, isNull);
         expect(find.text('Aucun lot activé'), findsOneWidget);
-        await tester.tap(
-          find.byKey(const ValueKey('vibe-plan-lot-toggle-lot-1')),
-        );
+        await tester.ensureVisible(lot1Toggle);
+        await tester.pump();
+        await tester.tap(lot1Toggle);
         await tester.pumpAndSettle();
 
         // Le lot désactivé reste dans le plan, mais n'est pas exécuté.
-        await tester.tap(find.byKey(const ValueKey('vibe-plan-start')));
+        final planStart = find.byKey(const ValueKey('vibe-plan-start'));
+        await tester.ensureVisible(planStart);
+        await tester.pump();
+        await tester.tap(planStart);
         await pumpRealAsync(
           tester,
           until: () => find
@@ -5788,13 +5799,13 @@ void main() {
           find.byKey(const ValueKey('vibe-plan-lot-duration-lot-1')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey('vibe-plan-lot-traces-lot-2')),
-          findsOneWidget,
+        final lot2Traces = find.byKey(
+          const ValueKey('vibe-plan-lot-traces-lot-2'),
         );
-        await tester.tap(
-          find.byKey(const ValueKey('vibe-plan-lot-traces-lot-2')),
-        );
+        expect(lot2Traces, findsOneWidget);
+        await tester.ensureVisible(lot2Traces);
+        await tester.pump();
+        await tester.tap(lot2Traces);
         await tester.pumpAndSettle();
         expect(
           find.textContaining('checkpoint partiel'),
@@ -5804,10 +5815,10 @@ void main() {
           find.byKey(const ValueKey('vibe-plan-lot-checkpoint-lot-2')),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey('vibe-plan-retry-lot-partial')),
-          findsOneWidget,
+        final retryPartial = find.byKey(
+          const ValueKey('vibe-plan-retry-lot-partial'),
         );
+        expect(retryPartial, findsOneWidget);
         expect(
           find.byKey(const ValueKey('vibe-plan-retry-lot')),
           findsOneWidget,
@@ -5820,9 +5831,9 @@ void main() {
         // 1. Retry partiel du lot 2 : reprend depuis le checkpoint sans régénérer lot2-ok.
         lot2ShouldFail = false;
         lot2Mode = 'partial';
-        await tester.tap(
-          find.byKey(const ValueKey('vibe-plan-retry-lot-partial')),
-        );
+        await tester.ensureVisible(retryPartial);
+        await tester.pump();
+        await tester.tap(retryPartial);
         await tester.pumpAndSettle();
 
         expect(lot2Prompts.last, contains('MODE DELTA INCRÉMENTAL'));
@@ -5835,11 +5846,17 @@ void main() {
           appearance.value.valueComponent('lot2-bad').initialText,
           'Complété',
         );
-        expect(find.text('Plan terminé : 2/2 lots appliqués.'), findsOneWidget);
+        expect(
+          find.text('Plan terminé : 2/2 lots appliqués.'),
+          findsAtLeastNWidgets(1),
+        );
 
         // 2. Retry complet du plan après complétion : ré-exécute Lot 1 puis Lot 2 depuis zéro.
         lot2Mode = 'full';
-        await tester.tap(find.byKey(const ValueKey('vibe-plan-retry-all')));
+        final retryAll = find.byKey(const ValueKey('vibe-plan-retry-all'));
+        await tester.ensureVisible(retryAll);
+        await tester.pump();
+        await tester.tap(retryAll);
         await tester.pumpAndSettle();
 
         expect(lot1Calls, 2);
@@ -8974,6 +8991,213 @@ void main() {
         expect(find.text('Portail CRM Live'), findsOneWidget);
         expect(find.text('Menu Clients'), findsOneWidget);
         expect(find.text('Liste des Clients Active'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('Barre d’actions rapides en bas (VibeQuickActionsBar)', () {
+    testWidgets(
+      'déplace « Audit & correction » et « Préparer depuis la spec » en bas au-dessus du champ de saisie et pré-remplit le prompt au clic sur les actions rapides',
+      (tester) async {
+        final registry = Registry()..bootstrap();
+        final appearance = ValueNotifier(Appearance());
+        registry.bindAppearance(appearance);
+        registry.layoutController('mainLayout');
+        addTearDown(registry.unbindAppearance);
+        addTearDown(appearance.dispose);
+
+        final specController = SpecBridgeSessionController();
+        addTearDown(specController.dispose);
+        final pageSpec = SpecBridgePageSpec(
+          pageId: 'root',
+          slug: 'accueil',
+          name: 'Accueil CRM',
+          technicalName: 'HomeCrmScreen',
+          routePath: '/',
+          code: 'SCR-001',
+          specMarkdown: '# SCR-001 — Accueil CRM\nTableau de bord.\n',
+        );
+        await specController.setLoadedBundle(
+          directory: Directory.systemTemp,
+          bundle: SpecBridgeBundle(
+            manifest: SpecBridgeManifest(
+              domainId: 'dom-crm',
+              domainCode: 'crm',
+              domainName: 'CRM',
+              generatedAt: DateTime.utc(2026, 12, 5),
+              pages: [pageSpec.toRef()],
+            ),
+            repositories: const <String, SpecBridgeRepositorySpec>{},
+            pages: [pageSpec],
+          ),
+          persistLink: false,
+        );
+
+        final sentPrompts = <String>[];
+        await tester.pumpWidget(
+          AppearanceScope(
+            controller: appearance,
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 680,
+                    height: 640,
+                    child: DefaultAssetBundle(
+                      bundle: _GuideBundle(),
+                      child: VibeChatDialog(
+                        controller: appearance,
+                        registry: registry,
+                        specBridgeController: specController,
+                        codec: const AppearanceCodec(),
+                        initialQuestioningLevel: VibeQuestioningLevel.none,
+                        scope: const VibeChatScope(
+                          componentId: 'mainLayout',
+                          label: 'Zone principale',
+                        ),
+                        onClose: () {},
+                        onDrag: (_) {},
+                        generate: (prompt) async {
+                          sentPrompts.add(prompt);
+                          return '{"message":"OK","vibe":null}';
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final topActionsWrap = find.byKey(
+          const ValueKey('vibe-chat-actions-wrap'),
+        );
+        final bottomQuickBar = find.byKey(
+          const ValueKey('vibe-chat-quick-actions'),
+        );
+        final inputField = find.byKey(const ValueKey('vibe-chat-input'));
+        expect(topActionsWrap, findsOneWidget);
+        expect(bottomQuickBar, findsOneWidget);
+
+        // Le filtre de contexte Spec reste dans la barre d'options du haut,
+        // tandis que toutes les actions rapides (« Audit & correction »,
+        // « Préparer depuis la spec », « Améliorer », etc.) sont en bas.
+        expect(
+          find.descendant(
+            of: topActionsWrap,
+            matching: find.byKey(const ValueKey('vibe-chat-page-spec-chip')),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: topActionsWrap,
+            matching: find.byKey(const ValueKey('vibe-chat-audit-page')),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: topActionsWrap,
+            matching: find.byKey(
+              const ValueKey('vibe-chat-build-from-spec-chip'),
+            ),
+          ),
+          findsNothing,
+        );
+
+        for (final keyId in const <String>[
+          'vibe-chat-quick-improve',
+          'vibe-chat-audit-page',
+          'vibe-chat-quick-interactive',
+          'vibe-chat-quick-seed-data',
+          'vibe-chat-quick-complete',
+          'vibe-chat-build-from-spec-chip',
+        ]) {
+          expect(
+            find.descendant(
+              of: bottomQuickBar,
+              matching: find.byKey(ValueKey(keyId)),
+            ),
+            findsOneWidget,
+            reason: 'Action rapide attendue en bas : $keyId',
+          );
+        }
+
+        // La barre d'actions rapides se situe sous la liste de messages et au-dessus du champ de saisie.
+        final quickBarRect = tester.getRect(bottomQuickBar);
+        final inputRect = tester.getRect(inputField);
+        final topWrapRect = tester.getRect(topActionsWrap);
+        expect(quickBarRect.top, greaterThan(topWrapRect.bottom));
+        expect(quickBarRect.bottom, lessThanOrEqualTo(inputRect.top));
+
+        TextField currentTextField() => tester.widget<TextField>(inputField);
+
+        // 1. Clic sur « Améliorer » : pré-remplit le prompt ciblé sur le scope actif sans envoyer.
+        await tester.tap(find.byKey(const ValueKey('vibe-chat-quick-improve')));
+        await tester.pump();
+        expect(sentPrompts, isEmpty);
+        expect(
+          currentTextField().controller!.text,
+          allOf(
+            contains('Améliore l’ergonomie'),
+            contains('le périmètre « Zone principale »'),
+          ),
+        );
+
+        // 2. Clic sur « Rendre interactif » : remplace le prompt pré-rempli sans envoyer.
+        await tester.tap(
+          find.byKey(const ValueKey('vibe-chat-quick-interactive')),
+        );
+        await tester.pump();
+        expect(sentPrompts, isEmpty);
+        expect(
+          currentTextField().controller!.text,
+          contains('pleinement interactif'),
+        );
+
+        // 3. Clic sur « Données réalistes » et « Compléter ».
+        await tester.tap(
+          find.byKey(const ValueKey('vibe-chat-quick-seed-data')),
+        );
+        await tester.pump();
+        expect(
+          currentTextField().controller!.text,
+          contains('repositories JSON'),
+        );
+
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('vibe-chat-quick-complete')),
+            matching: find.text('Compléter'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('vibe-chat-quick-complete')),
+        );
+        await tester.pump();
+        expect(
+          currentTextField().controller!.text,
+          contains('indicateurs clés (KPI)'),
+        );
+
+        // 4. Clic sur « Préparer depuis la spec » : pré-remplit avec le nom de la spec active.
+        await tester.tap(
+          find.byKey(const ValueKey('vibe-chat-build-from-spec-chip')),
+        );
+        await tester.pump();
+        expect(sentPrompts, isEmpty);
+        expect(currentTextField().controller!.text, contains('Accueil CRM'));
+
+        // L'utilisateur peut éditer puis envoyer le prompt pré-rempli.
+        await tester.tap(find.byKey(const ValueKey('vibe-chat-send')));
+        await tester.pumpAndSettle();
+        expect(sentPrompts, hasLength(1));
+        expect(sentPrompts.single, contains('Accueil CRM'));
         expect(tester.takeException(), isNull);
       },
     );

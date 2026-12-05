@@ -131,6 +131,87 @@ class PatternMask {
   /// Vrai si le motif contient au moins un emplacement saisissable.
   bool get hasSlots => slotCount > 0;
 
+  /// Vrai si le motif comporte au moins un caractère littéral fixe.
+  bool get hasLiterals => _tokens.any((token) => token is _LiteralToken);
+
+  /// Segments littéraux contigus présents dans le masque (ex. `['TCK-', '-']`).
+  List<String> get literalSegments {
+    final segments = <String>[];
+    final buf = StringBuffer();
+    for (final token in _tokens) {
+      if (token is _LiteralToken) {
+        buf.write(token.literal);
+      } else if (buf.isNotEmpty) {
+        segments.add(buf.toString());
+        buf.clear();
+      }
+    }
+    if (buf.isNotEmpty) {
+      segments.add(buf.toString());
+    }
+    return List<String>.unmodifiable(segments);
+  }
+
+  /// Construit une valeur d'exemple déterministe remplissant tous les emplacements du masque.
+  String buildSample({
+    int index = 0,
+    bool includeLiterals = true,
+    String? digitSeed,
+  }) {
+    if (_tokens.isEmpty) return '';
+    final buffer = StringBuffer();
+    var slotPos = 0;
+    final numericSuffix = (index + 1).toString();
+    final totalDigits = _tokens
+        .whereType<_SlotToken>()
+        .where((t) => t.kind == MaskSlotKind.digit)
+        .length;
+    var digitPos = 0;
+
+    for (final token in _tokens) {
+      if (token is _LiteralToken) {
+        if (includeLiterals) {
+          buffer.write(token.literal);
+        }
+        continue;
+      }
+      final slot = token as _SlotToken;
+      switch (slot.kind) {
+        case MaskSlotKind.digit:
+          String ch;
+          if (digitSeed != null && digitPos < digitSeed.length) {
+            final seedChar = digitSeed[digitPos];
+            ch = _digitRegExp.hasMatch(seedChar) ? seedChar : '0';
+          } else {
+            final remaining = totalDigits - digitPos;
+            if (remaining <= numericSuffix.length) {
+              ch = numericSuffix[numericSuffix.length - remaining];
+            } else {
+              ch = '0';
+            }
+          }
+          buffer.write(ch);
+          digitPos++;
+        case MaskSlotKind.letter:
+        case MaskSlotKind.upperLetter:
+          final code = 65 + ((slotPos + index) % 26);
+          buffer.write(String.fromCharCode(code));
+        case MaskSlotKind.lowerLetter:
+          final code = 97 + ((slotPos + index) % 26);
+          buffer.write(String.fromCharCode(code));
+        case MaskSlotKind.alphanumeric:
+          if (slotPos.isEven) {
+            final code = 65 + ((slotPos + index) % 26);
+            buffer.write(String.fromCharCode(code));
+          } else {
+            buffer.write('${(slotPos + index + 1) % 10}');
+          }
+      }
+      slotPos++;
+    }
+    return buffer.toString();
+  }
+
   /// Vérifie la validité syntaxique du masque non vide.
   static void validatePattern(String pattern) {
     if (pattern.isEmpty) return;

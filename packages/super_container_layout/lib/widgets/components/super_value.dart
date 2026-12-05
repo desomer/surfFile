@@ -732,9 +732,14 @@ class _SuperValueState extends State<SuperValue>
   }) {
     _requestedDebounceDuration = debounceDuration;
     _requestedSaveOnBlurOnly = saveOnBlurOnly;
+    final readOnlyBinding =
+        config.mode != SuperValueMode.input ||
+        config.readOnly ||
+        !config.enabled;
     _binding?.configureTiming(
       debounceDuration: debounceDuration,
       saveOnBlurOnly: saveOnBlurOnly,
+      readOnly: readOnlyBinding,
     );
     final transforms = _bindingTransformsFor(config);
     _binding?.configureTransform(
@@ -879,6 +884,12 @@ class _SuperValueState extends State<SuperValue>
         } else if (store == null) {
           _bindingError = 'Service de repositories indisponible.';
         } else {
+          final latestConfig = _currentEffectiveConfig;
+          final latestTransforms = _bindingTransformsFor(latestConfig);
+          final latestReadOnly =
+              latestConfig.mode != SuperValueMode.input ||
+              latestConfig.readOnly ||
+              !latestConfig.enabled;
           _binding = JsonTextControllerBinding(
             store: store,
             binding: resolved.binding!,
@@ -887,11 +898,12 @@ class _SuperValueState extends State<SuperValue>
             fieldLabel: fieldLabel,
             asBool: asBool,
             asStringList: asStringList,
+            readOnly: latestReadOnly,
             debounceDuration: _requestedDebounceDuration,
             saveOnBlurOnly: _requestedSaveOnBlurOnly,
-            toStorageText: transforms.toStorageText,
-            toDisplayText: transforms.toDisplayText,
-            validateText: transforms.validateText,
+            toStorageText: latestTransforms.toStorageText,
+            toDisplayText: latestTransforms.toDisplayText,
+            validateText: latestTransforms.validateText,
             onChanged: stateful
                 ? null
                 : (text) {

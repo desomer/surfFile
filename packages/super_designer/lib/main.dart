@@ -100,6 +100,31 @@ Appearance _writeBackgroundStyle(Appearance appearance, ContainerStyle style) =>
 Appearance _resetBackgroundStyle(Appearance appearance) =>
     appearance.withStyle('background', null);
 
+/// Contrôleur externe optionnel permettant à un hôte parent (par ex. une
+/// fenêtre modale d'aperçu) de vider et sauvegarder les modifications en attente
+/// d'un [SuperDesignerApp] avant fermeture ou bascule de session.
+class SuperDesignerSessionController {
+  Future<void> Function()? _flushDelegate;
+
+  void _attach(Future<void> Function() flushDelegate) {
+    _flushDelegate = flushDelegate;
+  }
+
+  void _detach(Future<void> Function() flushDelegate) {
+    if (identical(_flushDelegate, flushDelegate)) {
+      _flushDelegate = null;
+    }
+  }
+
+  /// Enregistre immédiatement sur disque l'apparence et les liaisons de repositories en attente.
+  Future<void> flush() async {
+    final delegate = _flushDelegate;
+    if (delegate != null) {
+      await delegate();
+    }
+  }
+}
+
 /// Widget racine de l'application d'édition visuelle et IA `super_designer`,
 /// donnant accès au moteur `super_container_layout` et à ses extensions.
 class SuperDesignerApp extends StatefulWidget {
@@ -110,6 +135,10 @@ class SuperDesignerApp extends StatefulWidget {
     this.applicationDirectory,
     this.applicationStore,
     this.pickDirectory,
+    this.initialLocation,
+    this.embedded = false,
+    this.allowApplicationSwitch,
+    this.sessionController,
   });
 
   /// Active la restauration et l'enregistrement automatique des données.
@@ -129,6 +158,20 @@ class SuperDesignerApp extends StatefulWidget {
 
   /// Sélecteur de dossier personnalisable (principalement utilisé pour les tests).
   final DirectoryPickerCallback? pickDirectory;
+
+  /// Route initiale optionnelle à ouvrir une fois le catalogue de pages restauré.
+  final String? initialLocation;
+
+  /// Mode embarqué (ex. modale d'aperçu dans `SuperSpecForge`) : n'altère pas
+  /// les effets de fenêtre OS de l'application hôte ni son cycle de fermeture global.
+  final bool embedded;
+
+  /// Autorise l'affichage du sélecteur d'applications dans la barre flottante
+  /// (`true` par défaut hors mode [embedded], `false` par défaut en mode [embedded]).
+  final bool? allowApplicationSwitch;
+
+  /// Contrôleur optionnel permettant à l'hôte parent de forcer un `flush()`.
+  final SuperDesignerSessionController? sessionController;
 
   @override
   State<SuperDesignerApp> createState() => _SuperDesignerAppState();
@@ -172,6 +215,9 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       (widget.persistRepository || widget.applicationDirectory != null);
 
   EditorPageRouter _createPageRouting() => EditorPageRouter(
+    initialLocation: '/',
+    overridePlatformDefaultLocation:
+        widget.embedded || widget.initialLocation != null,
     pageWrapper: (context, state, child) => wrapPageWithAppearanceShell(child),
     baseConfig: RoutingConfig(
       routes: [
@@ -199,10 +245,14 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
         },
       );
 
+  Future<void> _flushFromSessionController() => _flushActiveApplication(null);
+
   @override
   void initState() {
     super.initState();
-    if (widget.persistRepository || widget.applicationDirectory != null) {
+    widget.sessionController?._attach(_flushFromSessionController);
+    if (!widget.embedded &&
+        (widget.persistRepository || widget.applicationDirectory != null)) {
       // Annule la fermeture si des saisies ou leur sauvegarde échouent.
       _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     }
@@ -215,6 +265,15 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       _repositoryStore = widget.repositoryDirectory == null
           ? JsonRepositoryStore.defaultStore()
           : JsonRepositoryStore(widget.repositoryDirectory!);
+    }
+  }
+
+  @override
+  void didUpdateWidget(SuperDesignerApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.sessionController, widget.sessionController)) {
+      oldWidget.sessionController?._detach(_flushFromSessionController);
+      widget.sessionController?._attach(_flushFromSessionController);
     }
   }
 
@@ -306,7 +365,9 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     SandboxedApplicationManifest manifest,
   ) async {
     if (!mounted) return;
-    _lifecycle ??= AppLifecycleListener(onExitRequested: _onExitRequested);
+    if (!widget.embedded) {
+      _lifecycle ??= AppLifecycleListener(onExitRequested: _onExitRequested);
+    }
 
     final previousRegistry = _registry;
     final previousPageRouting = _pageRouting;
@@ -436,6 +497,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
   /// Libère les ressources asynchrones possédées par ce widget.
   @override
   void dispose() {
+    widget.sessionController?._detach(_flushFromSessionController);
     _lifecycle?.dispose();
     unawaited(_eventBus.close());
     _pageRouting.dispose();
@@ -498,10 +560,13 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     pickDirectory: widget.pickDirectory,
     eventBus: _eventBus,
     editorBannerAlignment: Alignment.bottomCenter,
+    manageWindowEffects: !widget.embedded,
+    initialLocation: widget.initialLocation,
   );
 
   /// Enveloppe une page dans la surface de fond éditable et la barre d'outils flottante.
   Widget wrapPageWithAppearanceShell(Widget page) {
+    final canSwitchApps = widget.allowApplicationSwitch ?? !widget.embedded;
     return Builder(
       builder: (context) {
         if (SuperShellScope.maybeOf(context)?.wrapsAppearanceShell == true) {
@@ -519,8 +584,9 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
                 child: RepaintBoundary(
                   child: Builder(
                     builder: (toolbarContext) => FloatingAppearanceToolbar(
-                      onOpenApplications: () =>
-                          _openApplicationSelector(toolbarContext),
+                      onOpenApplications: canSwitchApps
+                          ? () => _openApplicationSelector(toolbarContext)
+                          : null,
                     ),
                   ),
                 ),

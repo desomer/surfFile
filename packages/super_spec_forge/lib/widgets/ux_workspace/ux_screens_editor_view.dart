@@ -10,7 +10,6 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
-import '../../models/json_schema_constraints.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
@@ -19,8 +18,12 @@ import '../../models/ux/ux_forge_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../services/ux_project_aggregator.dart';
+import '../../services/ux_super_designer_preview_service.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
+import 'ux_feature_scope_widgets.dart';
+import 'ux_super_designer_preview_dialog.dart';
 
 /// Atelier interactif de conception des écrans applicatifs (`SCR-xxx`), de leur
 /// découpage spatial cardinal (`north`, `west`, `center`, `east`, `south`), de leurs
@@ -118,6 +121,23 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
   }
 
+  Future<void> _openSuperDesignerPreview(
+    BuildContext context,
+    SpecForgeProject project,
+    UxScreenSpec screen, {
+    UxSuperDesignerPreviewScope initialScope =
+        UxSuperDesignerPreviewScope.fullApp,
+  }) => showUxSuperDesignerPreviewDialog(
+    context,
+    workspaceRoot: widget.controller.store.rootDirectory,
+    project: widget.controller.project ?? project,
+    screen: screen,
+    initialScope: initialScope,
+    wholeProject:
+        widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject,
+    modelPreferences: widget.controller.modelPreferences,
+  );
+
   Future<void> _deleteScreen(
     BuildContext context,
     SpecForgeProject project,
@@ -191,12 +211,20 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       return;
     }
 
+    final raw = widget.controller.project ?? project;
+    final allExistingScreens = <UxScreenSpec>[
+      for (final f in raw.allFeatures) ...f.uxSpec.screens,
+      ...ux.screens,
+    ];
     final nextScreens = List<UxScreenSpec>.from(ux.screens);
-    final usedIds = <String>{for (final s in nextScreens) s.id};
+    final usedIds = <String>{for (final s in allExistingScreens) s.id};
     UxScreenSpec? firstCreated;
 
     for (final route in orphanRoutes) {
-      final code = _nextScreenCode(nextScreens);
+      final code = _nextScreenCode(<UxScreenSpec>[
+        ...allExistingScreens,
+        ...nextScreens,
+      ]);
       final pattern = _inferPatternForRoute(route, ux.navigation);
       final slug = _slugifyIdentifier(route.title, fallback: 'screen');
       final screenId = _uniqueId('scr_$slug', usedIds);
@@ -234,13 +262,19 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     BuildContext context,
     SpecForgeProject project,
   ) async {
+    final raw = widget.controller.project ?? project;
     final created = await showDialog<UxScreenSpec>(
       context: context,
-      builder: (ctx) => _ScreenMetaDialog(project: project),
+      builder: (ctx) => _ScreenMetaDialog(
+        project: project,
+        suggestedCode: raw.totalFeatureCount > 1
+            ? UxProjectAggregator.nextScreenCode(raw)
+            : null,
+      ),
     );
     if (created == null || !mounted) return;
 
-    final currentProject = widget.controller.project ?? project;
+    final currentProject = widget.controller.effectiveUxProject ?? project;
     final nextScreens = <UxScreenSpec>[
       ...currentProject.uxSpec.screens,
       created,
@@ -270,7 +304,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
     if (updated == null || !mounted) return;
 
-    final currentProject = widget.controller.project ?? project;
+    final currentProject = widget.controller.effectiveUxProject ?? project;
     await _replaceScreen(currentProject, updated);
     if (!mounted) return;
     widget.controller.focusUxItem(
@@ -285,101 +319,14 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
   }
 
-  Future<void> _openQuickAddObjectDialog(
-    BuildContext context,
-    SpecForgeProject project,
-  ) async {
-    final created = await showDialog<BusinessObjectSpec>(
-      context: context,
-      builder: (ctx) => _QuickAddObjectDialog(project: project),
-    );
-    if (created == null || !mounted) return;
-    await widget.controller.upsertBusinessObjectFromUx(created);
-  }
-
-  Future<void> _openQuickAddAttributeDialog(
-    BuildContext context,
-    SpecForgeProject project,
-    UxScreenSpec? selectedScreen,
-  ) async {
-    if (project.businessObjects.isEmpty) {
-      final createObjectFirst = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Aucun objet métier défini'),
-          content: const Text(
-            'Créez d’abord un objet métier avant de lui ajouter un attribut.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Fermer'),
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('+ Objet métier'),
-            ),
-          ],
-        ),
-      );
-      if (createObjectFirst == true && context.mounted) {
-        await _openQuickAddObjectDialog(context, project);
-      }
-      return;
-    }
-
-    final preselectedObj =
-        selectedScreen != null &&
-            selectedScreen.primaryObjectId.trim().isNotEmpty
-        ? project.findBusinessObject(selectedScreen.primaryObjectId)
-        : null;
-
-    final result =
-        await showDialog<({String objectId, BusinessAttribute attribute})>(
-          context: context,
-          builder: (ctx) => _QuickAddAttributeDialog(
-            project: project,
-            initialObjectId: preselectedObj?.id,
-          ),
-        );
-    if (result == null || !mounted) return;
-
-    await widget.controller.upsertBusinessAttributeFromUx(
-      objectId: result.objectId,
-      attribute: result.attribute,
-    );
-  }
-
-  Future<void> _openQuickAddRuleDialog(
-    BuildContext context,
-    SpecForgeProject project,
-    UxScreenSpec? selectedScreen,
-  ) async {
-    final preselectedObj =
-        selectedScreen != null &&
-            selectedScreen.primaryObjectId.trim().isNotEmpty
-        ? project.findBusinessObject(selectedScreen.primaryObjectId)
-        : null;
-
-    final created = await showDialog<BusinessRuleSpec>(
-      context: context,
-      builder: (ctx) => _QuickAddRuleDialog(
-        project: project,
-        initialTargetObjectId: preselectedObj?.id,
-      ),
-    );
-    if (created == null || !mounted) return;
-    await widget.controller.upsertBusinessRuleFromUx(created);
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final project = widget.controller.project;
-        if (project == null) {
+        final rawProject = widget.controller.project;
+        final project = widget.controller.effectiveUxProject;
+        if (rawProject == null || project == null) {
           return const SizedBox.shrink(key: ValueKey('ux-screens-editor-view'));
         }
 
@@ -597,52 +544,20 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Pont Métier :',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+          if (widget.onJumpToSpecStage != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Pont Métier :',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('ux-quick-add-object-btn'),
-                onPressed: () => _openQuickAddObjectDialog(context, project),
-                icon: const Icon(Icons.hub_outlined, size: 15),
-                label: const Text('+ Objet métier'),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('ux-quick-add-attribute-btn'),
-                onPressed: () => _openQuickAddAttributeDialog(
-                  context,
-                  project,
-                  selectedScreen,
-                ),
-                icon: const Icon(Icons.playlist_add_rounded, size: 16),
-                label: const Text('+ Attribut métier'),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('ux-quick-add-rule-btn'),
-                onPressed: () =>
-                    _openQuickAddRuleDialog(context, project, selectedScreen),
-                icon: const Icon(Icons.gavel_rounded, size: 15),
-                label: const Text('+ Règle RG'),
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-              if (widget.onJumpToSpecStage != null) ...[
                 TextButton.icon(
                   key: const ValueKey('ux-jump-to-business-objects-btn'),
                   onPressed: () {
@@ -673,8 +588,8 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                   ),
                 ),
               ],
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -723,6 +638,14 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
             (screen.primaryObjectId.trim().isNotEmpty
                 ? screen.primaryObjectId
                 : null);
+        final rawProject = widget.controller.project;
+        final owner =
+            widget.controller.uxScopeMode ==
+                    UxWorkspaceScopeMode.wholeProject &&
+                rawProject != null &&
+                rawProject.totalFeatureCount > 1
+            ? widget.controller.uxOwnershipMap.ownerOfScreen(screen.id)
+            : null;
 
         return Card(
           elevation: 0,
@@ -783,6 +706,32 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                           ),
                         ),
                       ),
+                      IconButton(
+                        key: ValueKey('ux-screen-preview-icon-${screen.id}'),
+                        tooltip: 'Aperçu SuperDesigner (${screen.code})',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 26,
+                          minHeight: 26,
+                        ),
+                        icon: Icon(
+                          Icons.preview_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        ),
+                        onPressed: () {
+                          widget.controller.focusUxItem(
+                            journeyId: widget.controller.focusedJourneyId,
+                            routeId: screen.routeId.isNotEmpty
+                                ? screen.routeId
+                                : widget.controller.focusedRouteId,
+                            screenId: screen.id,
+                            zone: _defaultInitialZoneFor(screen),
+                          );
+                          _openSuperDesignerPreview(context, project, screen);
+                        },
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -799,6 +748,17 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     spacing: 6,
                     runSpacing: 4,
                     children: [
+                      if (owner != null && rawProject != null)
+                        UxFeatureOwnerBadge(
+                          key: ValueKey('ux-screen-feat-badge-${screen.id}'),
+                          owner: owner,
+                          activeFeatureId: rawProject.activeFeatureId,
+                          onTapFeature: () => unawaited(
+                            widget.controller.selectActiveFeature(
+                              owner.featureId,
+                            ),
+                          ),
+                        ),
                       _CompactBadge(
                         label: screen.pattern.label,
                         backgroundColor: colors.surfaceContainerHighest,
@@ -831,10 +791,10 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     ColorScheme colors,
   ) {
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -877,6 +837,20 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                   ),
                 ],
               ),
+              if (widget.controller.uxScopeMode ==
+                      UxWorkspaceScopeMode.activeFeature &&
+                  widget.controller.project != null)
+                UxSiblingItemsHintBanner(
+                  activeFeatureLabel:
+                      widget.controller.project!.activeFeature.displayLabel,
+                  siblingItemCount: UxProjectAggregator.countSiblingUxItems(
+                    widget.controller.project!,
+                  ).screenCount,
+                  itemNounPlural: 'écran(s)',
+                  onShowWholeProject: () => widget.controller.setUxScopeMode(
+                    UxWorkspaceScopeMode.wholeProject,
+                  ),
+                ),
             ],
           ),
         ),
@@ -1069,6 +1043,23 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
+                        Tooltip(
+                          message:
+                              'Prévisualiser et éditer cet écran dans SuperDesigner (navigation UX complète ou écran isolé)',
+                          child: FilledButton.tonalIcon(
+                            key: const ValueKey('ux-preview-super-designer-btn'),
+                            onPressed: () => _openSuperDesignerPreview(
+                              context,
+                              project,
+                              screen,
+                            ),
+                            icon: const Icon(Icons.preview_rounded, size: 16),
+                            label: const Text('Aperçu SuperDesigner'),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ),
                         OutlinedButton.icon(
                           key: const ValueKey('ux-edit-screen-meta-btn'),
                           onPressed: () => _openEditScreenMetaDialog(
@@ -2642,7 +2633,7 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                 const SizedBox(height: 8),
                 if (widget.project.businessRules.isEmpty)
                   Text(
-                    'Aucune règle de gestion définie dans le projet / évolution. Utilisez « + Règle RG » dans la barre supérieure pour en créer une.',
+                    'Aucune règle de gestion définie dans le projet / évolution. Utilisez « Règles RG ↗ » dans la barre supérieure pour gérer les règles métier.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -2694,10 +2685,15 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
 // =============================================================================
 
 class _ScreenMetaDialog extends StatefulWidget {
-  const _ScreenMetaDialog({required this.project, this.existing});
+  const _ScreenMetaDialog({
+    required this.project,
+    this.existing,
+    this.suggestedCode,
+  });
 
   final SpecForgeProject project;
   final UxScreenSpec? existing;
+  final String? suggestedCode;
 
   @override
   State<_ScreenMetaDialog> createState() => _ScreenMetaDialogState();
@@ -2723,7 +2719,10 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
     final ux = widget.project.uxSpec;
 
     _codeCtrl = TextEditingController(
-      text: existing?.code ?? _nextScreenCode(ux.screens),
+      text:
+          existing?.code ??
+          widget.suggestedCode ??
+          _nextScreenCode(ux.screens),
     );
     _nameCtrl = TextEditingController(text: existing?.name ?? '');
     _purposeCtrl = TextEditingController(text: existing?.purpose ?? '');
@@ -3607,703 +3606,6 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
   }
 }
 
-class _QuickAddObjectDialog extends StatefulWidget {
-  const _QuickAddObjectDialog({required this.project});
-
-  final SpecForgeProject project;
-
-  @override
-  State<_QuickAddObjectDialog> createState() => _QuickAddObjectDialogState();
-}
-
-class _QuickAddObjectDialogState extends State<_QuickAddObjectDialog> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _techCtrl = TextEditingController();
-  final TextEditingController _descCtrl = TextEditingController();
-  bool _techEditedManually = false;
-  bool _aggregateRoot = true;
-  String? _nameError;
-  String? _techError;
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _techCtrl.dispose();
-    _descCtrl.dispose();
-    super.dispose();
-  }
-
-  void _onNameChanged(String value) {
-    if (!_techEditedManually) {
-      _techCtrl.text = value.trim().isEmpty
-          ? ''
-          : BusinessAttribute.toPascalCaseDslIdentifier(value);
-    }
-    if (_nameError != null || _techError != null) {
-      setState(() {
-        _nameError = null;
-        _techError = null;
-      });
-    }
-  }
-
-  void _submit() {
-    final name = _nameCtrl.text.trim();
-    final tech = _techCtrl.text.trim().isEmpty && name.isNotEmpty
-        ? BusinessAttribute.toPascalCaseDslIdentifier(name)
-        : _techCtrl.text.trim();
-
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Le nom métier est obligatoire.');
-      return;
-    }
-    if (!BusinessAttribute.isValidDslIdentifier(tech)) {
-      setState(
-        () => _techError = 'Identifiant ASCII requis ([A-Za-z_][A-Za-z0-9_-]*, sans accent ni espace).',
-      );
-      return;
-    }
-    final duplicate = widget.project.businessObjects.any(
-      (o) =>
-          o.technicalName.toLowerCase() == tech.toLowerCase() ||
-          o.name.toLowerCase() == name.toLowerCase(),
-    );
-    if (duplicate) {
-      setState(
-        () => _techError =
-            'Un objet métier portant ce nom ou identifiant existe déjà.',
-      );
-      return;
-    }
-
-    final usedIds = <String>{
-      for (final o in widget.project.businessObjects) o.id,
-    };
-    final objectId = _uniqueId(
-      'obj_${BusinessAttribute.normalizeDslIdentifier(tech, fallback: 'objet').toLowerCase()}',
-      usedIds,
-    );
-
-    final created = BusinessObjectSpec(
-      id: objectId,
-      name: name,
-      technicalName: tech,
-      description: _descCtrl.text.trim(),
-      aggregateRoot: _aggregateRoot,
-      attributes: <BusinessAttribute>[
-        BusinessAttribute(
-          id: 'attr_id_${_shortToken()}',
-          name: 'id',
-          type: BusinessAttributeType.uuid,
-          required: true,
-          unique: true,
-          description: 'Identifiant unique',
-        ),
-      ],
-    );
-
-    Navigator.of(context).pop(created);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Nouvel objet métier (depuis UX)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const ValueKey('ux-quick-object-name-field'),
-                controller: _nameCtrl,
-                onChanged: _onNameChanged,
-                decoration: InputDecoration(
-                  labelText: 'Nom métier *',
-                  hintText: 'Ex. Commande client',
-                  errorText: _nameError,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-quick-object-tech-field'),
-                controller: _techCtrl,
-                onChanged: (_) {
-                  _techEditedManually = true;
-                  if (_techError != null) setState(() => _techError = null);
-                },
-                decoration: InputDecoration(
-                  labelText: 'Nom technique PascalCase *',
-                  hintText: 'Ex. CommandeClient',
-                  errorText: _techError,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-quick-object-desc-field'),
-                controller: _descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Description fonctionnelle',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Agrégat racine (aggregateRoot)'),
-                subtitle: const Text(
-                  'Créé avec un attribut clé « id: uuid! » par défaut.',
-                ),
-                value: _aggregateRoot,
-                onChanged: (val) => setState(() => _aggregateRoot = val),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          key: const ValueKey('ux-quick-object-save-btn'),
-          onPressed: _submit,
-          child: const Text('Créer l’objet'),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickAddAttributeDialog extends StatefulWidget {
-  const _QuickAddAttributeDialog({required this.project, this.initialObjectId});
-
-  final SpecForgeProject project;
-  final String? initialObjectId;
-
-  @override
-  State<_QuickAddAttributeDialog> createState() =>
-      _QuickAddAttributeDialogState();
-}
-
-class _QuickAddAttributeDialogState extends State<_QuickAddAttributeDialog> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _descCtrl = TextEditingController();
-  final TextEditingController _maskCtrl = TextEditingController();
-  final TextEditingController _exampleCtrl = TextEditingController();
-  late String _objectId;
-  BusinessAttributeType _type = BusinessAttributeType.string;
-  bool _required = false;
-  bool _xSearchable = false;
-  String? _nameError;
-
-  @override
-  void initState() {
-    super.initState();
-    final objects = widget.project.businessObjects;
-    final candidate = widget.initialObjectId;
-    _objectId = (candidate != null && objects.any((o) => o.id == candidate))
-        ? candidate
-        : objects.first.id;
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _descCtrl.dispose();
-    _maskCtrl.dispose();
-    _exampleCtrl.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) {
-      setState(() => _nameError = 'Le nom d’attribut est obligatoire.');
-      return;
-    }
-    if (!BusinessAttribute.isValidDslIdentifier(name)) {
-      setState(
-        () => _nameError = 'Identifiant ASCII requis ([A-Za-z_][A-Za-z0-9_-]*, sans accent ni espace).',
-      );
-      return;
-    }
-
-    final targetObj = widget.project.businessObjects
-        .where((o) => o.id == _objectId)
-        .firstOrNull;
-    if (targetObj == null) return;
-    if (targetObj.attributes.any((a) => a.name == name)) {
-      setState(
-        () => _nameError =
-            'L’attribut « $name » existe déjà sur « ${targetObj.name} ».',
-      );
-      return;
-    }
-    if (targetObj.totalAttributeCount >=
-        BusinessObjectSpec.maxAttributesPerObject) {
-      setState(
-        () => _nameError =
-            'Plafond de ${BusinessObjectSpec.maxAttributesPerObject} attributs atteint sur cet objet.',
-      );
-      return;
-    }
-
-    final trimmedMask = _maskCtrl.text.trim();
-    final trimmedExample = _exampleCtrl.text.trim();
-    final extraKeywords = <String, Object?>{
-      if (trimmedMask.isNotEmpty) 'x-mask': trimmedMask,
-      if (_xSearchable) 'x-searchable': true,
-    };
-
-    final attribute = BusinessAttribute(
-      id: 'attr_${name}_${_shortToken()}',
-      name: name,
-      type: _type,
-      required: _required,
-      description: _descCtrl.text.trim(),
-      schemaConstraints: JsonSchemaConstraints(
-        examples: trimmedExample.isEmpty
-            ? const <Object?>[]
-            : <Object?>[_coerceExampleForType(trimmedExample, _type)],
-        extraKeywords: extraKeywords,
-      ),
-    );
-
-    Navigator.of(context).pop((objectId: _objectId, attribute: attribute));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final objects = widget.project.businessObjects;
-
-    return AlertDialog(
-      title: const Text('Nouvel attribut métier (depuis UX)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButtonFormField<String>(
-                key: const ValueKey('ux-quick-attr-object-dropdown'),
-                initialValue: _objectId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Objet métier cible *',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  for (final o in objects)
-                    DropdownMenuItem<String>(
-                      value: o.id,
-                      child: Text(
-                        '${o.name} (${o.technicalName})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() {
-                      _objectId = val;
-                      _nameError = null;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      key: const ValueKey('ux-quick-attr-name-field'),
-                      controller: _nameCtrl,
-                      onChanged: (_) {
-                        if (_nameError != null) {
-                          setState(() => _nameError = null);
-                        }
-                      },
-                      decoration: InputDecoration(
-                        labelText: 'Nom ASCII (DSL) *',
-                        hintText: 'Ex. montantTotal',
-                        errorText: _nameError,
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: DropdownButtonFormField<BusinessAttributeType>(
-                      key: const ValueKey('ux-quick-attr-type-dropdown'),
-                      initialValue: _type,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Type',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final t in BusinessAttributeType.values)
-                          DropdownMenuItem<BusinessAttributeType>(
-                            value: t,
-                            child: Text(
-                              '${t.label} (${t.dslKeyword})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _type = val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-quick-attr-desc-field'),
-                controller: _descCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Description fonctionnelle',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('ux-quick-attr-mask-field'),
-                      controller: _maskCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Masque (x-mask)',
-                        hintText: 'Ex. AA-###-AA',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      key: const ValueKey('ux-quick-attr-example-field'),
-                      controller: _exampleCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Valeur d’exemple',
-                        hintText: 'Ex. CMD-2026-001',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 6,
-                children: [
-                  FilterChip(
-                    key: const ValueKey('ux-quick-attr-required-chip'),
-                    label: const Text('Obligatoire (required)'),
-                    selected: _required,
-                    onSelected: (val) => setState(() => _required = val),
-                  ),
-                  FilterChip(
-                    key: const ValueKey('ux-quick-attr-searchable-chip'),
-                    label: const Text('Recherchable (x-searchable)'),
-                    selected: _xSearchable,
-                    onSelected: (val) => setState(() => _xSearchable = val),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          key: const ValueKey('ux-quick-attr-save-btn'),
-          onPressed: _submit,
-          child: const Text('Ajouter l’attribut'),
-        ),
-      ],
-    );
-  }
-}
-
-class _QuickAddRuleDialog extends StatefulWidget {
-  const _QuickAddRuleDialog({
-    required this.project,
-    this.initialTargetObjectId,
-  });
-
-  final SpecForgeProject project;
-  final String? initialTargetObjectId;
-
-  @override
-  State<_QuickAddRuleDialog> createState() => _QuickAddRuleDialogState();
-}
-
-class _QuickAddRuleDialogState extends State<_QuickAddRuleDialog> {
-  late final TextEditingController _codeCtrl;
-  final TextEditingController _titleCtrl = TextEditingController();
-  final TextEditingController _triggerCtrl = TextEditingController();
-  final TextEditingController _conditionCtrl = TextEditingController();
-  final TextEditingController _effectCtrl = TextEditingController();
-  final TextEditingController _errorMsgCtrl = TextEditingController();
-  BusinessRuleCategory _category = BusinessRuleCategory.validation;
-  BusinessRulePriority _priority = BusinessRulePriority.high;
-  late Set<String> _targetObjectIds;
-  String? _titleError;
-
-  @override
-  void initState() {
-    super.initState();
-    _codeCtrl = TextEditingController(
-      text: _nextRuleCode(widget.project.businessRules),
-    );
-    _targetObjectIds = <String>{
-      if (widget.initialTargetObjectId != null &&
-          widget.project.businessObjects.any(
-            (o) => o.id == widget.initialTargetObjectId,
-          ))
-        widget.initialTargetObjectId!,
-    };
-  }
-
-  @override
-  void dispose() {
-    _codeCtrl.dispose();
-    _titleCtrl.dispose();
-    _triggerCtrl.dispose();
-    _conditionCtrl.dispose();
-    _effectCtrl.dispose();
-    _errorMsgCtrl.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final title = _titleCtrl.text.trim();
-    if (title.isEmpty) {
-      setState(() => _titleError = 'L’intitulé de la règle est obligatoire.');
-      return;
-    }
-    final code = _codeCtrl.text.trim().isEmpty
-        ? _nextRuleCode(widget.project.businessRules)
-        : _codeCtrl.text.trim();
-    final usedIds = <String>{
-      for (final r in widget.project.businessRules) r.id,
-    };
-    final ruleId = _uniqueId(
-      'rule_${_slugifyIdentifier(code, fallback: 'rg')}',
-      usedIds,
-    );
-
-    final created = BusinessRuleSpec(
-      id: ruleId,
-      code: code,
-      title: title,
-      category: _category,
-      priority: _priority,
-      targetObjectIds: _targetObjectIds.toList(),
-      trigger: _triggerCtrl.text.trim(),
-      condition: _conditionCtrl.text.trim(),
-      effect: _effectCtrl.text.trim(),
-      errorMessage: _errorMsgCtrl.text.trim(),
-    );
-
-    Navigator.of(context).pop(created);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final objects = widget.project.businessObjects;
-
-    return AlertDialog(
-      title: const Text('Nouvelle règle de gestion RG (depuis UX)'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  SizedBox(
-                    width: 120,
-                    child: TextField(
-                      key: const ValueKey('ux-quick-rule-code-field'),
-                      controller: _codeCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Code',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<BusinessRuleCategory>(
-                      key: const ValueKey('ux-quick-rule-category-dropdown'),
-                      initialValue: _category,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Catégorie',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final c in BusinessRuleCategory.values)
-                          DropdownMenuItem<BusinessRuleCategory>(
-                            value: c,
-                            child: Text(
-                              c.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _category = val);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<BusinessRulePriority>(
-                      key: const ValueKey('ux-quick-rule-priority-dropdown'),
-                      initialValue: _priority,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Priorité',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final p in BusinessRulePriority.values)
-                          DropdownMenuItem<BusinessRulePriority>(
-                            value: p,
-                            child: Text(
-                              p.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _priority = val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-quick-rule-title-field'),
-                controller: _titleCtrl,
-                onChanged: (_) {
-                  if (_titleError != null) setState(() => _titleError = null);
-                },
-                decoration: InputDecoration(
-                  labelText: 'Intitulé de la règle *',
-                  errorText: _titleError,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              if (objects.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Objets métiers ciblés',
-                  style: Theme.of(context).textTheme.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final o in objects)
-                      FilterChip(
-                        label: Text(o.name),
-                        selected: _targetObjectIds.contains(o.id),
-                        onSelected: (sel) => setState(() {
-                          if (sel) {
-                            _targetObjectIds.add(o.id);
-                          } else {
-                            _targetObjectIds.remove(o.id);
-                          }
-                        }),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
-              TextField(
-                key: const ValueKey('ux-quick-rule-trigger-field'),
-                controller: _triggerCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Quand (déclencheur)',
-                  hintText: 'Ex. Soumission du formulaire de validation',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('ux-quick-rule-condition-field'),
-                controller: _conditionCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Si (condition)',
-                  hintText: 'Ex. montantTotal <= 0',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('ux-quick-rule-effect-field'),
-                controller: _effectCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Alors (effet / blocage)',
-                  hintText: 'Ex. Refuser l’enregistrement',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('ux-quick-rule-error-field'),
-                controller: _errorMsgCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Message d’erreur affiché',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Annuler'),
-        ),
-        FilledButton(
-          key: const ValueKey('ux-quick-rule-save-btn'),
-          onPressed: _submit,
-          child: const Text('Créer la règle'),
-        ),
-      ],
-    );
-  }
-}
-
 // =============================================================================
 // COMPOSANTS PARTAGÉS & UTILITAIRES INTERNES
 // =============================================================================
@@ -4420,25 +3722,6 @@ String _nextScreenCode(Iterable<UxScreenSpec> existing) {
   return 'SCR-${next.toString().padLeft(3, '0')}';
 }
 
-String _nextRuleCode(Iterable<BusinessRuleSpec> existing) {
-  var maxIndex = 0;
-  final pattern = RegExp(r'^RG-(\d+)$', caseSensitive: false);
-  final seenCodes = <String>{};
-  for (final rule in existing) {
-    seenCodes.add(rule.code.trim().toUpperCase());
-    final match = pattern.firstMatch(rule.code.trim());
-    if (match != null) {
-      final parsed = int.tryParse(match.group(1)!) ?? 0;
-      if (parsed > maxIndex) maxIndex = parsed;
-    }
-  }
-  var next = math.max(maxIndex + 1, existing.length + 1);
-  while (seenCodes.contains('RG-${next.toString().padLeft(3, '0')}')) {
-    next++;
-  }
-  return 'RG-${next.toString().padLeft(3, '0')}';
-}
-
 double? _defaultSizeForZone(UxLayoutZoneName zone) => switch (zone) {
   UxLayoutZoneName.north => 64,
   UxLayoutZoneName.south => 56,
@@ -4486,18 +3769,6 @@ String _uniqueId(String base, Set<String> existingIds) {
   }
   return '${base}_$suffix';
 }
-
-Object _coerceExampleForType(String raw, BusinessAttributeType type) =>
-    switch (type) {
-      BusinessAttributeType.integer => int.tryParse(raw) ?? raw,
-      BusinessAttributeType.number => num.tryParse(raw) ?? raw,
-      BusinessAttributeType.boolean => switch (raw.toLowerCase()) {
-        'true' => true,
-        'false' => false,
-        _ => raw,
-      },
-      _ => raw,
-    };
 
 BusinessRuleSpec? _resolveRule(SpecForgeProject project, String ref) {
   final needle = ref.trim().toLowerCase();

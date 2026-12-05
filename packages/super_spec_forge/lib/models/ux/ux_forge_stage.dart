@@ -42,9 +42,20 @@ enum UxForgeStage {
     icon: Icons.dashboard_customize_outlined,
   ),
 
-  /// Étape 4 : Audit de cohérence Métier↔UX, génération DESIGN.md et export vers SuperDesigner.
-  uxReviewExport(
+  /// Étape 4 : Modèles de documents éditables A4 / PDF, sections, liaisons métiers et mentions RG.
+  documentBlueprints(
     stepNumber: 4,
+    shortLabel: 'Documents',
+    title: 'Documents & Éditions A4',
+    agentTitle: 'Document & Print Designer',
+    agentSubtitle:
+        'Modèles de documents A4 / PDF, en-têtes/pieds, tableaux liés et mentions RG',
+    icon: Icons.description_outlined,
+  ),
+
+  /// Étape 5 : Audit de cohérence Métier↔UX, génération DESIGN.md et export vers SuperDesigner.
+  uxReviewExport(
+    stepNumber: 5,
     shortLabel: 'Revue & Export',
     title: 'Audit UX & Export SuperDesigner',
     agentTitle: 'UX Auditor & Handoff Lead',
@@ -136,6 +147,17 @@ enum UxForgeStage {
         case 'ecrans':
           return UxForgeStage.screenBlueprints;
         case '4':
+        case 'document_blueprints':
+        case 'document-blueprints':
+        case 'documents':
+        case 'document':
+        case 'docs':
+        case 'doc':
+        case 'pdf':
+        case 'a4':
+        case 'print':
+          return UxForgeStage.documentBlueprints;
+        case '5':
         case 'ux_review_export':
         case 'ux-review-export':
         case 'review_export':

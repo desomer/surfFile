@@ -2,6 +2,8 @@
 /// d'accès ([UxNavigationEditorView]).
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -12,6 +14,8 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../services/ux_project_aggregator.dart';
+import 'ux_feature_scope_widgets.dart';
 
 /// Vue d'édition de [UxNavigationSpec] dédiée au catalogue hiérarchique des
 /// routes ([UxRouteNode]) et à leur matrice d'accès.
@@ -147,7 +151,7 @@ class UxNavigationEditorView extends StatelessWidget {
       ),
     );
     if (result == null) return;
-    final freshProject = controller.project ?? project;
+    final freshProject = controller.effectiveUxProject ?? project;
     final nav = freshProject.uxSpec.navigation;
     final nextRoutes = List<UxRouteNode>.from(nav.routes);
     final idx = nextRoutes.indexWhere((r) => r.id == result.id);
@@ -250,8 +254,11 @@ class UxNavigationEditorView extends StatelessWidget {
       key: const ValueKey('ux-navigation-editor-view'),
       listenable: controller,
       builder: (context, _) {
-        final project = controller.project;
-        if (project == null) return const SizedBox.shrink();
+        final rawProject = controller.project;
+        final project = controller.effectiveUxProject;
+        if (rawProject == null || project == null) {
+          return const SizedBox.shrink();
+        }
 
         final nav = project.uxSpec.navigation;
         final theme = Theme.of(context);
@@ -385,6 +392,21 @@ class UxNavigationEditorView extends StatelessWidget {
                         color: colors.onSurfaceVariant,
                       ),
                     ),
+                    if (controller.uxScopeMode ==
+                            UxWorkspaceScopeMode.activeFeature &&
+                        controller.project != null)
+                      UxSiblingItemsHintBanner(
+                        activeFeatureLabel:
+                            controller.project!.activeFeature.displayLabel,
+                        siblingItemCount:
+                            UxProjectAggregator.countSiblingUxItems(
+                              controller.project!,
+                            ).routeCount,
+                        itemNounPlural: 'route(s)',
+                        onShowWholeProject: () => controller.setUxScopeMode(
+                          UxWorkspaceScopeMode.wholeProject,
+                        ),
+                      ),
                   ],
                 ),
               )
@@ -403,6 +425,18 @@ class UxNavigationEditorView extends StatelessWidget {
                         entry.route.moduleId,
                       )?.name,
                       personas: project.vision.personas,
+                      owner:
+                          controller.uxScopeMode ==
+                                  UxWorkspaceScopeMode.wholeProject &&
+                              (controller.project?.totalFeatureCount ?? 0) > 1
+                          ? controller.uxOwnershipMap.ownerOfRoute(
+                              entry.route.id,
+                            )
+                          : null,
+                      activeFeatureId:
+                          controller.project?.activeFeatureId ?? '',
+                      onTapOwnerFeature: (featureId) =>
+                          unawaited(controller.selectActiveFeature(featureId)),
                       onSelect: () => controller.focusUxItem(
                         routeId: entry.route.id,
                       ),
@@ -437,6 +471,9 @@ class _RouteTreeTile extends StatelessWidget {
     required this.isHome,
     required this.moduleName,
     required this.personas,
+    this.owner,
+    this.activeFeatureId = '',
+    this.onTapOwnerFeature,
     required this.onSelect,
     required this.onSetHome,
     required this.onEdit,
@@ -449,6 +486,9 @@ class _RouteTreeTile extends StatelessWidget {
   final bool isHome;
   final String? moduleName;
   final List<SpecPersona> personas;
+  final UxFeatureOwnerInfo? owner;
+  final String activeFeatureId;
+  final ValueChanged<String>? onTapOwnerFeature;
   final VoidCallback onSelect;
   final VoidCallback? onSetHome;
   final VoidCallback onEdit;
@@ -547,6 +587,15 @@ class _RouteTreeTile extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      if (owner != null)
+                        UxFeatureOwnerBadge(
+                          key: ValueKey('ux-route-feat-badge-${route.id}'),
+                          owner: owner!,
+                          activeFeatureId: activeFeatureId,
+                          onTapFeature: onTapOwnerFeature == null
+                              ? null
+                              : () => onTapOwnerFeature!(owner!.featureId),
+                        ),
                       if (isHome)
                         Tooltip(
                           message: 'Route d’accueil',

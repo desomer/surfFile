@@ -5,6 +5,7 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_coherence_issue.dart';
+import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../ux_coherence_analyzer.dart';
@@ -27,6 +28,9 @@ abstract final class UxMarkdownExporter {
     _writeJourneys(buf, project);
     _writeInformationArchitecture(buf, project);
     _writeScreenBlueprints(buf, project);
+    if (project.uxSpec.documents.isNotEmpty) {
+      _writeDocumentBlueprints(buf, project);
+    }
     _writeTraceabilityMatrix(buf, project);
 
     return buf.toString();
@@ -56,6 +60,7 @@ abstract final class UxMarkdownExporter {
       ..writeln('- **Parcours utilisateurs** : ${ux.journeys.length}')
       ..writeln('- **Routes applicatives** : ${nav.routes.length}')
       ..writeln('- **Schémas directeurs d’écrans** : ${ux.screens.length}')
+      ..writeln('- **Modèles de documents A4 / PDF** : ${ux.documents.length}')
       ..writeln()
       ..writeln('### 1.2 Coque applicative (Shell)')
       ..writeln()
@@ -395,6 +400,56 @@ abstract final class UxMarkdownExporter {
           '- **Règles de lecture seule** : ${st.readOnlyRuleIds.isEmpty ? '—' : st.readOnlyRuleIds.map((r) => '`$r`').join(', ')}',
         )
         ..writeln();
+    }
+  }
+
+  static void _writeDocumentBlueprints(
+    StringBuffer buf,
+    SpecForgeProject project,
+  ) {
+    final docs = project.uxSpec.documents;
+    buf
+      ..writeln('---')
+      ..writeln()
+      ..writeln('## 4 bis. Modèles de Documents A4 / PDF (`DOC-xxx`)')
+      ..writeln();
+
+    for (final doc in docs) {
+      final codePrefix = doc.code.trim().isNotEmpty ? '${doc.code} — ' : '';
+      final primaryObj = doc.primaryObjectId.isEmpty
+          ? null
+          : project.findBusinessObject(doc.primaryObjectId);
+      buf
+        ..writeln('### $codePrefix${doc.name} (`${doc.id}`)')
+        ..writeln(
+          '- **Format A4** : ${doc.orientation.label} · **Fichier PDF** : `${doc.effectiveFileName}` · **Pagination** : ${doc.showPageNumbers ? 'Oui' : 'Non'}',
+        );
+      if (primaryObj != null) {
+        buf.writeln(
+          '- **Objet métier primaire** : ${primaryObj.name} (`${primaryObj.technicalName}`)',
+        );
+      }
+      if (doc.purpose.isNotEmpty) {
+        buf.writeln('- **Objectif métier** : ${doc.purpose}');
+      }
+      if (doc.businessRuleIds.isNotEmpty) {
+        buf.writeln(
+          '- **Règles RG liées** : ${doc.businessRuleIds.map((r) => '`$r`').join(', ')}',
+        );
+      }
+      if (doc.sections.isNotEmpty) {
+        buf.writeln('- **Sections A4** :');
+        for (final UxDocumentSectionSpec sec in doc.sections) {
+          final attrs = sec.attributeNames.isEmpty
+              ? ''
+              : ' · champs : ${sec.attributeNames.map((a) => '`$a`').join(', ')}';
+          final summary = sec.summary.isEmpty ? '' : ' — ${sec.summary}';
+          buf.writeln(
+            '  - **[${sec.region.label}] ${sec.title}** (${sec.kind.label})$attrs$summary',
+          );
+        }
+      }
+      buf.writeln();
     }
   }
 

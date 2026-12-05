@@ -4,8 +4,10 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
+import '../services/ux_project_aggregator.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'spec_stage_quick_actions.dart';
@@ -80,6 +82,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
     final project = widget.controller.project;
     if (project == null) return const SizedBox.shrink();
 
+    final effectiveProject = widget.controller.effectiveUxProject ?? project;
     final stage = project.uxSpec.currentStage;
     final stageState = project.uxSpec.stageStateFor(stage);
     final messages = stageState.messages;
@@ -100,6 +103,8 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _UxAgentHeader(
+          rawProject: project,
+          scopeMode: widget.controller.uxScopeMode,
           stage: stage,
           stageState: stageState,
           isSending: widget.controller.isSending,
@@ -220,7 +225,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           barKey: ValueKey('$uxChatKeyPrefix-${stage.name}-quick-actions'),
           sending: widget.controller.isSending,
           actions: buildUxStageQuickActions(
-            project: project,
+            project: effectiveProject,
             stage: stage,
             onSendPrompt: (prompt) =>
                 widget.controller.sendUxUserMessage(prompt),
@@ -249,6 +254,8 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
 
 class _UxAgentHeader extends StatelessWidget {
   const _UxAgentHeader({
+    required this.rawProject,
+    required this.scopeMode,
     required this.stage,
     required this.stageState,
     required this.isSending,
@@ -260,6 +267,8 @@ class _UxAgentHeader extends StatelessWidget {
     required this.onAdvanceStage,
   });
 
+  final SpecForgeProject rawProject;
+  final UxWorkspaceScopeMode scopeMode;
   final UxForgeStage stage;
   final UxStageState stageState;
   final bool isSending;
@@ -276,6 +285,8 @@ class _UxAgentHeader extends StatelessWidget {
     final colors = theme.colorScheme;
     final currentPct = ((chatWidthFraction ?? 0.5) * 100).round();
     final isCompactPreset = (chatWidthFraction ?? 0.5) <= 0.32;
+    final activeFeature = rawProject.activeFeature;
+    final showFeatureContext = !rawProject.hasSingleDefaultFeature;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -311,11 +322,19 @@ class _UxAgentHeader extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      stage.agentSubtitle,
+                      showFeatureContext
+                          ? (scopeMode == UxWorkspaceScopeMode.wholeProject
+                                ? 'Tout le projet (${rawProject.totalFeatureCount}) · cible ${activeFeature.displayLabel}'
+                                : 'Cible active : ${activeFeature.displayLabel}')
+                          : stage.agentSubtitle,
+                      key: const ValueKey('ux-chat-active-feature-subtitle'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                        color: showFeatureContext
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                        fontWeight: showFeatureContext ? FontWeight.w600 : null,
                       ),
                     ),
                   ],

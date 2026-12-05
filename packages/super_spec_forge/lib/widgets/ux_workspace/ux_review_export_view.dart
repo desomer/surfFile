@@ -17,6 +17,7 @@ import '../../services/exporters/ux_design_md_exporter.dart';
 import '../../services/exporters/ux_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_coherence_analyzer.dart';
+import '../../services/ux_project_aggregator.dart';
 import '../workspace/json_schema_viewer_dialog.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 
@@ -45,8 +46,16 @@ class UxReviewExportView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final project = controller.project;
-    if (project == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
+    final rawProject = controller.project;
+    final project = controller.effectiveUxProject;
+    if (rawProject == null || project == null) return const SizedBox.shrink();
 
     final localIssues = UxCoherenceAnalyzer.analyze(
       project,
@@ -81,8 +90,12 @@ class UxReviewExportView extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sep = Platform.pathSeparator;
+    final isWholeProject =
+        controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject;
     final exportDirPath =
-        '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}';
+        !isWholeProject && !rawProject.hasSingleDefaultFeature
+        ? '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}$sep${_safeName(rawProject.activeFeatureId)}'
+        : '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}';
 
     return DefaultTabController(
       key: const ValueKey('ux-review-export-view'),
@@ -98,11 +111,43 @@ class UxReviewExportView extends StatelessWidget {
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(
-                  'Audit UX, Traçabilité & Export SuperDesigner',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Audit UX, Traçabilité & Export SuperDesigner',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (!rawProject.hasSingleDefaultFeature)
+                      Container(
+                        key: const ValueKey('ux-review-scope-badge'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isWholeProject
+                              ? colors.tertiaryContainer
+                              : colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          isWholeProject
+                              ? 'Tout le projet (${rawProject.totalFeatureCount} FEAT)'
+                              : rawProject.activeFeature.displayLabel,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isWholeProject
+                                ? colors.onTertiaryContainer
+                                : colors.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
                 Wrap(
                   spacing: 10,

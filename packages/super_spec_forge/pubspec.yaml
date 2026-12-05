@@ -23,6 +23,8 @@ dependencies:
     path: ../super_container_layout
   super_container_extensions:
     path: ../super_container_extensions
+  super_designer:
+    path: ../super_designer
   super_schema_dsl:
     path: ../super_schema_dsl
   webview_flutter: ^4.14.1

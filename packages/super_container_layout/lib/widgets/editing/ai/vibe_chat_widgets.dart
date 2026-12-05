@@ -1,4 +1,4 @@
-/// Bulles de conversation, indicateurs de génération et pièces jointes du chat Vibe.
+/// Bulles de conversation, indicateurs de génération, pièces jointes et barre d'actions rapides du chat Vibe.
 library;
 
 import 'dart:convert';
@@ -1324,6 +1324,192 @@ class VibeReactiveValuesChip extends StatelessWidget {
   }
 }
 
+/// Description immuable d'une action rapide affichée en bas du chat Vibe IA,
+/// juste au-dessus de la zone de saisie.
+@immutable
+class VibeQuickAction {
+  /// Crée un descripteur d'action rapide pour [VibeQuickActionsBar].
+  const VibeQuickAction({
+    required this.id,
+    required this.label,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.isPrimary = false,
+    this.isImmediate = false,
+    this.actionKey,
+  });
+
+  /// Identifiant stable utilisé par défaut comme `ValueKey<String>`.
+  final String id;
+
+  /// Libellé concis affiché dans la puce.
+  final String label;
+
+  /// Infobulle explicative présentée au survol.
+  final String tooltip;
+
+  /// Icône affichée à gauche du libellé.
+  final IconData icon;
+
+  /// Callback exécuté au clic (pré-remplissage du prompt ou lancement direct).
+  final VoidCallback onPressed;
+
+  /// Met visuellement l'action en avant avec la teinte primaire du thème.
+  final bool isPrimary;
+
+  /// Indique que l'action déclenche immédiatement un tour IA (affiche une icône Play à droite).
+  final bool isImmediate;
+
+  /// Clé personnalisée optionnelle remplaçant `ValueKey<String>(id)`.
+  final Key? actionKey;
+}
+
+/// Puce compacte représentant une [VibeQuickAction] dans la barre du bas du chat Vibe IA.
+class VibeQuickActionChip extends StatelessWidget {
+  /// Crée une puce d'action rapide associée à [action].
+  const VibeQuickActionChip({
+    required this.action,
+    required this.enabled,
+    super.key,
+  });
+
+  /// Descripteur de l'action rapide représentée.
+  final VibeQuickAction action;
+
+  /// Indique si la puce est interactive (désactivée pendant une génération IA).
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final background = scheme.surfaceContainerLow;
+    final foreground = action.isPrimary
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    final iconColor = action.isPrimary ? scheme.primary : scheme.secondary;
+    final borderColor = action.isPrimary
+        ? scheme.primary.withValues(alpha: 0.35)
+        : scheme.outlineVariant;
+
+    return Tooltip(
+      message: action.tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: action.label,
+        child: Material(
+          color: background,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: borderColor),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: action.actionKey ?? ValueKey<String>(action.id),
+            onTap: enabled ? action.onPressed : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    action.icon,
+                    size: 13.5,
+                    color: enabled
+                        ? iconColor
+                        : iconColor.withValues(alpha: 0.5),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      action.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: action.isPrimary
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: enabled
+                            ? foreground
+                            : foreground.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ),
+                  if (action.isImmediate) ...[
+                    const SizedBox(width: 3),
+                    Icon(
+                      Icons.play_arrow_rounded,
+                      size: 13.5,
+                      color: enabled
+                          ? foreground
+                          : foreground.withValues(alpha: 0.5),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Barre compacte d'actions rapides affichée en bas de `VibeChatDialog`,
+/// juste au-dessus de la zone de saisie du prompt.
+class VibeQuickActionsBar extends StatelessWidget {
+  /// Crée une barre d'actions rapides contenant [actions].
+  const VibeQuickActionsBar({
+    required this.actions,
+    required this.enabled,
+    super.key,
+  });
+
+  /// Liste ordonnée des actions rapides proposées à l'utilisateur.
+  final List<VibeQuickAction> actions;
+
+  /// Indique si les actions sont cliquables (désactivées lorsqu'un tour IA est en cours).
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow.withValues(alpha: 0.65),
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 84),
+        child: SingleChildScrollView(
+          primary: false,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (final action in actions)
+                  VibeQuickActionChip(action: action, enabled: enabled),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Bouton d'action déclenchant l'audit déterministe et la planification de corrections
 /// de la page active (ou du scope ciblé).
 class VibeAuditActionChip extends StatelessWidget {
@@ -1348,71 +1534,27 @@ class VibeAuditActionChip extends StatelessWidget {
   /// Callback déclenché au clic.
   final VoidCallback onPressed;
 
+  /// Retourne l'infobulle adaptée au périmètre courant ([scoped] ou [visibleOnly]).
+  static String tooltipFor({required bool scoped, required bool visibleOnly}) =>
+      scoped
+      ? 'Auditer ce périmètre (marges coupées, débordements, calculs @calculs manquants, contrastes) et préparer un plan de correction'
+      : visibleOnly
+      ? 'Auditer uniquement la zone visible (onglet actif et position de scroll courante) et préparer un plan de correction'
+      : 'Auditer la page active (marges coupées, débordements, calculs @calculs manquants, contrastes) et préparer un plan de correction';
+
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final background = scheme.surfaceContainerLow;
-    final foreground = scheme.primary;
-    final borderColor = scheme.outlineVariant;
-    return Tooltip(
-      message: scoped
-          ? 'Auditer ce périmètre (marges coupées, débordements, calculs @calculs manquants, contrastes) et préparer un plan de correction'
-          : visibleOnly
-          ? 'Auditer uniquement la zone visible (onglet actif et position de scroll courante) et préparer un plan de correction'
-          : 'Auditer la page active (marges coupées, débordements, calculs @calculs manquants, contrastes) et préparer un plan de correction',
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        label: 'Audit & correction',
-        child: Material(
-          color: background,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: borderColor),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: const ValueKey('vibe-chat-audit-page'),
-            onTap: enabled ? onPressed : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.troubleshoot_outlined,
-                    size: 14,
-                    color: enabled
-                        ? foreground
-                        : foreground.withValues(alpha: 0.5),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Audit & correction',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: enabled
-                          ? foreground
-                          : foreground.withValues(alpha: 0.5),
-                    ),
-                  ),
-                  const SizedBox(width: 3),
-                  Icon(
-                    Icons.play_arrow_rounded,
-                    size: 14,
-                    color: enabled
-                        ? foreground
-                        : foreground.withValues(alpha: 0.5),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => VibeQuickActionChip(
+    enabled: enabled,
+    action: VibeQuickAction(
+      id: 'vibe-chat-audit-page',
+      label: 'Audit & correction',
+      tooltip: tooltipFor(scoped: scoped, visibleOnly: visibleOnly),
+      icon: Icons.troubleshoot_outlined,
+      isPrimary: true,
+      isImmediate: true,
+      onPressed: onPressed,
+    ),
+  );
 }
 
 /// Bulle présentant progressivement le texte et l'état du patch généré.

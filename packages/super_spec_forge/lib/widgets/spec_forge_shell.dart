@@ -69,6 +69,7 @@ import 'test/test_links_view.dart';
 import 'ui_scale_viewport.dart';
 import 'ux_stage_ai_chat_pane.dart';
 import 'ux_wizard_stepper.dart';
+import 'ux_workspace/ux_documents_editor_view.dart';
 import 'ux_workspace/ux_journeys_editor_view.dart';
 import 'ux_workspace/ux_navigation_editor_view.dart';
 import 'ux_workspace/ux_review_export_view.dart';
@@ -2209,11 +2210,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   Widget _buildUxWizard(SpecForgeProject project, ColorScheme colors) {
+    final effectiveUxProject = widget.controller.effectiveUxProject ?? project;
     return Column(
       key: const ValueKey('spec-forge-ux-wizard-view'),
       children: [
         UxWizardStepper(
-          project: project,
+          project: effectiveUxProject,
+          rawProject: project,
+          scopeMode: widget.controller.uxScopeMode,
+          onScopeModeChanged: widget.controller.setUxScopeMode,
           onSwitchToSpecWizard: () =>
               setState(() => _activeSpecLinkId = 'wizard'),
           onSwitchToQaWizard: () =>
@@ -2356,25 +2361,43 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
   }
 
-  Widget _buildWorkspaceForUxStage(UxForgeStage stage) => switch (stage) {
-    UxForgeStage.userJourneys => UxJourneysEditorView(
-      controller: widget.controller,
-    ),
-    UxForgeStage.iaNavigation => UxNavigationEditorView(
-      controller: widget.controller,
-    ),
-    UxForgeStage.screenBlueprints => UxScreensEditorView(
-      controller: widget.controller,
-      onJumpToSpecStage: (targetStage, {objectId}) {
-        if (objectId != null && objectId.isNotEmpty) {
-          widget.controller.focusBusinessObject(objectId);
-        }
-        widget.controller.goToStage(targetStage);
-        setState(() => _activeSpecLinkId = 'wizard');
-      },
-    ),
-    UxForgeStage.uxReviewExport => UxReviewExportView(
-      controller: widget.controller,
+  Widget _buildWorkspaceForUxStage(UxForgeStage stage) {
+    final activeFeatKey =
+        '${widget.controller.project?.activeFeatureId ?? 'default'}:${widget.controller.uxScopeMode.name}';
+    return switch (stage) {
+      UxForgeStage.userJourneys => UxJourneysEditorView(
+        key: ValueKey('ux-ws-journeys-$activeFeatKey'),
+        controller: widget.controller,
+      ),
+      UxForgeStage.iaNavigation => UxNavigationEditorView(
+        key: ValueKey('ux-ws-nav-$activeFeatKey'),
+        controller: widget.controller,
+      ),
+      UxForgeStage.screenBlueprints => UxScreensEditorView(
+        key: ValueKey('ux-ws-screens-$activeFeatKey'),
+        controller: widget.controller,
+        onJumpToSpecStage: (targetStage, {objectId}) {
+          if (objectId != null && objectId.isNotEmpty) {
+            widget.controller.focusBusinessObject(objectId);
+          }
+          widget.controller.goToStage(targetStage);
+          setState(() => _activeSpecLinkId = 'wizard');
+        },
+      ),
+      UxForgeStage.documentBlueprints => UxDocumentsEditorView(
+        key: ValueKey('ux-ws-docs-$activeFeatKey'),
+        controller: widget.controller,
+        onJumpToSpecStage: (targetStage, {objectId}) {
+          if (objectId != null && objectId.isNotEmpty) {
+            widget.controller.focusBusinessObject(objectId);
+          }
+          widget.controller.goToStage(targetStage);
+          setState(() => _activeSpecLinkId = 'wizard');
+        },
+      ),
+      UxForgeStage.uxReviewExport => UxReviewExportView(
+        key: ValueKey('ux-ws-review-$activeFeatKey'),
+        controller: widget.controller,
       onContinueToQaWizard: widget.controller.isSending
           ? null
           : () {
@@ -2394,8 +2417,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               }
               setState(() => _activeSpecLinkId = 'qa_wizard');
             },
-    ),
-  };
+      ),
+    };
+  }
 
   Widget _buildQaWizard(SpecForgeProject project, ColorScheme colors) {
     return Column(

@@ -30,6 +30,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
     this.asBool = false,
     this.asStringList = false,
     this.requireString = false,
+    bool readOnly = false,
     Duration debounceDuration = defaultDebounceDuration,
     bool saveOnBlurOnly = false,
     this.toStorageText,
@@ -38,33 +39,16 @@ class JsonTextControllerBinding extends ChangeNotifier {
   }) : _debounceDuration = debounceDuration < Duration.zero
            ? Duration.zero
            : debounceDuration,
-       // Le champ reste privé pour passer obligatoirement par configureTiming().
+       // Les champs restent privés pour passer obligatoirement par configureTiming().
        // ignore: prefer_initializing_formals
-       _saveOnBlurOnly = saveOnBlurOnly {
+       _saveOnBlurOnly = saveOnBlurOnly,
+       // ignore: prefer_initializing_formals
+       _externalReadOnly = readOnly {
     store.registerBindings(this, [binding.repositoryId]);
     controller.addListener(_edited);
     store.addListener(_repositoryChanged);
     if (!isReadOnly) {
-      store.addFlusher(
-        flush,
-        pendingError: () {
-          final validationError = _validationErrorOf(controller.text);
-          if (validationError != null &&
-              (_ready || controller.text.isNotEmpty)) {
-            return formatFieldValidationMessage(
-              validationError,
-              fieldLabel: fieldLabel,
-              bindingPath: binding.path,
-              componentId: componentId,
-              includeComponentId: true,
-            );
-          }
-          if (!dirty && (_ready || controller.text.isEmpty)) {
-            return null;
-          }
-          return error ?? 'Une saisie liée n’a pas pu être enregistrée.';
-        },
-      );
+      _registerFlusher();
     }
     if (!store.hasActiveMutations) {
       _seedFromCache();
@@ -72,6 +56,37 @@ class JsonTextControllerBinding extends ChangeNotifier {
     if (!_ready) {
       reload();
     }
+  }
+
+  void _registerFlusher() {
+    if (_flusherRegistered) return;
+    _flusherRegistered = true;
+    store.addFlusher(
+      flush,
+      pendingError: () {
+        if (isReadOnly) return null;
+        final validationError = _validationErrorOf(controller.text);
+        if (validationError != null && (_ready || controller.text.isNotEmpty)) {
+          return formatFieldValidationMessage(
+            validationError,
+            fieldLabel: fieldLabel,
+            bindingPath: binding.path,
+            componentId: componentId,
+            includeComponentId: true,
+          );
+        }
+        if (!dirty && (_ready || controller.text.isEmpty)) {
+          return null;
+        }
+        return error ?? 'Une saisie liée n’a pas pu être enregistrée.';
+      },
+    );
+  }
+
+  void _unregisterFlusher() {
+    if (!_flusherRegistered) return;
+    _flusherRegistered = false;
+    store.removeFlusher(flush);
   }
 
   final JsonRepositoryStore store;
@@ -88,8 +103,12 @@ class JsonTextControllerBinding extends ChangeNotifier {
   /// Rejects non-text attributes for code editors; null remains an empty field.
   final bool requireString;
 
-  /// Vrai lorsque le chemin contient un segment calculé et ne peut pas être écrit.
-  bool get isReadOnly => JsonTextBinding.isCalculatedPath(binding.path);
+  bool _externalReadOnly;
+  bool _flusherRegistered = false;
+
+  /// Vrai lorsque le champ ou le chemin est en lecture seule et ne doit jamais écrire dans le repository.
+  bool get isReadOnly =>
+      _externalReadOnly || JsonTextBinding.isCalculatedPath(binding.path);
 
   String? error;
   bool loading = true;
@@ -107,23 +126,37 @@ class JsonTextControllerBinding extends ChangeNotifier {
   /// d'un enregistrement uniquement à la perte de focus.
   bool get saveOnBlurOnly => _saveOnBlurOnly;
 
-  /// Met à jour dynamiquement le délai anti-rebond et le mode d'enregistrement
-  /// sans réinitialiser ni recharger la liaison.
-  void configureTiming({Duration? debounceDuration, bool? saveOnBlurOnly}) {
+  /// Met à jour dynamiquement le délai anti-rebond, le mode d'enregistrement
+  /// et l'état lecture seule sans réinitialiser ni recharger la liaison.
+  void configureTiming({
+    Duration? debounceDuration,
+    bool? saveOnBlurOnly,
+    bool? readOnly,
+  }) {
     final nextDuration = debounceDuration == null
         ? _debounceDuration
         : (debounceDuration < Duration.zero ? Duration.zero : debounceDuration);
     final nextBlurOnly = saveOnBlurOnly ?? _saveOnBlurOnly;
-    if (nextDuration == _debounceDuration && nextBlurOnly == _saveOnBlurOnly) {
+    final nextExternalReadOnly = readOnly ?? _externalReadOnly;
+    if (nextDuration == _debounceDuration &&
+        nextBlurOnly == _saveOnBlurOnly &&
+        nextExternalReadOnly == _externalReadOnly) {
       return;
     }
     _debounceDuration = nextDuration;
     _saveOnBlurOnly = nextBlurOnly;
-    if (_saveOnBlurOnly) {
+    _externalReadOnly = nextExternalReadOnly;
+    if (isReadOnly) {
       _timer?.cancel();
-    } else if (_timer?.isActive == true) {
-      _timer?.cancel();
-      _timer = Timer(_debounceDuration, flush);
+      _unregisterFlusher();
+    } else {
+      _registerFlusher();
+      if (_saveOnBlurOnly) {
+        _timer?.cancel();
+      } else if (_timer?.isActive == true) {
+        _timer?.cancel();
+        _timer = Timer(_debounceDuration, flush);
+      }
     }
   }
 
@@ -135,20 +168,28 @@ class JsonTextControllerBinding extends ChangeNotifier {
     String? Function(String storageText, String displayText)? validateText,
     String? fieldLabel,
   }) {
-    final hadDisplay = this.toDisplayText != null;
+    final wasUntouched = _ready && !_userEdited && _queuedWrites == 0;
     this.toStorageText = toStorageText;
     this.toDisplayText = toDisplayText;
     this.validateText = validateText;
     if (fieldLabel != null) {
       this.fieldLabel = fieldLabel;
     }
-    if (!hadDisplay && toDisplayText != null && _ready && !dirty && !_disposed) {
+    if (wasUntouched && !_disposed) {
       final expectedDisplay = _displayOf(_saved);
+      _savedDisplay = expectedDisplay;
       if (controller.text != expectedDisplay) {
         final gen = _generation;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_disposed || gen != _generation || !_ready || dirty) return;
+          if (_disposed ||
+              gen != _generation ||
+              !_ready ||
+              _userEdited ||
+              _queuedWrites > 0) {
+            return;
+          }
           final nextDisplay = _displayOf(_saved);
+          _savedDisplay = nextDisplay;
           if (controller.text != nextDisplay) {
             _applying = true;
             controller.value = TextEditingValue(
@@ -156,7 +197,6 @@ class JsonTextControllerBinding extends ChangeNotifier {
               selection: TextSelection.collapsed(offset: nextDisplay.length),
             );
             _observed = controller.text;
-            _savedDisplay = controller.text;
             _applying = false;
           }
         });
@@ -180,6 +220,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
   bool _applying = false;
   bool _writing = false;
   bool _ready = false;
+  bool _userEdited = false;
   bool _wasComposing = false;
   Object? _expected;
   String _saved = '';
@@ -320,6 +361,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
     _saved = resolvedText;
     _savedDisplay = displayText;
     _queuedText = resolvedText;
+    _userEdited = false;
     _ready = true;
     loading = false;
     _applying = true;
@@ -384,6 +426,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
       _saved = resolvedText;
       _savedDisplay = displayText;
       _queuedText = resolvedText;
+      _userEdited = false;
       _ready = true;
       _applying = true;
       if (controller.text != displayText) {
@@ -485,6 +528,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
     _wasComposing = composing;
     if (controller.text == _observed && !committed) return;
     _observed = controller.text;
+    _userEdited = true;
     if (!_ready) {
       _failure(
         'Repository non chargé : la saisie ne peut pas être enregistrée.',
@@ -516,7 +560,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
       _restoreReadOnlyValue();
       return _writes;
     }
-    if (!_ready) {
+    if (!_ready || !dirty) {
       return _writes;
     }
     final validationError = _validationErrorOf(controller.text);
@@ -549,6 +593,9 @@ class JsonTextControllerBinding extends ChangeNotifier {
         _savedDisplay = _storageOf(controller.text) == text
             ? controller.text
             : _displayOf(text);
+        if (_storageOf(controller.text) == text) {
+          _userEdited = false;
+        }
         _failedText = null;
         error = null;
       } on FormatException catch (exception) {
@@ -572,6 +619,7 @@ class JsonTextControllerBinding extends ChangeNotifier {
   Future<void> discardAndReload() async {
     _timer?.cancel();
     _failedText = null;
+    _userEdited = false;
     await _writes;
     if (_disposed) return;
     _ready = false;
@@ -581,9 +629,10 @@ class JsonTextControllerBinding extends ChangeNotifier {
   @override
   void dispose() {
     store.unregisterBindings(this);
+    _unregisterFlusher();
     if (!isReadOnly) {
-      store.removeFlusher(flush);
       if (_ready &&
+          dirty &&
           _validationErrorOf(controller.text) == null &&
           !(error != null && _storageOf(controller.text) == _failedText)) {
         flush();

@@ -24,6 +24,7 @@ import '../../models/business_object_model_preferences.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/json_schema_constraints.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/value_object_spec.dart';
@@ -253,7 +254,13 @@ abstract final class SpecSuperDesignerExporter {
   ///
   /// Lorsque `routes` et `screens` sont tous deux vides, retourne un [DefaultAppearance]
   /// propre appliquant la couleur d'accentuation et le mode de thème de `visualTheme`.
-  static Appearance buildInitialAppearance(SpecForgeProject project) {
+  static Appearance buildInitialAppearance(SpecForgeProject project) =>
+      buildInitialAppearanceWithScreenMap(project).appearance;
+
+  /// Construit l'[Appearance] initiale de [project] ainsi que la correspondance
+  /// `<UxScreenSpec.id> -> EditorPageConfig` pour ouvrir directement un écran précis.
+  static ({Appearance appearance, Map<String, EditorPageConfig> pageByScreenId})
+  buildInitialAppearanceWithScreenMap(SpecForgeProject project) {
     final nav = project.uxSpec.navigation;
     final seed = nav.visualTheme;
     final accent = JsonColor.parseLiteral(
@@ -276,15 +283,21 @@ abstract final class SpecSuperDesignerExporter {
       },
     );
 
-    if (nav.routes.isEmpty && project.uxSpec.screens.isEmpty) {
-      return baseAppearance;
+    if (nav.routes.isEmpty &&
+        project.uxSpec.screens.isEmpty &&
+        project.uxSpec.documents.isEmpty) {
+      return (
+        appearance: baseAppearance,
+        pageByScreenId: const <String, EditorPageConfig>{},
+      );
     }
 
     try {
-      final built = _UxAppearanceBlueprintBuilder(
+      final builder = _UxAppearanceBlueprintBuilder(
         project: project,
         baseAppearance: baseAppearance,
-      ).build();
+      );
+      final built = builder.build();
       AppearanceTransfer.validateComponentRegions(built);
       final layoutStyleViolations =
           AppearanceTransfer.findIneffectiveLayoutStyleViolations(built);
@@ -294,9 +307,17 @@ abstract final class SpecSuperDesignerExporter {
       // Vérifie l'encodage/décodage sans perte via AppearanceCodec.
       const codec = AppearanceCodec();
       codec.decode(codec.encode(built));
-      return built;
+      return (
+        appearance: built,
+        pageByScreenId: Map<String, EditorPageConfig>.unmodifiable(
+          builder.resolvedPageByScreenId,
+        ),
+      );
     } on Object {
-      return baseAppearance;
+      return (
+        appearance: baseAppearance,
+        pageByScreenId: const <String, EditorPageConfig>{},
+      );
     }
   }
 
@@ -882,6 +903,23 @@ abstract final class SpecSuperDesignerExporter {
       schema['type'] = <String>[schema['type'] as String, 'null'];
     }
 
+    // Harmonise automatiquement `x-maskIncludeLiterals` dans le JSON Schema exporté
+    // lorsqu'un `x-mask` avec littéraux est défini sans `x-maskIncludeLiterals` explicite.
+    if (schema['x-mask'] is String &&
+        !schema.containsKey('x-maskIncludeLiterals') &&
+        schema['format'] != 'date' &&
+        schema['format'] != 'date-time') {
+      final rawMask = schema['x-mask'] as String;
+      final inferred =
+          JsonSchemaFieldResolver.inferMaskIncludeLiteralsFromSchemaNode(
+            mask: rawMask,
+            node: schema,
+          );
+      if (inferred != null) {
+        schema['x-maskIncludeLiterals'] = inferred;
+      }
+    }
+
     if (attr.isArray) {
       final effectiveMaxItems =
           arrayConstraints['maxItems'] ?? attr.estimatedMaxRows;
@@ -1089,8 +1127,29 @@ abstract final class SpecSuperDesignerExporter {
   }
 
   static String _sampleString(BusinessAttribute attr, {int index = 0}) {
-    final minLen = attr.schemaConstraints.minLength ?? 0;
-    final maxLen = attr.schemaConstraints.maxLength;
+    final sc = attr.schemaConstraints;
+    if (sc.xMask != null && sc.xMask!.isNotEmpty) {
+      try {
+        PatternMask.validatePattern(sc.xMask!);
+        final maskModel = PatternMask(sc.xMask!);
+        final explicitInclude = sc.extraKeywords['x-maskIncludeLiterals'];
+        final includeLiterals = explicitInclude is bool
+            ? explicitInclude
+            : (JsonSchemaFieldResolver.inferMaskIncludeLiteralsFromSchemaNode(
+                    mask: sc.xMask!,
+                    node: sc.toSchemaMap(),
+                  ) ??
+                  true);
+        return maskModel.buildSample(
+          index: index,
+          includeLiterals: includeLiterals,
+        );
+      } on FormatException {
+        // Repli sur l'échantillon texte standard si le masque est invalide.
+      }
+    }
+    final minLen = sc.minLength ?? 0;
+    final maxLen = sc.maxLength;
     var base = index == 0
         ? 'Exemple ${attr.name}'
         : 'Exemple ${attr.name} ${index + 1}';
@@ -1174,12 +1233,14 @@ class _ResolvedPageEntry {
     required this.screen,
     required this.pageConfig,
     required this.prefix,
+    this.sourceDocument,
   });
 
   final UxRouteNode route;
   final UxScreenSpec screen;
   final EditorPageConfig pageConfig;
   final String prefix;
+  final UxDocumentSpec? sourceDocument;
 }
 
 class _ResolvedRepoTarget {
@@ -1286,6 +1347,8 @@ class _UxAppearanceBlueprintBuilder {
   final Set<String> _usedTranslationKeys = <String>{};
   final Map<String, EditorPageConfig> _routeLookup =
       <String, EditorPageConfig>{};
+  final Map<String, EditorPageConfig> resolvedPageByScreenId =
+      <String, EditorPageConfig>{};
 
   int _seq = 0;
 
@@ -1293,6 +1356,10 @@ class _UxAppearanceBlueprintBuilder {
     final entries = _resolvePages();
     if (entries.isEmpty) {
       return baseAppearance;
+    }
+
+    for (final e in entries) {
+      resolvedPageByScreenId[e.screen.id] = e.pageConfig;
     }
 
     final homeEntry = _resolveHomeEntry(entries);
@@ -1331,11 +1398,37 @@ class _UxAppearanceBlueprintBuilder {
   List<_ResolvedPageEntry> _resolvePages() {
     final ux = project.uxSpec;
     final matchedScreenIds = <String>{};
-    final pairs = <({UxRouteNode route, UxScreenSpec screen})>[];
+    final matchedDocIds = <String>{};
+    final pairs = <({
+      UxRouteNode route,
+      UxScreenSpec screen,
+      UxDocumentSpec? doc,
+    })>[];
     final seenRouteIds = <String>{};
 
     for (final route in nav.routes) {
       seenRouteIds.add(route.id.toLowerCase());
+      UxDocumentSpec? matchedDoc;
+      for (final doc in ux.documents) {
+        if (matchedDocIds.contains(doc.id)) continue;
+        if (doc.routeId.trim().isNotEmpty &&
+            _screenMatchesRoute(doc.toEquivalentScreenSpec(), route)) {
+          matchedDoc = doc;
+          matchedDocIds.add(doc.id);
+          break;
+        }
+      }
+      if (matchedDoc != null) {
+        pairs.add((
+          route: route.pageType == EditorPageType.a4Document
+              ? route
+              : route.copyWith(pageType: EditorPageType.a4Document),
+          screen: matchedDoc.toEquivalentScreenSpec(),
+          doc: matchedDoc,
+        ));
+        continue;
+      }
+
       UxScreenSpec? matched;
       for (final screen in ux.screens) {
         if (matchedScreenIds.contains(screen.id)) continue;
@@ -1348,6 +1441,7 @@ class _UxAppearanceBlueprintBuilder {
       pairs.add((
         route: route,
         screen: matched ?? _synthesizeScreenForRoute(route),
+        doc: null,
       ));
     }
 
@@ -1373,7 +1467,35 @@ class _UxAppearanceBlueprintBuilder {
             : EditorPageType.standard,
         allowedPersonaIds: screen.personaIds,
       );
-      pairs.add((route: synthesizedRoute, screen: screen));
+      pairs.add((route: synthesizedRoute, screen: screen, doc: null));
+    }
+
+    for (var i = 0; i < ux.documents.length; i++) {
+      final doc = ux.documents[i];
+      if (matchedDocIds.contains(doc.id)) continue;
+      var candidateRouteId = doc.routeId.trim().isNotEmpty
+          ? doc.routeId.trim()
+          : 'route_doc_${_slugToken(doc.id, fallback: '${i + 1}')}';
+      if (!seenRouteIds.add(candidateRouteId.toLowerCase())) {
+        var suffix = 2;
+        while (!seenRouteIds.add('${candidateRouteId}_$suffix'.toLowerCase())) {
+          suffix++;
+        }
+        candidateRouteId = '${candidateRouteId}_$suffix';
+      }
+      final synthesizedRoute = UxRouteNode(
+        id: candidateRouteId,
+        path: '/documents/${_slugSegment(doc.name, fallback: 'doc-${i + 1}')}',
+        title: doc.name,
+        pageType: EditorPageType.a4Document,
+        showInPrimaryNav: false,
+        allowedPersonaIds: doc.personaIds,
+      );
+      pairs.add((
+        route: synthesizedRoute,
+        screen: doc.toEquivalentScreenSpec(),
+        doc: doc,
+      ));
     }
 
     final result = <_ResolvedPageEntry>[];
@@ -1436,6 +1558,7 @@ class _UxAppearanceBlueprintBuilder {
           screen: pair.screen,
           pageConfig: pageConfig,
           prefix: 'p${i + 1}',
+          sourceDocument: pair.doc,
         ),
       );
     }
@@ -1556,8 +1679,11 @@ class _UxAppearanceBlueprintBuilder {
         screen: entry.screen,
         registerLayoutUsage: true,
       );
+      final doc = entry.sourceDocument;
       _components[page.id] = A4PageConfig(
-        orientation: A4Orientation.portrait,
+        orientation: doc != null
+            ? doc.orientation.toA4Orientation
+            : A4Orientation.portrait,
         sheets: <A4SheetConfig>[
           A4SheetConfig(
             id: _nextId(prefix, 'sheet'),
@@ -1566,8 +1692,10 @@ class _UxAppearanceBlueprintBuilder {
             rootSlotType: 'registry:Layout',
           ),
         ],
-        showPageNumbers: true,
-        defaultFileName: '${DesignMdParser.slugify(page.name)}.pdf',
+        showPageNumbers: doc?.showPageNumbers ?? true,
+        defaultFileName:
+            doc?.effectiveFileName ??
+            '${DesignMdParser.slugify(page.name)}.pdf',
       );
       return;
     }

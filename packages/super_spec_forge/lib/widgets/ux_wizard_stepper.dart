@@ -5,23 +5,37 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../services/ux_project_aggregator.dart';
 import 'spec_anomaly_dialog.dart';
 import 'spec_wizard_stepper.dart';
+import 'ux_workspace/ux_feature_scope_widgets.dart';
 
-/// Affiche la progression dans les 4 étapes UX spécialisées et permet de naviguer entre elles.
+/// Affiche la progression dans les 5 étapes UX spécialisées et permet de naviguer entre elles.
 class UxWizardStepper extends StatelessWidget {
   /// Crée la barre de progression UX pour [project].
   const UxWizardStepper({
     required this.project,
     required this.onSelectStage,
+    this.rawProject,
+    this.scopeMode = UxWorkspaceScopeMode.activeFeature,
+    this.onScopeModeChanged,
     this.onSwitchToSpecWizard,
     this.onSwitchToQaWizard,
     this.disabled = false,
     super.key,
   });
 
-  /// Projet courant.
+  /// Projet exposé au Wizard UX (feature active ou projection consolidée).
   final SpecForgeProject project;
+
+  /// Projet brut optionnel permettant de connaître la feature active et le nombre total de features.
+  final SpecForgeProject? rawProject;
+
+  /// Portée actuellement sélectionnée (`FEAT en cours` ou `Tout le projet`).
+  final UxWorkspaceScopeMode scopeMode;
+
+  /// Callback de changement de portée d'affichage UX.
+  final ValueChanged<UxWorkspaceScopeMode>? onScopeModeChanged;
 
   /// Callback appelé lors du clic sur une étape UX.
   final ValueChanged<UxForgeStage> onSelectStage;
@@ -42,6 +56,7 @@ class UxWizardStepper extends StatelessWidget {
       UxForgeStage.userJourneys => ux.journeys.length,
       UxForgeStage.iaNavigation => ux.navigation.routes.length,
       UxForgeStage.screenBlueprints => ux.screens.length,
+      UxForgeStage.documentBlueprints => ux.documents.length,
       UxForgeStage.uxReviewExport => ux.coherenceIssues.length,
     };
   }
@@ -50,15 +65,11 @@ class UxWizardStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final sourceProject = rawProject ?? project;
+    final showScopeSelector = onScopeModeChanged != null;
 
-    return Container(
-      key: const ValueKey('ux-wizard-stepper'),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
+    Widget buildStepsRow({required bool inlineScopeSelector}) {
+      return Row(
         children: [
           if (onSwitchToSpecWizard != null) ...[
             Tooltip(
@@ -70,7 +81,16 @@ class UxWizardStepper extends StatelessWidget {
                 label: const Text('Wizard Métier'),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
+          ],
+          if (showScopeSelector && inlineScopeSelector) ...[
+            UxScopeModeSelector(
+              rawProject: sourceProject,
+              scopeMode: scopeMode,
+              onChanged: disabled ? null : onScopeModeChanged,
+              compact: true,
+            ),
+            const SizedBox(width: 10),
           ],
           for (var i = 0; i < UxForgeStage.values.length; i++) ...[
             if (i > 0)
@@ -141,7 +161,47 @@ class UxWizardStepper extends StatelessWidget {
             ),
           ],
         ],
+      );
+    }
+
+    return Container(
+      key: const ValueKey('ux-wizard-stepper'),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: !showScopeSelector
+          ? buildStepsRow(inlineScopeSelector: false)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    UxScopeModeSelector(
+                      rawProject: sourceProject,
+                      scopeMode: scopeMode,
+                      onChanged: disabled ? null : onScopeModeChanged,
+                    ),
+                    Text(
+                      scopeMode == UxWorkspaceScopeMode.wholeProject
+                          ? 'Vue consolidée (${sourceProject.totalFeatureCount} FEAT) · Nouveaux ajouts dans ${sourceProject.activeFeature.displayLabel}'
+                          : 'Périmètre actif : ${sourceProject.activeFeature.displayLabel}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                buildStepsRow(inlineScopeSelector: false),
+              ],
+            ),
     );
   }
 }
@@ -198,68 +258,80 @@ class _UxStageStepTile extends StatelessWidget {
         key: ValueKey('ux-step-tile-${stage.name}'),
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: borderColor, width: isActive ? 1.5 : 1),
-          ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 13,
-                backgroundColor: isActive
-                    ? colors.primary
-                    : (isValidated
-                          ? colors.secondary
-                          : colors.surfaceContainerHighest),
-                child: isValidated && !isActive
-                    ? Icon(
-                        Icons.check_rounded,
-                        size: 15,
-                        color: colors.onSecondary,
-                      )
-                    : Text(
-                        '${stage.stepNumber}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: isActive
-                              ? colors.onPrimary
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
+        child: LayoutBuilder(
+          builder: (context, tileConstraints) {
+            final ultraCompact = tileConstraints.maxWidth < 96;
+            return Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: ultraCompact ? 6 : 10,
+                vertical: 8,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      stage.shortLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: isActive
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        color: fgColor,
-                      ),
-                    ),
-                    Text(
-                      stage.agentTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: fgColor.withValues(alpha: 0.8),
-                      ),
-                    ),
-                  ],
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: borderColor,
+                  width: isActive ? 1.5 : 1,
                 ),
               ),
-            ],
-          ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: ultraCompact ? 11 : 13,
+                    backgroundColor: isActive
+                        ? colors.primary
+                        : (isValidated
+                              ? colors.secondary
+                              : colors.surfaceContainerHighest),
+                    child: isValidated && !isActive
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: ultraCompact ? 13 : 15,
+                            color: colors.onSecondary,
+                          )
+                        : Text(
+                            '${stage.stepNumber}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isActive
+                                  ? colors.onPrimary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                  ),
+                  SizedBox(width: ultraCompact ? 5 : 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          stage.shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: isActive
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: fgColor,
+                          ),
+                        ),
+                        if (!ultraCompact)
+                          Text(
+                            stage.agentTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: fgColor.withValues(alpha: 0.8),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

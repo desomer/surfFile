@@ -78,6 +78,8 @@ class SuperApp extends StatefulWidget {
     this.specBridgeController,
     this.pickDirectory,
     this.fontManager,
+    this.manageWindowEffects = true,
+    this.initialLocation,
   });
 
   final GoRouter router;
@@ -106,6 +108,13 @@ class SuperApp extends StatefulWidget {
 
   /// Gestionnaire de téléchargement dynamique de polices (par défaut [DynamicFontManager.shared]).
   final DynamicFontManager? fontManager;
+
+  /// Contrôle si cette instance pilote la transparence / le thème de fenêtre OS
+  /// (`false` lorsqu'elle est embarquée dans une modale d'une autre application).
+  final bool manageWindowEffects;
+
+  /// Destination initiale optionnelle ouverte via [pageRouting] une fois le catalogue restauré.
+  final String? initialLocation;
 
   /// Application-owned event bus; this widget never closes it.
   final SuperEventBus? eventBus;
@@ -423,6 +432,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   }
 
   void _updateWindow() {
+    if (!widget.manageWindowEffects) return;
     final value = _appearance.value;
     final dark = switch (value.mode) {
       ThemeMode.light => false,
@@ -494,6 +504,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       await _preloadInitialPageIfNeeded();
       if (!mounted) return;
       widget.pageRouting?.synchronize(_appearance.value.pageCatalog);
+      await _applyRequestedInitialLocation();
+      if (!mounted) return;
       _editorHistory.clear();
       _updateWindow();
       if (mounted) setState(() => _loading = false);
@@ -507,6 +519,24 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       _restoreFailed(error);
     } on FileSystemException catch (error) {
       _restoreFailed(error);
+    }
+  }
+
+  Future<void> _applyRequestedInitialLocation() async {
+    final target = widget.initialLocation?.trim();
+    final routing = widget.pageRouting;
+    if (target == null || target.isEmpty || routing == null) return;
+    final uri = Uri.tryParse(target);
+    if (uri == null) return;
+    final catalog = _appearance.value.pageCatalog;
+    final matchedPage = routing.pageAt(uri, catalog: catalog);
+    if (matchedPage != null) {
+      await _appearance.ensurePageLoaded(matchedPage.id);
+      if (!mounted) return;
+    }
+    final match = routing.router.configuration.findMatch(uri);
+    if (!match.isError) {
+      routing.openLocation(target);
     }
   }
 

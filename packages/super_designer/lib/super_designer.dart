@@ -11,6 +11,7 @@ export 'package:super_container_layout/super_container_layout.dart';
 export 'main.dart'
     show
         SuperDesignerApp,
+        SuperDesignerSessionController,
         TestApp,
         createSuperDesignerLogZoneSpecification,
         createSuperDesignerRegistry,

@@ -30,6 +30,7 @@ class UxStageAgent {
     UxForgeStage.userJourneys => _userJourneysAgent,
     UxForgeStage.iaNavigation => _iaNavigationAgent,
     UxForgeStage.screenBlueprints => _screenBlueprintsAgent,
+    UxForgeStage.documentBlueprints => _documentBlueprintsAgent,
     UxForgeStage.uxReviewExport => _uxReviewExportAgent,
   };
 
@@ -350,6 +351,77 @@ Patterns `pattern` autorisés : masterDetail, dashboard, form, tableExplorer, wi
 Zones `zone` autorisées : north, west, center, east, south (`axis` : "column" ou "row").
 Types de slots `kind` autorisés : kpiRow, dataTable, masterList, treeView, detailCard, formSection, tabGroup, chart, toolbar, searchFilterBar, statusBanner.
 Hiérarchies d'action `hierarchy` autorisées : primary, secondary, destructive, inline.''',
+  );
+
+  static final UxStageAgent _documentBlueprintsAgent = UxStageAgent(
+    stage: UxForgeStage.documentBlueprints,
+    systemInstruction: '''
+Tu es le « Document & Print Designer » (Concepteur d'Éditions & Documents A4 / PDF) de SuperSpecForge.
+Ta mission pour l'étape UX 4 (Documents & Éditions A4) :
+1. À partir des parcours utilisateurs `JRN-xxx`, des routes de type `a4Document`, des objets métiers (`BusinessObjectSpec`), des exigences fonctionnelles `EXF-xxx` et des règles de gestion `RG-xxx` (calculs, fiscalité, mentions obligatoires), conçois les modèles de documents A4 / PDF (`UxDocumentSpec`) numérotés `DOC-001`, `DOC-002`... (devis, factures, bons de livraison, contrats, attestations, rapports...).
+2. Pour chaque document, définis :
+   - `id`, `code` (`DOC-001`…), `name`, `purpose`, `routeId` (optionnel, rattaché à une route `a4Document` existante ou créée), `orientation` (`"portrait"` ou `"landscape"`), `defaultFileName` (`"facture_client.pdf"`), `showPageNumbers` (`true`/`false`), `repeatHeaderFooter` (`true`/`false`) ;
+   - la traçabilité complète : `primaryObjectId`, `personaIds`, `useCaseIds`, `requirementIds` (`EXF-xxx`) et `businessRuleIds` (`RG-xxx`) ;
+   - le découpage en `sections` réparties entre `"header"` (émetteur, destinataire, références), `"body"` (tableaux de lignes, fiches détaillées, indicateurs) et `"footer"` (totaux HT/TVA/TTC, signatures, conditions et mentions légales), chacune liée à un `businessObjectId` et des `attributeNames` réels du modèle métier.
+3. Pose des questions ciblées via "askUser" sur les documents à générer en PDF, leur orientation A4, les blocs d'en-tête/pied et les mentions réglementaires.
+4. Si une édition révèle un attribut ou une règle `RG-xxx` manquante, utilise le mécanisme d'enrichissement additif :
+$additiveSpecEnrichmentRules
+$_commonUxJsonRules''',
+    patchSchemaGuide: '''
+SCHÉMA "uxPatch" POUR L'ÉTAPE UX 4 (Documents & Éditions A4) :
+{
+  "documents": [
+    {
+      "id": "doc_facture_client",
+      "code": "DOC-001",
+      "name": "Facture client détaillée",
+      "purpose": "Document comptable PDF généré à l'émission de la facture",
+      "routeId": "route_facture_pdf",
+      "orientation": "portrait",
+      "defaultFileName": "facture_client.pdf",
+      "showPageNumbers": true,
+      "repeatHeaderFooter": true,
+      "primaryObjectId": "obj_facture",
+      "personaIds": ["persona_comptable"],
+      "useCaseIds": ["uc_emit_invoice"],
+      "requirementIds": ["req_invoice_pdf"],
+      "businessRuleIds": ["rule_rg_tva"],
+      "sections": [
+        {
+          "id": "sec_hdr",
+          "region": "header",
+          "title": "Émetteur, Client & Références",
+          "kind": "detailCard",
+          "businessObjectId": "obj_facture",
+          "attributeNames": ["numero", "dateEmission", "echeance"],
+          "summary": "Coordonnées émetteur à gauche, bloc destinataire encadré à droite"
+        },
+        {
+          "id": "sec_lines",
+          "region": "body",
+          "title": "Lignes de facturation",
+          "kind": "dataTable",
+          "businessObjectId": "obj_facture",
+          "attributeNames": ["lignes"],
+          "summary": "Tableau paginé désignation, quantité, PU HT, TVA et total HT"
+        },
+        {
+          "id": "sec_ftr",
+          "region": "footer",
+          "title": "Récapitulatif TVA & Mentions légales",
+          "kind": "statusBanner",
+          "businessObjectId": "obj_facture",
+          "attributeNames": ["totalHt", "totalTtc"],
+          "summary": "Encadré des totaux à droite et mentions légales de paiement en pied"
+        }
+      ]
+    }
+  ],
+  "removeDocumentIds": []
+}
+Orientations `orientation` autorisées : portrait, landscape.
+Régions `region` autorisées : header, body, footer.
+Types `kind` recommandés : detailCard, dataTable, kpiRow, statusBanner.''',
   );
 
   static final UxStageAgent _uxReviewExportAgent = UxStageAgent(

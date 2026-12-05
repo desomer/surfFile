@@ -603,6 +603,31 @@ abstract final class JsonSchemaFieldResolver {
       locked.addAll({'mask', 'maskIncludeLiterals'});
     }
 
+    // Déduction automatique de `maskIncludeLiterals` lorsqu'un `x-mask` avec
+    // littéraux est associé à un `pattern`, des bornes de longueur ou des exemples
+    // sans `x-maskIncludeLiterals` explicite (ex. `x-mask: "TCK-####-#####"` +
+    // `pattern: "^TCK-[0-9]{4}-[0-9]{5}$"`).
+    if (mask != null &&
+        maskIncludeLiterals == null &&
+        dateFormat == null &&
+        format != TextFieldFormat.date &&
+        format != TextFieldFormat.dateTime &&
+        format != TextFieldFormat.time) {
+      final inferred = inferMaskIncludeLiteralsFromSchemaNode(
+        mask: mask,
+        node: node,
+        validationPattern: validationPattern,
+        minLength: minLength,
+        maxLength: maxLength,
+        enumValues: enumValues,
+        constValue: constValue,
+      );
+      if (inferred != null) {
+        maskIncludeLiterals = inferred;
+        locked.add('maskIncludeLiterals');
+      }
+    }
+
     return SchemaFieldProfile(
       valueType: valueType,
       required: isRequired,
@@ -626,6 +651,120 @@ abstract final class JsonSchemaFieldResolver {
       thousandsSeparator: thousandsSeparator,
       lockedKeys: Set.unmodifiable(locked),
     );
+  }
+
+  /// Déduit `x-maskIncludeLiterals` lorsqu'il est omis sur un champ portant `x-mask`
+  /// en confrontant les formes avec et sans littéraux aux exemples, à `default`,
+  /// au `pattern` et aux bornes de longueur (`minLength` / `maxLength`).
+  static bool? inferMaskIncludeLiteralsFromSchemaNode({
+    required String mask,
+    required Map<String, Object?> node,
+    String? validationPattern,
+    int? minLength,
+    int? maxLength,
+    List<String> enumValues = const <String>[],
+    String? constValue,
+  }) {
+    final PatternMask maskModel;
+    try {
+      PatternMask.validatePattern(mask);
+      maskModel = PatternMask(mask);
+    } on FormatException {
+      return null;
+    }
+    if (!maskModel.hasLiterals) return null;
+
+    // 1. Exemples / default explicites dans le schéma
+    final sampleStrings = <String>[
+      if (node['default'] is String &&
+          (node['default'] as String).trim().isNotEmpty)
+        (node['default'] as String).trim(),
+      if (node['examples'] is List)
+        for (final ex in node['examples'] as List)
+          if (ex is String && ex.trim().isNotEmpty) ex.trim(),
+    ];
+    for (final sample in sampleStrings) {
+      final formatted = maskModel.format(sample);
+      final stripped = maskModel.strip(sample);
+      if (formatted != stripped) {
+        if (sample == formatted) return true;
+        if (sample == stripped) return false;
+      }
+    }
+
+    final effectivePattern =
+        validationPattern ??
+        (node['pattern'] is String ? node['pattern'] as String : null);
+    final effectiveMin =
+        minLength ??
+        (node['minLength'] is int ? node['minLength'] as int : null);
+    final effectiveMax =
+        maxLength ??
+        (node['maxLength'] is int ? node['maxLength'] as int : null);
+
+    final hasShapeConstraint =
+        (effectivePattern != null && effectivePattern.isNotEmpty) ||
+        effectiveMin != null ||
+        effectiveMax != null ||
+        enumValues.isNotEmpty ||
+        constValue != null;
+    if (!hasShapeConstraint) return null;
+
+    RegExp? regex;
+    if (effectivePattern != null && effectivePattern.isNotEmpty) {
+      try {
+        regex = RegExp(effectivePattern, unicode: true);
+      } on FormatException {
+        regex = null;
+      }
+    }
+
+    bool matchesShape(String candidate) {
+      if (constValue != null && candidate != constValue) return false;
+      if (enumValues.isNotEmpty && !enumValues.contains(candidate)) {
+        return false;
+      }
+      final len = candidate.runes.length;
+      if (effectiveMin != null && len < effectiveMin) return false;
+      if (effectiveMax != null && len > effectiveMax) return false;
+      if (regex != null && !regex.hasMatch(candidate)) return false;
+      return true;
+    }
+
+    for (final seed in const <String?>[null, '2026000124999999']) {
+      final withLiterals = maskModel.buildSample(
+        includeLiterals: true,
+        digitSeed: seed,
+      );
+      final stripped = maskModel.buildSample(
+        includeLiterals: false,
+        digitSeed: seed,
+      );
+      if (withLiterals == stripped) continue;
+      final withOk = matchesShape(withLiterals);
+      final strippedOk = matchesShape(stripped);
+      if (withOk && !strippedOk) return true;
+      if (strippedOk && !withOk) return false;
+    }
+
+    // Repli structurel si la regex a des contraintes numériques très spécifiques :
+    // si tous les segments littéraux non-espaces du masque apparaissent dans la regex
+    // alors que la version sans littéraux échoue la longueur ou la regex -> true.
+    if (effectivePattern != null && effectivePattern.isNotEmpty) {
+      final nonSpaceLiterals = [
+        for (final seg in maskModel.literalSegments)
+          if (seg.trim().isNotEmpty) seg.trim(),
+      ];
+      if (nonSpaceLiterals.isNotEmpty &&
+          nonSpaceLiterals.every(effectivePattern.contains)) {
+        final strippedSample = maskModel.buildSample(includeLiterals: false);
+        if (regex != null && !regex.hasMatch(strippedSample)) {
+          return true;
+        }
+      }
+    }
+
+    return null;
   }
 
   static TextFieldValueType _parseValueType(Object? rawType) {

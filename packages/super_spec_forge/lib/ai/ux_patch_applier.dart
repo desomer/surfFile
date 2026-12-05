@@ -11,6 +11,7 @@ import '../models/business_rule_spec.dart';
 import '../models/json_schema_constraints.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_coherence_issue.dart';
+import '../models/ux/ux_document_spec.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_journey_spec.dart';
 import '../models/ux/ux_navigation_spec.dart';
@@ -302,6 +303,57 @@ abstract final class UxPatchApplier {
           }
         }
         if (count > 0) appliedSummaries.add('$count écran(s) UX');
+      }
+
+      if (uxPatch['removeDocumentIds'] is List) {
+        try {
+          final before = current;
+          final res = apply(
+            current,
+            uxPatch: <String, Object?>{
+              'removeDocumentIds': uxPatch['removeDocumentIds'],
+            },
+          );
+          if (res.project != before) {
+            current = res.project;
+            appliedSummaries.add('suppression document(s)');
+          }
+        } catch (e) {
+          rejected.add(
+            SpecPatchRejectedEntry(
+              section: 'uxPatch.removeDocumentIds',
+              key: 'removeDocumentIds',
+              reason: _reasonOf(e),
+            ),
+          );
+        }
+      }
+
+      if (uxPatch['documents'] is List) {
+        final rawDocs = uxPatch['documents'] as List;
+        var count = 0;
+        for (var i = 0; i < rawDocs.length; i++) {
+          final item = rawDocs[i];
+          try {
+            final res = apply(
+              current,
+              uxPatch: <String, Object?>{
+                'documents': <Object?>[item],
+              },
+            );
+            current = res.project;
+            count++;
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'uxPatch.documents',
+                key: _labelForItem(item, fallback: '#$i'),
+                reason: _reasonOf(e),
+              ),
+            );
+          }
+        }
+        if (count > 0) appliedSummaries.add('$count document(s) UX');
       }
 
       if (uxPatch['coherenceIssues'] is List) {
@@ -858,6 +910,108 @@ abstract final class UxPatchApplier {
       if (!listEquals(mergedScreens, nextUx.screens)) {
         nextUx = nextUx.copyWith(screens: mergedScreens);
         summaries.add('${mergedScreens.length} écran(s) UX');
+      }
+    }
+
+    if (uxPatch['documents'] is List || uxPatch['removeDocumentIds'] is List) {
+      final removeSet = _lowerStringSet(uxPatch['removeDocumentIds']);
+      final mergedDocs = <UxDocumentSpec>[
+        for (final d in nextUx.documents)
+          if (!removeSet.contains(d.id.toLowerCase()) &&
+              !(d.code.isNotEmpty &&
+                  d.code.toUpperCase() != 'DOC' &&
+                  removeSet.contains(d.code.toLowerCase())))
+            d,
+      ];
+
+      if (uxPatch['documents'] is List) {
+        for (final rawItem in uxPatch['documents'] as List) {
+          final incoming = UxDocumentSpec.fromJson(rawItem);
+          if (removeSet.contains(incoming.id.toLowerCase()) ||
+              (incoming.code.isNotEmpty &&
+                  incoming.code.toUpperCase() != 'DOC' &&
+                  removeSet.contains(incoming.code.toLowerCase()))) {
+            continue;
+          }
+          final map = rawItem is Map ? rawItem : const <Object?, Object?>{};
+          final hasExplicitId =
+              (map['id'] as String?)?.trim().isNotEmpty == true;
+          var idx = mergedDocs.indexWhere(
+            (d) => d.id.toLowerCase() == incoming.id.toLowerCase(),
+          );
+          if (idx < 0 &&
+              incoming.code.isNotEmpty &&
+              incoming.code.toUpperCase() != 'DOC') {
+            idx = mergedDocs.indexWhere(
+              (d) => d.code.toLowerCase() == incoming.code.toLowerCase(),
+            );
+          }
+
+          if (idx >= 0) {
+            final prev = mergedDocs[idx];
+            final mergedDoc = UxDocumentSpec(
+              id: hasExplicitId ? incoming.id : prev.id,
+              code: map.containsKey('code') ? incoming.code : prev.code,
+              name: map.containsKey('name') ? incoming.name : prev.name,
+              purpose: map.containsKey('purpose')
+                  ? incoming.purpose
+                  : prev.purpose,
+              routeId: map.containsKey('routeId')
+                  ? incoming.routeId
+                  : prev.routeId,
+              orientation: map.containsKey('orientation')
+                  ? incoming.orientation
+                  : prev.orientation,
+              defaultFileName: map.containsKey('defaultFileName')
+                  ? incoming.defaultFileName
+                  : prev.defaultFileName,
+              showPageNumbers: map.containsKey('showPageNumbers')
+                  ? incoming.showPageNumbers
+                  : prev.showPageNumbers,
+              repeatHeaderFooter: map.containsKey('repeatHeaderFooter')
+                  ? incoming.repeatHeaderFooter
+                  : prev.repeatHeaderFooter,
+              primaryObjectId: map.containsKey('primaryObjectId')
+                  ? incoming.primaryObjectId
+                  : prev.primaryObjectId,
+              personaIds: map.containsKey('personaIds')
+                  ? incoming.personaIds
+                  : prev.personaIds,
+              useCaseIds: map.containsKey('useCaseIds')
+                  ? incoming.useCaseIds
+                  : prev.useCaseIds,
+              requirementIds: map.containsKey('requirementIds')
+                  ? incoming.requirementIds
+                  : prev.requirementIds,
+              businessRuleIds: map.containsKey('businessRuleIds')
+                  ? incoming.businessRuleIds
+                  : prev.businessRuleIds,
+              sections: map.containsKey('sections')
+                  ? incoming.sections
+                  : prev.sections,
+            );
+            mergedDoc.validate();
+            mergedDocs[idx] = mergedDoc;
+          } else {
+            var candidate = incoming;
+            final usedIds = <String>{
+              for (final d in mergedDocs) d.id.toLowerCase(),
+            };
+            if (usedIds.contains(candidate.id.toLowerCase())) {
+              var suffix = 2;
+              while (usedIds.contains('${incoming.id}_$suffix'.toLowerCase())) {
+                suffix++;
+              }
+              candidate = candidate.copyWith(id: '${incoming.id}_$suffix');
+            }
+            mergedDocs.add(candidate);
+          }
+        }
+      }
+
+      if (!listEquals(mergedDocs, nextUx.documents)) {
+        nextUx = nextUx.copyWith(documents: mergedDocs);
+        summaries.add('${mergedDocs.length} document(s) UX');
       }
     }
 

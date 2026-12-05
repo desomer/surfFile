@@ -4,6 +4,7 @@ library;
 import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import 'spec_super_designer_exporter.dart';
@@ -46,6 +47,7 @@ abstract final class UxSuperDesignerPromptExporter {
     _writeRepositoriesSection(buf, project);
     _writeRoutesSection(buf, project);
     _writeScreensSection(buf, project);
+    _writeDocumentsSection(buf, project);
     _writeRulesSection(buf, project);
     _writeJourneysSection(buf, project);
 
@@ -373,6 +375,42 @@ abstract final class UxSuperDesignerPromptExporter {
       if (bindingInfo.isNotEmpty) bindingInfo,
     ].join(', ');
     buf.writeln('    - **${slot.title}** ($meta)$attrsInfo$summaryInfo');
+  }
+
+  static void _writeDocumentsSection(
+    StringBuffer buf,
+    SpecForgeProject project,
+  ) {
+    if (project.uxSpec.documents.isEmpty) return;
+    buf
+      ..writeln('## 5 bis. Modèles de Documents A4 / PDF (`DOC-xxx`)')
+      ..writeln(
+        'Déclare chaque document ci-dessous comme page `pageType: "a4Document"` dans `pageCatalog` avec un composant racine `type: "a4Page"` :',
+      );
+    for (final UxDocumentSpec doc in project.uxSpec.documents) {
+      final primaryObj = doc.primaryObjectId.isNotEmpty
+          ? project.findBusinessObject(doc.primaryObjectId)
+          : null;
+      final repoInfo = primaryObj != null
+          ? () {
+              final alias = SpecSuperDesignerExporter.repoAliasFor(primaryObj);
+              final col = SpecSuperDesignerExporter.collectionKeyFor(alias);
+              return '`$alias.$col` (${primaryObj.name})';
+            }()
+          : 'aucun';
+      buf.writeln(
+        '- **${doc.code} — ${doc.name}** (`orientation: "${doc.orientation.name}"`, `defaultFileName: "${doc.effectiveFileName}"`, repo: $repoInfo)',
+      );
+      for (final sec in doc.sections) {
+        final attrs = sec.attributeNames.isNotEmpty
+            ? ' · champs: ${sec.attributeNames.map((a) => '`$a`').join(', ')}'
+            : '';
+        buf.writeln(
+          '  - [${sec.region.label}] **${sec.title}** (${sec.kind.label})$attrs${sec.summary.isNotEmpty ? ' — ${sec.summary}' : ''}',
+        );
+      }
+    }
+    buf.writeln();
   }
 
   static void _writeRulesSection(StringBuffer buf, SpecForgeProject project) {

@@ -62,6 +62,7 @@ import '../models/spec_lexicon.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/spec_vision.dart';
 import '../models/ux/ux_coherence_issue.dart';
+import '../models/ux/ux_document_spec.dart';
 import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_journey_spec.dart';
@@ -206,6 +207,9 @@ class SpecProjectStore {
   /// Identifiant de format d'un fichier écran UX unitaire (`ux/screens/*.json`).
   static const String uxScreenFormat = 'super_spec_forge.ux_screen';
 
+  /// Identifiant de format d'un fichier document UX A4 unitaire (`ux/documents/*.json`).
+  static const String uxDocumentFormat = 'super_spec_forge.ux_document';
+
   /// Identifiant de format d'un fichier de conversation d'étape UX (`chats/ux_*.json`).
   static const String uxStageChatFormat = 'super_spec_forge.ux_stage_chat';
 
@@ -330,6 +334,9 @@ class SpecProjectStore {
 
   Directory _uxScreensDir(Directory projectDir) =>
       Directory('${_uxDir(projectDir).path}${Platform.pathSeparator}screens');
+
+  Directory _uxDocumentsDir(Directory projectDir) =>
+      Directory('${_uxDir(projectDir).path}${Platform.pathSeparator}documents');
 
   Directory _qaDir(Directory projectDir) =>
       Directory('${projectDir.path}${Platform.pathSeparator}qa');
@@ -1182,6 +1189,12 @@ class SpecProjectStore {
           !listEquals(prev.uxSpec.screens, feature.uxSpec.screens)) {
         writes.add(_syncUxScreens(baseDir, feature.uxSpec.screens));
       }
+
+      if ((forceInitUx && feature.uxSpec.documents.isNotEmpty) ||
+          prev == null ||
+          !listEquals(prev.uxSpec.documents, feature.uxSpec.documents)) {
+        writes.add(_syncUxDocuments(baseDir, feature.uxSpec.documents));
+      }
     }
 
     final qaHasState =
@@ -1676,6 +1689,20 @@ class SpecProjectStore {
     idFor: (s) => s.id,
     toJson: (s) => s.toJson(),
     fallback: 'screen',
+    separator: '-',
+  );
+
+  Future<void> _syncUxDocuments(
+    Directory projectDir,
+    List<UxDocumentSpec> documents,
+  ) => _syncSplitEntities<UxDocumentSpec>(
+    _uxDocumentsDir(projectDir),
+    documents,
+    format: uxDocumentFormat,
+    labelFor: (d) => d.code.trim().isNotEmpty ? '${d.code} ${d.name}' : d.name,
+    idFor: (d) => d.id,
+    toJson: (d) => d.toJson(),
+    fallback: 'document',
     separator: '-',
   );
 
@@ -2194,6 +2221,11 @@ class SpecProjectStore {
       parseItem: UxScreenSpec.fromJson,
       idOf: (s) => s.id,
     );
+    final uxDocumentsFuture = _loadSplitEntities<UxDocumentSpec>(
+      _uxDocumentsDir(baseDir),
+      parseItem: UxDocumentSpec.fromJson,
+      idOf: (d) => d.id,
+    );
     final uxStageFutures = <UxForgeStage, Future<Map<dynamic, dynamic>?>>{
       for (final stage in UxForgeStage.values)
         stage: _readOptionalJsonMap(_uxStageChatFile(baseDir, stage)),
@@ -2263,6 +2295,7 @@ class SpecProjectStore {
       uxIssuesFuture,
       uxJourneysFuture,
       uxScreensFuture,
+      uxDocumentsFuture,
       qaMetaFuture,
       qaIssuesFuture,
       qaFixturesFuture,
@@ -2293,6 +2326,7 @@ class SpecProjectStore {
     final uxIssuesRaw = await uxIssuesFuture;
     final uxJourneys = await uxJourneysFuture;
     final uxScreens = await uxScreensFuture;
+    final uxDocuments = await uxDocumentsFuture;
     final qaMetaMap = await qaMetaFuture;
     final qaIssuesRaw = await qaIssuesFuture;
     final qaFixtures = await qaFixturesFuture;
@@ -2380,6 +2414,7 @@ class SpecProjectStore {
         uxIssuesRaw != null ||
         uxJourneys.isNotEmpty ||
         uxScreens.isNotEmpty ||
+        uxDocuments.isNotEmpty ||
         uxStageStates.isNotEmpty;
 
     final UxForgeSpec uxSpec;
@@ -2398,6 +2433,7 @@ class SpecProjectStore {
           _extractUxNavigationPayload(uxNavMap),
         ),
         screens: uxScreens,
+        documents: uxDocuments,
         stageStates: uxStageStates,
         coherenceIssues: _parseUxCoherenceIssues(uxIssuesRaw),
       );

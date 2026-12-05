@@ -612,7 +612,20 @@ abstract final class UxCoherenceAnalyzer {
         }
         return false;
       });
-      if (!coveredByScreen) {
+      final coveredByDoc = ux.documents.any((d) {
+        if (d.primaryObjectId.trim().isNotEmpty &&
+            _matchesBusinessObject(obj, d.primaryObjectId)) {
+          return true;
+        }
+        for (final sec in d.sections) {
+          if (sec.businessObjectId.trim().isNotEmpty &&
+              _matchesBusinessObject(obj, sec.businessObjectId)) {
+            return true;
+          }
+        }
+        return false;
+      });
+      if (!coveredByScreen && !coveredByDoc) {
         addIssue(
           id: 'ux_cov_aggregate_root_${obj.id}',
           severity: CoherenceSeverity.warning,
@@ -706,6 +719,62 @@ abstract final class UxCoherenceAnalyzer {
               text: action.label,
             );
           }
+        }
+      }
+    }
+
+    // 8. COH-UX-DOC-001..003 : Intégrité des modèles de documents A4 / PDF
+    for (final doc in ux.documents) {
+      final docRef = doc.code.trim().isNotEmpty ? doc.code : doc.id;
+      if (doc.routeId.trim().isNotEmpty &&
+          ux.navigation.findRoute(doc.routeId) == null) {
+        addIssue(
+          id: 'ux_doc_route_${doc.id}',
+          severity: CoherenceSeverity.error,
+          stage: UxForgeStage.documentBlueprints,
+          code: 'COH-UX-DOC-001',
+          title: 'Route A4 introuvable sur $docRef',
+          description:
+              'Le document « ${doc.name} » ($docRef) référence la route « ${doc.routeId} », absente de la navigation UX.',
+          targetRef: doc.id,
+          suggestion:
+              'Associez $docRef à une route existante de type a4Document ou laissez routeId vide.',
+        );
+      }
+      if (doc.primaryObjectId.trim().isNotEmpty &&
+          project.findBusinessObject(doc.primaryObjectId) == null) {
+        addIssue(
+          id: 'ux_doc_obj_${doc.id}',
+          severity: CoherenceSeverity.error,
+          stage: UxForgeStage.documentBlueprints,
+          code: 'COH-UX-DOC-002',
+          title: 'Objet métier introuvable sur $docRef',
+          description:
+              'Le document « ${doc.name} » ($docRef) référence l’objet métier « ${doc.primaryObjectId} » qui n’existe pas.',
+          targetRef: doc.id,
+          suggestion:
+              'Sélectionnez un objet métier existant pour alimenter $docRef.',
+        );
+      }
+      for (final ruleRef in doc.businessRuleIds) {
+        final found = project.businessRules.any(
+          (r) =>
+              r.id.toLowerCase() == ruleRef.trim().toLowerCase() ||
+              r.code.toLowerCase() == ruleRef.trim().toLowerCase(),
+        );
+        if (!found) {
+          addIssue(
+            id: 'ux_doc_rule_${doc.id}_$ruleRef',
+            severity: CoherenceSeverity.error,
+            stage: UxForgeStage.documentBlueprints,
+            code: 'COH-UX-DOC-003',
+            title: 'Règle de gestion introuvable sur $docRef : $ruleRef',
+            description:
+                'Le document « ${doc.name} » ($docRef) référence la règle « $ruleRef », absente du catalogue RG.',
+            targetRef: doc.id,
+            suggestion:
+                'Rattachez une règle RG existante ou créez-la dans le Wizard Métier.',
+          );
         }
       }
     }

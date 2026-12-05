@@ -15,8 +15,10 @@ import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../../services/ux_project_aggregator.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
+import 'ux_feature_scope_widgets.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer et ordonner les
 /// parcours utilisateurs ([UxJourneySpec]) et leurs étapes ([UxJourneyStep]).
@@ -140,8 +142,12 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
     UxJourneySpec? existing,
     String? defaultPersonaId,
   }) async {
+    final raw = widget.controller.project ?? project;
     final suggestedCode =
-        existing?.code ?? _nextJourneyCode(project.uxSpec.journeys);
+        existing?.code ??
+        (raw.totalFeatureCount > 1
+            ? UxProjectAggregator.nextJourneyCode(raw)
+            : _nextJourneyCode(project.uxSpec.journeys));
     final result = await showDialog<UxJourneySpec>(
       context: context,
       builder: (_) => _JourneyFormDialog(
@@ -153,7 +159,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       ),
     );
     if (result == null) return;
-    final freshProject = widget.controller.project ?? project;
+    final freshProject = widget.controller.effectiveUxProject ?? project;
     await _saveJourney(freshProject, result, focusAfterSave: existing == null);
   }
 
@@ -176,7 +182,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       ),
     );
     if (result == null) return;
-    final freshProject = widget.controller.project ?? project;
+    final freshProject = widget.controller.effectiveUxProject ?? project;
     final freshJourney =
         freshProject.uxSpec.journeys
             .where((j) => j.id == journey.id)
@@ -233,8 +239,11 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       key: const ValueKey('ux-journeys-editor-view'),
       listenable: widget.controller,
       builder: (context, _) {
-        final project = widget.controller.project;
-        if (project == null) return const SizedBox.shrink();
+        final rawProject = widget.controller.project;
+        final project = widget.controller.effectiveUxProject;
+        if (rawProject == null || project == null) {
+          return const SizedBox.shrink();
+        }
 
         final journeys = project.uxSpec.journeys;
         final personas = project.vision.personas;
@@ -580,6 +589,19 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                       ),
                     ],
                   ),
+                  if (widget.controller.uxScopeMode ==
+                          UxWorkspaceScopeMode.activeFeature &&
+                      widget.controller.project != null)
+                    UxSiblingItemsHintBanner(
+                      activeFeatureLabel:
+                          widget.controller.project!.activeFeature.displayLabel,
+                      siblingItemCount: UxProjectAggregator.countSiblingUxItems(
+                        widget.controller.project!,
+                      ).journeyCount,
+                      itemNounPlural: 'parcours',
+                      onShowWholeProject: () => widget.controller
+                          .setUxScopeMode(UxWorkspaceScopeMode.wholeProject),
+                    ),
                 ],
               ),
             ),
@@ -662,6 +684,15 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
         final isSelected = journey.id == selectedJourneyId;
         final persona = _findPersona(project, journey.personaId);
         final stepCount = journey.steps.length;
+        final rawProject = widget.controller.project;
+        final showOwnerBadge =
+            widget.controller.uxScopeMode ==
+                UxWorkspaceScopeMode.wholeProject &&
+            rawProject != null &&
+            rawProject.totalFeatureCount > 1;
+        final owner = showOwnerBadge
+            ? widget.controller.uxOwnershipMap.ownerOfJourney(journey.id)
+            : null;
 
         return Material(
           key: ValueKey('ux-journey-tile-${journey.id}'),
@@ -710,6 +741,19 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                           ),
                         ),
                       ),
+                      if (owner != null && rawProject != null) ...[
+                        const SizedBox(width: 6),
+                        UxFeatureOwnerBadge(
+                          key: ValueKey('ux-journey-feat-badge-${journey.id}'),
+                          owner: owner,
+                          activeFeatureId: rawProject.activeFeatureId,
+                          onTapFeature: () => unawaited(
+                            widget.controller.selectActiveFeature(
+                              owner.featureId,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

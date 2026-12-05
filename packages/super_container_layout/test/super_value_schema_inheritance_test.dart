@@ -399,6 +399,131 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(input).controller!.text, '19/05/2026');
     });
+
+    testWidgets(
+      'infers maskIncludeLiterals=true when x-mask has literals required by pattern, and never writes from display cells on flush/dispose',
+      (tester) async {
+        final repoId = (await tester.runAsync(
+          () => store.createWithId(
+            'ticket',
+            id: '2f747852982c19ab3e9d4945c52373b1',
+            initialDocument: const {
+              'tickets': [
+                {'ticketNumber': 'TCK-2024-00124'},
+              ],
+            },
+            jsonSchema: const {
+              r'$schema': 'https://json-schema.org/draft/2020-12/schema',
+              'type': 'object',
+              'required': ['tickets'],
+              'properties': {
+                'tickets': {
+                  'type': 'array',
+                  'items': {
+                    'type': 'object',
+                    'required': ['ticketNumber'],
+                    'properties': {
+                      'ticketNumber': {
+                        'type': 'string',
+                        'pattern': r'^TCK-[0-9]{4}-[0-9]{5}$',
+                        'x-mask': 'TCK-####-#####',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ),
+        ))!;
+
+        final bindingErrors = <String>[];
+        void onRepoError() {
+          final err = store.errors.value;
+          if (err != null) bindingErrors.add(err);
+        }
+
+        store.errors.addListener(onRepoError);
+        addTearDown(() => store.errors.removeListener(onRepoError));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: JsonRepositoryScope(
+              store: store,
+              child: Scaffold(
+                body: JsonListScope(
+                  repositoryId: repoId,
+                  indices: const [0],
+                  child: const Column(
+                    children: [
+                      SuperValue(
+                        id: 'p6_cell_209',
+                        config: SuperValueConfig(
+                          mode: SuperValueMode.display,
+                          binding: JsonTextBinding(
+                            path: 'tickets[?].ticketNumber',
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 280,
+                        child: SuperValue(
+                          id: 'input_ticket',
+                          config: SuperValueConfig(
+                            mode: SuperValueMode.input,
+                            binding: JsonTextBinding(
+                              path: 'tickets[?].ticketNumber',
+                            ),
+                            bindingSaveOnBlurOnly: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(() async {
+          for (var i = 0; i < 10; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.text('TCK-2024-00124'), findsWidgets);
+
+        // Flush bindings & check zero errors (previously wrote stripped "202400124" and failed pattern!)
+        await tester.runAsync(() => store.flushBindings());
+        expect(bindingErrors, isEmpty);
+
+        // Edit input with new digits -> stored WITH literals "TCK-2025-00999" matching pattern!
+        final inputFinder = find.byKey(
+          const ValueKey('super-value-input-input_ticket'),
+        );
+        await tester.enterText(inputFinder, '202500999');
+        await tester.pump();
+        await tester.runAsync(() => store.flushBindings());
+        await tester.pumpAndSettle();
+
+        expect(bindingErrors, isEmpty);
+        final updated = await tester.runAsync(
+          () => store.readAttribute(
+            JsonTextBinding(
+              repositoryId: repoId,
+              path: 'tickets[0].ticketNumber',
+            ),
+          ),
+        );
+        expect(updated!.value, 'TCK-2025-00999');
+
+        // Unmount widgets -> dispose() must not trigger any spurious write or error
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(bindingErrors, isEmpty);
+      },
+    );
   });
 
   group('SuperValueEditor schema checkbox & selective greying out', () {

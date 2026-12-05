@@ -903,6 +903,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  super_designer:
+    dependency: "direct main"
+    description:
+      path: "../super_designer"
+      relative: true
+    source: path
+    version: "0.1.1"
   super_schema_dsl:
     dependency: "direct main"
     description:

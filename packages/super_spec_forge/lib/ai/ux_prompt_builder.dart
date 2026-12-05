@@ -8,9 +8,11 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/company_glossary.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
+import '../services/ux_project_aggregator.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 import 'spec_stage_agent.dart';
@@ -59,35 +61,216 @@ abstract final class UxPromptBuilder {
     SpecForgeProject project,
     UxForgeStage stage, {
     BusinessObjectModelPreferences? modelPreferencesOverride,
-  }) => switch (stage) {
-    UxForgeStage.userJourneys =>
-      'Nous démarrons l’étape UX 1 (Parcours utilisateurs & Flows) du projet « ${project.name} ». '
-          'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les capacités fonctionnelles du cahier d’exigence, '
-          'propose ou pose les questions nécessaires pour modéliser les parcours bout-en-bout (JRN-001…), leurs étapes, embranchements et critères de succès.',
-    UxForgeStage.iaNavigation =>
-      'Nous passons à l’étape UX 2 (Architecture & Navigation) du projet « ${project.name} ». '
-          'En t’appuyant sur les modules, les parcours utilisateurs JRN-xxx et les règles d’habilitation RG-xxx, '
-          'pose tes questions ou structure le shell applicatif, l’arborescence des routes (standard, modales, documents A4) et la graine de thème visuel Material 3.',
-    UxForgeStage.screenBlueprints =>
-      'Nous passons à l’étape UX 3 (Écrans, Zones & Interactions) du projet « ${project.name} ». '
-          'En t’appuyant sur les parcours JRN-xxx, les routes définies, les objets métiers et les règles de gestion RG-xxx, '
-          'conçois ou clarifie les schémas directeurs d’écrans (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions et les états UX.\n\n'
-          '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
-    UxForgeStage.uxReviewExport =>
-      'Nous passons à l’étape UX 4 (Audit UX & Export SuperDesigner) du projet « ${project.name} ». '
-          'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, objets/attributs et règles RG-xxx), '
-          'remonte les écarts éventuels et prépare le handoff vers SuperDesigner (DESIGN.md et squelettes d’écrans) ainsi que la suite BDD/TDD.',
-  };
+    UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
+  }) {
+    final targetLabel = _kickoffTargetLabel(project, scopeMode: scopeMode);
+    final featureScopeNote = _kickoffFeatureScopeNote(
+      project,
+      scopeMode: scopeMode,
+    );
+    return switch (stage) {
+      UxForgeStage.userJourneys =>
+        'Nous démarrons l’étape UX 1 (Parcours utilisateurs & Flows) $targetLabel.$featureScopeNote '
+            'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les capacités fonctionnelles du cahier d’exigence, '
+            'propose ou pose les questions nécessaires pour modéliser les parcours bout-en-bout (JRN-001…), leurs étapes, embranchements et critères de succès.',
+      UxForgeStage.iaNavigation =>
+        'Nous passons à l’étape UX 2 (Architecture & Navigation) $targetLabel.$featureScopeNote '
+            'En t’appuyant sur les modules, les parcours utilisateurs JRN-xxx et les règles d’habilitation RG-xxx, '
+            'pose tes questions ou structure le shell applicatif, l’arborescence des routes (standard, modales, documents A4) et la graine de thème visuel Material 3.',
+      UxForgeStage.screenBlueprints =>
+        'Nous passons à l’étape UX 3 (Écrans, Zones & Interactions) $targetLabel.$featureScopeNote '
+            'En t’appuyant sur les parcours JRN-xxx, les routes définies, les objets métiers et les règles de gestion RG-xxx, '
+            'conçois ou clarifie les schémas directeurs d’écrans (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions et les états UX.\n\n'
+            '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
+      UxForgeStage.documentBlueprints =>
+        'Nous passons à l’étape UX 4 (Documents & Éditions A4) $targetLabel.$featureScopeNote '
+            'En t’appuyant sur les parcours JRN-xxx, les routes a4Document éventuelles, les objets métiers et les règles de gestion RG-xxx, '
+            'identifie et structure les modèles de documents A4 / PDF à éditer (DOC-001… : devis, factures, bons, rapports, attestations), '
+            'leur orientation (portrait/paysage), leurs sections (en-tête, corps, pied de page), leurs liaisons d’attributs et leurs mentions RG.\n\n'
+            '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
+      UxForgeStage.uxReviewExport =>
+        'Nous passons à l’étape UX 5 (Audit UX & Export SuperDesigner) $targetLabel.$featureScopeNote '
+            'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, objets/attributs et règles RG-xxx), '
+            'remonte les écarts éventuels et prépare le handoff vers SuperDesigner (DESIGN.md et squelettes d’écrans) ainsi que la suite BDD/TDD.',
+    };
+  }
+
+  static String _kickoffTargetLabel(
+    SpecForgeProject project, {
+    required UxWorkspaceScopeMode scopeMode,
+  }) {
+    if (scopeMode == UxWorkspaceScopeMode.wholeProject &&
+        project.totalFeatureCount > 1) {
+      return 'en vue consolidée « Tout le projet » (${project.totalFeatureCount} features, '
+          'feature active : « ${project.activeFeature.displayLabel} ») du projet « ${project.name} »';
+    }
+    if (!project.hasSingleDefaultFeature) {
+      return 'pour la feature « ${project.activeFeature.displayLabel} » '
+          '(initiative « ${project.activeInitiative.displayLabel} ») du projet « ${project.name} »';
+    }
+    return 'du projet « ${project.name} »';
+  }
+
+  static String _kickoffFeatureScopeNote(
+    SpecForgeProject project, {
+    required UxWorkspaceScopeMode scopeMode,
+  }) {
+    if (project.hasSingleDefaultFeature) return '';
+    final feat = project.activeFeature;
+    final desc = feat.description.trim().isNotEmpty
+        ? feat.description.trim()
+        : feat.vision.ideaSummary.trim();
+    if (scopeMode == UxWorkspaceScopeMode.wholeProject &&
+        project.totalFeatureCount > 1) {
+      return desc.isNotEmpty
+          ? ' Périmètre de la feature active (${feat.displayLabel}) : « $desc ».'
+          : '';
+    }
+    final descSentence = desc.isNotEmpty
+        ? ' Périmètre propre de cette feature : « $desc ».'
+        : '';
+    return '$descSentence Concentre strictement tes propositions UX sur cette feature active tout en respectant la cohérence globale du projet.';
+  }
+
+  /// Construit le bloc de directives explicites sur la feature active (`FEAT-xx`)
+  /// et le résumé UX/métier en lecture seule des features sœurs du projet.
+  static String buildActiveFeatureAndSiblingsUxDirective(
+    SpecForgeProject rawProject, {
+    UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
+  }) {
+    if (rawProject.hasSingleDefaultFeature) return '';
+
+    final activeInit = rawProject.activeInitiative;
+    final activeFeat = rawProject.activeFeature;
+    final siblingEntries = <(SpecInitiative, SpecFeatureSpec)>[
+      for (final entry in UxProjectAggregator.scopedFeatures(rawProject))
+        if (entry.$2.id != activeFeat.id) entry,
+    ];
+
+    final buf = StringBuffer()
+      ..writeln('PÉRIMÈTRE DE LA FEATURE ACTIVE & COHÉRENCE INTER-FEATURES :')
+      ..writeln(
+        '- Feature active sélectionnée dans l’AppBar : **${activeFeat.displayLabel}** '
+        '(id: `${activeFeat.id}`, initiative : « ${activeInit.displayLabel} », priorité : `${activeFeat.priority.code}`'
+        '${activeFeat.targetRelease.trim().isNotEmpty ? ', lot : `${activeFeat.targetRelease.trim()}`' : ''}).',
+      );
+    if (activeFeat.description.trim().isNotEmpty) {
+      buf.writeln(
+        '- Description / périmètre de la feature active : « ${activeFeat.description.trim()} ».',
+      );
+    }
+    if (activeFeat.vision.ideaSummary.trim().isNotEmpty) {
+      buf.writeln(
+        '- Résumé de cadrage de la feature active : « ${activeFeat.vision.ideaSummary.trim()} ».',
+      );
+    }
+    buf.writeln(
+      '- Portée d’affichage active dans le Wizard UX : '
+      '${scopeMode == UxWorkspaceScopeMode.wholeProject ? '**Tout le projet consolidé** (${rawProject.totalFeatureCount} features)' : '**Uniquement la FEAT en cours (${activeFeat.displayLabel})**'}.',
+    );
+
+    if (siblingEntries.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(
+          'RÉSUMÉ UX DES AUTRES FEATURES DU PROJET (${siblingEntries.length} feature(s) sœur(s) — RÉFÉRENCE DE COHÉRENCE) :',
+        );
+      for (final (init, feat) in siblingEntries) {
+        final ux = feat.uxSpec;
+        final routeList = ux.navigation.routes
+            .take(8)
+            .map((r) => '${r.path} (${r.title})')
+            .join(', ');
+        final scrCodes = ux.screens
+            .take(8)
+            .map((s) => '${s.code}:${s.name}')
+            .join(', ');
+        final jrnCodes = ux.journeys.take(6).map((j) => j.code).join(', ');
+        final docCodes = ux.documents.take(6).map((d) => d.code).join(', ');
+        final themeInfo = !ux.navigation.visualTheme.isDefault
+            ? 'thème ${ux.navigation.visualTheme.accentHex} / ${ux.navigation.visualTheme.surfaceSystem} / shell ${ux.navigation.shellPattern.name}'
+            : 'shell ${ux.navigation.shellPattern.name}';
+        buf.writeln(
+          '- **${feat.displayLabel}** (${init.code.isNotEmpty ? init.code : init.name}) : '
+          '$themeInfo ; '
+          'parcours(${ux.journeys.length})${jrnCodes.isNotEmpty ? ' [$jrnCodes]' : ''} ; '
+          'routes(${ux.navigation.routes.length})${routeList.isNotEmpty ? ' [$routeList]' : ''} ; '
+          'écrans(${ux.screens.length})${scrCodes.isNotEmpty ? ' [$scrCodes]' : ''}'
+          '${ux.documents.isNotEmpty ? ' ; documents(${ux.documents.length}) [$docCodes]' : ''}.',
+        );
+      }
+
+      final nextJrn = UxProjectAggregator.nextJourneyCode(rawProject);
+      final nextScr = UxProjectAggregator.nextScreenCode(rawProject);
+      final nextDoc = UxProjectAggregator.nextDocumentCode(rawProject);
+      buf
+        ..writeln()
+        ..writeln('RÈGLES D’ARCHITECTURE UX MULTI-FEATURES :')
+        ..writeln(
+          scopeMode == UxWorkspaceScopeMode.wholeProject
+              ? '1. **Mode Tout le projet** : tu visualises l’ensemble consolidé du projet. Toute mise à jour d’un élément existant conservera sa feature d’origine, et tout nouvel élément créé sera rattaché à **${activeFeat.displayLabel}**.'
+              : '1. **Ciblage strict sur ${activeFeat.displayLabel}** : ne génère dans `uxPatch` que les parcours, routes, écrans et documents qui relèvent du périmètre fonctionnel de **${activeFeat.displayLabel}** (ne recrée pas les écrans propres aux autres features à partir de `initialIdea` globale du projet).',
+        )
+        ..writeln(
+          '2. **Continuité des codes & unicité des routes** : pour éviter toute collision à l’échelle du projet, numérote les nouveaux éléments à partir de `$nextJrn`, `$nextScr`, `$nextDoc`, et n’utilise pas un chemin `/route` non modal déjà pris par une autre feature sauf s’il s’agit volontairement de la route d’accueil `/` partagée.',
+        )
+        ..write(
+          '3. **Cohérence du Shell & Design System** : si une feature sœur a déjà défini un shell et un `visualTheme` personnalisés alors que ceux de **${activeFeat.displayLabel}** sont encore par défaut, reprends les mêmes tokens visuels pour garantir une application unifiée.',
+        );
+
+      if (scopeMode == UxWorkspaceScopeMode.activeFeature) {
+        final siblingObjects =
+            SpecPromptBuilder.buildSiblingFeaturesObjectsDirective(rawProject);
+        if (siblingObjects.isNotEmpty) {
+          buf
+            ..writeln()
+            ..writeln()
+            ..write(siblingObjects);
+        }
+      }
+    } else {
+      buf
+        ..writeln()
+        ..write(
+          'CONSIGNE : Concentre tous les livrables UX de cette étape sur le périmètre de **${activeFeat.displayLabel}** (sans extrapoler hors de son cadrage).',
+        );
+    }
+
+    return buf.toString();
+  }
 
   /// Construit un résumé JSON compact du modèle de spécification métier, conçu
   /// pour tenir dans un budget de tokens maîtrisé tout en invitant l'agent UX
   /// à appeler `inspect_business_object` pour les sous-attributs imbriqués.
   static Map<String, Object?> buildCompactSpecCatalogJson(
-    SpecForgeProject project,
-  ) => <String, Object?>{
-    'projectName': project.name,
-    'initialIdea': project.initialIdea,
-    'lexicon': <String, Object?>{
+    SpecForgeProject project, {
+    SpecForgeProject? rawProject,
+    UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
+  }) {
+    final source = rawProject ?? project;
+    final activeInit = source.activeInitiative;
+    final activeFeat = source.activeFeature;
+    return <String, Object?>{
+      'projectName': project.name,
+      'initialIdea': project.initialIdea,
+      'uxScopeMode': scopeMode.name,
+      'totalFeatureCount': source.totalFeatureCount,
+      'activeInitiative': <String, Object?>{
+        'id': activeInit.id,
+        if (activeInit.code.isNotEmpty) 'code': activeInit.code,
+        'name': activeInit.name,
+      },
+      'activeFeature': <String, Object?>{
+        'id': activeFeat.id,
+        if (activeFeat.code.isNotEmpty) 'code': activeFeat.code,
+        'name': activeFeat.name,
+        if (activeFeat.description.isNotEmpty)
+          'description': activeFeat.description,
+        if (activeFeat.targetRelease.isNotEmpty)
+          'targetRelease': activeFeat.targetRelease,
+        'priority': activeFeat.priority.name,
+      },
+      'lexicon': <String, Object?>{
       'terms': [
         for (final t in project.lexicon.terms)
           <String, Object?>{
@@ -229,6 +412,7 @@ abstract final class UxPromptBuilder {
         },
     ],
   };
+  }
 
   /// Assemble le prompt complet envoyé à l'agent UX de [stage] pour le tour courant.
   static String buildTurnPrompt({
@@ -241,18 +425,30 @@ abstract final class UxPromptBuilder {
     int maxHistoryEntries = 10,
     CompanyGlossary? companyGlossary,
     BusinessObjectModelPreferences? modelPreferencesOverride,
+    UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
     String? focusedJourneyId,
     String? focusedRouteId,
     String? focusedScreenId,
+    String? focusedDocumentId,
     UxLayoutZoneName? focusedZone,
     Set<String>? toolNames,
   }) {
+    final effectiveProject = UxProjectAggregator.resolveEffectiveProject(
+      project,
+      scopeMode,
+    );
     final agent = UxStageAgent.forStage(stage);
     final stageState = project.uxSpec.stageStateFor(stage);
-    final specCatalogJson = const JsonEncoder.withIndent('  ')
-        .convert(buildCompactSpecCatalogJson(project));
-    final uxContextJson = const JsonEncoder.withIndent('  ')
-        .convert(project.uxSpec.toCompactContextJson(stage));
+    final specCatalogJson = const JsonEncoder.withIndent('  ').convert(
+      buildCompactSpecCatalogJson(
+        effectiveProject,
+        rawProject: project,
+        scopeMode: scopeMode,
+      ),
+    );
+    final uxContextJson = const JsonEncoder.withIndent('  ').convert(
+      effectiveProject.uxSpec.toCompactContextJson(stage),
+    );
 
     final previousSummaries = <String>[
       for (final specStage in project.enabledSpecStages)
@@ -273,9 +469,10 @@ abstract final class UxPromptBuilder {
 
     final shouldInjectModelingRules =
         stage == UxForgeStage.screenBlueprints ||
+        stage == UxForgeStage.documentBlueprints ||
         stage == UxForgeStage.uxReviewExport ||
-        project.businessObjects.isNotEmpty ||
-        _mentionsBusinessModeling(project, userInput, focusedScreenId);
+        effectiveProject.businessObjects.isNotEmpty ||
+        _mentionsBusinessModeling(effectiveProject, userInput, focusedScreenId);
 
     final buffer = StringBuffer()
       ..writeln(
@@ -289,6 +486,16 @@ abstract final class UxPromptBuilder {
           forceFollowUpQuestions: forceFollowUpQuestions,
         ),
       );
+
+    final featureScopeBlock = buildActiveFeatureAndSiblingsUxDirective(
+      project,
+      scopeMode: scopeMode,
+    );
+    if (featureScopeBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(featureScopeBlock);
+    }
 
     if (shouldInjectModelingRules) {
       buffer
@@ -339,10 +546,13 @@ abstract final class UxPromptBuilder {
       ..writeln(uxContextJson);
 
     final focusBlock = buildUxFocusScopeBlock(
-      project: project,
+      project: effectiveProject,
+      rawProject: project,
+      scopeMode: scopeMode,
       focusedJourneyId: focusedJourneyId,
       focusedRouteId: focusedRouteId,
       focusedScreenId: focusedScreenId,
+      focusedDocumentId: focusedDocumentId,
       focusedZone: focusedZone,
     );
     if (focusBlock.isNotEmpty) {
@@ -369,25 +579,41 @@ abstract final class UxPromptBuilder {
   /// Construit le bloc « FOCUS COURANT DANS L'ATELIER UX » (chaîne vide si aucune sélection active).
   static String buildUxFocusScopeBlock({
     required SpecForgeProject project,
+    SpecForgeProject? rawProject,
+    UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
     String? focusedJourneyId,
     String? focusedRouteId,
     String? focusedScreenId,
+    String? focusedDocumentId,
     UxLayoutZoneName? focusedZone,
   }) {
     final ux = project.uxSpec;
-    final journey = (focusedJourneyId != null && focusedJourneyId.trim().isNotEmpty)
+    final ownership =
+        rawProject != null &&
+            scopeMode == UxWorkspaceScopeMode.wholeProject &&
+            rawProject.totalFeatureCount > 1
+        ? UxProjectAggregator.buildOwnershipMap(rawProject, mode: scopeMode)
+        : null;
+    final journey =
+        (focusedJourneyId != null && focusedJourneyId.trim().isNotEmpty)
         ? ux.findJourney(focusedJourneyId)
         : null;
     final route = (focusedRouteId != null && focusedRouteId.trim().isNotEmpty)
         ? ux.navigation.findRoute(focusedRouteId)
         : null;
-    final screen = (focusedScreenId != null && focusedScreenId.trim().isNotEmpty)
+    final screen =
+        (focusedScreenId != null && focusedScreenId.trim().isNotEmpty)
         ? ux.findScreen(focusedScreenId)
+        : null;
+    final doc =
+        (focusedDocumentId != null && focusedDocumentId.trim().isNotEmpty)
+        ? ux.findDocument(focusedDocumentId)
         : null;
 
     if (journey == null &&
         route == null &&
         screen == null &&
+        doc == null &&
         focusedZone == null) {
       return '';
     }
@@ -395,13 +621,24 @@ abstract final class UxPromptBuilder {
     final buf = StringBuffer()
       ..writeln('FOCUS COURANT DANS L’ATELIER UX (SCOPE DE SÉLECTION) :');
     if (journey != null) {
+      final owner = ownership?.ownerOfJourney(journey.id);
       buf.writeln(
-        '- Parcours sélectionné : ${journey.code} — ${journey.name} (id: ${journey.id}, canal: ${journey.channel.name}, ${journey.steps.length} étape(s))',
+        '- Parcours sélectionné : ${journey.code} — ${journey.name} (id: ${journey.id}, canal: ${journey.channel.name}, ${journey.steps.length} étape(s)'
+        '${owner != null ? ', feature: ${owner.displayLabel}' : ''})',
       );
     }
     if (route != null) {
+      final owner = ownership?.ownerOfRoute(route.id);
       buf.writeln(
-        '- Route sélectionnée : ${route.path} — ${route.title} (id: ${route.id}, pageType: ${route.pageType.name})',
+        '- Route sélectionnée : ${route.path} — ${route.title} (id: ${route.id}, pageType: ${route.pageType.name}'
+        '${owner != null ? ', feature: ${owner.displayLabel}' : ''})',
+      );
+    }
+    if (doc != null) {
+      final owner = ownership?.ownerOfDocument(doc.id);
+      buf.writeln(
+        '- Document A4 sélectionné : ${doc.code} — ${doc.name} (id: ${doc.id}, orientation: ${doc.orientation.name}, fichier: ${doc.effectiveFileName}, objet principal: ${doc.primaryObjectId.isEmpty ? "(aucun)" : doc.primaryObjectId}'
+        '${owner != null ? ', feature: ${owner.displayLabel}' : ''})',
       );
     }
     if (screen != null) {

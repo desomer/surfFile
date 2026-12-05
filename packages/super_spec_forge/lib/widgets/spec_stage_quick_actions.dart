@@ -614,6 +614,33 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
           ),
       ];
 
+    case UxForgeStage.documentBlueprints:
+      final hasDocuments = ux.documents.isNotEmpty;
+      return <SpecChatQuickAction>[
+        SpecChatQuickAction(
+          id: 'ux-chat-documentBlueprints-generate-action',
+          label: 'Concevoir les documents A4',
+          tooltip:
+              'Identifier et structurer les modèles de documents A4 / PDF (DOC-xxx) liés aux objets métiers et règles RG',
+          icon: Icons.description_outlined,
+          isPrimary: !hasDocuments,
+          onPressed: () => onSendPrompt(
+            'À partir des parcours utilisateurs, des objets métiers et des règles RG, conçois les modèles de documents A4 / PDF nécessaires (DOC-001… : devis, factures, bons, attestations ou rapports) avec leur orientation, leurs sections header/body/footer et leurs liaisons d’attributs.',
+          ),
+        ),
+        if (hasDocuments)
+          SpecChatQuickAction(
+            id: 'ux-chat-documentBlueprints-audit-action',
+            label: 'Auditer mentions & champs A4',
+            tooltip:
+                'Vérifier les liaisons d’attributs, les totaux calculés et les mentions légales RG sur chaque document A4',
+            icon: Icons.fact_check_outlined,
+            onPressed: () => onSendPrompt(
+              'Audite les documents DOC-xxx : vérifie la validité des businessObjectId et attributeNames dans chaque section (header, body, footer), ainsi que la couverture des règles RG de calcul et mentions obligatoires.',
+            ),
+          ),
+      ];
+
     case UxForgeStage.uxReviewExport:
       return <SpecChatQuickAction>[
         SpecChatQuickAction(

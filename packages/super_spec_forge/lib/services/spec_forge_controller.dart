@@ -110,6 +110,7 @@ import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
 import 'spec_workspace_store.dart';
 import 'ux_coherence_analyzer.dart';
+import 'ux_project_aggregator.dart';
 import 'value_object_primitive_detector.dart';
 
 /// Orchestre l'état du projet actif, l'historique Undo/Redo, la persistance et les échanges IA.
@@ -315,7 +316,9 @@ class SpecForgeController extends ChangeNotifier {
   String? _focusedJourneyId;
   String? _focusedRouteId;
   String? _focusedScreenId;
+  String? _focusedDocumentId;
   UxLayoutZoneName? _focusedScreenZone;
+  UxWorkspaceScopeMode _uxScopeMode = UxWorkspaceScopeMode.activeFeature;
   String? _focusedFixtureId;
   String? _focusedFeatureId;
   String? _focusedScenarioId;
@@ -1077,25 +1080,58 @@ class SpecForgeController extends ChangeNotifier {
   /// Identifiant de l'écran focalisé dans l'atelier UX.
   String? get focusedScreenId => _focusedScreenId;
 
+  /// Identifiant du document A4 focalisé dans l'atelier UX.
+  String? get focusedDocumentId => _focusedDocumentId;
+
   /// Zone cardinale focalisée sur l'écran courant dans l'atelier UX.
   UxLayoutZoneName? get focusedScreenZone => _focusedScreenZone;
 
-  /// Met à jour la sélection courante dans l'atelier UX (parcours, route, écran et/ou zone).
+  /// Portée d'affichage active dans le Wizard UX (`FEAT en cours` ou `Tout le projet`).
+  UxWorkspaceScopeMode get uxScopeMode => _uxScopeMode;
+
+  /// Modifie la portée d'affichage du Wizard UX (`FEAT en cours` ↔ `Tout le projet`).
+  void setUxScopeMode(UxWorkspaceScopeMode mode) {
+    if (_uxScopeMode == mode) return;
+    _uxScopeMode = mode;
+    notifyListeners();
+  }
+
+  /// Projet effectif exposé aux ateliers du Wizard UX selon [uxScopeMode] :
+  /// - en mode [UxWorkspaceScopeMode.activeFeature], retourne [project] tel quel ;
+  /// - en mode [UxWorkspaceScopeMode.wholeProject], retourne la projection consolidée
+  ///   de toutes les features non archivées du projet.
+  SpecForgeProject? get effectiveUxProject {
+    final current = _project;
+    if (current == null) return null;
+    return UxProjectAggregator.resolveEffectiveProject(current, _uxScopeMode);
+  }
+
+  /// Carte d'appartenance des éléments UX vers leur feature propriétaire selon [uxScopeMode].
+  UxProjectOwnershipMap get uxOwnershipMap {
+    final current = _project;
+    if (current == null) return UxProjectOwnershipMap.empty;
+    return UxProjectAggregator.buildOwnershipMap(current, mode: _uxScopeMode);
+  }
+
+  /// Met à jour la sélection courante dans l'atelier UX (parcours, route, écran, document et/ou zone).
   void focusUxItem({
     String? journeyId,
     String? routeId,
     String? screenId,
+    String? documentId,
     UxLayoutZoneName? zone,
   }) {
     if (_focusedJourneyId == journeyId &&
         _focusedRouteId == routeId &&
         _focusedScreenId == screenId &&
+        _focusedDocumentId == documentId &&
         _focusedScreenZone == zone) {
       return;
     }
     _focusedJourneyId = journeyId;
     _focusedRouteId = routeId;
     _focusedScreenId = screenId;
+    _focusedDocumentId = documentId;
     _focusedScreenZone = zone;
     notifyListeners();
   }
@@ -1563,6 +1599,7 @@ class SpecForgeController extends ChangeNotifier {
     _focusedJourneyId = null;
     _focusedRouteId = null;
     _focusedScreenId = null;
+    _focusedDocumentId = null;
     _focusedScreenZone = null;
     _focusedFixtureId = null;
     _focusedFeatureId = null;
@@ -2694,14 +2731,29 @@ class SpecForgeController extends ChangeNotifier {
   }
 
   /// Valide et met à jour le volet UX du projet actif (avec support Undo/Redo unifié et sauvegarde automatique).
+  ///
+  /// En mode [UxWorkspaceScopeMode.wholeProject], route automatiquement chaque
+  /// modification/suppression vers la feature propriétaire de l'élément et rattache
+  /// tout nouvel élément créé à la feature active (`AppBar`).
   Future<void> updateUxSpec(
     UxForgeSpec updatedUx, {
     bool recordUndo = true,
   }) async {
     updatedUx.validate();
     final current = _project;
-    if (current == null || current.uxSpec == updatedUx) return;
-    final next = current.copyWith(uxSpec: updatedUx);
+    if (current == null) return;
+    final SpecForgeProject next;
+    if (_uxScopeMode == UxWorkspaceScopeMode.wholeProject &&
+        current.totalFeatureCount > 1) {
+      next = UxProjectAggregator.applyConsolidatedUxSpecToProject(
+        originalProject: current,
+        updatedConsolidatedUx: updatedUx,
+      );
+      if (next == current) return;
+    } else {
+      if (current.uxSpec == updatedUx) return;
+      next = current.copyWith(uxSpec: updatedUx);
+    }
     next.validate();
     await updateProject(next, recordUndo: recordUndo);
   }
@@ -3891,15 +3943,21 @@ class SpecForgeController extends ChangeNotifier {
       current,
       stage,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: _uxScopeMode,
     );
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: switch (stage) {
-        UxForgeStage.userJourneys => 'Modéliser les parcours utilisateurs à partir des personas et du cahier d’exigence.',
-        UxForgeStage.iaNavigation => 'Structurer l’architecture de navigation, les routes et le thème visuel.',
+        UxForgeStage.userJourneys =>
+          'Modéliser les parcours utilisateurs à partir des personas et du cahier d’exigence.',
+        UxForgeStage.iaNavigation =>
+          'Structurer l’architecture de navigation, les routes et le thème visuel.',
         UxForgeStage.screenBlueprints =>
           'Concevoir les schémas directeurs d’écrans, zones et interactions.',
-        UxForgeStage.uxReviewExport => 'Lancer l’audit de cohérence Métier↔UX et préparer l’export SuperDesigner.',
+        UxForgeStage.documentBlueprints =>
+          'Concevoir les modèles de documents éditables A4 / PDF, sections et mentions RG.',
+        UxForgeStage.uxReviewExport =>
+          'Lancer l’audit de cohérence Métier↔UX et préparer l’export SuperDesigner.',
       },
       promptInput: kickoffPrompt,
       afterAskUserReply: false,
@@ -4117,6 +4175,7 @@ class SpecForgeController extends ChangeNotifier {
         '${SpecForgeToolRegistry.toolsGuide(toolNames: SpecForgeToolRegistry.uxStageToolNames)}';
 
     var workingProject = withUserMsg;
+    final turnScopeMode = _uxScopeMode;
     final baseSnapshotBeforeTurn = initialProject;
     var currentPrompt = UxPromptBuilder.buildTurnPrompt(
       project: initialProject,
@@ -4127,9 +4186,11 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: forceFollowUpQuestions,
       companyGlossary: _companyGlossary,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: turnScopeMode,
       focusedJourneyId: _focusedJourneyId,
       focusedRouteId: _focusedRouteId,
       focusedScreenId: _focusedScreenId,
+      focusedDocumentId: _focusedDocumentId,
       focusedZone: _focusedScreenZone,
       toolNames: SpecForgeToolRegistry.uxStageToolNames,
     );
@@ -4140,8 +4201,24 @@ class SpecForgeController extends ChangeNotifier {
     var recovered = false;
 
     final registry = _buildProjectToolRegistry(
-      readWorkingProject: () => workingProject,
-      writeWorkingProject: (next) => workingProject = next,
+      readWorkingProject: () =>
+          turnScopeMode == UxWorkspaceScopeMode.wholeProject
+          ? UxProjectAggregator.resolveEffectiveProject(
+              workingProject,
+              turnScopeMode,
+            )
+          : workingProject,
+      writeWorkingProject: (next) {
+        if (turnScopeMode == UxWorkspaceScopeMode.wholeProject &&
+            workingProject.totalFeatureCount > 1) {
+          workingProject = UxProjectAggregator.applyConsolidatedUxSpecToProject(
+            originalProject: workingProject,
+            updatedConsolidatedUx: next.uxSpec,
+          );
+        } else {
+          workingProject = next;
+        }
+      },
       toolNames: SpecForgeToolRegistry.uxStageToolNames,
     );
 
@@ -4217,11 +4294,46 @@ class SpecForgeController extends ChangeNotifier {
               response.specPatch != null && response.specPatch!.isNotEmpty;
 
           if (hasUxPatch || hasSpecPatch) {
-            final applied = UxPatchApplier.apply(
-              workingProject,
-              uxPatch: response.uxPatch,
-              specPatch: response.specPatch,
-            );
+            final UxPatchResult applied;
+            if (turnScopeMode == UxWorkspaceScopeMode.wholeProject &&
+                workingProject.totalFeatureCount > 1) {
+              final projected = UxProjectAggregator.buildWholeProjectProjection(
+                workingProject,
+              );
+              final uxApplied = UxPatchApplier.apply(
+                projected,
+                uxPatch: response.uxPatch,
+                specPatch: null,
+              );
+              var routed = UxProjectAggregator.applyConsolidatedUxSpecToProject(
+                originalProject: workingProject,
+                updatedConsolidatedUx: uxApplied.project.uxSpec,
+              );
+              final summaryParts = <String>[
+                if (uxApplied.summary.isNotEmpty) uxApplied.summary,
+              ];
+              if (hasSpecPatch) {
+                final specApplied = UxPatchApplier.apply(
+                  routed,
+                  uxPatch: null,
+                  specPatch: response.specPatch,
+                );
+                routed = specApplied.project;
+                if (specApplied.summary.isNotEmpty) {
+                  summaryParts.add(specApplied.summary);
+                }
+              }
+              applied = UxPatchResult(
+                project: routed,
+                summary: summaryParts.join(', '),
+              );
+            } else {
+              applied = UxPatchApplier.apply(
+                workingProject,
+                uxPatch: response.uxPatch,
+                specPatch: response.specPatch,
+              );
+            }
             final didMutate = applied.project != workingProject;
             if (didMutate || checkpointSummaries.isNotEmpty) {
               _pushUndo(baseSnapshotBeforeTurn);
@@ -4317,9 +4429,11 @@ class SpecForgeController extends ChangeNotifier {
               forceFollowUpQuestions: forceFollowUpQuestions,
               companyGlossary: _companyGlossary,
               modelPreferencesOverride: _modelPreferences,
+              scopeMode: turnScopeMode,
               focusedJourneyId: _focusedJourneyId,
               focusedRouteId: _focusedRouteId,
               focusedScreenId: _focusedScreenId,
+              focusedDocumentId: _focusedDocumentId,
               focusedZone: _focusedScreenZone,
               toolNames: SpecForgeToolRegistry.uxStageToolNames,
             );
@@ -5798,36 +5912,39 @@ class SpecForgeController extends ChangeNotifier {
       onFilterBusinessObjects: setBusinessObjectFilter,
       onRunUxCoherenceAudit: (p) =>
           UxCoherenceAnalyzer.analyze(p, companyGlossary: _companyGlossary),
-      onFocusUxItem: ({stage, journeyId, routeId, screenId, zone}) {
-        var stageChanged = false;
-        final currentWorking = readWorkingProject();
-        if (stage != null) {
-          final movedUx = currentWorking.uxSpec.moveToStage(stage);
-          if (movedUx != currentWorking.uxSpec) {
-            final nextProject = currentWorking.copyWith(uxSpec: movedUx);
-            writeWorkingProject(nextProject);
-            _project = nextProject;
-            stageChanged = true;
-          }
-        }
-        final nextScreenId =
-            screenId ?? (zone != null ? _focusedScreenId : null);
-        final hadFocusChange =
-            _focusedJourneyId != journeyId ||
-            _focusedRouteId != routeId ||
-            _focusedScreenId != nextScreenId ||
-            _focusedScreenZone != zone;
-        if (hadFocusChange) {
-          focusUxItem(
-            journeyId: journeyId,
-            routeId: routeId,
-            screenId: nextScreenId,
-            zone: zone,
-          );
-        } else if (stageChanged) {
-          notifyListeners();
-        }
-      },
+      onFocusUxItem:
+          ({stage, journeyId, routeId, screenId, documentId, zone}) {
+            var stageChanged = false;
+            final currentWorking = readWorkingProject();
+            if (stage != null) {
+              final movedUx = currentWorking.uxSpec.moveToStage(stage);
+              if (movedUx != currentWorking.uxSpec) {
+                final nextProject = currentWorking.copyWith(uxSpec: movedUx);
+                writeWorkingProject(nextProject);
+                _project = nextProject;
+                stageChanged = true;
+              }
+            }
+            final nextScreenId =
+                screenId ?? (zone != null ? _focusedScreenId : null);
+            final hadFocusChange =
+                _focusedJourneyId != journeyId ||
+                _focusedRouteId != routeId ||
+                _focusedScreenId != nextScreenId ||
+                _focusedDocumentId != documentId ||
+                _focusedScreenZone != zone;
+            if (hadFocusChange) {
+              focusUxItem(
+                journeyId: journeyId,
+                routeId: routeId,
+                screenId: nextScreenId,
+                documentId: documentId,
+                zone: zone,
+              );
+            } else if (stageChanged) {
+              notifyListeners();
+            }
+          },
       onRunQaCoherenceAudit: (p) =>
           QaCoherenceAnalyzer.analyze(p, companyGlossary: _companyGlossary),
       onFocusQaItem: ({stage, fixtureId, featureId, scenarioId, tddSuiteId}) {
@@ -12854,12 +12971,14 @@ class SpecForgeController extends ChangeNotifier {
 
   static String _ruleDetailContextKey(String ruleId) => 'ruleDetail:$ruleId';
 
-  static String _specStageContextKey(SpecForgeStage stage) =>
-      'spec:${stage.name}';
-  static String _uxStageContextKey(UxForgeStage stage) => 'ux:${stage.name}';
-  static String _qaStageContextKey(QaForgeStage stage) => 'qa:${stage.name}';
-  static String _costStageContextKey(CostForgeStage stage) =>
-      'cost:${stage.name}';
+  String _specStageContextKey(SpecForgeStage stage) =>
+      'spec:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
+  String _uxStageContextKey(UxForgeStage stage) =>
+      'ux:${_project?.activeFeatureId ?? 'default'}:${_uxScopeMode.name}:${stage.name}';
+  String _qaStageContextKey(QaForgeStage stage) =>
+      'qa:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
+  String _costStageContextKey(CostForgeStage stage) =>
+      'cost:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
   static String _domainModelContextKey(String domainId, String entryId) =>
       'domainModel:$domainId/$entryId';
   static String _domainLayerContextKey(String domainId, String entryId) =>
@@ -13048,9 +13167,11 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: false,
       companyGlossary: _companyGlossary,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: _uxScopeMode,
       focusedJourneyId: _focusedJourneyId,
       focusedRouteId: _focusedRouteId,
       focusedScreenId: _focusedScreenId,
+      focusedDocumentId: _focusedDocumentId,
       focusedZone: _focusedScreenZone,
       toolNames: SpecForgeToolRegistry.uxStageToolNames,
     );

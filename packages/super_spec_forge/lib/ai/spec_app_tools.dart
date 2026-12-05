@@ -46,6 +46,7 @@ import '../services/feature_object_sync_engine.dart';
 import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
+import '../services/ux_project_aggregator.dart';
 import 'project_search_tools.dart';
 
 /// Instantané immuable de la sélection et des filtres actifs dans l'atelier ADR.
@@ -750,13 +751,17 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_ux_overview',
-      description: 'Retourne un aperçu synthétique du volet UX : parcours utilisateurs (JRN-xxx), shell applicatif, thème visuel Material 3, catalogue des routes (UxRouteNode) et écrans (SCR-xxx).',
+      description: 'Retourne un aperçu synthétique du volet UX : parcours utilisateurs (JRN-xxx), shell applicatif, thème visuel Material 3, catalogue des routes (UxRouteNode), écrans (SCR-xxx) et documents (DOC-xxx), pour la feature active ou tout le projet.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'personaId': <String, Object?>{
             'type': 'string',
             'description': 'Filtre optionnel par identifiant de persona.',
+          },
+          'wholeProject': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, consolide les livrables UX de toutes les features du projet (défaut: false = feature active).',
           },
         },
       },
@@ -1410,6 +1415,7 @@ abstract final class SpecForgeToolRegistry {
       String? journeyId,
       String? routeId,
       String? screenId,
+      String? documentId,
       UxLayoutZoneName? zone,
     })?
     onFocusUxItem,
@@ -1528,6 +1534,7 @@ abstract final class SpecForgeToolRegistry {
       String? journeyId,
       String? routeId,
       String? screenId,
+      String? documentId,
       UxLayoutZoneName? zone,
     })?
     onFocusUxItem,
@@ -2388,14 +2395,18 @@ abstract final class SpecForgeToolRegistry {
         );
       },
       'get_ux_overview': (call) async {
-        final project = readProject();
-        if (project == null) {
+        final rawProject = readProject();
+        if (rawProject == null) {
           return VibeToolResult.error(
             callId: call.id,
             name: call.name,
             message: 'Aucun projet actif.',
           );
         }
+        final wholeProject = call.arguments['wholeProject'] == true;
+        final project = wholeProject
+            ? UxProjectAggregator.buildWholeProjectProjection(rawProject)
+            : rawProject;
         final ux = project.uxSpec;
         final personaFilter =
             (call.arguments['personaId'] as String?)?.trim() ?? '';
@@ -2424,6 +2435,14 @@ abstract final class SpecForgeToolRegistry {
           callId: call.id,
           name: call.name,
           data: <String, Object?>{
+            'scope': wholeProject ? 'wholeProject' : 'activeFeature',
+            'activeFeature': <String, Object?>{
+              'id': rawProject.activeFeature.id,
+              'code': rawProject.activeFeature.code,
+              'name': rawProject.activeFeature.name,
+              'displayLabel': rawProject.activeFeature.displayLabel,
+            },
+            'totalFeatureCount': rawProject.totalFeatureCount,
             'currentUxStage': ux.currentStage.name,
             'hasContent': ux.hasContent,
             'journeyCount': journeys.length,
@@ -2464,6 +2483,20 @@ abstract final class SpecForgeToolRegistry {
                   'actionCount': s.actions.length,
                 },
             ],
+            'documentCount': ux.documents.length,
+            'documents': [
+              for (final d in ux.documents)
+                <String, Object?>{
+                  'id': d.id,
+                  'code': d.code,
+                  'name': d.name,
+                  'routeId': d.routeId,
+                  'orientation': d.orientation.name,
+                  'defaultFileName': d.effectiveFileName,
+                  'primaryObjectId': d.primaryObjectId,
+                  'sectionCount': d.sections.length,
+                },
+            ],
             'coherenceIssueCount': ux.coherenceIssues.length,
           },
         );
@@ -2489,6 +2522,7 @@ abstract final class SpecForgeToolRegistry {
         final needle = readArg(const <String>[
           'idOrCode',
           'screenId',
+          'documentId',
           'journeyId',
           'routeId',
           'target',
@@ -2503,6 +2537,7 @@ abstract final class SpecForgeToolRegistry {
             name: call.name,
             data: <String, Object?>{
               'screenCount': ux.screens.length,
+              'documentCount': ux.documents.length,
               'journeyCount': ux.journeys.length,
               'screens': [
                 for (final s in ux.screens)
@@ -2512,6 +2547,16 @@ abstract final class SpecForgeToolRegistry {
                     'name': s.name,
                     'routeId': s.routeId,
                     'pattern': s.pattern.name,
+                  },
+              ],
+              'documents': [
+                for (final d in ux.documents)
+                  <String, Object?>{
+                    'id': d.id,
+                    'code': d.code,
+                    'name': d.name,
+                    'routeId': d.routeId,
+                    'orientation': d.orientation.name,
                   },
               ],
               'journeys': [
@@ -2567,6 +2612,22 @@ abstract final class SpecForgeToolRegistry {
           );
         }
 
+        final doc = ux.findDocument(needle);
+        if (doc != null) {
+          final linkedRoute = doc.routeId.isNotEmpty
+              ? ux.navigation.findRoute(doc.routeId)
+              : null;
+          return VibeToolResult(
+            callId: call.id,
+            name: call.name,
+            data: <String, Object?>{
+              'kind': 'document',
+              'document': doc.toJson(),
+              if (linkedRoute != null) 'route': linkedRoute.toJson(),
+            },
+          );
+        }
+
         final journey = ux.findJourney(needle);
         if (journey != null) {
           return VibeToolResult(
@@ -2582,7 +2643,7 @@ abstract final class SpecForgeToolRegistry {
         return VibeToolResult.error(
           callId: call.id,
           name: call.name,
-          message: 'Écran ou parcours UX introuvable : $needle',
+          message: 'Écran, document ou parcours UX introuvable : $needle',
         );
       },
       'run_ux_coherence_audit': (call) async {
@@ -2640,6 +2701,7 @@ abstract final class SpecForgeToolRegistry {
             (call.arguments['journeyId'] as String?)?.trim() ?? '';
         final routeRaw = (call.arguments['routeId'] as String?)?.trim() ?? '';
         final screenRaw = (call.arguments['screenId'] as String?)?.trim() ?? '';
+        final docRaw = (call.arguments['documentId'] as String?)?.trim() ?? '';
         final zoneRaw = (call.arguments['zone'] as String?)?.trim() ?? '';
 
         UxForgeStage? resolvedStage = stageRaw.isEmpty
@@ -2654,12 +2716,17 @@ abstract final class SpecForgeToolRegistry {
         final resolvedScreenId = screenRaw.isEmpty
             ? null
             : (ux.findScreen(screenRaw)?.id ?? screenRaw);
+        final resolvedDocId = docRaw.isEmpty
+            ? null
+            : (ux.findDocument(docRaw)?.id ?? docRaw);
         final UxLayoutZoneName? resolvedZone = zoneRaw.isEmpty
             ? null
             : UxLayoutZoneName.fromJson(zoneRaw);
 
         if (resolvedStage == null) {
-          if (resolvedScreenId != null || resolvedZone != null) {
+          if (resolvedDocId != null) {
+            resolvedStage = UxForgeStage.documentBlueprints;
+          } else if (resolvedScreenId != null || resolvedZone != null) {
             resolvedStage = UxForgeStage.screenBlueprints;
           } else if (resolvedRouteId != null) {
             resolvedStage = UxForgeStage.iaNavigation;
@@ -2673,6 +2740,7 @@ abstract final class SpecForgeToolRegistry {
           journeyId: resolvedJourneyId,
           routeId: resolvedRouteId,
           screenId: resolvedScreenId,
+          documentId: resolvedDocId,
           zone: resolvedZone,
         );
 
@@ -2683,6 +2751,7 @@ abstract final class SpecForgeToolRegistry {
             if (resolvedStage != null) 'stage': resolvedStage.name,
             'focusedJourneyId': ?resolvedJourneyId,
             'focusedRouteId': ?resolvedRouteId,
+            'focusedDocumentId': ?resolvedDocId,
             'focusedScreenId': ?resolvedScreenId,
             if (resolvedZone != null) 'focusedZone': resolvedZone.name,
           },

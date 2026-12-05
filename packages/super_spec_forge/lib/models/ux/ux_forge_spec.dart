@@ -5,25 +5,28 @@ import 'package:flutter/foundation.dart';
 
 import '../spec_forge_stage.dart';
 import 'ux_coherence_issue.dart';
+import 'ux_document_spec.dart';
 import 'ux_forge_stage.dart';
 import 'ux_journey_spec.dart';
 import 'ux_navigation_spec.dart';
 import 'ux_screen_spec.dart';
 
-/// Spécification UX complète d'un projet (parcours, navigation/thème, écrans et cohérence).
+/// Spécification UX complète d'un projet (parcours, navigation/thème, écrans, documents A4 et cohérence).
 @immutable
 class UxForgeSpec {
-  /// Construit une spécification UX immuable normalisée sur les 4 étapes de [UxForgeStage].
+  /// Construit une spécification UX immuable normalisée sur les étapes de [UxForgeStage].
   UxForgeSpec({
     this.currentStage = UxForgeStage.userJourneys,
     List<UxJourneySpec> journeys = const <UxJourneySpec>[],
     UxNavigationSpec? navigation,
     List<UxScreenSpec> screens = const <UxScreenSpec>[],
+    List<UxDocumentSpec> documents = const <UxDocumentSpec>[],
     Map<UxForgeStage, UxStageState>? stageStates,
     List<UxCoherenceIssue> coherenceIssues = const <UxCoherenceIssue>[],
   }) : journeys = List<UxJourneySpec>.unmodifiable(journeys),
        navigation = navigation ?? UxNavigationSpec.empty,
        screens = List<UxScreenSpec>.unmodifiable(screens),
+       documents = List<UxDocumentSpec>.unmodifiable(documents),
        stageStates = Map<UxForgeStage, UxStageState>.unmodifiable(
          _normalizeStageStates(stageStates),
        ),
@@ -44,6 +47,9 @@ class UxForgeSpec {
   /// Livrable de l'étape UX 3 : schémas directeurs d'écrans, zones et actions.
   final List<UxScreenSpec> screens;
 
+  /// Livrable de l'étape UX 4 : modèles de documents éditables A4 / PDF (`DOC-xxx`).
+  final List<UxDocumentSpec> documents;
+
   /// Historique conversationnel et statut de chacune des 4 étapes UX.
   final Map<UxForgeStage, UxStageState> stageStates;
 
@@ -55,6 +61,7 @@ class UxForgeSpec {
       journeys.isNotEmpty ||
       navigation.hasContent ||
       screens.isNotEmpty ||
+      documents.isNotEmpty ||
       coherenceIssues.isNotEmpty ||
       stageStates.values.any(
         (s) =>
@@ -79,11 +86,15 @@ class UxForgeSpec {
     UxForgeStage.userJourneys => journeys.isNotEmpty,
     UxForgeStage.iaNavigation => navigation.hasContent,
     UxForgeStage.screenBlueprints => screens.isNotEmpty,
+    UxForgeStage.documentBlueprints =>
+      documents.isNotEmpty ||
+          screens.any((s) => s.pattern == UxScreenPattern.documentA4),
     UxForgeStage.uxReviewExport =>
       coherenceIssues.isNotEmpty ||
           journeys.isNotEmpty ||
           navigation.hasContent ||
-          screens.isNotEmpty,
+          screens.isNotEmpty ||
+          documents.isNotEmpty,
   };
 
   /// Vrai si l'étape UX [stage] est effectivement validée : statut
@@ -160,6 +171,23 @@ class UxForgeSpec {
     return null;
   }
 
+  /// Recherche un document A4 par identifiant, code `DOC-xxx`, `routeId` ou nom (insensible à la casse).
+  UxDocumentSpec? findDocument(String idOrCodeOrRouteId) {
+    final needle = idOrCodeOrRouteId.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    for (final doc in documents) {
+      if (doc.id.toLowerCase() == needle ||
+          (doc.code.isNotEmpty && doc.code.toLowerCase() == needle) ||
+          (doc.routeId.isNotEmpty && doc.routeId.toLowerCase() == needle)) {
+        return doc;
+      }
+    }
+    for (final doc in documents) {
+      if (doc.name.toLowerCase() == needle) return doc;
+    }
+    return null;
+  }
+
   /// Vérifie les invariants structurels de l'ensemble de la spécification UX.
   void validate() {
     final journeyIds = <String>{};
@@ -177,6 +205,14 @@ class UxForgeSpec {
       screen.validate();
       if (!screenIds.add(screen.id)) {
         throw FormatException('Écran UX dupliqué : ${screen.id}');
+      }
+    }
+
+    final docIds = <String>{};
+    for (final doc in documents) {
+      doc.validate();
+      if (!docIds.add(doc.id)) {
+        throw FormatException('Document UX dupliqué : ${doc.id}');
       }
     }
 
@@ -206,6 +242,9 @@ class UxForgeSpec {
         if (stage.index >= UxForgeStage.screenBlueprints.index ||
             screens.isNotEmpty)
           'screens': [for (final s in screens) s.toJson()],
+        if (stage.index >= UxForgeStage.documentBlueprints.index ||
+            documents.isNotEmpty)
+          'documents': [for (final d in documents) d.toJson()],
         if (stage == UxForgeStage.uxReviewExport &&
             coherenceIssues.isNotEmpty)
           'coherenceIssues': [for (final i in coherenceIssues) i.toJson()],
@@ -217,6 +256,7 @@ class UxForgeSpec {
     List<UxJourneySpec>? journeys,
     UxNavigationSpec? navigation,
     List<UxScreenSpec>? screens,
+    List<UxDocumentSpec>? documents,
     Map<UxForgeStage, UxStageState>? stageStates,
     List<UxCoherenceIssue>? coherenceIssues,
   }) => UxForgeSpec(
@@ -224,6 +264,7 @@ class UxForgeSpec {
     journeys: journeys ?? this.journeys,
     navigation: navigation ?? this.navigation,
     screens: screens ?? this.screens,
+    documents: documents ?? this.documents,
     stageStates: stageStates ?? this.stageStates,
     coherenceIssues: coherenceIssues ?? this.coherenceIssues,
   );
@@ -234,6 +275,8 @@ class UxForgeSpec {
     'journeys': [for (final j in journeys) j.toJson()],
     'navigation': navigation.toJson(),
     'screens': [for (final s in screens) s.toJson()],
+    if (documents.isNotEmpty)
+      'documents': [for (final d in documents) d.toJson()],
     'stageStates': <String, Object?>{
       for (final entry in stageStates.entries)
         entry.key.name: entry.value.toJson(),
@@ -280,6 +323,22 @@ class UxForgeSpec {
       }
     }
 
+    final parsedDocuments = <UxDocumentSpec>[];
+    final seenDocIds = <String>{};
+    if (raw['documents'] is List) {
+      for (final item in raw['documents'] as List) {
+        var doc = UxDocumentSpec.fromJson(item);
+        if (!seenDocIds.add(doc.id)) {
+          var suffix = 2;
+          while (!seenDocIds.add('${doc.id}_$suffix')) {
+            suffix++;
+          }
+          doc = doc.copyWith(id: '${doc.id}_$suffix');
+        }
+        parsedDocuments.add(doc);
+      }
+    }
+
     final rawStageStates = raw['stageStates'];
     final parsedStageStates = <UxForgeStage, UxStageState>{};
     if (rawStageStates is Map) {
@@ -315,6 +374,7 @@ class UxForgeSpec {
       journeys: parsedJourneys,
       navigation: UxNavigationSpec.fromJson(raw['navigation']),
       screens: parsedScreens,
+      documents: parsedDocuments,
       stageStates: parsedStageStates,
       coherenceIssues: parsedIssues,
     );
@@ -337,6 +397,7 @@ class UxForgeSpec {
           listEquals(other.journeys, journeys) &&
           other.navigation == navigation &&
           listEquals(other.screens, screens) &&
+          listEquals(other.documents, documents) &&
           mapEquals(other.stageStates, stageStates) &&
           listEquals(other.coherenceIssues, coherenceIssues);
 
@@ -346,6 +407,7 @@ class UxForgeSpec {
     Object.hashAll(journeys),
     navigation,
     Object.hashAll(screens),
+    Object.hashAll(documents),
     Object.hashAll(stageStates.values),
     Object.hashAll(coherenceIssues),
   );

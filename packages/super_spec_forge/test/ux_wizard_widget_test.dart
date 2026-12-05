@@ -653,7 +653,7 @@ void main() {
   );
 
   testWidgets(
-    '3. Étape 3 (UxScreensEditorView) : génération depuis routes, blueprint interactif des zones, enrichissement métier additif avec Undo et saut Wizard Métier',
+    '3. Étape 3 (UxScreensEditorView) : génération depuis routes, blueprint interactif des zones et saut Wizard Métier',
     (WidgetTester tester) async {
       _configureDesktopViewport(tester);
 
@@ -776,71 +776,13 @@ void main() {
       expect(controller.focusedScreenZone, UxLayoutZoneName.center);
       expect(find.text('Inspecteur — Zone Centre (center)'), findsOneWidget);
 
-      // 3c. Enrichissement métier additif depuis l'UX : + Objet métier puis + Attribut métier, avec Undo.
-      expect(controller.project!.businessObjects, hasLength(1));
-
-      await tester.tap(find.byKey(const ValueKey('ux-quick-add-object-btn')));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('ux-quick-object-name-field')),
-        'Chantier client',
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('ux-quick-object-save-btn')));
-      await tester.pumpAndSettle();
-
-      expect(controller.project!.businessObjects, hasLength(2));
+      // 3c. Pont Métier : absence des boutons de création rapide et présence des liens de navigation.
+      expect(find.text('+ Objet métier'), findsNothing);
+      expect(find.text('+ Attribut métier'), findsNothing);
+      expect(find.text('+ Règle RG'), findsNothing);
       expect(
-        controller.project!.businessObjects.map((o) => o.technicalName),
-        containsAll(<String>['Devis', 'ChantierClient']),
-      );
-      expect(controller.canUndo, isTrue);
-
-      await tester.tap(
-        find.byKey(const ValueKey('ux-quick-add-attribute-btn')),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('ux-quick-attr-name-field')),
-        'montantTotalHt',
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('ux-quick-attr-save-btn')));
-      await tester.pumpAndSettle();
-
-      final enrichedDevis = controller.project!.findBusinessObject(
-        'obj_devis',
-      )!;
-      expect(
-        enrichedDevis.attributes.map((a) => a.name),
-        containsAll(<String>['id', 'numero', 'montantTotalHt']),
-      );
-
-      // Vérification de l'annulation (Undo) et du rétablissement (Redo).
-      await tester.tap(find.byTooltip('Annuler (Undo)'));
-      await tester.pumpAndSettle();
-      expect(
-        controller.project!
-            .findBusinessObject('obj_devis')!
-            .attributes
-            .map((a) => a.name),
-        isNot(contains('montantTotalHt')),
-      );
-      expect(
-        controller.project!.businessObjects.map((o) => o.technicalName),
-        containsAll(<String>['Devis', 'ChantierClient']),
-      );
-
-      await tester.tap(find.byTooltip('Rétablir (Redo)'));
-      await tester.pumpAndSettle();
-      expect(
-        controller.project!
-            .findBusinessObject('obj_devis')!
-            .attributes
-            .map((a) => a.name),
-        contains('montantTotalHt'),
+        find.byKey(const ValueKey('ux-jump-to-business-rules-btn')),
+        findsOneWidget,
       );
 
       // 3d. Saut contextuel vers l'étape Objets métiers du Wizard Métier.
