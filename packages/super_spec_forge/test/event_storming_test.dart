@@ -780,6 +780,61 @@ void main() {
     );
 
     test(
+      'looksLikePastDomainEvent accepte les participes passés féminins irréguliers (-mise/-prise/-quise/-cluse) et rejette les compléments finaux',
+      () {
+        for (final valid in const <String>[
+          'Proposition budgétaire de direction soumise',
+          'Facture émise',
+          'Demande transmise',
+          'Décision prise',
+          'Autorisation acquise',
+          'Pièce justificative incluse',
+          'Budget V0 verrouillé',
+          'Dotations CSV importées',
+        ]) {
+          expect(
+            EventStormingDslCodec.looksLikePastDomainEvent(valid),
+            isTrue,
+            reason: 'Devrait être accepté comme participe passé : $valid',
+          );
+        }
+
+        for (final invalid in const <String>[
+          'Structure et dotations CSV importées avec succès',
+          'Importation CSV rejetée intégralement',
+          'Budget V0 verrouillé de manière immuable',
+          'Verrouillage du Budget V0 refusé pour dépassement de plafond',
+          'Système autorise',
+        ]) {
+          expect(
+            EventStormingDslCodec.looksLikePastDomainEvent(invalid),
+            isFalse,
+            reason: 'Devrait être rejeté (dernier mot non participe passé) : $invalid',
+          );
+        }
+      },
+    );
+
+    test(
+      'Le prompt IA Event Storming impose le participe passé en dernier mot y compris dans outcomes',
+      () {
+        final agent = SpecStageAgent.forStage(SpecForgeStage.eventStorming);
+        expect(agent.systemInstruction, contains('GRAM-ES-EVT'));
+        expect(agent.systemInstruction, contains('participe passé EN DERNIER MOT'));
+        expect(agent.systemInstruction, contains('outcomes[].domain_event.name'));
+        expect(agent.patchSchemaGuide, contains('GRAM-ES-EVT'));
+        expect(agent.patchSchemaGuide, contains('participe passé'));
+
+        final kickoff = SpecPromptBuilder.buildStageKickoffPrompt(
+          _buildSampleProject(),
+          SpecForgeStage.eventStorming,
+        );
+        expect(kickoff, contains('participe passé'));
+        expect(kickoff, contains('outcomes[].domain_event'));
+      },
+    );
+
+    test(
       'Migration rétrocompatible transparente depuis l’ancien format JSON nodes/links',
       () {
         final legacyJson = <String, Object?>{
@@ -1608,6 +1663,410 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('spec-es-max-close-btn')));
         await tester.pumpAndSettle();
         expect(dialogFinder, findsNothing);
+      },
+    );
+  });
+
+  group('Résolution des Hotspots (modèle, DSL, cohérence, IA & UI)', () {
+    test(
+      'EventStormHotspot.resolution : JSON, alias answer/decision, round-trip YAML et schéma JSON',
+      () {
+        final fromResolution = EventStormHotspot.fromJson(const {
+          'id': 'HS-01',
+          'question': 'Appliquer le code promo avant les frais de port ?',
+          'severity': 'high',
+          'owner': 'PO',
+          'status': 'resolved',
+          'resolution': 'Oui, sur le sous-total HT avant les frais de port.',
+        });
+        expect(fromResolution.isResolved, isTrue);
+        expect(fromResolution.hasResolution, isTrue);
+        expect(
+          fromResolution.resolution,
+          'Oui, sur le sous-total HT avant les frais de port.',
+        );
+        expect(
+          fromResolution.toJson()['resolution'],
+          'Oui, sur le sous-total HT avant les frais de port.',
+        );
+
+        final fromAnswerAlias = EventStormHotspot.fromJson(const {
+          'id': 'HS-02',
+          'question': 'Délai d’expiration panier ?',
+          'status': 'resolved',
+          'answer': '30 minutes glissantes',
+        });
+        expect(fromAnswerAlias.resolution, '30 minutes glissantes');
+
+        final fromDecisionAlias = EventStormHotspot.fromJson(const {
+          'id': 'HS-03',
+          'question': 'Devise par défaut ?',
+          'status': 'resolved',
+          'decision': 'EUR uniquement en V1',
+        });
+        expect(fromDecisionAlias.resolution, 'EUR uniquement en V1');
+
+        final openNoResolution = const EventStormHotspot(
+          id: 'HS-04',
+          question: 'Question ouverte ?',
+        );
+        expect(openNoResolution.hasResolution, isFalse);
+        expect(openNoResolution.toJson().containsKey('resolution'), isFalse);
+
+        // Round-trip YAML complet
+        final doc = EventStormDocument(
+          id: 'gestion-commandes',
+          meta: const EventStormMeta(
+            domain: 'E-Commerce',
+            boundedContext: 'Gestion des commandes',
+            date: '2026-11-24',
+          ),
+          flow: [
+            EventStormStep(
+              step: 1,
+              command: EventStormCommand(name: 'Valider le panier'),
+              domainEvent: EventStormDomainEvent(
+                id: 'EVT-01',
+                name: 'Panier validé',
+              ),
+              hotspots: [fromResolution],
+            ),
+          ],
+        );
+        final yaml = EventStormingDslCodec.toYaml(doc);
+        expect(
+          yaml,
+          contains(
+            'resolution: "Oui, sur le sous-total HT avant les frais de port."',
+          ),
+        );
+        final reparsed = EventStormingDslCodec.fromYaml(
+          yaml,
+          idHint: 'gestion-commandes',
+        );
+        expect(reparsed.flow.single.hotspots.single, equals(fromResolution));
+
+        // Schéma JSON Draft 2020-12
+        final defs =
+            EventStormingDslCodec.esDslSchemaMap[r'$defs']!
+                as Map<String, Object?>;
+        final stepDef = defs['step']! as Map<String, Object?>;
+        final stepProps = stepDef['properties']! as Map<String, Object?>;
+        final hsSchema = stepProps['hotspots']! as Map<String, Object?>;
+        final hsItems = hsSchema['items']! as Map<String, Object?>;
+        final hsProps = hsItems['properties']! as Map<String, Object?>;
+        expect(hsProps['resolution'], const {'type': 'string'});
+      },
+    );
+
+    test(
+      'SpecCoherenceAnalyzer émet un warning COH-ES-006 si un hotspot est résolu sans réponse et le lève dès que resolution est renseignée',
+      () {
+        EventStormDocument buildDocWithHotspot(EventStormHotspot hs) =>
+            EventStormDocument(
+              id: 'gestion-commandes',
+              meta: const EventStormMeta(
+                domain: 'E-Commerce',
+                boundedContext: 'Gestion des commandes',
+                date: '2026-11-24',
+              ),
+              flow: [
+                EventStormStep(
+                  step: 1,
+                  command: EventStormCommand(name: 'Valider le panier'),
+                  domainEvent: EventStormDomainEvent(
+                    id: 'EVT-01',
+                    name: 'Panier validé',
+                  ),
+                  hotspots: [hs],
+                ),
+              ],
+            );
+
+        final resolvedEmptyProject = _buildSampleProject(
+          eventStorming: EventStormingSpec(
+            documents: [
+              buildDocWithHotspot(
+                const EventStormHotspot(
+                  id: 'HS-01',
+                  question: 'Frais de port offerts dès 50 € ?',
+                  status: EventStormHotspotStatus.resolved,
+                ),
+              ),
+            ],
+          ),
+        );
+        final issuesWithoutAnswer = SpecCoherenceAnalyzer.analyze(
+          resolvedEmptyProject,
+        );
+        final warning = issuesWithoutAnswer
+            .where((i) => i.code == 'COH-ES-006')
+            .toList();
+        expect(warning, hasLength(1));
+        expect(warning.single.severity, CoherenceSeverity.warning);
+        expect(warning.single.description, contains('HS-01'));
+
+        final resolvedWithAnswerProject = _buildSampleProject(
+          eventStorming: EventStormingSpec(
+            documents: [
+              buildDocWithHotspot(
+                const EventStormHotspot(
+                  id: 'HS-01',
+                  question: 'Frais de port offerts dès 50 € ?',
+                  status: EventStormHotspotStatus.resolved,
+                  resolution: 'Oui, dès 50 € TTC hors articles volumineux.',
+                ),
+              ),
+            ],
+          ),
+        );
+        final issuesWithAnswer = SpecCoherenceAnalyzer.analyze(
+          resolvedWithAnswerProject,
+        );
+        expect(
+          issuesWithAnswer.where((i) => i.code == 'COH-ES-006'),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'Visibilité IA : SpecPatchApplier, toCompactContextJson, get_event_storming et action rapide d’arbitrage',
+      () async {
+        final refDoc = EventStormingDslCodec.fromYaml(
+          _referenceGestionCommandesYaml,
+          idHint: 'gestion-commandes',
+        );
+        final baseProject = _buildSampleProject(
+          eventStorming: EventStormingSpec(documents: [refDoc]),
+        );
+
+        // Action rapide d'arbitrage visible quand des hotspots sont ouverts
+        final actionsOpen = buildSpecStageQuickActions(
+          project: baseProject,
+          stage: SpecForgeStage.eventStorming,
+          onComplementLexicon: () {},
+          onSendPrompt: (_) {},
+        );
+        expect(
+          actionsOpen.any(
+            (a) => a.id == 'spec-chat-eventStorming-arbitrate-hotspots-action',
+          ),
+          isTrue,
+        );
+
+        // Patch IA résolvant HS-01 avec sa réponse
+        final resolvedDocJson = refDoc
+            .copyWith(
+              flow: [
+                for (final step in refDoc.flow)
+                  if (step.step == 1)
+                    step.copyWith(
+                      hotspots: [
+                        step.hotspots.single.copyWith(
+                          status: EventStormHotspotStatus.resolved,
+                          resolution:
+                              'Appliquer le code promo avant le calcul des frais de port.',
+                        ),
+                      ],
+                    )
+                  else
+                    step,
+              ],
+            )
+            .toJson();
+
+        final patched = SpecPatchApplier.apply(baseProject, {
+          'eventStorming': {
+            'documents': [resolvedDocJson],
+          },
+        }).project;
+
+        expect(patched.eventStorming.openHotspotCount, 0);
+        final resolvedHs =
+            patched.eventStorming.documents.single.flow.first.hotspots.single;
+        expect(resolvedHs.isResolved, isTrue);
+        expect(
+          resolvedHs.resolution,
+          'Appliquer le code promo avant le calcul des frais de port.',
+        );
+
+        // Visible dans toCompactContextJson (prompt IA des étapes Spec)
+        final compactJson = jsonEncode(
+          patched.toCompactContextJson(SpecForgeStage.eventStorming),
+        );
+        expect(
+          compactJson,
+          contains(
+            'Appliquer le code promo avant le calcul des frais de port.',
+          ),
+        );
+
+        // Visible dans l'outil get_event_storming (JSON + YAML)
+        final tools = SpecForgeToolRegistry.build(readProject: () => patched);
+        final toolResult = await tools.execute(
+          VibeToolCall(
+            id: 'tc_hs_res',
+            name: 'get_event_storming',
+            arguments: const {'includeYaml': true},
+          ),
+        );
+        expect(toolResult.isError, isFalse);
+        expect(
+          jsonEncode(toolResult.data),
+          contains(
+            'Appliquer le code promo avant le calcul des frais de port.',
+          ),
+        );
+
+        // Plus d'action rapide d'arbitrage une fois tous les hotspots résolus
+        final actionsResolved = buildSpecStageQuickActions(
+          project: patched,
+          stage: SpecForgeStage.eventStorming,
+          onComplementLexicon: () {},
+          onSendPrompt: (_) {},
+        );
+        expect(
+          actionsResolved.any(
+            (a) => a.id == 'spec-chat-eventStorming-arbitrate-hotspots-action',
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'EventStormingEditorView : résoudre un hotspot via le dialogue affiche la réponse, permet de rouvrir sans perdre la saisie et d’arbitrer avec l’IA',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final refDoc = EventStormingDslCodec.fromYaml(
+          _referenceGestionCommandesYaml,
+          idHint: 'gestion-commandes',
+        );
+        final store = _MemProjectStore()
+          ..seed(
+            _buildSampleProject(
+              eventStorming: EventStormingSpec(documents: [refDoc]),
+            ),
+          );
+        final fakeAi = _FakeEventStormingAi();
+        final controller = SpecForgeController(
+          store: store,
+          glossaryStore: _MemGlossaryStore(),
+          modelDictionaryStore: _MemDictStore(),
+          domainCatalogStore: _MemDomainStore(),
+          enterpriseRateCardStore: _MemRateCardStore(),
+          aiService: fakeAi,
+        );
+        addTearDown(controller.dispose);
+        await controller.initialize();
+        await controller.goToStage(SpecForgeStage.eventStorming);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: controller,
+                builder: (context, _) =>
+                    EventStormingEditorView(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Bouton « Répondre & résoudre » visible sur le hotspot ouvert HS-01
+        final resolveBtn = find.byKey(
+          const ValueKey('spec-es-hotspot-resolve-HS-01'),
+        );
+        expect(resolveBtn, findsOneWidget);
+        await tester.ensureVisible(resolveBtn);
+        await tester.tap(resolveBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('spec-es-hotspot-resolve-dialog-HS-01')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(
+          find.byKey(const ValueKey('spec-es-hotspot-resolution-field')),
+          'Le code promo s’applique avant les frais de port.',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('spec-es-hotspot-resolve-save-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        // Vérification modèle + affichage visible sur la carte
+        final savedHs = controller
+            .project!
+            .eventStorming
+            .documents
+            .single
+            .flow
+            .first
+            .hotspots
+            .single;
+        expect(savedHs.isResolved, isTrue);
+        expect(
+          savedHs.resolution,
+          'Le code promo s’applique avant les frais de port.',
+        );
+        expect(
+          find.byKey(const ValueKey('spec-es-hotspot-resolution-HS-01')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Le code promo s’applique avant les frais de port.',
+          ),
+          findsOneWidget,
+        );
+
+        // 2. Rouvrir conserve la réponse précédente
+        final reopenBtn = find.byKey(
+          const ValueKey('spec-es-hotspot-reopen-HS-01'),
+        );
+        expect(reopenBtn, findsOneWidget);
+        await tester.ensureVisible(reopenBtn);
+        await tester.tap(reopenBtn);
+        await tester.pumpAndSettle();
+
+        final reopenedHs = controller
+            .project!
+            .eventStorming
+            .documents
+            .single
+            .flow
+            .first
+            .hotspots
+            .single;
+        expect(reopenedHs.isOpen, isTrue);
+        expect(
+          reopenedHs.resolution,
+          'Le code promo s’applique avant les frais de port.',
+        );
+        expect(
+          find.textContaining('Dernière réponse : Le code promo'),
+          findsOneWidget,
+        );
+
+        // 3. Bouton « Arbitrer IA » envoie le prompt ciblé sur HS-01
+        final aiBtn = find.byKey(const ValueKey('spec-es-hotspot-ai-HS-01'));
+        expect(aiBtn, findsOneWidget);
+        await tester.ensureVisible(aiBtn);
+        await tester.tap(aiBtn);
+        await tester.pumpAndSettle();
+
+        expect(fakeAi.receivedPrompts, isNotEmpty);
+        expect(fakeAi.receivedPrompts.last, contains('HS-01'));
+        expect(
+          fakeAi.receivedPrompts.last,
+          contains('Appliquer le code promo avant ou après le calcul des frais'),
+        );
       },
     );
   });

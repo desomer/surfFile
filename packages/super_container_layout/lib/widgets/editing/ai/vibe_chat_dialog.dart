@@ -46,6 +46,8 @@ import '../../../models/super_tab_config.dart';
 import '../../../models/super_table_config.dart';
 import '../../../models/super_tree_view_config.dart';
 import '../../../models/super_value_config.dart';
+import '../../../models/spec_bridge/spec_bridge_models.dart';
+import '../../../services/spec_bridge/spec_bridge_session_controller.dart';
 import '../../../services/appearance/appearance_codec.dart';
 import '../../../services/appearance/appearance_store.dart';
 import '../../../services/appearance/appearance_transfer.dart';
@@ -179,6 +181,8 @@ class VibeChatDialog extends StatefulWidget {
     this.customDesignSystemStore,
     this.customDesignGuide,
     this.replaceDefaultDesignGuide = false,
+    this.specBridgeController,
+    this.initialPromptText,
     this.expanded,
     this.onExpandedChanged,
     this.completionController,
@@ -427,6 +431,12 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
   /// Lorsque `true` et que [customDesignGuide] est non vide, remplace intégralement
   /// le guide `SCREEN_DESIGN_AI_GUIDE.md` par défaut au lieu de le compléter.
   final bool replaceDefaultDesignGuide;
+
+  /// Contrôleur optionnel exposant les specs par page SuperSpecForge chargées.
+  final SpecBridgeSessionController? specBridgeController;
+
+  /// Texte de prompt pré-rempli optionnel à l'ouverture (ex. depuis le panneau SpecBridge).
+  final String? initialPromptText;
 
   /// Indique si le wizard est affiché en grand format centré (`true`, phases de questions)
   /// ou réduit en bas à droite (`false`, phase de construction par l'IA).
@@ -936,6 +946,8 @@ class _VibeChatDialogState extends State<VibeChatDialog>
 
   final _input = TextEditingController();
   final _pendingAttachments = <VibeChatAttachment>[];
+  bool _includePageSpecContext = true;
+  bool _appliedInitialPrompt = false;
   final _messages = <VibeChatMessage>[
     const VibeChatMessage(text: _initialGreetingText, isUser: false),
   ];
@@ -7366,6 +7378,8 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         VibeStreamSnapshot(
           toolTraces: completedToolTraces,
           elapsedMs: session?.turnStopwatch.elapsedMilliseconds,
+          startedAt: session?.turnStartedAt,
+          liveUsage: session?.liveTotalUsage,
           activePhaseLabel: activePhaseLabel,
           timedTraces: timedSnapshot,
         ),
@@ -7425,6 +7439,9 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       subscription = stream.listen(
         (event) {
           if (cancellationToken?.isCancelled == true) return;
+          if (event.liveUsage case final live?) {
+            session?.currentCallLiveUsage = live;
+          }
           if (event.deltaText.isNotEmpty) {
             ttftMs ??= streamStopwatch.elapsedMilliseconds;
             final snapshot = parser
@@ -7432,6 +7449,8 @@ class _VibeChatDialogState extends State<VibeChatDialog>
                 .copyWith(
                   toolTraces: completedToolTraces,
                   elapsedMs: session?.turnStopwatch.elapsedMilliseconds,
+                  startedAt: session?.turnStartedAt,
+                  liveUsage: session?.liveTotalUsage,
                   activePhaseLabel: activePhaseLabel,
                   timedTraces: session == null
                       ? const <VibeTimedTrace>[]
@@ -7475,6 +7494,8 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             final doneSnap = parser.current.copyWith(
               toolTraces: completedToolTraces,
               elapsedMs: session?.turnStopwatch.elapsedMilliseconds,
+              startedAt: session?.turnStartedAt,
+              liveUsage: session?.liveTotalUsage,
               activePhaseLabel: activePhaseLabel,
               timedTraces: session == null
                   ? const <VibeTimedTrace>[]
@@ -9155,6 +9176,18 @@ $response
         : <String>[
             for (final route in resolvedPageRouting.codedRoutes) route.path,
           ];
+    final resolvedSpecBridge =
+        widget.specBridgeController ??
+        (mounted ? SpecBridgeScope.maybeOf(context) : null);
+    final activePageSpec = _includePageSpecContext && resolvedSpecBridge != null
+        ? resolvedSpecBridge.resolveActivePage(
+            pageRouting: resolvedPageRouting,
+            pageCatalog: (appearanceOverride ?? _currentAppearance).pageCatalog,
+          )
+        : null;
+    final pageSpecContext = activePageSpec != null && resolvedSpecBridge != null
+        ? resolvedSpecBridge.buildVibeContextForPage(activePageSpec)
+        : null;
     return VibePromptBuilder.buildTurnPrompt(
       questioningDirective: _questioningLevel.promptDirective(
         afterAskUserReply: _isAfterAskUserReply,
@@ -9182,7 +9215,42 @@ $response
                         )
                       : null))
               ?.toPromptContext(),
+      pageSpecContext: pageSpecContext,
     );
+  }
+
+  Future<void> _preparePromptFromPageSpec(
+    SpecBridgeSessionController controller,
+    SpecBridgePageSpec page,
+  ) async {
+    final bundle = controller.bundle;
+    if (bundle != null && page.mockupRelativePaths.isNotEmpty) {
+      for (final rel in page.mockupRelativePaths) {
+        final file = bundle.resolveMockupFile(page, rel);
+        if (file == null || !await file.exists()) continue;
+        final alreadyAttached = _pendingAttachments.any(
+          (att) => att.path == file.path,
+        );
+        if (alreadyAttached) continue;
+        try {
+          final bytes = await file.readAsBytes();
+          final name = file.uri.pathSegments.isNotEmpty
+              ? file.uri.pathSegments.last
+              : 'mockup.png';
+          _pendingAttachments.add(
+            VibeChatAttachment.image(name: name, bytes: bytes, path: file.path),
+          );
+        } catch (_) {
+          // Ignore les maquettes illisibles.
+        }
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _includePageSpecContext = true;
+      _input.text =
+          'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant intégralement sa spécification SuperSpecForge, ses slots, ses champs de formulaire, ses règles de gestion et les repositories JSON liés.';
+    });
   }
 
   static IconData _iconForSpeedMode(VibeAiSpeedMode mode) => switch (mode) {
@@ -9348,6 +9416,19 @@ $response
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final completionEvent = _localCompletionEvent;
+    if (!_appliedInitialPrompt &&
+        widget.initialPromptText != null &&
+        widget.initialPromptText!.trim().isNotEmpty &&
+        _input.text.isEmpty) {
+      _appliedInitialPrompt = true;
+      _input.text = widget.initialPromptText!.trim();
+    }
+    final activeSpecBridge =
+        widget.specBridgeController ?? SpecBridgeScope.maybeOf(context);
+    final activePageSpec = activeSpecBridge?.resolveActivePage(
+      pageRouting: widget.pageRouting ?? SuperApp.maybeOf(context)?.pageRouting,
+      pageCatalog: _currentAppearance.pageCatalog,
+    );
     final headerBadgePalette = completionEvent == null
         ? null
         : VibeTaskOutcomePalette.resolve(context, completionEvent.outcome);
@@ -9606,6 +9687,48 @@ $response
                                       visibleOnly: _visibleOnlyMode,
                                       onPressed: _runPageAudit,
                                     ),
+                                    if (activePageSpec != null) ...[
+                                      FilterChip(
+                                        key: const ValueKey(
+                                          'vibe-chat-page-spec-chip',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        avatar: const Icon(
+                                          Icons.menu_book_outlined,
+                                          size: 14,
+                                        ),
+                                        label: Text(
+                                          'Spec : ${activePageSpec.name}',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        selected: _includePageSpecContext,
+                                        onSelected: _isBusy
+                                            ? null
+                                            : (selected) => setState(
+                                                () => _includePageSpecContext =
+                                                    selected,
+                                              ),
+                                      ),
+                                      ActionChip(
+                                        key: const ValueKey(
+                                          'vibe-chat-build-from-spec-chip',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        avatar: const Icon(
+                                          Icons.auto_fix_high_rounded,
+                                          size: 14,
+                                        ),
+                                        label: const Text(
+                                          'Préparer depuis la spec',
+                                        ),
+                                        onPressed: _isBusy
+                                            ? null
+                                            : () => _preparePromptFromPageSpec(
+                                                activeSpecBridge!,
+                                                activePageSpec,
+                                              ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -10209,9 +10332,20 @@ final class _LiveTurnSession {
   final List<VibeToolTrace> toolTraces = <VibeToolTrace>[];
   final List<VibeTimedTrace> timedTraces = <VibeTimedTrace>[];
   final Stopwatch turnStopwatch = Stopwatch()..start();
+  final DateTime turnStartedAt = DateTime.now();
   AiUsageMetrics? accumulatedUsage;
+  AiUsageMetrics? currentCallLiveUsage;
+
+  AiUsageMetrics? get liveTotalUsage {
+    final acc = accumulatedUsage;
+    final live = currentCallLiveUsage;
+    if (acc == null) return live;
+    if (live == null) return acc;
+    return acc.merge(live);
+  }
 
   void recordUsage(AiUsageMetrics? metrics) {
+    currentCallLiveUsage = null;
     if (metrics == null) return;
     accumulatedUsage = accumulatedUsage == null
         ? metrics

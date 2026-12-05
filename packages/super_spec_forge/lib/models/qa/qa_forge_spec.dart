@@ -87,7 +87,31 @@ class QaForgeSpec {
     return copyWith(stageStates: nextMap);
   }
 
-  /// Retourne une copie positionnée sur [targetStage] en validant optionnellement l'étape courante.
+  /// Vrai si l'étape QA [stage] dispose d'un contenu réel.
+  bool hasStageContent(QaForgeStage stage) => switch (stage) {
+    QaForgeStage.testFixtures => fixtures.isNotEmpty,
+    QaForgeStage.gherkinFeatures => features.isNotEmpty,
+    QaForgeStage.tddSuites => tddSuites.isNotEmpty,
+    QaForgeStage.qaReviewExport =>
+      coherenceIssues.isNotEmpty ||
+          fixtures.isNotEmpty ||
+          features.isNotEmpty ||
+          tddSuites.isNotEmpty,
+  };
+
+  /// Vrai si l'étape QA [stage] est effectivement validée : statut
+  /// [SpecStageStatus.validated] et contenu réel (sauf clôture explicite de
+  /// l'étape finale [QaForgeStage.qaReviewExport]).
+  bool isStageValidated(QaForgeStage stage) {
+    if (stageStateFor(stage).status != SpecStageStatus.validated) {
+      return false;
+    }
+    if (stage == QaForgeStage.qaReviewExport) return true;
+    return hasStageContent(stage);
+  }
+
+  /// Retourne une copie positionnée sur [targetStage] en validant optionnellement
+  /// l'étape courante uniquement si elle dispose d'un contenu réel ([hasStageContent]).
   QaForgeSpec moveToStage(
     QaForgeStage targetStage, {
     bool validateCurrentStage = false,
@@ -95,9 +119,16 @@ class QaForgeSpec {
     final nextMap = Map<QaForgeStage, QaStageState>.from(stageStates);
     if (validateCurrentStage && currentStage != targetStage) {
       final current = stageStateFor(currentStage);
-      nextMap[currentStage] = current.copyWith(
-        status: SpecStageStatus.validated,
-      );
+      if (hasStageContent(currentStage)) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.validated,
+        );
+      } else if (current.status == SpecStageStatus.validated &&
+          currentStage != QaForgeStage.qaReviewExport) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.inProgress,
+        );
+      }
     }
     final target = nextMap[targetStage] ?? QaStageState(stage: targetStage);
     if (target.status == SpecStageStatus.notStarted) {

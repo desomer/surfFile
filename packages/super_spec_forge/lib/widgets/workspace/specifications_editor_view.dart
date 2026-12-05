@@ -1,4 +1,4 @@
-/// Atelier structuré de l'étape 3 : Cahier des charges fonctionnel et non fonctionnel ([SpecificationsEditorView]).
+/// Atelier structuré de l'étape 3 : Cahier d'exigence fonctionnel et non fonctionnel ([SpecificationsEditorView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -44,7 +44,7 @@ class SpecificationsEditorView extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Cahier des charges',
+                    'Cahier d’exigence',
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),

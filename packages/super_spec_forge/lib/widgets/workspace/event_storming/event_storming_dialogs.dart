@@ -1,7 +1,8 @@
 /// Dialogues d'édition et d'import/export pour l'atelier Event Storming DSL v1.0
 /// ([showEventStormDocumentDialog], [showEventStormCatalogItemDialog],
-/// [showEventStormStepDialog], [showEventStormYamlImportDialog],
-/// [showEventStormSchemaDialog], [showEventStormCardsHelpDialog]).
+/// [showEventStormStepDialog], [showEventStormHotspotResolveDialog],
+/// [showEventStormYamlImportDialog], [showEventStormSchemaDialog],
+/// [showEventStormCardsHelpDialog]).
 library;
 
 import 'package:flutter/services.dart';
@@ -766,6 +767,7 @@ Future<EventStormStep?> showEventStormStepDialog(
           severity: h.severity,
           owner: TextEditingController(text: h.owner),
           status: h.status,
+          resolution: TextEditingController(text: h.resolution),
         ),
   ];
 
@@ -1291,6 +1293,7 @@ Future<EventStormStep?> showEventStormStepDialog(
                             severity: EventStormHotspotSeverity.medium,
                             owner: TextEditingController(),
                             status: EventStormHotspotStatus.open,
+                            resolution: TextEditingController(),
                           ),
                         );
                       }),
@@ -1402,6 +1405,16 @@ Future<EventStormStep?> showEventStormStepDialog(
                               labelText: 'Owner',
                             ),
                           ),
+                          TextField(
+                            controller: hotspotDrafts[i].resolution,
+                            minLines: 1,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              labelText: 'Réponse / Décision (`resolution`)',
+                              hintText:
+                                  'Décision métier retenue (visible par l’équipe et l’IA)',
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1455,6 +1468,172 @@ Future<EventStormStep?> showEventStormStepDialog(
   );
 
   return result;
+}
+
+/// Ouvre le dialogue dédié de résolution (ou d'édition de réponse) d'un
+/// [EventStormHotspot], permettant de consigner la décision métier retenue
+/// (`resolution`) visible par l'utilisateur et transmise aux agents IA.
+Future<EventStormHotspot?> showEventStormHotspotResolveDialog(
+  BuildContext context, {
+  required EventStormHotspot hotspot,
+  required int stepNumber,
+  required String commandName,
+}) async {
+  final resolutionCtrl = TextEditingController(text: hotspot.resolution);
+  final ownerCtrl = TextEditingController(text: hotspot.owner);
+  final isEditingResolved = hotspot.isResolved;
+
+  final saved = await showDialog<EventStormHotspot>(
+    context: context,
+    builder: (ctx) {
+      final theme = Theme.of(ctx);
+      final colors = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
+      final badgePalette = isEditingResolved
+          ? EventStormPostItColors.hotspotResolved(isDark)
+          : EventStormPostItColors.hotspot(isDark);
+
+      return AlertDialog(
+        key: ValueKey('spec-es-hotspot-resolve-dialog-${hotspot.id}'),
+        title: Row(
+          children: [
+            Icon(
+              isEditingResolved
+                  ? Icons.edit_note_rounded
+                  : Icons.task_alt_rounded,
+              size: 22,
+              color: colors.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isEditingResolved
+                    ? 'Modifier la résolution — ${hotspot.id}'
+                    : 'Résoudre le hotspot — ${hotspot.id}',
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: badgePalette.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: badgePalette.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgePalette.badgeBackground,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '${hotspot.id} · ${hotspot.severity.label.toUpperCase()}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: badgePalette.foreground,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            'Étape #$stepNumber · $commandName',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: badgePalette.foreground.withValues(
+                                alpha: 0.85,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        hotspot.question,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: badgePalette.foreground,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextField(
+                  key: const ValueKey('spec-es-hotspot-resolution-field'),
+                  controller: resolutionCtrl,
+                  minLines: 3,
+                  maxLines: 6,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Réponse / Décision retenue (`resolution`)',
+                    hintText:
+                        'Ex. Appliquer le code promo sur le sous-total HT avant les frais de port.',
+                    helperText:
+                        'Affichée sur la carte et transmise aux agents IA. Recommandée pour lever l’alerte de cohérence.',
+                    helperMaxLines: 2,
+                    border: OutlineInputBorder(),
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                TextField(
+                  key: const ValueKey('spec-es-hotspot-owner-field'),
+                  controller: ownerCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Responsable / Décideur (`owner`)',
+                    hintText: 'Ex. PO + Métier Pricing',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Annuler'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('spec-es-hotspot-resolve-save-btn'),
+            onPressed: () {
+              Navigator.of(ctx).pop(
+                hotspot.copyWith(
+                  status: EventStormHotspotStatus.resolved,
+                  resolution: resolutionCtrl.text.trim(),
+                  owner: ownerCtrl.text.trim(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: Text(
+              isEditingResolved
+                  ? 'Enregistrer la réponse'
+                  : 'Valider la résolution',
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  return saved;
 }
 
 /// Ouvre le dialogue d'import ou d'édition directe d'un fichier `.es.yaml`.
@@ -1695,7 +1874,7 @@ Future<void> showEventStormCardsHelpDialog(BuildContext context) async {
           role:
               'Signale une question ouverte, une zone d’ombre métier, un désaccord ou un risque technique à trancher.',
           usage:
-              'Identifié HS-01… avec une sévérité (Faible à Bloquant), un responsable (owner) et un statut (Ouvert / Résolu) activable directement sur la carte.',
+              'Identifié HS-01… avec une sévérité (Faible à Bloquant), un responsable (owner), un statut (Ouvert / Résolu) et une réponse de résolution (resolution) visible sur la carte et exploitée par l’IA. Vous pouvez répondre manuellement ou demander un arbitrage à l’IA.',
           example:
               'HS-01 · « Appliquer le code promo avant ou après les frais de port ? »',
         ),
@@ -2054,6 +2233,7 @@ EventStormStep _buildStepFromControllers({
           severity: h.severity,
           owner: h.owner.text.trim(),
           status: h.status,
+          resolution: h.resolution.text.trim(),
         ),
   ];
 
@@ -2106,6 +2286,7 @@ class _HotspotDraft {
     required this.severity,
     required this.owner,
     required this.status,
+    required this.resolution,
   });
 
   final TextEditingController id;
@@ -2113,4 +2294,5 @@ class _HotspotDraft {
   EventStormHotspotSeverity severity;
   final TextEditingController owner;
   EventStormHotspotStatus status;
+  final TextEditingController resolution;
 }

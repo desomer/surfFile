@@ -220,6 +220,10 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                           status: widget.controller.streamingStatus,
                           partialText: widget.controller.streamingMessage,
                           toolTraces: widget.controller.streamingToolTraces,
+                          startedAt: widget.controller.streamingStartedAt,
+                          liveUsage: widget.controller.streamingLiveUsage,
+                          streamedCharCount:
+                              widget.controller.streamingCharCount,
                           onStop: widget.controller.stopAiGeneration,
                         );
                       }

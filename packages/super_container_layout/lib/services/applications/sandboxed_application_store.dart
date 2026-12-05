@@ -36,7 +36,12 @@ class SandboxedApplicationManifest {
     required String name,
     required this.createdAt,
     required this.updatedAt,
-  }) : name = name.trim() {
+    String? specBridgeDirectory,
+  }) : name = name.trim(),
+       specBridgeDirectory =
+           (specBridgeDirectory == null || specBridgeDirectory.trim().isEmpty)
+           ? null
+           : specBridgeDirectory.trim() {
     if (this.name.isEmpty) {
       throw const FormatException('Le nom de l’application est requis.');
     }
@@ -57,15 +62,23 @@ class SandboxedApplicationManifest {
   /// Horodatage UTC de dernière ouverture / modification.
   final DateTime updatedAt;
 
+  /// Chemin optionnel du dossier de specs SuperSpecForge lié à cette application.
+  final String? specBridgeDirectory;
+
   /// Retourne une copie modifiée du manifeste.
   SandboxedApplicationManifest copyWith({
     String? name,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? specBridgeDirectory,
+    bool clearSpecBridgeDirectory = false,
   }) => SandboxedApplicationManifest(
     name: name ?? this.name,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    specBridgeDirectory: clearSpecBridgeDirectory
+        ? null
+        : (specBridgeDirectory ?? this.specBridgeDirectory),
   );
 
   /// Sérialise le manifeste en objet JSON.
@@ -75,6 +88,7 @@ class SandboxedApplicationManifest {
     'name': name,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'updatedAt': updatedAt.toUtc().toIso8601String(),
+    if (specBridgeDirectory != null) 'specBridgeDirectory': specBridgeDirectory,
   };
 
   /// Désérialise et valide un manifeste depuis un objet JSON décodé.
@@ -100,10 +114,12 @@ class SandboxedApplicationManifest {
     final now = DateTime.now().toUtc();
     final createdAt = _parseDateTime(map['createdAt']) ?? now;
     final updatedAt = _parseDateTime(map['updatedAt']) ?? createdAt;
+    final rawSpecBridgeDir = map['specBridgeDirectory'];
     return SandboxedApplicationManifest(
       name: name,
       createdAt: createdAt,
       updatedAt: updatedAt,
+      specBridgeDirectory: rawSpecBridgeDir is String ? rawSpecBridgeDir : null,
     );
   }
 
@@ -118,10 +134,12 @@ class SandboxedApplicationManifest {
       other is SandboxedApplicationManifest &&
           name == other.name &&
           createdAt == other.createdAt &&
-          updatedAt == other.updatedAt;
+          updatedAt == other.updatedAt &&
+          specBridgeDirectory == other.specBridgeDirectory;
 
   @override
-  int get hashCode => Object.hash(name, createdAt, updatedAt);
+  int get hashCode =>
+      Object.hash(name, createdAt, updatedAt, specBridgeDirectory);
 }
 
 /// Entrée de l'historique des applications récentes.
@@ -719,6 +737,33 @@ class SandboxedApplicationStore {
       );
     }
     return fallback;
+  }
+
+  /// Met à jour (ou efface si `null`) le dossier de specs SuperSpecForge lié
+  /// dans le manifeste `app.json` de [appDir].
+  Future<SandboxedApplicationManifest> updateManifestSpecBridgeDirectory(
+    Directory appDir,
+    String? specBridgeDirectory,
+  ) async {
+    final normalized = Directory(normalizePath(appDir.path));
+    final existing = await _tryReadManifest(normalized);
+    final now = DateTime.now().toUtc();
+    final cleaned = specBridgeDirectory?.trim();
+    final updated = (existing ??
+            SandboxedApplicationManifest(
+              name: fallbackNameForDirectory(normalized),
+              createdAt: now,
+              updatedAt: now,
+            ))
+        .copyWith(
+          updatedAt: now,
+          specBridgeDirectory: (cleaned == null || cleaned.isEmpty)
+              ? null
+              : normalizePath(cleaned),
+          clearSpecBridgeDirectory: cleaned == null || cleaned.isEmpty,
+        );
+    await _writeManifestAtomically(normalized, updated);
+    return updated;
   }
 
   SandboxedApplicationManifest? _tryReadManifestSync(Directory appDir) {

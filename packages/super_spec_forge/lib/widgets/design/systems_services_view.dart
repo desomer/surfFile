@@ -290,7 +290,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
         ? 'Analyse le domaine applicatif « ${domain.name} » (${domain.domainCode}) et ses contrats, '
             'puis propose la liste structurée des applications externes et Tools openSource (pour l’Event Storming EXT-*), '
             'des fronts (Web, App Mobile), BFF éventuels et (micro)services ou application monolithique.'
-        : 'À partir du projet actif « ${project.name} » (vision, cahier des charges, Event Storming, écrans UX) '
+        : 'À partir du projet actif « ${project.name} » (vision, cahier d’exigence, Event Storming, écrans UX) '
             'et du domaine applicatif « ${domain.name} », cartographie les applications externes et Tools openSource (pour alimenter les post-its EXT-*), '
             'les fronts Web & Mobile, les BFF et les (micro)services ou monolithes du domaine applicatif.';
     unawaited(

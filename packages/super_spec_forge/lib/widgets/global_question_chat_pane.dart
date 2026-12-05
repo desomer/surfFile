@@ -15,7 +15,7 @@ import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'workspace/markdown_viewer_dialog.dart';
 
-/// Chat IA dédié aux questions globales sur le projet (lexique, cadrage, cahier des charges, objets et règles).
+/// Chat IA dédié aux questions globales sur le projet (lexique, cadrage, cahier d'exigence, objets et règles).
 class GlobalQuestionChatPane extends StatefulWidget {
   /// Crée le panneau connecté au [controller].
   const GlobalQuestionChatPane({
@@ -339,7 +339,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'L’Architecte Transverse a accès au lexique, au cadrage, au cahier des charges, aux objets métiers, aux règles RG-xxx et aux outils d’audit.',
+                            'L’Architecte Transverse a accès au lexique, au cadrage, au cahier d’exigence, aux objets métiers, aux règles RG-xxx et aux outils d’audit.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onSurfaceVariant,
@@ -379,6 +379,9 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
                         status: widget.controller.streamingStatus,
                         partialText: widget.controller.streamingMessage,
                         toolTraces: widget.controller.streamingToolTraces,
+                        startedAt: widget.controller.streamingStartedAt,
+                        liveUsage: widget.controller.streamingLiveUsage,
+                        streamedCharCount: widget.controller.streamingCharCount,
                         onStop: widget.controller.stopAiGeneration,
                       );
                     }
@@ -814,72 +817,91 @@ class _GlobalStreamingBubble extends StatelessWidget {
     required this.partialText,
     required this.toolTraces,
     required this.onStop,
+    this.startedAt,
+    this.liveUsage,
+    this.streamedCharCount = 0,
   });
 
   final String status;
   final String? partialText;
   final List<VibeToolTrace> toolTraces;
   final VoidCallback onStop;
+  final DateTime? startedAt;
+  final AiUsageMetrics? liveUsage;
+  final int streamedCharCount;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 760),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (toolTraces.isNotEmpty) ...[
-              _GlobalToolTracesBar(traces: toolTraces),
-              const SizedBox(height: 8),
-            ],
-            Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            constraints: const BoxConstraints(maxWidth: 760),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    status.isEmpty ? 'Analyse en cours…' : status,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
+                if (toolTraces.isNotEmpty) ...[
+                  _GlobalToolTracesBar(traces: toolTraces),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        status.isEmpty ? 'Analyse en cours…' : status,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      key: const ValueKey('spec-global-chat-stop-streaming'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.error,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: onStop,
+                      icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                      label: const Text('Arrêter'),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  key: const ValueKey('spec-global-chat-stop-streaming'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.error,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: onStop,
-                  icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                  label: const Text('Arrêter'),
-                ),
+                if (partialText != null && partialText!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(partialText!, style: theme.textTheme.bodyMedium),
+                ],
               ],
             ),
-            if (partialText != null && partialText!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(partialText!, style: theme.textTheme.bodyMedium),
-            ],
-          ],
-        ),
+          ),
+          AiLiveUsageBadge(
+            key: const ValueKey('spec-global-chat-live-usage'),
+            startedAt: startedAt,
+            usage: liveUsage,
+            streamedCharCount: streamedCharCount > 0
+                ? streamedCharCount
+                : (partialText?.length ?? 0),
+          ),
+        ],
       ),
     );
   }

@@ -13,6 +13,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'ai_usage_metrics.dart';
 import 'vibe_app_tools.dart';
 import 'vibe_plan.dart';
 
@@ -85,6 +86,8 @@ class VibeStreamSnapshot {
     this.activeToolStatus,
     this.toolTraces = const <VibeToolTrace>[],
     this.elapsedMs,
+    this.startedAt,
+    this.liveUsage,
     this.activePhaseLabel,
     this.timedTraces = const <VibeTimedTrace>[],
   });
@@ -172,6 +175,12 @@ class VibeStreamSnapshot {
   /// Temps écoulé en millisecondes depuis le début du tour ou du lot courant.
   final int? elapsedMs;
 
+  /// Horodatage de démarrage du tour (utilisé pour faire évoluer la durée en continu).
+  final DateTime? startedAt;
+
+  /// Instantané des métriques IA en temps réel (tokens/coût déjà reçus sur le tour).
+  final AiUsageMetrics? liveUsage;
+
   /// Libellé de la phase active (ex. `Planification (Phase 1)` ou `Lot 2/4 · Tentative 1/4`).
   final String? activePhaseLabel;
 
@@ -206,6 +215,8 @@ class VibeStreamSnapshot {
     bool clearActiveToolStatus = false,
     List<VibeToolTrace>? toolTraces,
     int? elapsedMs,
+    DateTime? startedAt,
+    AiUsageMetrics? liveUsage,
     String? activePhaseLabel,
     bool clearActivePhaseLabel = false,
     List<VibeTimedTrace>? timedTraces,
@@ -244,6 +255,8 @@ class VibeStreamSnapshot {
         : (activeToolStatus ?? this.activeToolStatus),
     toolTraces: toolTraces ?? this.toolTraces,
     elapsedMs: elapsedMs ?? this.elapsedMs,
+    startedAt: startedAt ?? this.startedAt,
+    liveUsage: liveUsage ?? this.liveUsage,
     activePhaseLabel: clearActivePhaseLabel
         ? null
         : (activePhaseLabel ?? this.activePhaseLabel),
@@ -273,6 +286,8 @@ class VibeStreamSnapshot {
           other.activeToolStatus == activeToolStatus &&
           listEquals(other.toolTraces, toolTraces) &&
           other.elapsedMs == elapsedMs &&
+          other.startedAt == startedAt &&
+          other.liveUsage == liveUsage &&
           other.activePhaseLabel == activePhaseLabel &&
           listEquals(other.timedTraces, timedTraces) &&
           (other.partialVibePatch == null) == (partialVibePatch == null) &&
@@ -300,6 +315,8 @@ class VibeStreamSnapshot {
     activeToolStatus,
     Object.hashAll(toolTraces),
     elapsedMs,
+    startedAt,
+    liveUsage,
     activePhaseLabel,
     Object.hashAll(timedTraces),
     partialVibePatch != null,

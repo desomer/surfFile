@@ -38,7 +38,10 @@ import 'services/inspection/vibe_mounted_slot_index.dart';
 import 'services/pages/editor_page_router.dart';
 import 'services/repositories/json_repository_store.dart';
 import 'services/repositories/json_repository_scope.dart';
+import 'services/spec_bridge/spec_bridge_session_controller.dart';
 import 'services/window/window_transparency.dart';
+import 'widgets/appearance/application_selector_dialog.dart'
+    show DirectoryPickerCallback;
 import 'theme/appearance.dart';
 import 'theme/container_style.dart';
 import 'theme/neon_style.dart';
@@ -72,6 +75,8 @@ class SuperApp extends StatefulWidget {
     this.customDesignGuide,
     this.replaceDefaultDesignGuide = false,
     this.customDesignSystemStore,
+    this.specBridgeController,
+    this.pickDirectory,
     this.fontManager,
   });
 
@@ -92,6 +97,12 @@ class SuperApp extends StatefulWidget {
 
   /// Magasin global ou personnalisé de systèmes de design `DESIGN.md` transmis à [StyleEditBanner].
   final CustomDesignSystemStore? customDesignSystemStore;
+
+  /// Contrôleur optionnel du pont Spec ↔ SuperDesigner (specs par page).
+  final SpecBridgeSessionController? specBridgeController;
+
+  /// Sélecteur de dossier injectable transmis aux dialogues éditeur (ex. SpecBridge).
+  final DirectoryPickerCallback? pickDirectory;
 
   /// Gestionnaire de téléchargement dynamique de polices (par défaut [DynamicFontManager.shared]).
   final DynamicFontManager? fontManager;
@@ -535,6 +546,12 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  Widget _wrapOptionalSpecBridgeScope(Widget child) {
+    final controller = widget.specBridgeController;
+    if (controller == null) return child;
+    return SpecBridgeScope(controller: controller, child: child);
+  }
+
   @override
   Widget build(BuildContext context) => SuperAppScope(
     app: widget,
@@ -545,8 +562,9 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
         manager: _fontManager,
         child: JsonRepositoryScope(
           store: _repositories,
-          child: AppearanceServicesScope(
-            codec: _appearance.store.codec,
+          child: _wrapOptionalSpecBridgeScope(
+            AppearanceServicesScope(
+              codec: _appearance.store.codec,
             child: AppearanceScope(
               controller: _appearance,
               child: LayoutResetShortcut(
@@ -575,6 +593,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
                 ),
               ),
             ),
+          ),
           ),
           ),
         ),
@@ -689,6 +708,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
               customDesignGuide: widget.customDesignGuide,
               replaceDefaultDesignGuide: widget.replaceDefaultDesignGuide,
               customDesignSystemStore: widget.customDesignSystemStore,
+              specBridgeController: widget.specBridgeController,
+              pickDirectory: widget.pickDirectory,
               validateAppearance: (appearance) =>
                   widget.pageRouting?.validate(appearance.pageCatalog),
               onManagePages:

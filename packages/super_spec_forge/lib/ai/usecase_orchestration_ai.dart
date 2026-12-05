@@ -383,11 +383,11 @@ SCHÉMA "specPatch" POUR « CAS D’USAGE & ORCHESTRATION » :
 
       final specUseCases = activeProject.cahierDesCharges.useCases;
       buf.writeln(
-        '- CAPACITÉS FONCTIONNELLES DU CAHIER DES CHARGES ({{usecase}}, ${specUseCases.length}) :',
+        '- CAPACITÉS FONCTIONNELLES DU CAHIER D’EXIGENCE ({{usecase}}, ${specUseCases.length}) :',
       );
       if (specUseCases.isEmpty) {
         buf.writeln(
-          '  (aucune capacité fonctionnelle saisie dans le cahier des charges)',
+          '  (aucune capacité fonctionnelle saisie dans le cahier d’exigence)',
         );
       } else {
         for (final uc in specUseCases) {

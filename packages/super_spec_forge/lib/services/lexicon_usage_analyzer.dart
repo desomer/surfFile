@@ -258,6 +258,28 @@ class LexiconTermUsage {
   /// Vrai lorsqu'aucun projet, feature ni RG n'utilise ce terme.
   bool get isEmpty => projects.isEmpty;
 
+  /// Retourne l'utilisation de ce terme dans la feature [featureId] du projet
+  /// [projectId], ou `null` s'il n'y est pas détecté.
+  LexiconFeatureUsage? usageInFeature({
+    required String projectId,
+    required String featureId,
+  }) {
+    for (final proj in projects) {
+      if (proj.projectId != projectId) continue;
+      for (final feat in proj.features) {
+        if (feat.featureId == featureId) return feat;
+      }
+    }
+    return null;
+  }
+
+  /// Indique si ce terme est utilisé dans la feature [featureId] du projet
+  /// [projectId].
+  bool isUsedInFeature({
+    required String projectId,
+    required String featureId,
+  }) => usageInFeature(projectId: projectId, featureId: featureId) != null;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -601,7 +623,7 @@ abstract final class LexiconUsageAnalyzer {
       artifactSources.add('Cadrage');
     }
 
-    // 3. Cahier des charges
+    // 3. Cahier d'exigence
     final cdc = feature.cahierDesCharges;
     final cdcHit =
         cdc.modules.any(
@@ -628,12 +650,44 @@ abstract final class LexiconUsageAnalyzer {
               uc.postconditions.any(matcher.matchesText),
         );
     if (cdcHit) {
-      artifactSources.add('Cahier des charges');
+      artifactSources.add('Cahier d’exigence');
     }
 
     // 4. Event Storming
     if (_matchesEventStorming(feature.eventStorming, matcher)) {
       artifactSources.add('Event Storming');
+    }
+
+    // 4b. Analyse d'impact & similitudes
+    final impact = feature.impactAnalysis;
+    if (!impact.isEmpty) {
+      final impactHit =
+          matcher.matchesText(impact.summary) ||
+          impact.risks.any(matcher.matchesText) ||
+          impact.findings.any(
+            (f) =>
+                matcher.matchesExactLabel(f.targetName) ||
+                matcher.matchesText(f.targetName) ||
+                matcher.matchesExactLabel(f.targetCode) ||
+                matcher.matchesText(f.targetCode) ||
+                f.matchedTerms.any(
+                  (t) => matcher.matchesExactLabel(t) || matcher.matchesText(t),
+                ) ||
+                matcher.matchesText(f.rationale) ||
+                matcher.matchesText(f.proposedChanges),
+          ) ||
+          impact.similarities.any(
+            (s) =>
+                matcher.matchesText(s.title) ||
+                matcher.matchesText(s.sourceLabel) ||
+                matcher.matchesText(s.similarityDescription) ||
+                matcher.matchesText(s.designRecommendation) ||
+                s.reusableElements.any(matcher.matchesText) ||
+                matcher.matchesText(s.tradeoffs),
+          );
+      if (impactHit) {
+        artifactSources.add('Analyse d’impact');
+      }
     }
 
     // 5. Objets métiers

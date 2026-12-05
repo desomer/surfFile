@@ -151,7 +151,7 @@ class EventStormPostItColors {
           badgeBackground: Color(0xFFFFCCBC),
         );
 
-  /// Rose vif — Hotspot (`hotspots[]`).
+  /// Rose vif — Hotspot ouvert (`hotspots[]` avec `status: open`).
   static EventStormPostItColors hotspot(bool isDark) => isDark
       ? const EventStormPostItColors(
           background: Color(0xFF421024),
@@ -164,6 +164,21 @@ class EventStormPostItColors {
           border: Color(0xFFD81B60),
           foreground: Color(0xFF880E4F),
           badgeBackground: Color(0xFFF48FB1),
+        );
+
+  /// Bleu-vert apaisé — Hotspot résolu (`hotspots[]` avec `status: resolved`).
+  static EventStormPostItColors hotspotResolved(bool isDark) => isDark
+      ? const EventStormPostItColors(
+          background: Color(0xFF132D2B),
+          border: Color(0xFF4DB6AC),
+          foreground: Color(0xFFE0F2F1),
+          badgeBackground: Color(0xFF00695C),
+        )
+      : const EventStormPostItColors(
+          background: Color(0xFFE0F2F1),
+          border: Color(0xFF00897B),
+          foreground: Color(0xFF004D40),
+          badgeBackground: Color(0xFFB2DFDB),
         );
 }
 
@@ -181,7 +196,10 @@ class EventStormStepColumn extends StatelessWidget {
     this.onMoveLeft,
     this.onMoveRight,
     this.onPromotePolicy,
-    this.onToggleHotspotStatus,
+    this.onResolveHotspot,
+    this.onReopenHotspot,
+    this.onArbitrateHotspotWithAi,
+    this.isAiBusy = false,
     super.key,
   });
 
@@ -215,8 +233,17 @@ class EventStormStepColumn extends StatelessWidget {
   /// Promeut la `policy` de cette étape en règle de gestion `RG-xxx`.
   final VoidCallback? onPromotePolicy;
 
-  /// Bascule le statut `open` / `resolved` d'un hotspot de cette étape.
-  final ValueChanged<EventStormHotspot>? onToggleHotspotStatus;
+  /// Ouvre le dialogue de résolution / d'édition de réponse d'un hotspot.
+  final ValueChanged<EventStormHotspot>? onResolveHotspot;
+
+  /// Rouvre un hotspot résolu (en conservant sa dernière réponse).
+  final ValueChanged<EventStormHotspot>? onReopenHotspot;
+
+  /// Demande à l'IA d'arbitrer un hotspot ouvert dans le chat Event Storming.
+  final ValueChanged<EventStormHotspot>? onArbitrateHotspotWithAi;
+
+  /// Indique si un tour IA est déjà en cours (désactive le bouton d'arbitrage IA).
+  final bool isAiBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -488,34 +515,18 @@ class EventStormStepColumn extends StatelessWidget {
                       spacing: 6,
                       children: [
                         for (final hs in step.hotspots)
-                          _PostItBox(
-                            badge:
-                                'HOTSPOT · ${hs.severity.yamlValue.toUpperCase()} · ${hs.isResolved ? 'RÉSOLU' : 'OUVERT'}',
-                            code: hs.id,
-                            title: hs.question,
-                            subtitle: hs.owner.isEmpty
-                                ? null
-                                : 'Owner : ${hs.owner}',
-                            palette: EventStormPostItColors.hotspot(isDark),
-                            trailing: onToggleHotspotStatus != null
-                                ? IconButton(
-                                    tooltip: hs.isResolved
-                                        ? 'Rouvrir ce hotspot'
-                                        : 'Marquer comme résolu',
-                                    visualDensity: VisualDensity.compact,
-                                    iconSize: 16,
-                                    padding: EdgeInsets.zero,
-                                    constraints: const BoxConstraints(
-                                      minWidth: 24,
-                                      minHeight: 24,
-                                    ),
-                                    onPressed: () => onToggleHotspotStatus!(hs),
-                                    icon: Icon(
-                                      hs.isResolved
-                                          ? Icons.check_circle_rounded
-                                          : Icons.radio_button_unchecked_rounded,
-                                    ),
-                                  )
+                          _HotspotPostItCard(
+                            hotspot: hs,
+                            isDark: isDark,
+                            isAiBusy: isAiBusy,
+                            onResolve: onResolveHotspot != null
+                                ? () => onResolveHotspot!(hs)
+                                : null,
+                            onReopen: onReopenHotspot != null
+                                ? () => onReopenHotspot!(hs)
+                                : null,
+                            onArbitrateWithAi: onArbitrateHotspotWithAi != null
+                                ? () => onArbitrateHotspotWithAi!(hs)
                                 : null,
                           ),
                       ],
@@ -525,6 +536,268 @@ class EventStormStepColumn extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _HotspotPostItCard extends StatelessWidget {
+  const _HotspotPostItCard({
+    required this.hotspot,
+    required this.isDark,
+    required this.isAiBusy,
+    this.onResolve,
+    this.onReopen,
+    this.onArbitrateWithAi,
+  });
+
+  final EventStormHotspot hotspot;
+  final bool isDark;
+  final bool isAiBusy;
+  final VoidCallback? onResolve;
+  final VoidCallback? onReopen;
+  final VoidCallback? onArbitrateWithAi;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = hotspot.isResolved
+        ? EventStormPostItColors.hotspotResolved(isDark)
+        : EventStormPostItColors.hotspot(isDark);
+
+    return Container(
+      key: ValueKey('spec-es-hotspot-card-${hotspot.id}'),
+      padding: const EdgeInsets.all(9),
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.border, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 5,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.badgeBackground,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      hotspot.isResolved
+                          ? Icons.check_circle_rounded
+                          : Icons.local_fire_department_rounded,
+                      size: 11,
+                      color: palette.foreground,
+                    ),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        'HOTSPOT · ${hotspot.severity.yamlValue.toUpperCase()} · ${hotspot.isResolved ? 'RÉSOLU' : 'OUVERT'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: palette.foreground,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                hotspot.id,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w700,
+                  color: palette.foreground,
+                ),
+              ),
+            ],
+          ),
+          Text(
+            hotspot.question,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: hotspot.isResolved
+                  ? palette.foreground.withValues(alpha: 0.85)
+                  : palette.foreground,
+              decoration: hotspot.isResolved
+                  ? TextDecoration.lineThrough
+                  : null,
+            ),
+          ),
+          if (hotspot.owner.isNotEmpty)
+            Text(
+              'Owner : ${hotspot.owner}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontStyle: FontStyle.italic,
+                color: palette.foreground.withValues(alpha: 0.85),
+              ),
+            ),
+          if (hotspot.hasResolution)
+            Container(
+              key: ValueKey('spec-es-hotspot-resolution-${hotspot.id}'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+              decoration: BoxDecoration(
+                color: palette.border.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: palette.border.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    hotspot.isResolved
+                        ? Icons.verified_outlined
+                        : Icons.history_rounded,
+                    size: 13,
+                    color: palette.foreground,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '${hotspot.isResolved ? 'Réponse' : 'Dernière réponse'} : ${hotspot.resolution}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: palette.foreground,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else if (hotspot.isResolved)
+            Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 13,
+                  color: palette.foreground.withValues(alpha: 0.8),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Aucune réponse consignée (recommandée pour l’IA)',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontStyle: FontStyle.italic,
+                      color: palette.foreground.withValues(alpha: 0.8),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          if (onResolve != null ||
+              onReopen != null ||
+              (hotspot.isOpen && onArbitrateWithAi != null))
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                if (hotspot.isOpen && onResolve != null)
+                  TextButton.icon(
+                    key: ValueKey('spec-es-hotspot-resolve-${hotspot.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.foreground,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: onResolve,
+                    icon: const Icon(Icons.done_rounded, size: 14),
+                    label: const Text('Répondre & résoudre'),
+                  ),
+                if (hotspot.isOpen && onArbitrateWithAi != null)
+                  TextButton.icon(
+                    key: ValueKey('spec-es-hotspot-ai-${hotspot.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.foreground,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: isAiBusy ? null : onArbitrateWithAi,
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 14),
+                    label: const Text('Arbitrer IA'),
+                  ),
+                if (hotspot.isResolved && onResolve != null)
+                  TextButton.icon(
+                    key: ValueKey(
+                      'spec-es-hotspot-edit-resolution-${hotspot.id}',
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.foreground,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: onResolve,
+                    icon: const Icon(Icons.edit_outlined, size: 14),
+                    label: Text(
+                      hotspot.hasResolution ? 'Modifier réponse' : 'Ajouter réponse',
+                    ),
+                  ),
+                if (hotspot.isResolved && onReopen != null)
+                  TextButton.icon(
+                    key: ValueKey('spec-es-hotspot-reopen-${hotspot.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.foreground,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: onReopen,
+                    icon: const Icon(Icons.replay_rounded, size: 14),
+                    label: const Text('Rouvrir'),
+                  ),
+              ],
+            ),
+        ],
       ),
     );
   }

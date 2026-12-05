@@ -360,7 +360,7 @@ class _SpecToolTracesSectionState extends State<SpecToolTracesSection> {
   }
 }
 
-/// Réponse en cours : statut, outils déjà appelés, texte partiel et arrêt.
+/// Réponse en cours : statut, outils déjà appelés, texte partiel, métriques temps réel et arrêt.
 class SpecStreamingBubble extends StatelessWidget {
   /// Crée la bulle de streaming de [agentTitle].
   const SpecStreamingBubble({
@@ -369,6 +369,9 @@ class SpecStreamingBubble extends StatelessWidget {
     required this.partialText,
     required this.toolTraces,
     required this.onStop,
+    this.startedAt,
+    this.liveUsage,
+    this.streamedCharCount,
     this.keyPrefix = specChatKeyPrefix,
     super.key,
   });
@@ -388,6 +391,15 @@ class SpecStreamingBubble extends StatelessWidget {
   /// Arrêt de la génération.
   final VoidCallback onStop;
 
+  /// Horodatage de démarrage du tour IA (permet de conserver la durée exacte).
+  final DateTime? startedAt;
+
+  /// Instantané des métriques IA en temps réel, si disponible.
+  final AiUsageMetrics? liveUsage;
+
+  /// Nombre de caractères bruts déjà reçus (repli sur `partialText?.length`).
+  final int? streamedCharCount;
+
   /// Préfixe des clés de widgets.
   final String keyPrefix;
 
@@ -395,61 +407,75 @@ class SpecStreamingBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 560),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (toolTraces.isNotEmpty) ...[
-              SpecToolTracesSection(traces: toolTraces, keyPrefix: keyPrefix),
-              const SizedBox(height: 8),
-            ],
-            Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            constraints: const BoxConstraints(maxWidth: 560),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    status.isEmpty ? '$agentTitle réfléchit…' : status,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
+                if (toolTraces.isNotEmpty) ...[
+                  SpecToolTracesSection(
+                    traces: toolTraces,
+                    keyPrefix: keyPrefix,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        status.isEmpty ? '$agentTitle réfléchit…' : status,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      key: ValueKey('$keyPrefix-stop-streaming'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.error,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: onStop,
+                      icon: const Icon(Icons.stop_circle_outlined, size: 16),
+                      label: const Text('Arrêter'),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  key: ValueKey('$keyPrefix-stop-streaming'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: colors.error,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: onStop,
-                  icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                  label: const Text('Arrêter'),
-                ),
+                if (partialText != null && partialText!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(partialText!, style: theme.textTheme.bodyMedium),
+                ],
               ],
             ),
-            if (partialText != null && partialText!.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(partialText!, style: theme.textTheme.bodyMedium),
-            ],
-          ],
-        ),
+          ),
+          AiLiveUsageBadge(
+            key: ValueKey('$keyPrefix-live-usage'),
+            startedAt: startedAt,
+            usage: liveUsage,
+            streamedCharCount: streamedCharCount ?? partialText?.length ?? 0,
+          ),
+        ],
       ),
     );
   }

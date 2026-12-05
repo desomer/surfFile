@@ -546,27 +546,19 @@ abstract final class ProjectAuditAnalyzer {
         final enabledStages = feature.enabledSpecStages;
         final specValidated = enabledStages
             .where(
-              (s) =>
-                  (s == SpecForgeStage.lexicon
-                      ? project.lexiconStageState
-                      : feature.stageStateFor(s))
-                  .status ==
-                  SpecStageStatus.validated,
+              (s) => s == SpecForgeStage.lexicon
+                  ? project.isStageValidated(SpecForgeStage.lexicon)
+                  : feature.isStageValidated(
+                      s,
+                      projectInitialIdea: project.initialIdea,
+                    ),
             )
             .length;
         final uxValidated = UxForgeStage.values
-            .where(
-              (s) =>
-                  feature.uxSpec.stageStateFor(s).status ==
-                  SpecStageStatus.validated,
-            )
+            .where((s) => feature.uxSpec.isStageValidated(s))
             .length;
         final qaValidated = QaForgeStage.values
-            .where(
-              (s) =>
-                  feature.qaSpec.stageStateFor(s).status ==
-                  SpecStageStatus.validated,
-            )
+            .where((s) => feature.qaSpec.isStageValidated(s))
             .length;
 
         final featureScore = _computeFeatureReadinessScore(

@@ -26,11 +26,11 @@ enum SpecForgeStage {
     icon: Icons.menu_book_outlined,
   ),
 
-  /// Étape 3 : Cahier des charges fonctionnel, capacités fonctionnelles et exigences non fonctionnelles.
+  /// Étape 3 : Cahier d'exigence fonctionnel, capacités fonctionnelles et exigences non fonctionnelles.
   specifications(
     stepNumber: 3,
-    shortLabel: 'Cahier des charges',
-    title: 'Cahier des charges',
+    shortLabel: 'Cahier d’exigence',
+    title: 'Cahier d’exigence',
     agentTitle: 'Business Analyst',
     agentSubtitle:
         'Modules, exigences fonctionnelles, capacités fonctionnelles et ENF',

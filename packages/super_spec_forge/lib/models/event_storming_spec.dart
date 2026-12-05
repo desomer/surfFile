@@ -1054,6 +1054,7 @@ class EventStormHotspot {
     this.severity = EventStormHotspotSeverity.medium,
     this.owner = '',
     this.status = EventStormHotspotStatus.open,
+    this.resolution = '',
   });
 
   /// Identifiant canonique (`HS-01`, `HS-02`, ...).
@@ -1071,11 +1072,17 @@ class EventStormHotspot {
   /// Statut (`open` ou `resolved`).
   final EventStormHotspotStatus status;
 
+  /// Réponse ou décision métier retenue lors de la résolution du hotspot.
+  final String resolution;
+
   /// Raccourci vrai si le hotspot est résolu.
   bool get isResolved => status == EventStormHotspotStatus.resolved;
 
   /// Raccourci vrai si le hotspot est ouvert.
   bool get isOpen => status == EventStormHotspotStatus.open;
+
+  /// Raccourci vrai si une réponse / décision de résolution est renseignée.
+  bool get hasResolution => resolution.trim().isNotEmpty;
 
   /// Vérifie les invariants du hotspot.
   void validate() {
@@ -1096,12 +1103,14 @@ class EventStormHotspot {
     EventStormHotspotSeverity? severity,
     String? owner,
     EventStormHotspotStatus? status,
+    String? resolution,
   }) => EventStormHotspot(
     id: id ?? this.id,
     question: question ?? this.question,
     severity: severity ?? this.severity,
     owner: owner ?? this.owner,
     status: status ?? this.status,
+    resolution: resolution ?? this.resolution,
   );
 
   /// Sérialise au format DSL v1.0.
@@ -1111,6 +1120,7 @@ class EventStormHotspot {
     'severity': severity.yamlValue,
     if (owner.isNotEmpty) 'owner': owner,
     'status': status.yamlValue,
+    if (resolution.trim().isNotEmpty) 'resolution': resolution.trim(),
   };
 
   /// Désérialise depuis JSON/YAML.
@@ -1133,6 +1143,7 @@ class EventStormHotspot {
       status: EventStormHotspotStatus.fromJson(
         raw['status'] ?? raw['resolved'],
       ),
+      resolution: _str(raw['resolution'] ?? raw['answer'] ?? raw['decision']),
     );
     hotspot.validate();
     return hotspot;
@@ -1146,10 +1157,12 @@ class EventStormHotspot {
           other.question == question &&
           other.severity == severity &&
           other.owner == owner &&
-          other.status == status;
+          other.status == status &&
+          other.resolution == resolution;
 
   @override
-  int get hashCode => Object.hash(id, question, severity, owner, status);
+  int get hashCode =>
+      Object.hash(id, question, severity, owner, status, resolution);
 }
 
 /// Étape chronologique (`flow[]`) d'un document Event Storming DSL v1.0.
@@ -1987,6 +2000,7 @@ EventStormDocument _migrateLegacyBoardToDocument(
         status: n['resolved'] == true
             ? EventStormHotspotStatus.resolved
             : EventStormHotspotStatus.open,
+        resolution: _str(n['resolution'] ?? n['answer'] ?? n['decision']),
       );
       if (steps.isNotEmpty && pendingCommand == null) {
         final last = steps.removeLast();

@@ -37,7 +37,7 @@ abstract final class SpecCoherenceAnalyzer {
           description:
               'Aucun terme métier canonique n’est encore défini dans le lexique.',
           suggestion:
-              'Définissez les termes clés dans le Lexique métier (étape 2 ou référentiel Projet) pour unifier le vocabulaire du cahier des charges et des objets.',
+              'Définissez les termes clés dans le Lexique métier (étape 2 ou référentiel Projet) pour unifier le vocabulaire du cahier d’exigence et des objets.',
         ),
       );
     } else {
@@ -184,7 +184,7 @@ abstract final class SpecCoherenceAnalyzer {
       );
     }
 
-    // 2. Contrôles du cahier des charges (Étape 3)
+    // 2. Contrôles du cahier d'exigence (Étape 3)
     final personaIds = {for (final p in project.vision.personas) p.id};
     final moduleIds = {
       for (final m in project.cahierDesCharges.modules) m.id,
@@ -199,9 +199,9 @@ abstract final class SpecCoherenceAnalyzer {
           code: 'COH-CDC-001',
           title: 'Aucune exigence fonctionnelle',
           description:
-              'Le cahier des charges ne contient pas encore d’exigence fonctionnelle (EXF).',
+              'Le cahier d’exigence ne contient pas encore d’exigence fonctionnelle (EXF).',
           suggestion:
-              'Complétez le cahier des charges (étape 3) avec l’agent Business Analyst ou ajoutez des exigences.',
+              'Complétez le cahier d’exigence (étape 3) avec l’agent Business Analyst ou ajoutez des exigences.',
         ),
       );
     }
@@ -313,7 +313,32 @@ abstract final class SpecCoherenceAnalyzer {
                   'Le fichier ${doc.fileName} comporte encore ${doc.openHotspotCount} question(s) ouverte(s) : $preview.',
               targetRef: doc.id,
               suggestion:
-                  'Résolvez les hotspots Rose vif avec l’Event Storming Facilitator et passez leur statut à `resolved`.',
+                  'Résolvez les hotspots Rose vif avec l’Event Storming Facilitator, documentez la décision dans `resolution` et passez leur statut à `resolved`.',
+            ),
+          );
+        }
+
+        final resolvedWithoutResolution = doc.allHotspots
+            .where((h) => h.hotspot.isResolved && !h.hotspot.hasResolution)
+            .toList();
+        if (resolvedWithoutResolution.isNotEmpty) {
+          final preview = resolvedWithoutResolution
+              .take(3)
+              .map((h) => '${h.hotspot.id} (étape ${h.stepNumber})')
+              .join(', ');
+          issues.add(
+            SpecCoherenceIssue(
+              id: 'coh_es_res_no_answer_${doc.id}',
+              severity: CoherenceSeverity.warning,
+              stage: SpecForgeStage.eventStorming,
+              code: 'COH-ES-006',
+              title:
+                  '${resolvedWithoutResolution.length} hotspot(s) résolu(s) sans réponse dans « ${doc.meta.boundedContext} »',
+              description:
+                  'Le fichier ${doc.fileName} contient ${resolvedWithoutResolution.length} hotspot(s) marqué(s) `resolved` sans champ `resolution` : $preview.',
+              targetRef: doc.id,
+              suggestion:
+                  'Documentez la décision retenue dans le champ `resolution` afin qu’elle reste traçable pour l’équipe et exploitable par l’IA.',
             ),
           );
         }

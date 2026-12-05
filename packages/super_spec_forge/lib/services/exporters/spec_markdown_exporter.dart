@@ -1,4 +1,4 @@
-/// Exportateur du cahier des charges complet au format Markdown ([SpecMarkdownExporter]).
+/// Exportateur du dossier de spécification complet au format Markdown ([SpecMarkdownExporter]).
 library;
 
 import '../../models/business_object_spec.dart';
@@ -13,7 +13,7 @@ import '../spec_coherence_analyzer.dart';
 
 /// Génère un document Markdown structuré (avec diagrammes Mermaid) depuis un [SpecForgeProject].
 abstract final class SpecMarkdownExporter {
-  /// Exporte [project] en cahier des charges Markdown complet.
+  /// Exporte [project] en dossier de spécification Markdown complet.
   ///
   /// Lorsque [companyGlossary] est fourni, le tableau du lexique métier indique
   /// également pour chaque terme s'il existe déjà dans le lexique d'entreprise.
@@ -22,7 +22,7 @@ abstract final class SpecMarkdownExporter {
     CompanyGlossary? companyGlossary,
   }) {
     final buf = StringBuffer()
-      ..writeln('# Cahier des charges — ${project.name}')
+      ..writeln('# Dossier de spécification — ${project.name}')
       ..writeln()
       ..writeln('> Généré par **SuperSpecForge**')
       ..writeln('> Dernière mise à jour : `${project.updatedAt.toIso8601String()}`')
@@ -198,7 +198,7 @@ abstract final class SpecMarkdownExporter {
     buf
       ..writeln('---')
       ..writeln()
-      ..writeln('## 3. Cahier des charges fonctionnel & non fonctionnel')
+      ..writeln('## 3. Cahier d’exigence fonctionnel & non fonctionnel')
       ..writeln();
 
     if (cdc.modules.isNotEmpty) {

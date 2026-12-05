@@ -1427,6 +1427,7 @@ class _DomainInboundEndpointsEditorState
                   showDuration: const Duration(seconds: 10),
                   preferBelow: false,
                   padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                   decoration: const BoxDecoration(color: Colors.transparent),
                   richMessage: WidgetSpan(
                     child: _EndpointTitleTooltipCard(

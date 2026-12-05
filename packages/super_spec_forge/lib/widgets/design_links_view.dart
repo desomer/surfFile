@@ -13,6 +13,7 @@ import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_spec.dart';
 import 'quote_illustrations.dart';
 import 'spec_forge_prism_scope.dart';
+import 'spec_forge_tooltip.dart';
 
 /// Élément de lien affiché sous forme de carte arrondie dans [DesignLinksView].
 @immutable
@@ -1626,7 +1627,15 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
 
     final tooltip = widget.item.tooltip;
     if (tooltip != null && tooltip.isNotEmpty) {
-      return Tooltip(message: tooltip, child: card);
+      return SpecForgeTooltip(
+        title: widget.item.label,
+        message: tooltip,
+        icon: widget.item.icon,
+        tone: widget.item.isComingSoon
+            ? SpecForgeTooltipTone.neutral
+            : SpecForgeTooltipTone.accent,
+        child: card,
+      );
     }
     return card;
   }

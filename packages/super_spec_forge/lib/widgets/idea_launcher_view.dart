@@ -7,7 +7,7 @@ import '../models/spec_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
 
-/// Vue d'amorçage d'un nouveau cahier des charges à partir d'une idée brute.
+/// Vue d'amorçage d'un nouveau cahier d'exigence à partir d'une idée brute.
 class IdeaLauncherView extends StatefulWidget {
   /// Crée l'écran d'accueil connecté au [controller].
   const IdeaLauncherView({
@@ -201,7 +201,7 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'Transformez une idée brute en lexique métier, cahier des charges, objets métiers et règles de gestion via un wizard de ${SpecForgeStage.values.length} agents IA spécialisés.',
+                              'Transformez une idée brute en lexique métier, cahier d’exigence, objets métiers et règles de gestion via un wizard de ${SpecForgeStage.values.length} agents IA spécialisés.',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),

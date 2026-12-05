@@ -269,6 +269,9 @@ class _ContractDomainLayerChatPaneState
                         status: _controller.streamingStatus,
                         partialText: _controller.streamingMessage,
                         toolTraces: _controller.streamingToolTraces,
+                        startedAt: _controller.streamingStartedAt,
+                        liveUsage: _controller.streamingLiveUsage,
+                        streamedCharCount: _controller.streamingCharCount,
                         onStop: _controller.stopAiGeneration,
                       );
                     }

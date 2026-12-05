@@ -389,13 +389,19 @@ void main() {
         });
         addTearDown(controller.dispose);
 
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+
         final loadedInTest = await tester.runAsync(
           () => controller.loadAllWorkspaceProjects(),
         );
         expect(loadedInTest?.length, 2);
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(body: CompanyGlossaryView(controller: controller)),
+            home: SpecForgePrismScope(
+              controller: prismController,
+              child: Scaffold(body: CompanyGlossaryView(controller: controller)),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -469,10 +475,25 @@ void main() {
           findsOneWidget,
         );
 
-        // Détail sur la carte du terme "Facture".
+        // En modes Normal (par défaut) et Light, la zone "Utilisé par" par terme est masquée.
         final factureUsage = find.byKey(
           const ValueKey('company-glossary-term-usage-cg_facture'),
         );
+        final avoirUsage = find.byKey(
+          const ValueKey('company-glossary-term-usage-cg_avoir'),
+        );
+        expect(factureUsage, findsNothing);
+        expect(avoirUsage, findsNothing);
+
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(factureUsage, findsNothing);
+        expect(avoirUsage, findsNothing);
+
+        // En mode Expert, la zone "Utilisé par" est affichée sur chaque carte de terme.
+        prismController.setInfoLevel(SpecForgeInfoLevel.expert);
+        await tester.pumpAndSettle();
+
         expect(factureUsage, findsOneWidget);
         expect(
           find.descendant(
@@ -494,9 +515,6 @@ void main() {
         );
 
         // Terme "Avoir" inutilisé.
-        final avoirUsage = find.byKey(
-          const ValueKey('company-glossary-term-usage-cg_avoir'),
-        );
         expect(avoirUsage, findsOneWidget);
         expect(
           find.descendant(
@@ -639,9 +657,19 @@ void main() {
           findsOneWidget,
         );
 
+        // En modes Normal (par défaut) et Light, la zone "Utilisé par" par terme est masquée.
         final termUsage = find.byKey(
           const ValueKey('spec-lexicon-term-usage-term_devis'),
         );
+        expect(termUsage, findsNothing);
+
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(termUsage, findsNothing);
+
+        // En mode Expert, la zone "Utilisé par" et l'origine exacte du match sur la RG sont affichées.
+        prismController.setInfoLevel(SpecForgeInfoLevel.expert);
+        await tester.pumpAndSettle();
         expect(termUsage, findsOneWidget);
         expect(
           find.descendant(
@@ -658,33 +686,326 @@ void main() {
           find.descendant(of: termUsage, matching: find.text('1 RG')),
           findsOneWidget,
         );
-
-        // En mode Light, la carte du terme garde les compteurs mais masque l'arborescence.
-        prismController.setInfoLevel(SpecForgeInfoLevel.light);
-        await tester.pumpAndSettle();
-        expect(
-          find.descendant(
-            of: termUsage,
-            matching: find.text('2 projets / évolutions'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(
-            of: termUsage,
-            matching: find.text('RG-001 · Durée de validité du devis'),
-          ),
-          findsNothing,
-        );
-
-        // En mode Expert, l'origine exacte du match sur la RG est affichée.
-        prismController.setInfoLevel(SpecForgeInfoLevel.expert);
-        await tester.pumpAndSettle();
         expect(
           find.descendant(
             of: termUsage,
             matching: find.text('RG-001 · Durée de validité du devis [Titre]'),
           ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    test(
+      'LexiconTermUsage.isUsedInFeature détecte aussi les termes dans impactAnalysis',
+      () {
+        final project = SpecForgeProject.fromIdea(
+          id: 'proj_impact',
+          name: 'Logistique',
+          idea: 'Expéditions',
+        ).copyWith(
+          lexicon: SpecLexicon(
+            terms: [
+              LexiconTerm(id: 't_colis', term: 'Colis'),
+              LexiconTerm(id: 't_facture', term: 'Facture'),
+            ],
+          ),
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-1',
+              name: 'Transport',
+              features: [
+                SpecFeatureSpec(
+                  id: 'feat_1',
+                  code: 'FEAT-01',
+                  name: 'Suivi expédition',
+                  impactAnalysis: ImpactAnalysisSpec(
+                    summary: 'Impact sur le suivi des colis en transit.',
+                  ),
+                ),
+                SpecFeatureSpec(
+                  id: 'feat_2',
+                  code: 'FEAT-02',
+                  name: 'Facturation transport',
+                  vision: SpecVision(
+                    ideaSummary: 'Émission automatique de facture.',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final summary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+          activeProject: project,
+        );
+        final colisUsage = summary.usageForTerm('t_colis');
+        expect(
+          colisUsage.isUsedInFeature(
+            projectId: project.id,
+            featureId: 'feat_1',
+          ),
+          isTrue,
+        );
+        expect(
+          colisUsage.usageInFeature(
+            projectId: project.id,
+            featureId: 'feat_1',
+          )?.artifactSources,
+          contains('Analyse d’impact'),
+        );
+        expect(
+          colisUsage.isUsedInFeature(
+            projectId: project.id,
+            featureId: 'feat_2',
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'LexiconEditorView(initialOnlyActiveFeature: true) filtre par défaut sur la feature en cours et reste modifiable',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = SpecProjectStore(tempDir);
+        late SpecForgeController controller;
+        await tester.runAsync(() async {
+          controller = SpecForgeController(store: store);
+          await controller.createProjectFromIdea(
+            name: 'Gestion Commerciale',
+            idea: 'Devis et factures',
+            autoKickoff: false,
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              lexicon: SpecLexicon(
+                terms: [
+                  LexiconTerm(id: 't_devis', term: 'Devis'),
+                  LexiconTerm(id: 't_facture', term: 'Facture'),
+                  LexiconTerm(id: 't_palette', term: 'Palette Europe'),
+                ],
+              ),
+              initiatives: [
+                SpecInitiative(
+                  id: 'init_1',
+                  code: 'INIT-1',
+                  name: 'Ventes',
+                  features: [
+                    SpecFeatureSpec(
+                      id: 'feat_1',
+                      code: 'FEAT-01',
+                      name: 'Édition devis',
+                      vision: SpecVision(
+                        ideaSummary: 'Création rapide d’un devis client.',
+                      ),
+                    ),
+                    SpecFeatureSpec(
+                      id: 'feat_2',
+                      code: 'FEAT-02',
+                      name: 'Facturation',
+                      businessRules: [
+                        BusinessRuleSpec(
+                          id: 'rg_fac',
+                          code: 'RG-001',
+                          title: 'Numérotation continue de facture',
+                        ),
+                      ],
+                    ),
+                    SpecFeatureSpec(
+                      id: 'feat_3',
+                      code: 'FEAT-03',
+                      name: 'Paramétrage imprimantes',
+                    ),
+                  ],
+                ),
+              ],
+              activeFeatureId: 'feat_1',
+            ),
+          );
+        });
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LexiconEditorView(
+                controller: controller,
+                initialOnlyActiveFeature: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Filtre actif par défaut : seul « Devis » (utilisé dans FEAT-01) est affiché.
+        final chipFinder = find.byKey(
+          const ValueKey('spec-lexicon-filter-active-feature'),
+        );
+        expect(chipFinder, findsOneWidget);
+        expect(tester.widget<FilterChip>(chipFinder).selected, isTrue);
+        expect(find.text('Utiles dans FEAT-01 (1)'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_devis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_facture')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_palette')),
+          findsNothing,
+        );
+
+        // Désactivation du filtre : tous les termes du projet réapparaissent.
+        await tester.tap(chipFinder);
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilterChip>(chipFinder).selected, isFalse);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_devis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_facture')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_palette')),
+          findsOneWidget,
+        );
+
+        // Réactivation du filtre et changement de FEAT active -> seul « Facture » est affiché.
+        await tester.tap(chipFinder);
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => controller.selectActiveFeature('feat_2'));
+        await tester.pumpAndSettle();
+        expect(find.text('Utiles dans FEAT-02 (1)'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_devis')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_facture')),
+          findsOneWidget,
+        );
+
+        // Feature sans terme détecté : état vide + bouton « Afficher tout le lexique ».
+        await tester.runAsync(() => controller.selectActiveFeature('feat_3'));
+        await tester.pumpAndSettle();
+        expect(find.text('Utiles dans FEAT-03 (0)'), findsOneWidget);
+        final showAllBtn = find.byKey(
+          const ValueKey('spec-lexicon-show-all-terms'),
+        );
+        expect(showAllBtn, findsOneWidget);
+        await tester.tap(showAllBtn);
+        await tester.pumpAndSettle();
+        expect(tester.widget<FilterChip>(chipFinder).selected, isFalse);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_palette')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'SpecForgeShell active le filtre FEAT par défaut dans le wizard Spec (étape Lexique) mais pas dans le référentiel transverse projet',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final store = SpecProjectStore(tempDir);
+        late SpecForgeController controller;
+        await tester.runAsync(() async {
+          controller = SpecForgeController(store: store);
+          await controller.createProjectFromIdea(
+            name: 'Portail Logistique',
+            idea: 'Suivi colis',
+            autoKickoff: false,
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              lexicon: SpecLexicon(
+                terms: [
+                  LexiconTerm(id: 't_colis', term: 'Colis'),
+                  LexiconTerm(id: 't_facture', term: 'Facture'),
+                ],
+              ),
+              initiatives: [
+                SpecInitiative(
+                  id: 'init_1',
+                  code: 'INIT-1',
+                  name: 'Opérations',
+                  features: [
+                    SpecFeatureSpec(
+                      id: 'feat_1',
+                      code: 'FEAT-01',
+                      name: 'Suivi colis',
+                      currentStage: SpecForgeStage.lexicon,
+                      vision: SpecVision(
+                        ideaSummary: 'Traçabilité des colis livrés.',
+                      ),
+                    ),
+                    SpecFeatureSpec(
+                      id: 'feat_2',
+                      code: 'FEAT-02',
+                      name: 'Facturation',
+                      vision: SpecVision(ideaSummary: 'Édition de facture.'),
+                    ),
+                  ],
+                ),
+              ],
+              activeFeatureId: 'feat_1',
+            ),
+          );
+        });
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgeShell(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Ouvrir le Wizard Spécification (déjà sur l'étape Lexique de FEAT-01).
+        await tester.tap(find.byKey(const ValueKey('spec-link-wizard')));
+        await tester.pumpAndSettle();
+
+        final wizardChip = find.byKey(
+          const ValueKey('spec-lexicon-filter-active-feature'),
+        );
+        expect(wizardChip, findsOneWidget);
+        expect(tester.widget<FilterChip>(wizardChip).selected, isTrue);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_colis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_facture')),
+          findsNothing,
+        );
+
+        // 2. Ouvrir le référentiel transverse « Lexique du projet » : filtre désactivé par défaut.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-appbar-project-lexicon-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final projectLexiconChip = find.byKey(
+          const ValueKey('spec-lexicon-filter-active-feature'),
+        );
+        expect(projectLexiconChip, findsOneWidget);
+        expect(tester.widget<FilterChip>(projectLexiconChip).selected, isFalse);
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_colis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-lexicon-term-card-t_facture')),
           findsOneWidget,
         );
       },

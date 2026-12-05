@@ -193,7 +193,7 @@ abstract final class QaCoherenceAnalyzer {
               'La feature « ${feature.title} » référence le module introuvable « ${feature.moduleId} ».',
           targetRef: featureRef,
           suggestion:
-              'Rattachez un module existant du cahier des charges ou videz moduleId.',
+              'Rattachez un module existant du cahier d’exigence ou videz moduleId.',
         );
       }
 
@@ -333,7 +333,7 @@ abstract final class QaCoherenceAnalyzer {
                   'Le scénario « ${scenario.title} » ($scenarioRef) référence l’exigence introuvable « $reqId ».',
               targetRef: scenarioRef,
               suggestion:
-                  'Associez un code ou identifiant EXF-xxx / ENF-xxx existant du cahier des charges.',
+                  'Associez un code ou identifiant EXF-xxx / ENF-xxx existant du cahier d’exigence.',
             );
           }
         }
@@ -351,7 +351,7 @@ abstract final class QaCoherenceAnalyzer {
                   'Le scénario « ${scenario.title} » ($scenarioRef) référence la capacité fonctionnelle introuvable « $ucId ».',
               targetRef: scenarioRef,
               suggestion:
-                  'Reliez une capacité fonctionnelle existante du cahier des charges ou retirez cette référence.',
+                  'Reliez une capacité fonctionnelle existante du cahier d’exigence ou retirez cette référence.',
             );
           }
         }
@@ -480,7 +480,7 @@ abstract final class QaCoherenceAnalyzer {
               'La suite TDD « ${suite.name} » référence le module introuvable « ${suite.moduleId} ».',
           targetRef: suiteRef,
           suggestion:
-              'Rattachez un module existant du cahier des charges ou laissez moduleId vide.',
+              'Rattachez un module existant du cahier d’exigence ou laissez moduleId vide.',
         );
       }
 

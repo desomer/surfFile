@@ -395,6 +395,24 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     super.dispose();
   }
 
+  ThemeData _buildThemeData(Color seedColor, Brightness brightness) {
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: seedColor,
+      brightness: brightness,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      appBarTheme: const AppBarTheme(toolbarHeight: 40),
+      dialogTheme: const DialogThemeData(
+        insetPadding: EdgeInsets.all(20),
+        constraints: BoxConstraints(maxWidth: 1440),
+      ),
+      snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
+      tooltipTheme: SpecForgeTooltipTheme.build(colorScheme),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<AppThemeSettings>(
@@ -403,28 +421,8 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
         return MaterialApp(
           title: 'SpecForge by Gauthier Desomer',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(
-            useMaterial3: true,
-            colorSchemeSeed: themeSettings.seedColor,
-            brightness: Brightness.light,
-            appBarTheme: const AppBarTheme(toolbarHeight: 40),
-            dialogTheme: const DialogThemeData(
-              insetPadding: EdgeInsets.all(20),
-              constraints: BoxConstraints(maxWidth: 1440),
-            ),
-            snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
-          ),
-          darkTheme: ThemeData(
-            useMaterial3: true,
-            colorSchemeSeed: themeSettings.seedColor,
-            brightness: Brightness.dark,
-            appBarTheme: const AppBarTheme(toolbarHeight: 40),
-            dialogTheme: const DialogThemeData(
-              insetPadding: EdgeInsets.all(20),
-              constraints: BoxConstraints(maxWidth: 1440),
-            ),
-            snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
-          ),
+          theme: _buildThemeData(themeSettings.seedColor, Brightness.light),
+          darkTheme: _buildThemeData(themeSettings.seedColor, Brightness.dark),
           themeMode: themeSettings.themeMode,
           builder: (context, child) {
             if (child == null) return const SizedBox.shrink();

@@ -94,6 +94,7 @@ class GeminiStreamEvent {
     this.functionCalls = const <VibeToolCall>[],
     this.rawModelParts = const <Map<String, Object?>>[],
     this.usage,
+    this.liveUsage,
   });
 
   /// Fragment de texte nouvellement reçu dans ce paquet SSE (vide sur l'événement final).
@@ -118,6 +119,10 @@ class GeminiStreamEvent {
   /// Métriques de consommation (tokens, durée, modèle, coût) émises sur l'événement final.
   final AiUsageMetrics? usage;
 
+  /// Instantané cumulé des métriques déjà connues en cours de streaming
+  /// (ne doit pas être additionné avec [usage] : il est remplacé à chaque chunk).
+  final AiUsageMetrics? liveUsage;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -127,7 +132,8 @@ class GeminiStreamEvent {
           other.isDone == isDone &&
           other.usedContextCache == usedContextCache &&
           listEquals(other.functionCalls, functionCalls) &&
-          other.usage == usage;
+          other.usage == usage &&
+          other.liveUsage == liveUsage;
 
   @override
   int get hashCode => Object.hash(
@@ -137,6 +143,7 @@ class GeminiStreamEvent {
     usedContextCache,
     Object.hashAll(functionCalls),
     usage,
+    liveUsage,
   );
 
   @override
@@ -145,7 +152,8 @@ class GeminiStreamEvent {
       'accumulated: ${accumulatedText.length} chars, '
       'functionCalls: ${functionCalls.length}, '
       'isDone: $isDone, usedContextCache: $usedContextCache'
-      '${usage != null ? ", usage: $usage" : ""})';
+      '${usage != null ? ", usage: $usage" : ""}'
+      '${liveUsage != null ? ", liveUsage: $liveUsage" : ""})';
 }
 
 /// Réponse HTTP complète (statut et corps texte) retournée par [GeminiHttpTransport.postJson].
@@ -1646,6 +1654,12 @@ class GeminiRestClient {
                 extracted.functionCalls.isNotEmpty) {
               ttftMs ??= totalStopwatch.elapsedMilliseconds;
               accumulatedBuffer.write(extracted.text);
+              final liveUsage = _buildUsageMetrics(
+                model: lastModelVersion ?? model,
+                usage: lastUsageMetadata,
+                durationMs: totalStopwatch.elapsedMilliseconds,
+                ttftMs: ttftMs,
+              );
               controller.add(
                 GeminiStreamEvent(
                   deltaText: extracted.text,
@@ -1658,6 +1672,7 @@ class GeminiRestClient {
                   rawModelParts: List<Map<String, Object?>>.unmodifiable(
                     accumulatedModelParts,
                   ),
+                  liveUsage: liveUsage,
                 ),
               );
             }

@@ -241,7 +241,7 @@ Ta mission pour l'étape Coûts 3 (Coûts Run, Cloud & Licences OPEX) :
 2. Couvre méthodiquement les 7 catégories OPEX (`CostRunCategory`) lorsqu'elles s'appliquent au projet :
    - `cloudInfra` : compute (conteneurs, serverless, VMs), load balancing, réseau, CDN, environnements hors-prod (`dev`, `staging`) et `prod` ;
    - `databaseStorage` : bases de données managées HA, cache distribué, stockage objet/documents, rétention ;
-   - `thirdPartyApi` : APIs tierces facturées à l'usage ou à l'abonnement (e-mailing transactionnel, SMS, paiement, cartographie, signature électronique, KYC/OCR…) identifiées dans le cahier des charges ou l'Event Storming ;
+   - `thirdPartyApi` : APIs tierces facturées à l'usage ou à l'abonnement (e-mailing transactionnel, SMS, paiement, cartographie, signature électronique, KYC/OCR…) identifiées dans le cahier d'exigence ou l'Event Storming ;
    - `aiTokensLlm` : consommation de tokens d'inférence LLM, embeddings, recherche vectorielle ou assistants IA métiers intégrés au produit (uniquement si le produit embarque des fonctionnalités IA à l'exécution) ;
    - `saasLicenses` : outillage SaaS d'observabilité/APM, CI/CD, gestion des erreurs, authentification/IAM managé ou licences logicielles par utilisateur/équipe ;
    - `supportTma` : maintien en condition opérationnelle (MCO), TMA corrective/évolutive post-mise en production, support N2/N3 et astreinte éventuelle ;

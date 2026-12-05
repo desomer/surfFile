@@ -1,4 +1,4 @@
-/// Onglet enrichi des capacités fonctionnelles du Cahier des charges ([SpecificationsUseCasesTab])
+/// Onglet enrichi des capacités fonctionnelles du Cahier d'exigence ([SpecificationsUseCasesTab])
 /// et boîte de dialogue pédagogique comparant la philosophie des Capacités fonctionnelles
 /// et de l'Event Storming ([showUseCaseVsEventStormingHelpDialog]).
 library;
@@ -85,7 +85,7 @@ class _UseCaseSectionPalette {
         );
 }
 
-/// Onglet structuré et visuel dédié aux [UseCaseSpec] du Cahier des charges.
+/// Onglet structuré et visuel dédié aux [UseCaseSpec] du Cahier d'exigence.
 class SpecificationsUseCasesTab extends StatefulWidget {
   /// Crée l'onglet connecté au [controller] pour le [project] actif.
   const SpecificationsUseCasesTab({
@@ -1943,7 +1943,7 @@ Future<void> showUseCaseVsEventStormingHelpDialog(BuildContext context) async {
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final leftCard = _PhilosophyComparisonCard(
-                      badge: 'ÉTAPE 3 · CAHIER DES CHARGES',
+                      badge: 'ÉTAPE 3 · CAHIER D’EXIGENCE',
                       title: 'Capacités fonctionnelles',
                       subtitle: 'Centré Utilisateur & Contrat fonctionnel',
                       icon: Icons.auto_stories_rounded,

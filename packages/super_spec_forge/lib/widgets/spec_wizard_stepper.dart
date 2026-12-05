@@ -103,6 +103,7 @@ class SpecWizardStepper extends StatelessWidget {
                 itemCount: itemCountForStage(project, stages[i]),
                 isAlertCount: stages[i] == SpecForgeStage.reviewExport,
                 status: project.stageStateFor(stages[i]).status,
+                isValidated: project.isStageValidated(stages[i]),
                 isActive: project.currentStage == stages[i],
                 onTap: disabled ? null : () => onSelectStage(stages[i]),
                 onAlertBadgeTap:
@@ -269,6 +270,7 @@ class _StageStepTile extends StatelessWidget {
     required this.itemCount,
     required this.isAlertCount,
     required this.status,
+    required this.isValidated,
     required this.isActive,
     required this.onTap,
     this.onAlertBadgeTap,
@@ -279,6 +281,7 @@ class _StageStepTile extends StatelessWidget {
   final int itemCount;
   final bool isAlertCount;
   final SpecStageStatus status;
+  final bool isValidated;
   final bool isActive;
   final VoidCallback? onTap;
   final VoidCallback? onAlertBadgeTap;
@@ -304,7 +307,11 @@ class _StageStepTile extends StatelessWidget {
           descriptor: SpecForgePageVisibilityCatalog.specWizard,
           notionId: SpecWizardNotions.stepperCounts,
         );
-    final isValidated = status == SpecStageStatus.validated;
+    final effectiveStatus = isValidated
+        ? SpecStageStatus.validated
+        : (status == SpecStageStatus.validated
+              ? SpecStageStatus.inProgress
+              : status);
     final isDark = theme.brightness == Brightness.dark;
     final validatedBorderColor = isDark
         ? Colors.green.shade400
@@ -355,10 +362,10 @@ class _StageStepTile extends StatelessWidget {
                 radius: 12,
                 backgroundColor: isActive
                     ? colors.primary
-                    : (status == SpecStageStatus.validated
+                    : (isValidated
                           ? colors.secondary
                           : colors.surfaceContainerHighest),
-                child: status == SpecStageStatus.validated
+                child: isValidated
                     ? Icon(
                         Icons.check_rounded,
                         size: 14,
@@ -404,7 +411,7 @@ class _StageStepTile extends StatelessWidget {
                       ),
                     if (isExpert)
                       Text(
-                        '${stage.name} · ${status.name}',
+                        '${stage.name} · ${effectiveStatus.name}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(

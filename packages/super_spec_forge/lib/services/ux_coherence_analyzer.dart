@@ -117,7 +117,7 @@ abstract final class UxCoherenceAnalyzer {
                 'Le parcours « ${journey.name} » référence la capacité fonctionnelle introuvable « $ucId ».',
             targetRef: journeyRef,
             suggestion:
-                'Reliez une capacité fonctionnelle existante du cahier des charges ou retirez la référence obsolète.',
+                'Reliez une capacité fonctionnelle existante du cahier d’exigence ou retirez la référence obsolète.',
           );
         }
       }
@@ -132,10 +132,10 @@ abstract final class UxCoherenceAnalyzer {
             code: 'COH-UX-JRN-002',
             title: 'Exigence fonctionnelle inconnue sur $journeyRef',
             description:
-                'Le parcours « ${journey.name} » référence l’exigence « $reqId » absente du cahier des charges.',
+                'Le parcours « ${journey.name} » référence l’exigence « $reqId » absente du cahier d’exigence.',
             targetRef: journeyRef,
             suggestion:
-                'Associez un identifiant ou code EXF-xxx existant dans le cahier des charges.',
+                'Associez un identifiant ou code EXF-xxx existant dans le cahier d’exigence.',
           );
         }
       }
@@ -201,7 +201,7 @@ abstract final class UxCoherenceAnalyzer {
               'La route « ${route.title} » (${route.id}) référence le module introuvable « ${route.moduleId} ».',
           targetRef: route.id,
           suggestion:
-              'Rattachez un module existant du cahier des charges ou laissez moduleId vide.',
+              'Rattachez un module existant du cahier d’exigence ou laissez moduleId vide.',
         );
       }
 
@@ -350,7 +350,7 @@ abstract final class UxCoherenceAnalyzer {
                 'L’écran « ${screen.name} » référence la capacité fonctionnelle introuvable « $ucId ».',
             targetRef: screenRef,
             suggestion:
-                'Associez une capacité fonctionnelle existante du cahier des charges.',
+                'Associez une capacité fonctionnelle existante du cahier d’exigence.',
           );
         }
       }
@@ -365,7 +365,7 @@ abstract final class UxCoherenceAnalyzer {
             code: 'COH-UX-SCR-001',
             title: 'Exigence inconnue sur $screenRef',
             description:
-                'L’écran « ${screen.name} » référence l’exigence « $reqId » absente du cahier des charges.',
+                'L’écran « ${screen.name} » référence l’exigence « $reqId » absente du cahier d’exigence.',
             targetRef: screenRef,
             suggestion: 'Associez un identifiant ou code EXF-xxx valide.',
           );

@@ -561,6 +561,39 @@ void main() {
         findsOneWidget,
       );
 
+      // Redimensionnement du panneau liste des parcours via la poignée SpecSplitHandle.
+      final masterPaneFinder = find.byKey(
+        const ValueKey('ux-journeys-master-pane'),
+      );
+      final splitHandleFinder = find.byKey(
+        const ValueKey('ux-journeys-master-split-handle'),
+      );
+      expect(masterPaneFinder, findsOneWidget);
+      expect(splitHandleFinder, findsOneWidget);
+      final initialMasterWidth = tester.getSize(masterPaneFinder).width;
+      await tester.drag(splitHandleFinder, const Offset(80, 0));
+      await tester.pumpAndSettle();
+      final resizedMasterWidth = tester.getSize(masterPaneFinder).width;
+      expect(resizedMasterWidth, greaterThan(initialMasterWidth + 40));
+      expect(
+        controller.panelWidth(SpecForgeController.uxJourneysMasterPanelKey),
+        isNotNull,
+      );
+
+      // Double-clic sur la poignée : réinitialise la largeur par défaut.
+      await tester.tap(splitHandleFinder);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(splitHandleFinder);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(masterPaneFinder).width,
+        closeTo(initialMasterWidth, 0.5),
+      );
+      expect(
+        controller.panelWidth(SpecForgeController.uxJourneysMasterPanelKey),
+        isNull,
+      );
+
       // 2b. Navigation vers l'étape 2 (Architecture & Navigation) via le stepper UX.
       await tester.tap(find.byKey(const ValueKey('ux-step-tile-iaNavigation')));
       await tester.pumpAndSettle();
@@ -686,6 +719,41 @@ void main() {
       expect(
         find.byKey(const ValueKey('ux-screen-zone-blueprint')),
         findsOneWidget,
+      );
+
+      // Redimensionnement du panneau liste des écrans via la poignée SpecSplitHandle.
+      final screensMasterPane = find.byKey(
+        const ValueKey('ux-screens-master-pane'),
+      );
+      final screensSplitHandle = find.byKey(
+        const ValueKey('ux-screens-master-split-handle'),
+      );
+      expect(screensMasterPane, findsOneWidget);
+      expect(screensSplitHandle, findsOneWidget);
+      final initialScreensMasterWidth = tester.getSize(screensMasterPane).width;
+      await tester.drag(screensSplitHandle, const Offset(80, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(screensMasterPane).width,
+        greaterThan(initialScreensMasterWidth + 40),
+      );
+      expect(
+        controller.panelWidth(SpecForgeController.uxScreensMasterPanelKey),
+        isNotNull,
+      );
+
+      // Double-clic sur la poignée : réinitialise la largeur par défaut.
+      await tester.tap(screensSplitHandle);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(screensSplitHandle);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(screensMasterPane).width,
+        closeTo(initialScreensMasterWidth, 0.5),
+      );
+      expect(
+        controller.panelWidth(SpecForgeController.uxScreensMasterPanelKey),
+        isNull,
       );
 
       // 3b. Clic sur les zones Ouest et Centre du blueprint spatial interactif.

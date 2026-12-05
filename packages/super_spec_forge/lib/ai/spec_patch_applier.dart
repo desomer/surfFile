@@ -139,7 +139,7 @@ abstract final class SpecPatchApplier {
       );
       if (updatedCdc != next.cahierDesCharges) {
         next = next.copyWith(cahierDesCharges: updatedCdc);
-        summaries.add('cahier des charges');
+        summaries.add('cahier d’exigence');
       }
     }
 

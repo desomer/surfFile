@@ -155,6 +155,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       CustomDesignSystemStore.tryDefaultStore();
 
   late EditorPageRouter _pageRouting;
+  late SpecBridgeSessionController _specBridgeController;
   JsonRepositoryStore? _repositoryStore;
   PagedFileAppearanceStore? _appearanceStore;
   Directory? _currentAppDir;
@@ -182,6 +183,22 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     ),
   );
 
+  SpecBridgeSessionController _createSpecBridgeController() =>
+      SpecBridgeSessionController(
+        onDirectoryLinked: (dir) async {
+          final appDir = _currentAppDir;
+          if (appDir == null) return;
+          try {
+            await _applicationStore.updateManifestSpecBridgeDirectory(
+              appDir,
+              dir?.path,
+            );
+          } catch (_) {
+            // Ignore les erreurs d'écriture du lien si l'app n'est pas sandboxée.
+          }
+        },
+      );
+
   @override
   void initState() {
     super.initState();
@@ -190,6 +207,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     }
     _pageRouting = _createPageRouting();
+    _specBridgeController = _createSpecBridgeController();
 
     if (_usesSandboxedAppMode) {
       _sessionInitialization = _initializeSandboxedSession();
@@ -241,6 +259,13 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       registry: _registry,
     );
     _repositoryStore = SandboxedApplicationStore.repositoryStoreFor(targetDir);
+    if (manifest.specBridgeDirectory != null) {
+      unawaited(
+        _specBridgeController.loadReadOnlyFromDirectory(
+          Directory(manifest.specBridgeDirectory!),
+        ),
+      );
+    }
   }
 
   /// Rend l'erreur visible à l'hôte et dans les liaisons de l'application.
@@ -286,6 +311,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     final previousRegistry = _registry;
     final previousPageRouting = _pageRouting;
     final previousRepositoryStore = _repositoryStore;
+    final previousSpecBridge = _specBridgeController;
 
     LayoutSelection.clearAll();
 
@@ -298,21 +324,32 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
       registry: nextRegistry,
     );
     final nextPageRouting = _createPageRouting();
+    final nextSpecBridge = _createSpecBridgeController();
 
     _registry = nextRegistry;
     _repositoryStore = nextRepositoryStore;
     _appearanceStore = nextAppearanceStore;
     _pageRouting = nextPageRouting;
+    _specBridgeController = nextSpecBridge;
     _currentAppDir = targetDir;
     _currentAppName = manifest.name;
     _sessionInitialization = null;
     _appSessionGeneration++;
+
+    if (manifest.specBridgeDirectory != null) {
+      unawaited(
+        nextSpecBridge.loadReadOnlyFromDirectory(
+          Directory(manifest.specBridgeDirectory!),
+        ),
+      );
+    }
 
     setState(() {});
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       previousPageRouting.dispose();
       previousRepositoryStore?.dispose();
+      previousSpecBridge.dispose();
       previousRegistry.dispose();
     });
   }
@@ -403,6 +440,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     unawaited(_eventBus.close());
     _pageRouting.dispose();
     _repositoryStore?.dispose();
+    _specBridgeController.dispose();
     _registry.dispose();
     super.dispose();
   }
@@ -456,6 +494,8 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     appearanceStore: _appearanceStore,
     repositoryStore: _repositoryStore,
     customDesignSystemStore: _globalDesignSystemStore,
+    specBridgeController: _specBridgeController,
+    pickDirectory: widget.pickDirectory,
     eventBus: _eventBus,
     editorBannerAlignment: Alignment.bottomCenter,
   );

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/ui_scale_controller.dart';
+import 'spec_forge_tooltip.dart';
 
 /// Enveloppe le `Navigator` racine dans `MaterialApp.builder` afin de capter
 /// les raccourcis clavier `Ctrl +`, `Ctrl -` et `Ctrl 0` partout dans
@@ -280,8 +281,11 @@ class SpecForgeUiScaleBadge extends StatelessWidget {
                 onPressed: controller.canZoomOut ? controller.zoomOut : null,
                 icon: const Icon(Icons.remove_rounded),
               ),
-              Tooltip(
-                message: 'Réinitialiser le zoom IHM à 100 % (Ctrl 0)',
+              SpecForgeTooltip(
+                title: 'Réinitialiser le zoom',
+                message: 'Rétablir l’échelle de l’interface à 100 %',
+                icon: Icons.zoom_in_map_rounded,
+                shortcut: 'Ctrl 0',
                 child: InkWell(
                   key: const ValueKey('spec-forge-ui-zoom-reset-btn'),
                   borderRadius: BorderRadius.circular(8),

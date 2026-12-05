@@ -300,12 +300,11 @@ void main() {
       expect(controller.project!.totalFeatureCount, 3);
       expect(controller.project!.activeFeatureId, 'feat_reservations');
 
-      // Passage à l'étape 2 (Initiatives & Features).
-      await tester.tap(
-        find.byKey(const ValueKey('portfolio-brief-next-step-btn')),
+      // Le chargement du découpage par l'IA force automatiquement le passage à l'étape 2 (Initiatives & Features).
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
-
       expect(
         find.byKey(const ValueKey('portfolio-feature-tile-feat_reservations')),
         findsOneWidget,
@@ -1782,4 +1781,394 @@ void main() {
       expect(find.byKey(const ValueKey('portfolio-delete-feature-btn')), findsNothing);
     },
   );
+
+  testWidgets(
+    'ProjectInitiativesView : force le passage vers l’étape Initiatives & Features dès que l’IA charge ou modifie le portefeuille',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final scriptedAi = _ScriptedPortfolioAiService([
+        // Tour 1 : simple question (specPatch null) -> reste sur l'étape 1 (Brief).
+        <String, Object?>{
+          'message': 'Quel est le périmètre MVP prioritaire ?',
+          'askUser': <String, Object?>{
+            'questions': [
+              <String, Object?>{
+                'id': 'mvp_scope',
+                'title': 'Quel lot prioriser en MVP ?',
+                'type': 'single',
+                'options': ['Parc véhicules', 'Facturation'],
+                'default': 'Parc véhicules',
+              },
+            ],
+          },
+          'specPatch': null,
+        },
+        // Tour 2 : l'IA charge les initiatives & features -> bascule forcée vers l'étape 2.
+        <String, Object?>{
+          'message': 'Découpage initial chargé.',
+          'askUser': null,
+          'specPatch': <String, Object?>{
+            'replaceDefaultPlaceholder': true,
+            'activeFeatureId': 'feat_parc',
+            'initiatives': [
+              <String, Object?>{
+                'id': 'init_flotte',
+                'code': 'INIT-01',
+                'name': 'Socle Flotte',
+                'features': [
+                  <String, Object?>{
+                    'id': 'feat_parc',
+                    'code': 'FEAT-01',
+                    'name': 'Parc véhicules',
+                    'targetRelease': 'MVP',
+                    'priority': 'must',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        // Tour 3 : modification par l'IA depuis l'étape 1 -> re-bascule forcée vers l'étape 2.
+        <String, Object?>{
+          'message': 'Ajout de la feature Réservations.',
+          'askUser': null,
+          'specPatch': <String, Object?>{
+            'initiatives': [
+              <String, Object?>{
+                'id': 'init_flotte',
+                'code': 'INIT-01',
+                'name': 'Socle Flotte',
+                'features': [
+                  <String, Object?>{
+                    'id': 'feat_resa',
+                    'code': 'FEAT-02',
+                    'name': 'Réservations collaborateurs',
+                    'targetRelease': 'MVP',
+                    'priority': 'must',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ]);
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 12, 5);
+      final project = SpecForgeProject(
+        id: 'proj_ai_step_switch',
+        name: 'AutoFleet',
+        initialIdea: 'Gestion de flotte interne',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await store.saveProject(project);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: scriptedAi,
+        initialQuestioningLevel: VibeQuestioningLevel.balanced,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProjectInitiativesView(
+              controller: controller,
+              onOpenWizard: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Départ sur l'étape 1 (Brief).
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('portfolio-tree-pane')), findsNothing);
+
+      // Tour 1 : questionnement sans specPatch -> reste sur l'étape Brief.
+      await controller.sendPortfolioMessage('Pose-moi des questions de cadrage');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('portfolio-tree-pane')), findsNothing);
+
+      // Tour 2 : l'IA charge les initiatives & features -> bascule forcée sur l'étape 2.
+      await controller.sendPortfolioMessage('Génère les initiatives');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('portfolio-tree-pane')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-tile-feat_parc')),
+        findsOneWidget,
+      );
+
+      // Retour manuel sur l'étape 1 (Brief).
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-wizard-step-brief')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsOneWidget,
+      );
+
+      // Tour 3 : l'IA modifie la notion Initiatives & Features -> re-bascule forcée sur l'étape 2.
+      await controller.sendPortfolioMessage('Ajoute une feature Réservations');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-workspace')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('portfolio-tree-pane')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-tile-feat_resa')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'ProjectInitiativesView : lien .md ouvre la preview du dossier de spécification depuis la fiche feature et la fiche initiative (sans pastille .md dans l’arbre)',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final now = DateTime.utc(2026, 12, 5);
+      final featOrders = SpecFeatureSpec(
+        id: 'feat_orders',
+        code: 'FEAT-01',
+        name: 'Commandes clients',
+        cahierDesCharges: SpecCahierDesCharges(
+          functionalRequirements: <FunctionalRequirement>[
+            FunctionalRequirement(
+              id: 'req_orders_1',
+              code: 'EF-001',
+              title: 'Validation panier multi-devises',
+              description: 'Le panier convertit automatiquement en EUR.',
+            ),
+          ],
+        ),
+      );
+      final featBilling = SpecFeatureSpec(
+        id: 'feat_billing',
+        code: 'FEAT-02',
+        name: 'Facturation PDF',
+        cahierDesCharges: SpecCahierDesCharges(
+          functionalRequirements: <FunctionalRequirement>[
+            FunctionalRequirement(
+              id: 'req_billing_1',
+              code: 'EF-002',
+              title: 'Génération facture Factur-X',
+              description: 'Émission automatique d’un PDF signé.',
+            ),
+          ],
+        ),
+      );
+      final project = SpecForgeProject(
+        id: 'proj_cdc_preview',
+        name: 'ShopCore',
+        initialIdea: 'Plateforme e-commerce B2B',
+        createdAt: now,
+        updatedAt: now,
+        activeFeatureId: featOrders.id,
+        initiatives: <SpecInitiative>[
+          SpecInitiative(
+            id: 'init_sales',
+            code: 'INIT-01',
+            name: 'Socle Ventes',
+            features: <SpecFeatureSpec>[featOrders, featBilling],
+          ),
+        ],
+      );
+
+      final store = _MemorySpecProjectStore();
+      await store.saveProject(project);
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.openProject(project.id);
+
+      File? renderedHtmlFile;
+      Future<void> waitForMockSurface() async {
+        await tester.pump();
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+          if (find
+              .byKey(const ValueKey('portfolio-cdc-md-mock-surface'))
+              .evaluate()
+              .isNotEmpty) {
+            break;
+          }
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          persistPrism: false,
+          persistPageVisibility: false,
+          markdownViewerSurfaceBuilder: (context, htmlFile, registerJs) {
+            renderedHtmlFile = htmlFile;
+            registerJs((js) async {});
+            return Center(
+              key: const ValueKey('portfolio-cdc-md-mock-surface'),
+              child: Text(htmlFile.path),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      await tester.pumpAndSettle();
+
+      // 1. Ouverture depuis la fiche détail de la feature active (FEAT-01).
+      final featureHeaderBtn = find.byKey(
+        const ValueKey('portfolio-feature-preview-cdc-md-btn'),
+      );
+      expect(featureHeaderBtn, findsOneWidget);
+      expect(
+        find.descendant(
+          of: featureHeaderBtn,
+          matching: find.text('Dossier de spécification (.md)'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(featureHeaderBtn);
+      await waitForMockSurface();
+
+      expect(
+        find.byKey(const ValueKey('spec-md-viewer-dialog')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Dossier de spécification — ShopCore › FEAT-01 · Commandes clients',
+        ),
+        findsOneWidget,
+      );
+      expect(renderedHtmlFile, isNotNull);
+      final htmlOrders = await tester.runAsync(
+        () => renderedHtmlFile!.readAsString(),
+      );
+      expect(htmlOrders, contains('Validation panier multi-devises'));
+      expect(htmlOrders, isNot(contains('Génération facture Factur-X')));
+
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pumpAndSettle();
+
+      // 2. Aucune pastille .md ne doit encombrer les tuiles de l'arbre.
+      expect(
+        find.byKey(
+          const ValueKey('portfolio-feature-tile-preview-cdc-md-feat_orders'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('portfolio-feature-tile-preview-cdc-md-feat_billing'),
+        ),
+        findsNothing,
+      );
+
+      // 3. Inspection de l'initiative puis ouverture depuis le lien .md d'une feature de la liste.
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-initiative-header-init_sales')),
+      );
+      await tester.pumpAndSettle();
+
+      renderedHtmlFile = null;
+      final initFeatureBtn = find.byKey(
+        const ValueKey(
+          'portfolio-initiative-feature-preview-cdc-md-feat_billing',
+        ),
+      );
+      expect(initFeatureBtn, findsOneWidget);
+      await tester.ensureVisible(initFeatureBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(initFeatureBtn);
+      await waitForMockSurface();
+
+      expect(
+        find.byKey(const ValueKey('spec-md-viewer-dialog')),
+        findsOneWidget,
+      );
+      final htmlBillingInit = await tester.runAsync(
+        () => renderedHtmlFile!.readAsString(),
+      );
+      expect(htmlBillingInit, contains('Génération facture Factur-X'));
+
+      await tester.tap(find.byTooltip('Fermer'));
+      await tester.pumpAndSettle();
+    },
+  );
+}
+
+class _ScriptedPortfolioAiService implements SpecAiService {
+  _ScriptedPortfolioAiService(this._responses);
+
+  final List<Map<String, Object?>> _responses;
+  int _cursor = 0;
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    final payload = _responses[_cursor < _responses.length
+        ? _cursor++
+        : _responses.length - 1];
+    final encoded = jsonEncode(payload);
+    yield GeminiStreamEvent(
+      deltaText: encoded,
+      accumulatedText: encoded,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
 }

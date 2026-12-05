@@ -56,6 +56,7 @@ class SpecLinksView extends StatelessWidget {
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
   static const costWizardLabel = 'Estimation de coût IT';
   static const promoteToDesignLabel = 'Promouvoir vers Design';
+  static const reverseSpecLabel = 'Reverse spec';
 
   /// Construit la portion mise en avant (projet et feature active) du titre
   /// de la section « Spécifications ».
@@ -347,6 +348,10 @@ class SpecLinksView extends StatelessWidget {
         id: 'spec_promote_to_design',
         title: buildPromoteToDesignSectionTitle(project),
         titleAccent: buildPromoteToDesignSectionAccent(project),
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'promote_to_design',
@@ -360,6 +365,14 @@ class SpecLinksView extends StatelessWidget {
             tooltip: project != null
                 ? 'Ouvrir le wizard de promotion vers Design pour « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+          ),
+          const DesignLinkItem(
+            id: 'reverse_spec',
+            label: reverseSpecLabel,
+            icon: Icons.manage_search_rounded,
+            subtitle: 'Préparer un audit métier du dépôt',
+            tooltip:
+                'Préparer et copier un prompt d’audit métier en lecture seule d’un dépôt source',
           ),
         ],
       ),

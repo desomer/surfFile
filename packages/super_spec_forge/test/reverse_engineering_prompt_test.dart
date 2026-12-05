@@ -194,6 +194,89 @@ void main() {
     expect(find.text('Prompt copié dans le presse-papiers.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'ReverseEngineeringView renders the same form, preview and copy flow as a full page',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: ReverseEngineeringView(
+              key: ValueKey('spec-reverse-spec-view'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('spec-reverse-spec-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('reverse-engineering-dialog')),
+        findsNothing,
+      );
+      expect(
+        find.text('Reverse engineering · Préparer un audit'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('reverse-engineering-included-paths')),
+        'packages/billing',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('reverse-engineering-instructions')),
+        'Prioriser le calcul des taxes.',
+      );
+      final preview = find.byKey(const ValueKey('reverse-engineering-preview'));
+      await tester.ensureVisible(preview);
+      await tester.tap(preview);
+      await tester.pumpAndSettle();
+
+      final expected = buildReverseEngineeringPrompt(
+        includedPaths: 'packages/billing',
+        excludedPaths: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool',
+        instructions: 'Prioriser le calcul des taxes.',
+      );
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is SelectableText && widget.data == expected,
+        ),
+        findsOneWidget,
+      );
+
+      final copyBtn = find.byKey(const ValueKey('reverse-engineering-copy'));
+      await tester.ensureVisible(copyBtn);
+      await tester.tap(copyBtn);
+      await tester.pumpAndSettle();
+      expect(copied, expected);
+      expect(find.text('Prompt copié dans le presse-papiers.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _openDialog(WidgetTester tester) async {

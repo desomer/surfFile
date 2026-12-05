@@ -2,6 +2,9 @@
 /// filtres par persona et timeline interactive des étapes ([UxJourneysEditorView]).
 library;
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
@@ -13,6 +16,7 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_split_handle.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer et ordonner les
 /// parcours utilisateurs ([UxJourneySpec]) et leurs étapes ([UxJourneyStep]).
@@ -28,6 +32,12 @@ class UxJourneysEditorView extends StatefulWidget {
 }
 
 class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
+  static const double _defaultMasterWidth = 260.0;
+  static const double _minMasterWidth = 180.0;
+  static const double _minDetailWidth = 280.0;
+
+  final GlobalKey _splitRowKey = GlobalKey();
+  double _masterDragOffset = SpecSplitHandle.width / 2;
   String? _personaFilterId;
 
   String _generateShortId(String prefix) {
@@ -284,11 +294,89 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
                               );
 
                         if (constraints.maxWidth >= 580) {
+                          const dividerWidth = SpecSplitHandle.width;
+                          final availableWidth =
+                              (constraints.maxWidth - dividerWidth).clamp(
+                                0.0,
+                                double.infinity,
+                              );
+                          final maxMasterWidth = math.max(
+                            _minMasterWidth,
+                            availableWidth - _minDetailWidth,
+                          );
+                          final storedWidth =
+                              widget.controller.panelWidth(
+                                SpecForgeController.uxJourneysMasterPanelKey,
+                              ) ??
+                              _defaultMasterWidth;
+                          final masterWidth = storedWidth.clamp(
+                            _minMasterWidth,
+                            maxMasterWidth,
+                          );
                           return Row(
+                            key: _splitRowKey,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              SizedBox(width: 260, child: masterPane),
-                              const VerticalDivider(width: 1),
+                              SizedBox(
+                                key: const ValueKey('ux-journeys-master-pane'),
+                                width: masterWidth,
+                                child: masterPane,
+                              ),
+                              SpecSplitHandle(
+                                key: const ValueKey(
+                                  'ux-journeys-master-split-handle',
+                                ),
+                                onDoubleTap: () => setState(() {
+                                  unawaited(
+                                    widget.controller.clearPanelWidth(
+                                      SpecForgeController
+                                          .uxJourneysMasterPanelKey,
+                                    ),
+                                  );
+                                }),
+                                onHorizontalDragDown: (details) {
+                                  final box =
+                                      _splitRowKey.currentContext
+                                              ?.findRenderObject()
+                                          as RenderBox?;
+                                  if (box != null) {
+                                    final localX = box
+                                        .globalToLocal(details.globalPosition)
+                                        .dx;
+                                    _masterDragOffset = (localX - masterWidth)
+                                        .clamp(0.0, SpecSplitHandle.width);
+                                  } else {
+                                    _masterDragOffset =
+                                        SpecSplitHandle.width / 2;
+                                  }
+                                },
+                                onHorizontalDragUpdate: (details) {
+                                  final box =
+                                      _splitRowKey.currentContext
+                                              ?.findRenderObject()
+                                          as RenderBox?;
+                                  if (box == null || availableWidth <= 0) {
+                                    return;
+                                  }
+                                  final localX = box
+                                      .globalToLocal(details.globalPosition)
+                                      .dx;
+                                  final nextWidth = localX - _masterDragOffset;
+                                  final clamped = nextWidth
+                                      .clamp(_minMasterWidth, maxMasterWidth)
+                                      .toDouble();
+                                  setState(() {
+                                    widget.controller.setPanelWidth(
+                                      SpecForgeController
+                                          .uxJourneysMasterPanelKey,
+                                      clamped,
+                                    );
+                                  });
+                                },
+                                onHorizontalDragEnd: (_) => unawaited(
+                                  widget.controller.persistPanelWidths(),
+                                ),
+                              ),
                               Expanded(child: detailPane),
                             ],
                           );

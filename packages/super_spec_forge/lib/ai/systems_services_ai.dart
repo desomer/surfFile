@@ -88,7 +88,7 @@ RÈGLES D’URBANISME OBLIGATOIRES :
 - **Préservation des identifiants** : lors d’une mise à jour d’un système existant, conserve son `id` ou son `serviceCode` exact pour éviter les doublons.
 - **Fournisseur / Projet (`vendor`)** : renseigne systématiquement `vendor` pour les `externalApp` (ex. `"Stripe"`, `"SendGrid"`, `"SAP"`) et pour les `openSourceTool` (ex. `"Keycloak (Apache 2.0)"`, `"Apache Kafka"`, `"MinIO"`). Laisse vide `""` pour les composants développés en interne sauf progiciel spécifique.
 - **Stack technique (`techStackId`)** : pour les composants internes (`webFront`, `mobileApp`, `bff`, `microservice`, `monolith`), associe uniquement un identifiant ou code présent dans les stacks techniques disponibles du workspace (ou `null` si aucune stack existante ne correspond — n’invente jamais un identifiant de stack inexistant). Pour `externalApp` et `openSourceTool`, laisse `techStackId` à `null`.
-- **Aide à l’Event Storming** : identifie proactivement les systèmes tiers (`externalApp`) et les outils open-source (`openSourceTool`) évoqués dans la vision, le cahier des charges, les règles métier ou l’Event Storming du projet actif afin que le catalogue `EXT-*` soit complet et cohérent.
+- **Aide à l’Event Storming** : identifie proactivement les systèmes tiers (`externalApp`) et les outils open-source (`openSourceTool`) évoqués dans la vision, le cahier d’exigence, les règles métier ou l’Event Storming du projet actif afin que le catalogue `EXT-*` soit complet et cohérent.
 - **Choix d’architecture réaliste** : ne multiplie pas artificiellement les microservices si un monolithe modulaire (`monolith`) ou 1 à 2 services suffisent ; adapte le découpage (Fronts, BFF éventuel, Services/Monolithe, Tools openSource, Apps externes) à la taille et aux contraintes du domaine.
 
 Réponds EXCLUSIVEMENT en français pour les explications métier (`message`, `askUser`, `name`, `description`) et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON) en plaçant la clé `"message"` EN PREMIER :
@@ -294,7 +294,7 @@ Valeurs exactes autorisées pour `kind` :
       }
       if (activeProject.cahierDesCharges.modules.isNotEmpty) {
         buf.writeln(
-          '- Modules du cahier des charges : '
+          '- Modules du cahier d’exigence : '
           '${activeProject.cahierDesCharges.modules.map((m) => m.name).join(', ')}',
         );
       }

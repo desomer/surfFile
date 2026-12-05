@@ -459,6 +459,18 @@ class ClaudeRestClient {
         var outputTokens = 0;
         var hasUsageData = false;
 
+        AiUsageMetrics? buildLiveUsage() => hasUsageData
+            ? AiUsageMetrics(
+                model: resolvedModel,
+                inputTokens: inputTokens,
+                cachedInputTokens: cacheReadTokens,
+                cacheWriteTokens: cacheWriteTokens,
+                outputTokens: outputTokens,
+                durationMs: totalStopwatch.elapsedMilliseconds,
+                ttftMs: ttftMs,
+              )
+            : null;
+
         final lineStream = utf8.decoder
             .bind(streamResponse.byteStream)
             .transform(const LineSplitter());
@@ -592,6 +604,7 @@ class ClaudeRestClient {
                           rawModelParts: List<Map<String, Object?>>.unmodifiable(
                             accumulatedModelParts,
                           ),
+                          liveUsage: buildLiveUsage(),
                         ),
                       );
                     }
@@ -644,6 +657,7 @@ class ClaudeRestClient {
                           rawModelParts: List<Map<String, Object?>>.unmodifiable(
                             accumulatedModelParts,
                           ),
+                          liveUsage: buildLiveUsage(),
                         ),
                       );
                     }

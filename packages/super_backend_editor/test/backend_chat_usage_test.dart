@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_backend_editor/ai/backend_editor_ai_service.dart';
@@ -98,11 +100,123 @@ void main() {
 
     expect(messages.length, 2);
     expect(messages.last.usage?.outputTokens, 320);
-    expect(find.textContaining('80 tok/s'), findsOneWidget);
+    expect(find.textContaining('80 tok/s · 4,0 s'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('backend-ai-conversation-cost')),
       findsOneWidget,
     );
     expect(find.textContaining('Conv. ~'), findsOneWidget);
   });
+
+  testWidgets(
+    'BackendAiChatPane affiche les métriques en temps réel pendant le streaming',
+    (tester) async {
+      final controller = StreamController<GeminiStreamEvent>();
+      addTearDown(controller.close);
+      final service = _ControlledBackendAiService(controller.stream);
+      final project = BackendDomainProject.bootstrap(
+        DomainDesignSpec(
+          domain: const ImportedDomainIdentity(
+            id: 'd1',
+            domainCode: 'billing',
+            name: 'Billing',
+            description: '',
+          ),
+        ),
+      );
+
+      var messages = const <BackendChatMessageEntry>[];
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return BackendAiChatPane(
+                  project: project,
+                  aiService: service,
+                  messages: messages,
+                  onMessagesChanged: (next) =>
+                      outerSetState(() => messages = next),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-composer-field')),
+        'Génère une entité',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-send-btn')));
+      await tester.pump();
+
+      controller.add(
+        const GeminiStreamEvent(
+          deltaText: '{"reply":"Analyse en cours',
+          accumulatedText: '{"reply":"Analyse en cours',
+          isDone: false,
+          usedContextCache: false,
+          liveUsage: AiUsageMetrics(
+            model: 'gemini-2.5-flash',
+            inputTokens: 10000,
+            outputTokens: 200,
+            durationMs: 2500,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(
+        find.byKey(const ValueKey('backend-ai-live-usage')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('80 tok/s · 2,5 s · ~'), findsOneWidget);
+
+      controller.add(
+        const GeminiStreamEvent(
+          deltaText: '","suggestions":[]}',
+          accumulatedText: '{"reply":"Analyse en cours","suggestions":[]}',
+          isDone: true,
+          usedContextCache: false,
+          usage: AiUsageMetrics(
+            model: 'gemini-2.5-flash',
+            inputTokens: 10000,
+            outputTokens: 320,
+            durationMs: 4000,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('backend-ai-live-usage')),
+        findsNothing,
+      );
+      expect(find.textContaining('80 tok/s · 4,0 s'), findsOneWidget);
+    },
+  );
+}
+
+class _ControlledBackendAiService implements BackendEditorAiService {
+  _ControlledBackendAiService(this._stream);
+
+  final Stream<GeminiStreamEvent> _stream;
+
+  @override
+  Stream<GeminiStreamEvent> streamAssistantTurn({
+    required BackendDomainProject project,
+    required String userMessage,
+    BackendAiTaskKind taskKind = BackendAiTaskKind.generalAssistant,
+    String? focusedTargetId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<Map<String, Object?>>? conversationContents,
+  }) => _stream;
+
+  @override
+  Future<void> warmUp({VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast}) async {}
 }

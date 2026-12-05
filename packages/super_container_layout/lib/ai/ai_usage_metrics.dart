@@ -303,10 +303,25 @@ abstract final class AiModelPricing {
     return '$count';
   }
 
-  /// Formate une durée en millisecondes de façon lisible (ex. `840 ms`, `3,2 s`).
+  /// Formate une durée de réponse en secondes ou en minutes/secondes
+  /// (ex. `<0,1 s`, `0,8 s`, `4,0 s`, `1m 15s`).
+  static String formatResponseDuration(int durationMs) {
+    if (durationMs <= 0) return '0 s';
+    if (durationMs < 100) return '<0,1 s';
+    if (durationMs < 59950) {
+      return '${(durationMs / 1000.0).toStringAsFixed(1).replaceAll('.', ',')} s';
+    }
+    final totalSeconds = (durationMs / 1000.0).round();
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    return '${minutes}m ${seconds.toString().padLeft(2, '0')}s';
+  }
+
+  /// Formate une durée en millisecondes de façon lisible (ex. `840 ms`, `3,2 s`, `1m 15s`).
   static String formatDurationMs(int durationMs) {
-    if (durationMs < 1000) return '$durationMs ms';
-    return '${(durationMs / 1000.0).toStringAsFixed(1).replaceAll('.', ',')} s';
+    final safeMs = durationMs < 0 ? 0 : durationMs;
+    if (safeMs < 1000) return '$safeMs ms';
+    return formatResponseDuration(safeMs);
   }
 
   /// Construit le texte d'info-bulle détaillé d'un message ou d'une conversation.
@@ -339,7 +354,10 @@ abstract final class AiModelPricing {
           : '';
       lines.add('$speedLabel : ${formatTokensPerSecond(tps)}$durationPart');
     } else if (usage.durationMs > 0) {
-      lines.add('Durée : ${formatDurationMs(usage.durationMs)}');
+      final ttftPart = !isConversationSummary && usage.ttftMs != null
+          ? ' (1er token ${formatDurationMs(usage.ttftMs!)})'
+          : '';
+      lines.add('Durée : ${formatDurationMs(usage.durationMs)}$ttftPart');
     }
 
     if (usage.totalTokens > 0) {
@@ -435,9 +453,12 @@ class AiUsageMetrics {
   /// Coût estimé en EUR, ou `null` si indisponible.
   double? get estimatedCostEur => AiModelPricing.estimateCostEur(this);
 
-  /// Vrai si au moins une donnée exploitable (vitesse, coût ou tokens) est présente.
+  /// Vrai si au moins une donnée exploitable (vitesse, durée, coût ou tokens) est présente.
   bool get hasDisplayData =>
-      tokensPerSecond != null || estimatedCostEur != null || totalTokens > 0;
+      tokensPerSecond != null ||
+      durationMs > 0 ||
+      estimatedCostEur != null ||
+      totalTokens > 0;
 
   /// Vérifie les invariants de cette instance.
   void validate() {

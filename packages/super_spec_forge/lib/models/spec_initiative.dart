@@ -382,11 +382,77 @@ class SpecFeatureSpec {
     return featureScopedStages.every((s) => stageStateFor(s).messages.isEmpty);
   }
 
-  /// Nombre d'étapes métier propres à la feature (étapes actives parmi 2..9) validées.
-  int get validatedFeatureStagesCount => [
+  /// Vrai si le cadrage ([vision]) contient un contenu rédigé au-delà de
+  /// l'idée initiale du projet ou de la description de la feature auto-recopiée.
+  bool _hasVisionContent(String projectInitialIdea) {
+    if (vision.problemStatement.trim().isNotEmpty ||
+        vision.valueProposition.trim().isNotEmpty ||
+        vision.objectives.isNotEmpty ||
+        vision.personas.isNotEmpty ||
+        vision.constraints.isNotEmpty ||
+        vision.outOfScope.isNotEmpty) {
+      return true;
+    }
+    final summary = vision.ideaSummary.trim();
+    if (summary.isEmpty) return false;
+    final initial = projectInitialIdea.trim();
+    final desc = description.trim();
+    return summary != initial && summary != desc;
+  }
+
+  /// Vrai si l'étape [stage] dispose d'un contenu métier réel pour cette feature.
+  ///
+  /// Pour [SpecForgeStage.vision], un simple `ideaSummary` recopié depuis
+  /// [projectInitialIdea] ou [description] ne suffit pas. Pour
+  /// [SpecForgeStage.lexicon], utilisez [SpecForgeProject.hasStageContent]
+  /// car le lexique est partagé au niveau du projet.
+  bool hasStageContent(
+    SpecForgeStage stage, {
+    String projectInitialIdea = '',
+  }) => switch (stage) {
+    SpecForgeStage.vision => _hasVisionContent(projectInitialIdea),
+    SpecForgeStage.lexicon => false,
+    SpecForgeStage.specifications => cahierDesCharges.hasContent,
+    SpecForgeStage.eventStorming => eventStorming.hasContent,
+    SpecForgeStage.impactAnalysis => impactAnalysis.hasContent,
+    SpecForgeStage.businessObjects => businessObjects.isNotEmpty,
+    SpecForgeStage.exampleMapping => exampleMappings.isNotEmpty,
+    SpecForgeStage.businessRules => businessRules.isNotEmpty,
+    SpecForgeStage.reviewExport =>
+      coherenceIssues.isNotEmpty ||
+          _hasVisionContent(projectInitialIdea) ||
+          cahierDesCharges.hasContent ||
+          eventStorming.hasContent ||
+          impactAnalysis.hasContent ||
+          businessObjects.isNotEmpty ||
+          exampleMappings.isNotEmpty ||
+          businessRules.isNotEmpty,
+  };
+
+  /// Vrai si l'étape [stage] est effectivement validée : son statut vaut
+  /// [SpecStageStatus.validated] et, hors clôture explicite de
+  /// [SpecForgeStage.reviewExport], elle possède un contenu métier réel.
+  bool isStageValidated(
+    SpecForgeStage stage, {
+    String projectInitialIdea = '',
+  }) {
+    if (stageStateFor(stage).status != SpecStageStatus.validated) {
+      return false;
+    }
+    if (stage == SpecForgeStage.reviewExport) return true;
+    return hasStageContent(stage, projectInitialIdea: projectInitialIdea);
+  }
+
+  /// Nombre d'étapes métier propres à la feature (étapes actives parmi 1, 3..9)
+  /// effectivement validées compte tenu de [projectInitialIdea].
+  int validatedFeatureStagesCountFor({String projectInitialIdea = ''}) => [
     for (final stage in enabledFeatureScopedStages)
-      if (stageStateFor(stage).status == SpecStageStatus.validated) stage,
+      if (isStageValidated(stage, projectInitialIdea: projectInitialIdea))
+        stage,
   ].length;
+
+  /// Nombre d'étapes métier propres à la feature (étapes actives parmi 2..9) validées.
+  int get validatedFeatureStagesCount => validatedFeatureStagesCountFor();
 
   /// Statut effectif affiché (passe automatiquement en `En cours` si `draft` mais déjà travaillée).
   SpecPortfolioStatus get effectiveStatus {

@@ -1790,9 +1790,15 @@ Facture:
       await tester.tap(find.byKey(const ValueKey('build-link-front_nocode')));
       await tester.pumpAndSettle();
       expect(
-        find.text('${BuildLinksView.frontNoCodeLabel} — bientôt disponible'),
+        find.byKey(const ValueKey('spec-forge-build-front-nocode-view')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('build-link-back_nocode')));
       await tester.pumpAndSettle();
@@ -3088,8 +3094,8 @@ Facture:
       );
       await tester.pumpAndSettle();
 
-      // Bascule vers l'onglet Cahier des charges (.md).
-      await tester.tap(find.text('Cahier des charges (.md)'));
+      // Bascule vers l'onglet Dossier de spécification (.md).
+      await tester.tap(find.text('Dossier de spécification (.md)'));
       await tester.pumpAndSettle();
 
       final openViewerBtn = find.byKey(
@@ -4167,6 +4173,246 @@ Facture:
         ),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'LexiconEditorView met en surbrillance les lexiques ajoutés et modifiés par l’IA sur le tour courant',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final ai = _ScriptedLexiconAiService([
+        // Tour 1 : modifie term_bl, ajoute term_palette, ajoute une convention et une ambiguïté.
+        jsonEncode({
+          'message': 'Lexique enrichi pour ce tour.',
+          'askUser': null,
+          'specPatch': {
+            'lexicon': {
+              'terms': [
+                {
+                  'id': 'term_bl',
+                  'term': 'Bon de livraison',
+                  'definition': 'Document signé attestant la remise au client.',
+                  'synonyms': ['BL'],
+                  'domain': 'Logistique',
+                },
+                {
+                  'id': 'term_palette',
+                  'term': 'Palette Europe',
+                  'definition': 'Support normé 80x120 cm consigné.',
+                  'domain': 'Logistique',
+                },
+              ],
+              'conventions': [
+                'Dates ISO 8601',
+                'Montants exprimés en EUR HT',
+              ],
+              'ambiguousTerms': ['Client (tiers facturé vs site livré)'],
+            },
+          },
+          'stageReadyToAdvance': false,
+        }),
+        // Tour 2 : modifie uniquement term_palette -> term_bl ne doit plus être en surbrillance.
+        jsonEncode({
+          'message': 'Palette précisée.',
+          'askUser': null,
+          'specPatch': {
+            'lexicon': {
+              'terms': [
+                {
+                  'id': 'term_palette',
+                  'term': 'Palette Europe',
+                  'definition': 'Support EPAL 80x120 cm consigné et suivi.',
+                  'domain': 'Logistique',
+                },
+              ],
+            },
+          },
+          'stageReadyToAdvance': true,
+        }),
+        // Tour 3 : question uniquement sans patch -> la surbrillance du tour précédent est effacée.
+        jsonEncode({
+          'message': 'Souhaitez-vous ajouter un autre terme ?',
+          'askUser': null,
+          'specPatch': null,
+          'stageReadyToAdvance': true,
+        }),
+      ]);
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        aiService: ai,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Suivi logistique',
+        autoKickoff: false,
+      );
+      await controller.updateProject(
+        controller.project!.copyWith(
+          currentStage: SpecForgeStage.lexicon,
+          lexicon: SpecLexicon(
+            terms: [
+              LexiconTerm(
+                id: 'term_bl',
+                term: 'Bon de livraison',
+                definition: 'Ancienne définition.',
+              ),
+              LexiconTerm(
+                id: 'term_entrepot',
+                term: 'Entrepôt',
+                definition: 'Site de stockage.',
+              ),
+            ],
+            conventions: const ['Dates ISO 8601'],
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: LexiconEditorView(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Avant tout tour IA : aucune surbrillance.
+      expect(find.byKey(const ValueKey('spec-lexicon-ai-turn-banner')), findsNothing);
+      expect(find.byKey(const ValueKey('spec-lexicon-filter-ai-turn')), findsNothing);
+
+      // Tour 1 IA sur l'étape Lexique.
+      await controller.sendUserMessage(
+        'Enrichis le lexique avec la palette et affine le bon de livraison.',
+        stageOverride: SpecForgeStage.lexicon,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.lexiconAiTurnChanges.changeForTerm('term_bl'),
+        LexiconAiChangeKind.modified,
+      );
+      expect(
+        controller.lexiconAiTurnChanges.changeForTerm('term_palette'),
+        LexiconAiChangeKind.added,
+      );
+      expect(
+        controller.lexiconAiTurnChanges.changeForTerm('term_entrepot'),
+        isNull,
+      );
+
+      // Bandeau récapitulatif et badges sur les cartes modifiées/ajoutées.
+      expect(find.byKey(const ValueKey('spec-lexicon-ai-turn-banner')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-lexicon-ai-change-term_bl')),
+          matching: find.text('Modifié par l’IA'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-lexicon-ai-change-term_palette')),
+          matching: find.text('Ajouté par l’IA'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-ai-change-term_entrepot')),
+        findsNothing,
+      );
+
+      // Les cartes modifiée et ajoutée portent une teinte de fond et une bordure renforcée.
+      final modifiedCard = tester.widget<Card>(
+        find.byKey(const ValueKey('spec-lexicon-term-card-term_bl')),
+      );
+      final addedCard = tester.widget<Card>(
+        find.byKey(const ValueKey('spec-lexicon-term-card-term_palette')),
+      );
+      final untouchedCard = tester.widget<Card>(
+        find.byKey(const ValueKey('spec-lexicon-term-card-term_entrepot')),
+      );
+      expect(modifiedCard.color, isNotNull);
+      expect(addedCard.color, isNotNull);
+      expect(untouchedCard.color, isNull);
+      expect(
+        (modifiedCard.shape as RoundedRectangleBorder).side.width,
+        greaterThan(1.0),
+      );
+      expect(
+        (addedCard.shape as RoundedRectangleBorder).side.width,
+        greaterThan(1.0),
+      );
+
+      // Convention et ambiguïté nouvellement ajoutées aussi en surbrillance.
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-convention-ai-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-convention-ai-0')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-ambiguous-ai-0')),
+        findsOneWidget,
+      );
+
+      // Filtre rapide « Modifiés / ajoutés par l’IA ».
+      await tester.tap(find.byKey(const ValueKey('spec-lexicon-filter-ai-turn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('spec-lexicon-term-card-term_bl')), findsOneWidget);
+      expect(find.byKey(const ValueKey('spec-lexicon-term-card-term_palette')), findsOneWidget);
+      expect(find.byKey(const ValueKey('spec-lexicon-term-card-term_entrepot')), findsNothing);
+
+      // Désactiver le filtre.
+      await tester.tap(find.byKey(const ValueKey('spec-lexicon-filter-ai-turn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('spec-lexicon-term-card-term_entrepot')), findsOneWidget);
+
+      // Tour 2 IA : seule Palette Europe est modifiée ; term_bl n'est plus surligné.
+      await controller.sendUserMessage(
+        'Précise la définition de Palette Europe.',
+        stageOverride: SpecForgeStage.lexicon,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-ai-change-term_bl')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('spec-lexicon-ai-change-term_palette')),
+          matching: find.text('Modifié par l’IA'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-convention-ai-1')),
+        findsNothing,
+      );
+
+      // Fermeture manuelle de la surbrillance via le bouton du bandeau.
+      await tester.tap(find.byKey(const ValueKey('spec-lexicon-ai-turn-dismiss')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('spec-lexicon-ai-turn-banner')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('spec-lexicon-ai-change-term_palette')),
+        findsNothing,
+      );
+
+      // Tour 3 sans patch : reste sans surbrillance.
+      await controller.sendUserMessage(
+        'Pose-moi une question.',
+        stageOverride: SpecForgeStage.lexicon,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.lexiconAiTurnChanges.hasChanges, isFalse);
+      expect(find.byKey(const ValueKey('spec-lexicon-ai-turn-banner')), findsNothing);
     },
   );
 
@@ -6657,6 +6903,42 @@ class _ScriptedRecoveryAiService implements SpecAiService {
       }
     }
 
+    yield GeminiStreamEvent(
+      deltaText: raw,
+      accumulatedText: raw,
+      isDone: true,
+      usedContextCache: false,
+    );
+  }
+}
+
+class _ScriptedLexiconAiService implements SpecAiService {
+  _ScriptedLexiconAiService(this._responses);
+
+  final List<String> _responses;
+  int _index = 0;
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    final raw = _responses[_index < _responses.length ? _index : _responses.length - 1];
+    _index++;
     yield GeminiStreamEvent(
       deltaText: raw,
       accumulatedText: raw,

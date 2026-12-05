@@ -204,6 +204,153 @@ class SpecLexicon {
   );
 }
 
+/// Nature d'une modification appliquée par l'IA sur une entrée du lexique
+/// au cours d'un tour d'étape.
+enum LexiconAiChangeKind {
+  /// Terme ajouté par l'IA dans ce tour d'étape.
+  added,
+
+  /// Terme existant modifié par l'IA dans ce tour d'étape.
+  modified,
+}
+
+/// Instantané immuable des éléments du [SpecLexicon] ajoutés ou modifiés par
+/// l'IA au cours du dernier tour d'étape.
+@immutable
+class LexiconAiTurnChanges {
+  /// Construit un ensemble immuable de changements IA du tour courant.
+  LexiconAiTurnChanges({
+    Map<String, LexiconAiChangeKind> termChanges =
+        const <String, LexiconAiChangeKind>{},
+    Set<String> addedConventions = const <String>{},
+    Set<String> addedAmbiguousTerms = const <String>{},
+  }) : termChanges = Map<String, LexiconAiChangeKind>.unmodifiable(termChanges),
+       addedConventions = Set<String>.unmodifiable(addedConventions),
+       addedAmbiguousTerms = Set<String>.unmodifiable(addedAmbiguousTerms);
+
+  /// Aucun changement IA sur le tour courant.
+  static final LexiconAiTurnChanges empty = LexiconAiTurnChanges();
+
+  /// Changements par identifiant de [LexiconTerm] (`added` ou `modified`).
+  final Map<String, LexiconAiChangeKind> termChanges;
+
+  /// Conventions nouvellement ajoutées ou modifiées sur ce tour.
+  final Set<String> addedConventions;
+
+  /// Points d'ambiguïté nouvellement ajoutés ou modifiés sur ce tour.
+  final Set<String> addedAmbiguousTerms;
+
+  /// Vrai si au moins un terme, une convention ou une ambiguïté a changé.
+  bool get hasChanges =>
+      termChanges.isNotEmpty ||
+      addedConventions.isNotEmpty ||
+      addedAmbiguousTerms.isNotEmpty;
+
+  /// Retourne la nature du changement IA pour [termId], ou `null` si inchangé.
+  LexiconAiChangeKind? changeForTerm(String termId) => termChanges[termId];
+
+  /// Nombre de termes ajoutés par l'IA sur ce tour.
+  int get addedTermsCount =>
+      termChanges.values.where((k) => k == LexiconAiChangeKind.added).length;
+
+  /// Nombre de termes modifiés par l'IA sur ce tour.
+  int get modifiedTermsCount =>
+      termChanges.values.where((k) => k == LexiconAiChangeKind.modified).length;
+
+  /// Nombre total de termes ajoutés ou modifiés sur ce tour.
+  int get touchedTermsCount => termChanges.length;
+
+  /// Calcule les ajouts et modifications entre [before] et [after].
+  factory LexiconAiTurnChanges.diff({
+    required SpecLexicon before,
+    required SpecLexicon after,
+  }) {
+    final beforeById = <String, LexiconTerm>{
+      for (final t in before.terms) t.id: t,
+    };
+    final termChanges = <String, LexiconAiChangeKind>{};
+    for (final term in after.terms) {
+      final previous = beforeById[term.id];
+      if (previous == null) {
+        termChanges[term.id] = LexiconAiChangeKind.added;
+      } else if (previous != term) {
+        termChanges[term.id] = LexiconAiChangeKind.modified;
+      }
+    }
+
+    final beforeConventions = before.conventions.toSet();
+    final addedConventions = <String>{
+      for (final item in after.conventions)
+        if (!beforeConventions.contains(item)) item,
+    };
+
+    final beforeAmbiguous = before.ambiguousTerms.toSet();
+    final addedAmbiguousTerms = <String>{
+      for (final item in after.ambiguousTerms)
+        if (!beforeAmbiguous.contains(item)) item,
+    };
+
+    if (termChanges.isEmpty &&
+        addedConventions.isEmpty &&
+        addedAmbiguousTerms.isEmpty) {
+      return LexiconAiTurnChanges.empty;
+    }
+
+    return LexiconAiTurnChanges(
+      termChanges: termChanges,
+      addedConventions: addedConventions,
+      addedAmbiguousTerms: addedAmbiguousTerms,
+    );
+  }
+
+  /// Ne conserve que les changements encore présents dans [current].
+  LexiconAiTurnChanges intersectWith(SpecLexicon current) {
+    if (!hasChanges) return LexiconAiTurnChanges.empty;
+    final currentIds = <String>{for (final t in current.terms) t.id};
+    final nextTermChanges = <String, LexiconAiChangeKind>{
+      for (final entry in termChanges.entries)
+        if (currentIds.contains(entry.key)) entry.key: entry.value,
+    };
+    final currentConventions = current.conventions.toSet();
+    final nextConventions = <String>{
+      for (final c in addedConventions)
+        if (currentConventions.contains(c)) c,
+    };
+    final currentAmbiguous = current.ambiguousTerms.toSet();
+    final nextAmbiguous = <String>{
+      for (final a in addedAmbiguousTerms)
+        if (currentAmbiguous.contains(a)) a,
+    };
+    if (nextTermChanges.isEmpty &&
+        nextConventions.isEmpty &&
+        nextAmbiguous.isEmpty) {
+      return LexiconAiTurnChanges.empty;
+    }
+    return LexiconAiTurnChanges(
+      termChanges: nextTermChanges,
+      addedConventions: nextConventions,
+      addedAmbiguousTerms: nextAmbiguous,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LexiconAiTurnChanges &&
+          mapEquals(other.termChanges, termChanges) &&
+          setEquals(other.addedConventions, addedConventions) &&
+          setEquals(other.addedAmbiguousTerms, addedAmbiguousTerms);
+
+  @override
+  int get hashCode => Object.hash(
+    Object.hashAllUnordered(
+      termChanges.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAllUnordered(addedConventions),
+    Object.hashAllUnordered(addedAmbiguousTerms),
+  );
+}
+
 List<String> _stringList(Object? raw) {
   if (raw is! List) return const <String>[];
   return [

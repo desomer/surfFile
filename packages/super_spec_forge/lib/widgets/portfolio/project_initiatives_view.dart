@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -20,10 +21,12 @@ import '../../models/spec_initiative.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
+import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
+import '../workspace/markdown_viewer_dialog.dart';
 import 'portfolio_ai_chat_pane.dart';
 import 'portfolio_brief_view.dart';
 
@@ -56,6 +59,8 @@ class ProjectInitiativesView extends StatefulWidget {
     this.pasteAttachments,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
+    this.markdownViewerSurfaceBuilder,
+    this.markdownBrowserLauncher,
     super.key,
   });
 
@@ -87,6 +92,12 @@ class ProjectInitiativesView extends StatefulWidget {
   /// Lecteur optionnel d'images/fichiers du presse-papiers sur `Ctrl+V`.
   final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
 
+  /// Constructeur optionnel pour remplacer la WebView dans le visualisateur Markdown (tests).
+  final SpecMarkdownViewerSurfaceBuilder? markdownViewerSurfaceBuilder;
+
+  /// Lanceur navigateur optionnel pour l'ouverture du `.html` généré (tests).
+  final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
+
   @override
   State<ProjectInitiativesView> createState() => _ProjectInitiativesViewState();
 }
@@ -112,6 +123,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
   String? _inspectedInitiativeId;
 
   late SpecPortfolioWizardStep _currentStep;
+  late int _lastHandledPortfolioAiRevision;
 
   @override
   void initState() {
@@ -122,6 +134,47 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         (project != null && !project.hasSingleDefaultFeature
             ? SpecPortfolioWizardStep.initiatives
             : SpecPortfolioWizardStep.brief);
+    _lastHandledPortfolioAiRevision =
+        widget.controller.portfolioAiUpdateRevision;
+    widget.controller.addListener(_handleControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectInitiativesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleControllerChanged);
+      widget.controller.addListener(_handleControllerChanged);
+      _lastHandledPortfolioAiRevision =
+          widget.controller.portfolioAiUpdateRevision;
+    } else {
+      _syncStepFromAiUpdate(triggerSetState: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleControllerChanged);
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    _syncStepFromAiUpdate(triggerSetState: true);
+  }
+
+  void _syncStepFromAiUpdate({required bool triggerSetState}) {
+    final rev = widget.controller.portfolioAiUpdateRevision;
+    if (rev == _lastHandledPortfolioAiRevision) return;
+    final isAdvance = rev > _lastHandledPortfolioAiRevision;
+    _lastHandledPortfolioAiRevision = rev;
+    if (!isAdvance) return;
+    if (_currentStep == SpecPortfolioWizardStep.initiatives) return;
+    if (triggerSetState) {
+      if (!mounted) return;
+      setState(() => _currentStep = SpecPortfolioWizardStep.initiatives);
+    } else {
+      _currentStep = SpecPortfolioWizardStep.initiatives;
+    }
   }
 
   void _ensureChatVisible() {
@@ -182,6 +235,50 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       monthlyRun: monthlyRun,
       currencyCode: currency.symbol,
       pricedFeatures: pricedCount,
+    );
+  }
+
+  static String _safeExportName(String raw) {
+    final cleaned = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return cleaned.isEmpty ? 'projet' : cleaned;
+  }
+
+  Future<void> _openFeatureCahierDesChargesPreview(
+    BuildContext context,
+    SpecForgeProject project,
+    SpecFeatureSpec feature,
+  ) {
+    final scopedProject = project.activeFeatureId == feature.id
+        ? project
+        : project.selectFeature(feature.id);
+    final markdown = SpecMarkdownExporter.export(
+      scopedProject,
+      companyGlossary: widget.controller.companyGlossary,
+    );
+    final isSingleDefault = project.hasSingleDefaultFeature;
+    final title = isSingleDefault
+        ? 'Dossier de spécification — ${project.name}'
+        : 'Dossier de spécification — ${project.name} › ${feature.displayLabel}';
+    final featureStem = _safeExportName(
+      feature.code.isNotEmpty ? feature.code : feature.name,
+    );
+    final filenameStem = isSingleDefault
+        ? '${_safeExportName(project.name)}_cdc'
+        : '${_safeExportName(project.name)}_${featureStem}_cdc';
+    return showSpecMarkdownViewerDialog(
+      context,
+      markdown: markdown,
+      title: title,
+      filenameStem: filenameStem,
+      exportDirectory: Directory(
+        '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeExportName(project.id)}',
+      ),
+      openInBrowser: widget.markdownBrowserLauncher,
+      surfaceBuilder: widget.markdownViewerSurfaceBuilder,
     );
   }
 
@@ -1334,13 +1431,47 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: FilledButton.tonalIcon(
-                      onPressed: () async {
-                        setState(() => _inspectedInitiativeId = null);
-                        await widget.controller.selectActiveFeature(feat.id);
-                      },
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text('Ouvrir la feature'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message:
+                              'Ouvrir l’aperçu Markdown (.md) du dossier de spécification de ${feat.displayLabel}',
+                          child: TextButton.icon(
+                            key: ValueKey(
+                              'portfolio-initiative-feature-preview-cdc-md-${feat.id}',
+                            ),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            onPressed: () =>
+                                _openFeatureCahierDesChargesPreview(
+                                  context,
+                                  project,
+                                  feat,
+                                ),
+                            icon: const Icon(Icons.preview_rounded, size: 16),
+                            label: const Text('.md'),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            setState(() => _inspectedInitiativeId = null);
+                            await widget.controller.selectActiveFeature(
+                              feat.id,
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 16,
+                          ),
+                          label: const Text('Ouvrir la feature'),
+                        ),
+                      ],
                     ),
                     onTap: () {
                       setState(() => _inspectedInitiativeId = null);
@@ -1501,10 +1632,32 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                             ],
                           ),
                           Wrap(
-                            spacing: 4,
+                            spacing: 6,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              Tooltip(
+                                message:
+                                    'Ouvrir l’aperçu Markdown (.md) du dossier de spécification de ${feature.displayLabel}',
+                                child: FilledButton.tonalIcon(
+                                  key: const ValueKey(
+                                    'portfolio-feature-preview-cdc-md-btn',
+                                  ),
+                                  onPressed: () =>
+                                      _openFeatureCahierDesChargesPreview(
+                                        context,
+                                        project,
+                                        feature,
+                                      ),
+                                  icon: const Icon(
+                                    Icons.preview_rounded,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Dossier de spécification (.md)',
+                                  ),
+                                ),
+                              ),
                               expertToggle,
                               if (canEdit) ...[
                                 IconButton(
@@ -1701,7 +1854,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   SpecStageStatus.validated;
 
               final specMetricParts = <String>[
-                '${feature.validatedFeatureStagesCount}/${feature.enabledFeatureScopedStages.length} étapes validées',
+                '${feature.validatedFeatureStagesCountFor(projectInitialIdea: project.initialIdea)}/${feature.enabledFeatureScopedStages.length} étapes validées',
                 if (showStatObj) '${feature.businessObjects.length} objet(s)',
                 if (showStatRg) '${feature.businessRules.length} règle(s)',
                 if (!isLight &&
@@ -2507,10 +2660,13 @@ class _FeatureSpecStagesCard extends StatelessWidget {
   final void Function(SpecForgeStage stage, bool enabled) onToggleOptionalStage;
 
   bool _isStageValidated(SpecForgeStage stage) {
-    final status = stage == SpecForgeStage.lexicon
-        ? project.stageStateFor(SpecForgeStage.lexicon).status
-        : feature.stageStateFor(stage).status;
-    return status == SpecStageStatus.validated;
+    if (stage == SpecForgeStage.lexicon) {
+      return project.isStageValidated(SpecForgeStage.lexicon);
+    }
+    return feature.isStageValidated(
+      stage,
+      projectInitialIdea: project.initialIdea,
+    );
   }
 
   @override

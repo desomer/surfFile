@@ -390,7 +390,7 @@ abstract final class SpecWizardNotions {
   /// Étape 1 : Cadrage & Acteurs.
   static const String stageVision = 'stage.vision';
 
-  /// Étape 2 : Cahier des charges.
+  /// Étape 2 : Cahier d'exigence.
   static const String stageSpecifications = 'stage.specifications';
 
   /// Étape 3 : Event Storming.
@@ -430,10 +430,10 @@ abstract final class SpecWizardNotions {
   static const String visionConstraintsOutOfScope =
       'spec.vision_constraints_out_of_scope';
 
-  /// Onglet Exigences non fonctionnelles (ENF) dans le Cahier des charges.
+  /// Onglet Exigences non fonctionnelles (ENF) dans le Cahier d'exigence.
   static const String cdcNfrTab = 'spec.cdc_nfr_tab';
 
-  /// Critères d'acceptation détaillés dans le Cahier des charges.
+  /// Critères d'acceptation détaillés dans le Cahier d'exigence.
   static const String cdcAcceptanceCriteria = 'spec.cdc_acceptance_criteria';
 
   /// Onglet Repositories (JSON Schema & Seed) dans Objets métiers.
@@ -543,7 +543,7 @@ abstract final class SpecForgePageVisibilityCatalog {
           ),
           PageVisibilityNotion(
             id: SpecWizardNotions.stageSpecifications,
-            label: 'Étape Cahier des charges',
+            label: 'Étape Cahier d’exigence',
             description:
                 'Modules, exigences fonctionnelles (EXF), capacités fonctionnelles et ENF',
             group: 'Étapes du Wizard',
@@ -639,7 +639,7 @@ abstract final class SpecForgePageVisibilityCatalog {
             id: SpecWizardNotions.cdcNfrTab,
             label: 'Onglet « Non fonctionnel (ENF) »',
             description:
-                'Exigences de performance, sécurité, résilience et conformité dans le Cahier des charges',
+                'Exigences de performance, sécurité, résilience et conformité dans le Cahier d’exigence',
             group: 'Notions des ateliers Spec',
             defaultHiddenProfileIds: <String>{_productIntermediate},
           ),

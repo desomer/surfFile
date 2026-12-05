@@ -4,7 +4,6 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/spec_forge_project.dart';
-import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
 import 'spec_anomaly_dialog.dart';
 import 'spec_wizard_stepper.dart';
@@ -89,9 +88,9 @@ class UxWizardStepper extends StatelessWidget {
                 itemCount: itemCountForStage(project, UxForgeStage.values[i]),
                 isAlertCount:
                     UxForgeStage.values[i] == UxForgeStage.uxReviewExport,
-                status: project.uxSpec
-                    .stageStateFor(UxForgeStage.values[i])
-                    .status,
+                isValidated: project.uxSpec.isStageValidated(
+                  UxForgeStage.values[i],
+                ),
                 isActive:
                     project.uxSpec.currentStage == UxForgeStage.values[i],
                 onTap: disabled
@@ -152,7 +151,7 @@ class _UxStageStepTile extends StatelessWidget {
     required this.stage,
     required this.itemCount,
     required this.isAlertCount,
-    required this.status,
+    required this.isValidated,
     required this.isActive,
     required this.onTap,
     this.onAlertBadgeTap,
@@ -161,7 +160,7 @@ class _UxStageStepTile extends StatelessWidget {
   final UxForgeStage stage;
   final int itemCount;
   final bool isAlertCount;
-  final SpecStageStatus status;
+  final bool isValidated;
   final bool isActive;
   final VoidCallback? onTap;
   final VoidCallback? onAlertBadgeTap;
@@ -178,7 +177,7 @@ class _UxStageStepTile extends StatelessWidget {
       bgColor = colors.primaryContainer;
       borderColor = colors.primary;
       fgColor = colors.onPrimaryContainer;
-    } else if (status == SpecStageStatus.validated) {
+    } else if (isValidated) {
       bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
       borderColor = colors.secondary.withValues(alpha: 0.5);
       fgColor = colors.onSecondaryContainer;
@@ -212,10 +211,10 @@ class _UxStageStepTile extends StatelessWidget {
                 radius: 13,
                 backgroundColor: isActive
                     ? colors.primary
-                    : (status == SpecStageStatus.validated
+                    : (isValidated
                           ? colors.secondary
                           : colors.surfaceContainerHighest),
-                child: status == SpecStageStatus.validated && !isActive
+                child: isValidated && !isActive
                     ? Icon(
                         Icons.check_rounded,
                         size: 15,

@@ -1,6 +1,7 @@
 /// Atelier structuré de l'étape UX 3 : schémas directeurs d'écrans, blueprint interactif des zones, actions RG et états UX ([UxScreensEditorView]).
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_split_handle.dart';
 
 /// Atelier interactif de conception des écrans applicatifs (`SCR-xxx`), de leur
 /// découpage spatial cardinal (`north`, `west`, `center`, `east`, `south`), de leurs
@@ -44,6 +46,12 @@ class UxScreensEditorView extends StatefulWidget {
 
 class _UxScreensEditorViewState extends State<UxScreensEditorView>
     with SingleTickerProviderStateMixin {
+  static const double _defaultMasterWidth = 260.0;
+  static const double _minMasterWidth = 180.0;
+  static const double _minDetailWidth = 280.0;
+
+  final GlobalKey _splitRowKey = GlobalKey();
+  double _masterDragOffset = SpecSplitHandle.width / 2;
   late final TabController _tabController;
 
   @override
@@ -410,11 +418,84 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                             colors,
                           );
                     if (constraints.maxWidth >= 560) {
+                      const dividerWidth = SpecSplitHandle.width;
+                      final availableWidth =
+                          (constraints.maxWidth - dividerWidth).clamp(
+                            0.0,
+                            double.infinity,
+                          );
+                      final maxMasterWidth = math.max(
+                        _minMasterWidth,
+                        availableWidth - _minDetailWidth,
+                      );
+                      final storedWidth =
+                          widget.controller.panelWidth(
+                            SpecForgeController.uxScreensMasterPanelKey,
+                          ) ??
+                          _defaultMasterWidth;
+                      final masterWidth = storedWidth.clamp(
+                        _minMasterWidth,
+                        maxMasterWidth,
+                      );
                       return Row(
+                        key: _splitRowKey,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(width: 260, child: masterPane),
-                          const VerticalDivider(width: 1),
+                          SizedBox(
+                            key: const ValueKey('ux-screens-master-pane'),
+                            width: masterWidth,
+                            child: masterPane,
+                          ),
+                          SpecSplitHandle(
+                            key: const ValueKey(
+                              'ux-screens-master-split-handle',
+                            ),
+                            onDoubleTap: () => setState(() {
+                              unawaited(
+                                widget.controller.clearPanelWidth(
+                                  SpecForgeController.uxScreensMasterPanelKey,
+                                ),
+                              );
+                            }),
+                            onHorizontalDragDown: (details) {
+                              final box =
+                                  _splitRowKey.currentContext
+                                          ?.findRenderObject()
+                                      as RenderBox?;
+                              if (box != null) {
+                                final localX = box
+                                    .globalToLocal(details.globalPosition)
+                                    .dx;
+                                _masterDragOffset = (localX - masterWidth)
+                                    .clamp(0.0, SpecSplitHandle.width);
+                              } else {
+                                _masterDragOffset = SpecSplitHandle.width / 2;
+                              }
+                            },
+                            onHorizontalDragUpdate: (details) {
+                              final box =
+                                  _splitRowKey.currentContext
+                                          ?.findRenderObject()
+                                      as RenderBox?;
+                              if (box == null || availableWidth <= 0) return;
+                              final localX = box
+                                  .globalToLocal(details.globalPosition)
+                                  .dx;
+                              final nextWidth = localX - _masterDragOffset;
+                              final clamped = nextWidth
+                                  .clamp(_minMasterWidth, maxMasterWidth)
+                                  .toDouble();
+                              setState(() {
+                                widget.controller.setPanelWidth(
+                                  SpecForgeController.uxScreensMasterPanelKey,
+                                  clamped,
+                                );
+                              });
+                            },
+                            onHorizontalDragEnd: (_) => unawaited(
+                              widget.controller.persistPanelWidths(),
+                            ),
+                          ),
                           Expanded(child: detailPane),
                         ],
                       );
@@ -888,8 +969,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                                       description:
                                           'L’écran « ${screen.name} » (${screen.code}) référence la route « ${screen.routeId} », '
                                           'qui est absente de l’arborescence de routes de l’étape Navigation UX.',
-                                      suggestion:
-                                          'Modifiez l’écran pour sélectionner une route existante ou créez la route correspondante dans Navigation UX.',
+                                      suggestion: 'Modifiez l’écran pour sélectionner une route existante ou créez la route correspondante dans Navigation UX.',
                                     ),
                                   ],
                                 ),
@@ -924,8 +1004,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                                       description:
                                           'L’écran « ${screen.name} » (${screen.code}) pointe vers l’identifiant d’objet métier « ${screen.primaryObjectId} », '
                                           'qui n’existe pas (ou a été supprimé) dans les Objets métiers de la feature.',
-                                      suggestion:
-                                          'Rattachez l’écran à un objet métier existant ou recréez l’objet dans le Wizard de spécification.',
+                                      suggestion: 'Rattachez l’écran à un objet métier existant ou recréez l’objet dans le Wizard de spécification.',
                                     ),
                                   ],
                                 ),
@@ -1927,8 +2006,7 @@ class _ZoneSlotTile extends StatelessWidget {
                               description:
                                   'Le bloc UI « ${slot.title} » référence l’objet métier « ${slot.businessObjectId} », '
                                   'qui est absent des Objets métiers de la feature.',
-                              suggestion:
-                                  'Modifiez ce bloc pour lier un objet métier valide ou laissez-le hériter de l’objet principal de l’écran.',
+                              suggestion: 'Modifiez ce bloc pour lier un objet métier valide ou laissez-le hériter de l’objet principal de l’écran.',
                             ),
                           ],
                         ),
@@ -2241,8 +2319,7 @@ class _ActionCard extends StatelessWidget {
                                       description:
                                           'L’action « ${action.label} » redirige vers la route « ${action.targetRouteId} », '
                                           'qui est introuvable dans la Navigation UX.',
-                                      suggestion:
-                                          'Éditez l’action pour sélectionner une route cible existante ou retirez la redirection.',
+                                      suggestion: 'Éditez l’action pour sélectionner une route cible existante ou retirez la redirection.',
                                     ),
                                   ],
                                 )
@@ -2298,8 +2375,7 @@ class _ActionCard extends StatelessWidget {
                                     context,
                                     title:
                                         'Règle de gestion introuvable — Action « ${action.label} »',
-                                    subtitle:
-                                        '${screen.code} · ${screen.name}',
+                                    subtitle: '${screen.code} · ${screen.name}',
                                     items: <SpecAnomalyCauseItem>[
                                       SpecAnomalyCauseItem(
                                         code: ruleRef,

@@ -1113,7 +1113,7 @@ abstract final class ImpactAnalysisEngine {
           sourceDomainId: topCap.$1.id,
           similarityScore: topCap.$4.clamp(45, 95),
           similarityDescription:
-              '${reusableCaps.length} capacité(s) déjà cartographiée(s) couvrent tout ou partie des besoins exprimés dans le cahier des charges / Event Storming.',
+              '${reusableCaps.length} capacité(s) déjà cartographiée(s) couvrent tout ou partie des besoins exprimés dans le cahier d’exigence / Event Storming.',
           designRecommendation:
               'Privilégier la consommation ou l’extension des capacités existantes (notamment les capacités Generic/Supporting) afin de limiter la dette d’architecture et la duplication fonctionnelle.',
           reusableElements: <String>[

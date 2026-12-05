@@ -424,8 +424,30 @@ class SpecForgeProject {
     return copyWith(stageStates: nextMap, updatedAt: updatedAt);
   }
 
+  /// Vrai si l'étape [stage] du wizard de spécification possède un contenu
+  /// métier réel (au-delà des valeurs initiales auto-remplies).
+  bool hasStageContent(SpecForgeStage stage) =>
+      stage == SpecForgeStage.lexicon
+          ? lexicon.hasContent
+          : activeFeature.hasStageContent(
+              stage,
+              projectInitialIdea: initialIdea,
+            );
+
+  /// Vrai si l'étape [stage] est effectivement validée : statut
+  /// [SpecStageStatus.validated] et contenu métier réel (sauf clôture explicite
+  /// de l'étape finale [SpecForgeStage.reviewExport]).
+  bool isStageValidated(SpecForgeStage stage) {
+    if (stageStateFor(stage).status != SpecStageStatus.validated) {
+      return false;
+    }
+    if (stage == SpecForgeStage.reviewExport) return true;
+    return hasStageContent(stage);
+  }
+
   /// Retourne une copie du projet en avançant à [targetStage] et en marquant
-  /// éventuellement l'étape courante comme validée.
+  /// éventuellement l'étape courante comme validée lorsqu'elle dispose d'un
+  /// contenu métier réel ([hasStageContent]).
   SpecForgeProject moveToStage(
     SpecForgeStage targetStage, {
     bool validateCurrentStage = false,
@@ -436,9 +458,16 @@ class SpecForgeProject {
     final nextMap = Map<SpecForgeStage, SpecStageState>.from(stageStates);
     if (validateCurrentStage && currentStage != targetStage) {
       final current = stageStateFor(currentStage);
-      nextMap[currentStage] = current.copyWith(
-        status: SpecStageStatus.validated,
-      );
+      if (hasStageContent(currentStage)) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.validated,
+        );
+      } else if (current.status == SpecStageStatus.validated &&
+          currentStage != SpecForgeStage.reviewExport) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.inProgress,
+        );
+      }
     }
     final target = nextMap[targetStage] ?? SpecStageState(stage: targetStage);
     if (target.status == SpecStageStatus.notStarted) {

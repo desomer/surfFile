@@ -437,6 +437,7 @@ class VibeMessageBubble extends StatelessWidget {
               if (!message.isUser)
                 AiMessageUsageBadge(
                   usage: message.usage,
+                  fallbackDurationMs: message.generationDurationMs,
                   padding: const EdgeInsets.only(left: 6, bottom: 2),
                 ),
             ],
@@ -1475,98 +1476,114 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                   current?.toolTraces ?? const <VibeToolTrace>[];
               final timedTraces =
                   current?.timedTraces ?? const <VibeTimedTrace>[];
+              final liveBadge = AiLiveUsageBadge(
+                key: const ValueKey('vibe-chat-live-usage'),
+                startedAt: current?.startedAt,
+                usage: current?.liveUsage,
+                streamedCharCount: current?.receivedChars ?? 0,
+                padding: const EdgeInsets.only(left: 6, bottom: 2),
+              );
               if (current == null || streamedMessage == null) {
-                return Container(
-                  constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (activePhaseLabel != null || elapsedMs != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Row(
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (activePhaseLabel != null || elapsedMs != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (activePhaseLabel != null)
+                                    Flexible(
+                                      child: Text(
+                                        activePhaseLabel,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: scheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  if (elapsedMs != null) ...[
+                                    if (activePhaseLabel != null)
+                                      const SizedBox(width: 6),
+                                    Text(
+                                      formatVibeDuration(elapsedMs),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontFamily: 'monospace',
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          for (final trace in timedTraces)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                trace.formatLine(),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontFamily: 'monospace',
+                                  color: trace.isError
+                                      ? scheme.error
+                                      : scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          for (final trace in completedTraces)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: _VibeToolTraceRow(trace: trace),
+                            ),
+                          Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (activePhaseLabel != null)
-                                Flexible(
-                                  child: Text(
-                                    activePhaseLabel,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: scheme.primary,
-                                    ),
-                                  ),
+                              const SizedBox.square(
+                                dimension: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                 ),
-                              if (elapsedMs != null) ...[
-                                if (activePhaseLabel != null)
-                                  const SizedBox(width: 6),
-                                Text(
-                                  formatVibeDuration(elapsedMs),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  activeToolStatus ?? 'Génération en cours…',
                                   style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontFamily: 'monospace',
+                                    fontSize: 13,
                                     color: scheme.onSurfaceVariant,
                                   ),
                                 ),
-                              ],
+                              ),
                             ],
                           ),
-                        ),
-                      for (final trace in timedTraces)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            trace.formatLine(),
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontFamily: 'monospace',
-                              color: trace.isError
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      for (final trace in completedTraces)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: _VibeToolTraceRow(trace: trace),
-                        ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              activeToolStatus ?? 'Génération en cours…',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
+                          if (onCancel != null) ...[
+                            const SizedBox(height: 6),
+                            _buildCancelButton(scheme),
+                          ],
                         ],
                       ),
-                      if (onCancel != null) ...[
-                        const SizedBox(height: 6),
-                        _buildCancelButton(scheme),
-                      ],
-                    ],
-                  ),
+                    ),
+                    liveBadge,
+                  ],
                 );
               }
 
@@ -1579,18 +1596,22 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                   ? 'Préparation des repositories ($repoCount)…'
                   : 'Préparation des repositories…';
 
-              return Container(
-                constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-                margin: const EdgeInsets.symmetric(vertical: 4),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1763,6 +1784,9 @@ class VibeStreamingAssistantBubble extends StatelessWidget {
                     ],
                   ],
                 ),
+                  ),
+                  liveBadge,
+                ],
               );
             },
           ),

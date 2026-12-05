@@ -452,7 +452,7 @@ Si la demande cible une capability parente existante (découverte de sous-capabi
       }
       if (activeProject.cahierDesCharges.modules.isNotEmpty) {
         buf.writeln(
-          '- Modules du cahier des charges : '
+          '- Modules du cahier d’exigence : '
           '${activeProject.cahierDesCharges.modules.map((m) => m.name).join(', ')}',
         );
       }

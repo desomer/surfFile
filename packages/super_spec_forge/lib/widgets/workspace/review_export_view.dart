@@ -336,8 +336,8 @@ class _ReviewExportViewState extends State<ReviewExportView>
                 Tab(
                   key: const ValueKey('spec-review-md-tab'),
                   text: showTechnicalInfo
-                      ? 'Cahier des charges (.md)'
-                      : 'Cahier des charges',
+                      ? 'Dossier de spécification (.md)'
+                      : 'Dossier de spécification',
                 ),
                 if (showEventStormingTab)
                   Tab(
@@ -382,7 +382,7 @@ class _ReviewExportViewState extends State<ReviewExportView>
                       content: markdown,
                       filename: showTechnicalInfo
                           ? '${_safeName(project.name)}_cdc.md'
-                          : 'Cahier des charges — ${project.name}',
+                          : 'Dossier de spécification — ${project.name}',
                       colors: colors,
                       extraActions: [
                         FilledButton.tonalIcon(
@@ -390,7 +390,7 @@ class _ReviewExportViewState extends State<ReviewExportView>
                           onPressed: () => showSpecMarkdownViewerDialog(
                             context,
                             markdown: markdown,
-                            title: 'Cahier des charges — ${project.name}',
+                            title: 'Dossier de spécification — ${project.name}',
                             filenameStem: '${_safeName(project.name)}_cdc',
                             exportDirectory: Directory(
                               '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}',
@@ -408,7 +408,8 @@ class _ReviewExportViewState extends State<ReviewExportView>
                                 Theme.of(context).brightness == Brightness.dark;
                             final file = await writeStandaloneMarkdownHtmlFile(
                               markdown: markdown,
-                              title: 'Cahier des charges — ${project.name}',
+                              title:
+                                  'Dossier de spécification — ${project.name}',
                               filenameStem: '${_safeName(project.name)}_cdc',
                               darkMode: isDark,
                             );
@@ -607,7 +608,7 @@ class _CoherenceTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Cadrage, cahier des charges, objets métiers et règles de gestion sont cohérents.',
+                  'Cadrage, cahier d’exigence, objets métiers et règles de gestion sont cohérents.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,

@@ -62,7 +62,7 @@ abstract final class UxPromptBuilder {
   }) => switch (stage) {
     UxForgeStage.userJourneys =>
       'Nous démarrons l’étape UX 1 (Parcours utilisateurs & Flows) du projet « ${project.name} ». '
-          'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les capacités fonctionnelles du cahier des charges, '
+          'En t’appuyant sur les personas, les exigences fonctionnelles (EXF) et les capacités fonctionnelles du cahier d’exigence, '
           'propose ou pose les questions nécessaires pour modéliser les parcours bout-en-bout (JRN-001…), leurs étapes, embranchements et critères de succès.',
     UxForgeStage.iaNavigation =>
       'Nous passons à l’étape UX 2 (Architecture & Navigation) du projet « ${project.name} ». '

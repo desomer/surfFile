@@ -10,6 +10,7 @@ import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
 import 'domain_iteration_snapshot.dart';
 import 'domain_outbound_mappings.dart';
+import 'front_nocode_bridge_config.dart';
 import 'frontend_design_spec.dart';
 import 'spec_stage_chat.dart';
 import 'system_capability.dart';
@@ -217,6 +218,7 @@ class FunctionalDomain {
     this.outboundMappings,
     this.useCaseOrchestration,
     this.frontendDesign,
+    this.frontNoCodeBridge,
     this.systemsServicesChat = const <SpecChatMessage>[],
     this.valueObjects = const <ValueObjectSpec>[],
     this.valueObjectsChat = const <SpecChatMessage>[],
@@ -263,6 +265,10 @@ class FunctionalDomain {
   /// Spécification Frontend (Design System, composants UI, écrans & maquettes) du domaine.
   final FrontendDesignSpec? frontendDesign;
 
+  /// Configuration du pont **Build › Front NoCode** vers `super_designer`
+  /// (dossier cible et liens écrans ↔ objets métier / repositories).
+  final FrontNoCodeBridgeConfig? frontNoCodeBridge;
+
   /// Historique de conversation IA « Systèmes & Services » du domaine.
   final List<SpecChatMessage> systemsServicesChat;
 
@@ -301,6 +307,7 @@ class FunctionalDomain {
     }
     useCaseOrchestration?.validate();
     frontendDesign?.validate();
+    frontNoCodeBridge?.validate();
     final voIds = <String>{};
     final voTechNames = <String>{};
     for (final vo in valueObjects) {
@@ -352,6 +359,8 @@ class FunctionalDomain {
     UseCaseOrchestrationSpec? useCaseOrchestration,
     FrontendDesignSpec? frontendDesign,
     bool clearFrontendDesign = false,
+    FrontNoCodeBridgeConfig? frontNoCodeBridge,
+    bool clearFrontNoCodeBridge = false,
     List<SpecChatMessage>? systemsServicesChat,
     List<ValueObjectSpec>? valueObjects,
     List<SpecChatMessage>? valueObjectsChat,
@@ -377,6 +386,9 @@ class FunctionalDomain {
     frontendDesign: clearFrontendDesign
         ? null
         : (frontendDesign ?? this.frontendDesign),
+    frontNoCodeBridge: clearFrontNoCodeBridge
+        ? null
+        : (frontNoCodeBridge ?? this.frontNoCodeBridge),
     systemsServicesChat: systemsServicesChat == null
         ? this.systemsServicesChat
         : List<SpecChatMessage>.unmodifiable(systemsServicesChat),
@@ -419,6 +431,8 @@ class FunctionalDomain {
       'useCaseOrchestration': useCaseOrchestration!.toJson(),
     if (frontendDesign != null && frontendDesign!.hasContent)
       'frontendDesign': frontendDesign!.toJson(),
+    if (frontNoCodeBridge != null && frontNoCodeBridge!.hasContent)
+      'frontNoCodeBridge': frontNoCodeBridge!.toJson(),
     if (systemsServicesChat.isNotEmpty)
       'systemsServicesChat': [
         for (final msg in systemsServicesChat) msg.toJson(),
@@ -483,6 +497,9 @@ class FunctionalDomain {
       frontendDesign: raw['frontendDesign'] == null
           ? null
           : FrontendDesignSpec.fromJson(raw['frontendDesign']),
+      frontNoCodeBridge: raw['frontNoCodeBridge'] == null
+          ? null
+          : FrontNoCodeBridgeConfig.fromJson(raw['frontNoCodeBridge']),
       systemsServicesChat: rawChat is List
           ? List<SpecChatMessage>.unmodifiable(<SpecChatMessage>[
               for (final msg in rawChat)
@@ -579,6 +596,7 @@ class FunctionalDomain {
           other.outboundMappings == outboundMappings &&
           other.useCaseOrchestration == useCaseOrchestration &&
           other.frontendDesign == frontendDesign &&
+          other.frontNoCodeBridge == frontNoCodeBridge &&
           listEquals(other.systemsServicesChat, systemsServicesChat) &&
           listEquals(other.valueObjects, valueObjects) &&
           listEquals(other.valueObjectsChat, valueObjectsChat) &&
@@ -601,6 +619,7 @@ class FunctionalDomain {
     outboundMappings,
     useCaseOrchestration,
     frontendDesign,
+    frontNoCodeBridge,
     Object.hashAll(systemsServicesChat),
     Object.hashAll(valueObjects),
     Object.hashAll(valueObjectsChat),

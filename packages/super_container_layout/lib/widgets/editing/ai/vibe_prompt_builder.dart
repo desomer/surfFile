@@ -155,6 +155,7 @@ Configure les repositories et l’interface afin que les valeurs dérivées rest
     bool reproduceExactMode = false,
     bool visibleOnlyMode = false,
     String? visibleViewportContext,
+    String? pageSpecContext,
   }) {
     final trimmedRepositories = repositoriesContext?.trim() ?? '';
     final repositoriesSection = trimmedRepositories.isEmpty
@@ -162,6 +163,8 @@ Configure les repositories et l’interface afin que les valeurs dérivées rest
         : (trimmedRepositories.startsWith('REPOSITORIES DISPONIBLES')
               ? trimmedRepositories
               : 'REPOSITORIES DISPONIBLES (JSON) :\n$trimmedRepositories');
+    final trimmedPageSpec = pageSpecContext?.trim() ?? '';
+    final pageSpecSection = trimmedPageSpec.isEmpty ? null : trimmedPageSpec;
     final exactSection = reproduceExactMode
         ? reproduceExactCommonDirective
         : null;
@@ -203,6 +206,7 @@ L'utilisateur a ouvert l'assistant IA sur un scope restreint : "${scope.displayL
         ?planSection,
         ?visibleOnlySection,
         scopeDirective,
+        ?pageSpecSection,
         ?visibleCtxSection,
         ?mountedHint,
         ?repositoriesSection,
@@ -224,6 +228,7 @@ L'utilisateur a ouvert l'assistant IA sur un scope restreint : "${scope.displayL
       ?exactSection,
       ?planSection,
       ?visibleOnlySection,
+      ?pageSpecSection,
       ?visibleCtxSection,
       ?codedRoutesHint,
       if (instantiatedComponentIds != null)

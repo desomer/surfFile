@@ -16,6 +16,11 @@ import 'package:super_container_layout/services/repositories/json_repository_sco
 import 'package:super_container_layout/theme/appearance.dart';
 import 'package:super_container_layout/super_app.dart';
 import 'package:super_container_layout/widgets/appearance/appearance_transfer_dialog.dart';
+import 'package:super_container_layout/models/spec_bridge/spec_bridge_models.dart';
+import 'package:super_container_layout/services/spec_bridge/spec_bridge_session_controller.dart';
+import 'package:super_container_layout/widgets/appearance/application_selector_dialog.dart';
+import 'package:super_container_layout/widgets/editing/spec_bridge/spec_bridge_inspector_panel.dart';
+import 'package:super_container_layout/widgets/editing/spec_bridge/spec_bridge_sync_dialog.dart';
 import 'package:super_container_layout/widgets/editing/ai/vibe_chat_dialog.dart';
 import 'package:super_container_layout/widgets/editing/ai/vibe_task_completion_alert.dart';
 import 'package:super_container_layout/widgets/editing/diagnostics/diagnostic_log_panel.dart';
@@ -43,6 +48,8 @@ class StyleEditBanner extends StatefulWidget {
     this.customDesignGuide,
     this.replaceDefaultDesignGuide = false,
     this.customDesignSystemStore,
+    this.specBridgeController,
+    this.pickDirectory,
     this.initialAlignment,
     super.key,
   });
@@ -63,6 +70,12 @@ class StyleEditBanner extends StatefulWidget {
   /// Magasin optionnel de systèmes de design `DESIGN.md` transmis à [VibeChatDialog].
   final CustomDesignSystemStore? customDesignSystemStore;
 
+  /// Contrôleur optionnel du pont Spec ↔ SuperDesigner (specs par page).
+  final SpecBridgeSessionController? specBridgeController;
+
+  /// Sélecteur de dossier injectable pour charger un dossier de specs SuperSpecForge.
+  final DirectoryPickerCallback? pickDirectory;
+
   /// Position initiale dans l'espace disponible ; `null` conserve le haut.
   final Alignment? initialAlignment;
 
@@ -76,6 +89,7 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
   _VibeChatLayout _chatLayout = _VibeChatLayout(null, expanded: true);
   bool _chatOpen = false;
   bool _chatExpanded = true;
+  String? _chatInitialPrompt;
   bool _saveTimingOpen = false;
   bool _openingPages = false;
   Offset? _expandedChatPosition;
@@ -164,6 +178,7 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
     setState(() {
       _chatOpen = !_chatOpen;
       _chatScope = null;
+      _chatInitialPrompt = null;
       _chatSpeedMode = VibeAiSpeedMode.fast;
       _chatQuestioningLevel = VibeQuestioningLevel.balanced;
       _chatPlanMode = false;
@@ -174,6 +189,64 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
         _chatLayout = _newChatLayout(null, available);
       }
     });
+  }
+
+  void _openChatForPageSpec(SpecBridgePageSpec page) {
+    final available = LayoutSelection.editorViewport.value;
+    _dismissBannerCompletion();
+    final app = SuperApp.maybeOf(context);
+    if (app?.pageRouting != null) {
+      app!.pageRouting!.openLocation(page.routePath);
+    }
+    setState(() {
+      _chatOpen = true;
+      _chatScope = null;
+      _chatInitialPrompt =
+          'Construis et finalise la page « ${page.name} » (${page.routePath}) en respectant sa spécification SuperSpecForge et les repositories JSON liés.';
+      _chatExpanded = true;
+      _expandedChatPosition = null;
+      _chatLayout = _newChatLayout(null, available);
+    });
+  }
+
+  Future<void> _openSpecBridge(
+    BuildContext context, {
+    required ValueNotifier<Appearance> appearance,
+    required SpecBridgeSessionController specBridge,
+  }) async {
+    final target = widget.navigatorKey?.currentContext ?? context;
+    final repoStore = JsonRepositoryScope.maybeOf(context);
+    if (repoStore == null) return;
+    final pageRouting = SuperApp.maybeOf(context)?.pageRouting;
+    if (!specBridge.hasBundle) {
+      final result = await SpecBridgeSyncDialog.show(
+        target,
+        appearance: appearance,
+        repositoryStore: repoStore,
+        sessionController: specBridge,
+        pageRouting: pageRouting,
+        initialDirectory: specBridge.directory,
+        pickDirectory: widget.pickDirectory,
+      );
+      if (result != null && target.mounted) {
+        ScaffoldMessenger.maybeOf(target)?.showSnackBar(
+          SnackBar(
+            content: Text(result.toSummaryMessage()),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
+    await SpecBridgeInspectorPanel.show(
+      target,
+      sessionController: specBridge,
+      appearance: appearance,
+      repositoryStore: repoStore,
+      pageRouting: pageRouting,
+      pickDirectory: widget.pickDirectory,
+      onOpenVibeWithPage: _openChatForPageSpec,
+    );
   }
 
   void _openPagesManager() {
@@ -534,6 +607,57 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
                         JsonRepositoryManager.show(target);
                       },
                     ),
+                    if (appearance != null)
+                      if ((widget.specBridgeController ??
+                              SpecBridgeScope.maybeOf(context))
+                          case final specBridge?)
+                        ListenableBuilder(
+                          listenable: specBridge,
+                          builder: (context, _) => IconButton(
+                            key: const ValueKey(
+                              'style-edit-banner-spec-bridge',
+                            ),
+                            tooltip: specBridge.hasBundle
+                                ? (specBridge.hasDiskUpdates
+                                      ? 'Specs SuperSpecForge (mise à jour disponible)'
+                                      : 'Specs SuperSpecForge — ${specBridge.bundle!.manifest.domainName}')
+                                : 'Charger un dossier de specs SuperSpecForge',
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 18,
+                            color: scheme.onPrimary,
+                            icon: specBridge.hasBundle
+                                ? Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      const Icon(Icons.menu_book_outlined),
+                                      Positioned(
+                                        right: -3,
+                                        top: -3,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: specBridge.hasDiskUpdates
+                                                ? Colors.amber
+                                                : Colors.lightGreenAccent,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: scheme.primary,
+                                              width: 1.2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : const Icon(Icons.menu_book_outlined),
+                            onPressed: () => _openSpecBridge(
+                              context,
+                              appearance: appearance,
+                              specBridge: specBridge,
+                            ),
+                          ),
+                        ),
                     DiagnosticLogBannerButton(
                       foregroundColor: scheme.onPrimary,
                       onPressed: () {
@@ -790,6 +914,10 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
                   child: VibeChatDialog(
                     registry: SuperApp.maybeOf(context)?.registry,
                     pageRouting: SuperApp.maybeOf(context)?.pageRouting,
+                    specBridgeController:
+                        widget.specBridgeController ??
+                        SpecBridgeScope.maybeOf(context),
+                    initialPromptText: _chatInitialPrompt,
                     controller: appearance,
                     codec: codec,
                     scope: _chatScope,

@@ -23,6 +23,7 @@ import '../ai/inbound_endpoints_ai.dart';
 import '../ai/outbound_mappings_ai.dart';
 import '../ai/portfolio_slicing_ai.dart';
 import '../ai/project_audit_ai.dart';
+import '../ai/project_search_ai.dart';
 import '../ai/qa_patch_applier.dart';
 import '../ai/qa_prompt_builder.dart';
 import '../ai/qa_stage_agent.dart';
@@ -57,6 +58,8 @@ import '../models/domain_iteration_snapshot.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
+import '../models/front_nocode_bridge_config.dart';
+import '../models/project_search_filters.dart';
 import '../models/frontend_design_spec.dart';
 import '../models/project_audit_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
@@ -131,6 +134,12 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Clé de persistance de la largeur de l'arbre Initiatives & Features.
   static const String portfolioTreePanelKey = 'portfolio.tree_width';
+
+  /// Clé de persistance de la largeur du panneau gauche des Parcours utilisateurs UX.
+  static const String uxJourneysMasterPanelKey = 'ux.journeys_master_width';
+
+  /// Clé de persistance de la largeur du panneau gauche des Écrans UX.
+  static const String uxScreensMasterPanelKey = 'ux.screens_master_width';
 
   /// Crée un contrôleur avec workspace, stores, service IA et registre d'outils injectables.
   SpecForgeController({
@@ -249,12 +258,21 @@ class SpecForgeController extends ChangeNotifier {
   RunCatalog _runCatalog = RunCatalog.empty;
   List<SpecChatMessage> _adrChatMessages = const <SpecChatMessage>[];
   List<SpecChatMessage> _runChatMessages = const <SpecChatMessage>[];
+  List<SpecChatMessage> _projectSearchChatMessages = const <SpecChatMessage>[];
+  ProjectSearchFilterState _projectSearchFilters =
+      ProjectSearchFilterState.initial;
+  int _projectSearchFilterRevision = 0;
+  int _projectSearchOpenRevision = 0;
+  int _portfolioAiUpdateRevision = 0;
+  ({String projectId, String destination, int revision})?
+  _projectSearchOpenRequest;
   String? _activeDesignDomainId;
   final Map<String, String?> _activeDesignBackendServiceByDomain =
       <String, String?>{};
   final Map<String, String?> _activeDesignFrontendServiceByDomain =
       <String, String?>{};
   String? _lastRunAiAffectedTaskId;
+  LexiconAiTurnChanges _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
   final List<BusinessObjectModelPreferences> _modelPrefsUndoStack =
       <BusinessObjectModelPreferences>[];
   final List<BusinessObjectModelPreferences> _modelPrefsRedoStack =
@@ -273,6 +291,7 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
   bool _sendingRun = false;
+  bool _sendingProjectSearch = false;
 
   /// Identifiant de la règle de gestion dont le chat « Règle détaillée » est
   /// en cours de génération IA.
@@ -365,8 +384,54 @@ class SpecForgeController extends ChangeNotifier {
   bool _stopRequested = false;
   StreamSubscription<GeminiStreamEvent>? _activeStreamSubscription;
   AiUsageMetrics? _activeTurnUsage;
+  DateTime? _activeTurnStartedAt;
+  AiUsageMetrics? _activeCallLiveUsage;
+  int _activeCallStreamedChars = 0;
+
+  /// Horodatage de démarrage du tour IA actif, ou `null` hors génération.
+  DateTime? get streamingStartedAt => _isSending ? _activeTurnStartedAt : null;
+
+  /// Instantané en temps réel des métriques IA du tour actif (cumul des
+  /// sous-appels terminés + métriques partielles de l'appel en cours).
+  AiUsageMetrics? get streamingLiveUsage {
+    if (!_isSending) return null;
+    final acc = _activeTurnUsage;
+    final live = _activeCallLiveUsage;
+    if (acc == null) return live;
+    if (live == null) return acc;
+    return acc.merge(live);
+  }
+
+  /// Nombre de caractères bruts déjà reçus sur l'appel IA en cours.
+  int get streamingCharCount => _isSending ? _activeCallStreamedChars : 0;
+
+  void _beginActiveStreamRound() {
+    if (_activeTurnUsage == null) {
+      _activeTurnStartedAt = DateTime.now();
+    } else {
+      _activeTurnStartedAt ??= DateTime.now();
+    }
+    _activeCallLiveUsage = null;
+    _activeCallStreamedChars = 0;
+  }
+
+  void _recordActiveStreamEvent(GeminiStreamEvent event) {
+    _activeTurnStartedAt ??= DateTime.now();
+    if (event.accumulatedText.isNotEmpty) {
+      _activeCallStreamedChars = event.accumulatedText.length;
+    } else if (event.deltaText.isNotEmpty) {
+      _activeCallStreamedChars += event.deltaText.length;
+    }
+    if (event.liveUsage case final live?) {
+      _activeCallLiveUsage = live;
+    }
+    if (event.usage case final usage?) {
+      _recordActiveTurnUsage(usage);
+    }
+  }
 
   void _recordActiveTurnUsage(AiUsageMetrics? metrics) {
+    _activeCallLiveUsage = null;
     if (metrics == null) return;
     _activeTurnUsage = _activeTurnUsage == null
         ? metrics
@@ -376,6 +441,9 @@ class SpecForgeController extends ChangeNotifier {
   AiUsageMetrics? _consumeActiveTurnUsage() {
     final current = _activeTurnUsage;
     _activeTurnUsage = null;
+    _activeCallLiveUsage = null;
+    _activeTurnStartedAt = null;
+    _activeCallStreamedChars = 0;
     return current;
   }
   Completer<void>? _activeStreamCompleter;
@@ -444,11 +512,50 @@ class SpecForgeController extends ChangeNotifier {
   /// Identifiant de la dernière tâche Run créée ou modifiée par l'assistant IA.
   String? get lastRunAiAffectedTaskId => _lastRunAiAffectedTaskId;
 
+  /// Changements appliqués par l'IA sur le lexique métier au cours du dernier
+  /// tour de l'étape Lexique (filtrés sur les éléments encore présents).
+  LexiconAiTurnChanges get lexiconAiTurnChanges {
+    final current = _project;
+    if (current == null || !_lexiconAiTurnChanges.hasChanges) {
+      return LexiconAiTurnChanges.empty;
+    }
+    return _lexiconAiTurnChanges.intersectWith(current.lexicon);
+  }
+
+  /// Efface la surbrillance des termes de lexique ajoutés ou modifiés par l'IA
+  /// au cours du dernier tour d'étape.
+  void clearLexiconAiTurnChanges() {
+    if (!_lexiconAiTurnChanges.hasChanges) return;
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
+    notifyListeners();
+  }
+
   /// Historique des échanges IA Architecte ADR.
   List<SpecChatMessage> get adrChatMessages => _adrChatMessages;
 
   /// Vrai lorsqu'un tour IA Architecte ADR est en cours.
   bool get isSendingAdr => _isSending && _sendingAdr;
+
+  /// Historique des échanges IA de la vue « Recherche de projet ».
+  List<SpecChatMessage> get projectSearchChatMessages =>
+      _projectSearchChatMessages;
+
+  /// Vrai lorsqu'un tour IA de recherche de projet est en cours.
+  bool get isSendingProjectSearch => _isSending && _sendingProjectSearch;
+
+  /// Filtres actifs de la page « Recherche de projet » (synchronisés avec l'UI et l'IA).
+  ProjectSearchFilterState get projectSearchFilters => _projectSearchFilters;
+
+  /// Compteur incrémenté lorsqu'un outil IA (`apply_project_search_filters`) met à jour les filtres UI.
+  int get projectSearchFilterRevision => _projectSearchFilterRevision;
+
+  /// Compteur incrémenté lorsque l'IA charge ou modifie le portefeuille
+  /// d'Initiatives & Features via un `specPatch`.
+  int get portfolioAiUpdateRevision => _portfolioAiUpdateRevision;
+
+  /// Dernière demande d'ouverture de projet émise par l'outil IA `open_workspace_project`.
+  ({String projectId, String destination, int revision})?
+  get projectSearchOpenRequest => _projectSearchOpenRequest;
 
   /// Historique du chat IA du modèle [entryId] du domaine [domainId].
   List<SpecChatMessage> domainModelChat(String domainId, String entryId) =>
@@ -1493,7 +1600,14 @@ class SpecForgeController extends ChangeNotifier {
     _runCatalog = RunCatalog.empty;
     _adrChatMessages = const <SpecChatMessage>[];
     _runChatMessages = const <SpecChatMessage>[];
+    _projectSearchChatMessages = const <SpecChatMessage>[];
+    _projectSearchFilters = ProjectSearchFilterState.initial;
+    _projectSearchFilterRevision = 0;
+    _projectSearchOpenRevision = 0;
+    _portfolioAiUpdateRevision = 0;
+    _projectSearchOpenRequest = null;
     _lastRunAiAffectedTaskId = null;
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _focusedAdrId = null;
     _focusedAdrScope = null;
     _focusedAdrDomainId = null;
@@ -1526,6 +1640,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingProjectAudit = false;
     _sendingAdr = false;
     _sendingRun = false;
+    _sendingProjectSearch = false;
     _sendingRuleDetailId = null;
     _lastError = null;
   }
@@ -1615,6 +1730,29 @@ class SpecForgeController extends ChangeNotifier {
       _activeDesignDomainId = null;
     }
     notifyListeners();
+  }
+
+  /// Met à jour la configuration du pont Build › Front NoCode d'un domaine.
+  Future<void> updateDomainFrontNoCodeBridge(
+    String domainId,
+    FrontNoCodeBridgeConfig config,
+  ) {
+    if (!_domainCatalog.domains.any((d) => d.id == domainId)) {
+      throw StateError('Le domaine sélectionné n’existe plus.');
+    }
+    config.validate();
+    return updateDomainCatalog(
+      _domainCatalog.copyWith(
+        domains: [
+          for (final domain in _domainCatalog.domains)
+            if (domain.id == domainId)
+              domain.copyWith(frontNoCodeBridge: config)
+            else
+              domain,
+        ],
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
   }
 
   /// Met à jour le document de contrats sans modifier les autres domaines.
@@ -2184,6 +2322,7 @@ class SpecForgeController extends ChangeNotifier {
     _undoStack.clear();
     _redoStack.clear();
     _clearProjectFocusState();
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _lastError = null;
     _project = created;
     await _persistProject(created);
@@ -2201,6 +2340,7 @@ class SpecForgeController extends ChangeNotifier {
     _undoStack.clear();
     _redoStack.clear();
     _clearProjectFocusState();
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _lastError = null;
     _project = loaded;
     await _store.setLastActiveProjectId(loaded.id);
@@ -2213,6 +2353,7 @@ class SpecForgeController extends ChangeNotifier {
     _undoStack.clear();
     _redoStack.clear();
     _clearProjectFocusState();
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _lastError = null;
     await refreshRecentProjects();
     notifyListeners();
@@ -2227,6 +2368,7 @@ class SpecForgeController extends ChangeNotifier {
       _undoStack.clear();
       _redoStack.clear();
       _clearProjectFocusState();
+      _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     }
     await refreshRecentProjects();
     notifyListeners();
@@ -2983,6 +3125,7 @@ class SpecForgeController extends ChangeNotifier {
     final previous = _undoStack.removeLast();
     _redoStack.add(current);
     _project = previous;
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     notifyListeners();
     await _persistProject(previous);
   }
@@ -2994,6 +3137,7 @@ class SpecForgeController extends ChangeNotifier {
     final next = _redoStack.removeLast();
     _undoStack.add(current);
     _project = next;
+    _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     notifyListeners();
     await _persistProject(next);
   }
@@ -3083,15 +3227,15 @@ class SpecForgeController extends ChangeNotifier {
         SpecForgeStage.lexicon =>
           'Établir le lexique métier partagé à partir du cadrage.',
         SpecForgeStage.specifications =>
-          'Démarrer le cahier des charges à partir du cadrage et du lexique.',
+          'Démarrer le cahier d’exigence à partir du cadrage et du lexique.',
         SpecForgeStage.eventStorming =>
-          'Lancer l’atelier Event Storming à partir du cahier des charges.',
+          'Lancer l’atelier Event Storming à partir du cahier d’exigence.',
         SpecForgeStage.impactAnalysis =>
           'Lancer la recherche d’impact parmi les domaines, services, capacités et objets métiers existants et proposer des similitudes d’architecture.',
         SpecForgeStage.businessObjects =>
           current.isStageEnabled(SpecForgeStage.eventStorming)
-              ? 'Modéliser les objets métiers à partir de l’Event Storming, de la recherche d’impact et du cahier des charges.'
-              : 'Modéliser les objets métiers à partir du cahier des charges et de la recherche d’impact.',
+              ? 'Modéliser les objets métiers à partir de l’Event Storming, de la recherche d’impact et du cahier d’exigence.'
+              : 'Modéliser les objets métiers à partir du cahier d’exigence et de la recherche d’impact.',
         SpecForgeStage.exampleMapping => 'Lancer l’Example Mapping pour affiner les objets métiers par des exemples concrets.',
         SpecForgeStage.businessRules =>
           'Formaliser les règles de gestion sur les objets métiers.',
@@ -3315,6 +3459,9 @@ class SpecForgeController extends ChangeNotifier {
       ),
     );
     _lastSentAiContexts.remove(_specStageContextKey(targetStage));
+    if (targetStage == SpecForgeStage.lexicon) {
+      _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
+    }
     _project = cleared;
     notifyListeners();
     await _persistProject(cleared);
@@ -3458,6 +3605,7 @@ class SpecForgeController extends ChangeNotifier {
 
             final completer = Completer<void>();
             _activeStreamCompleter = completer;
+            _beginActiveStreamRound();
             _activeStreamSubscription = _aiService
                 .streamTurn(
                   stage: SpecForgeStage.reviewExport,
@@ -3473,9 +3621,7 @@ class SpecForgeController extends ChangeNotifier {
                 )
                 .listen(
                   (event) {
-                    if (event.usage case final usage?) {
-                      _recordActiveTurnUsage(usage);
-                    }
+                    _recordActiveStreamEvent(event);
                     if (_stopRequested) return;
                     if (event.functionCalls.isNotEmpty) {
                       nativeCalls = event.functionCalls;
@@ -3749,7 +3895,7 @@ class SpecForgeController extends ChangeNotifier {
     await _runUxAgentTurn(
       stage: stage,
       userDisplayText: switch (stage) {
-        UxForgeStage.userJourneys => 'Modéliser les parcours utilisateurs à partir des personas et du cahier des charges.',
+        UxForgeStage.userJourneys => 'Modéliser les parcours utilisateurs à partir des personas et du cahier d’exigence.',
         UxForgeStage.iaNavigation => 'Structurer l’architecture de navigation, les routes et le thème visuel.',
         UxForgeStage.screenBlueprints =>
           'Concevoir les schémas directeurs d’écrans, zones et interactions.',
@@ -5335,6 +5481,9 @@ class SpecForgeController extends ChangeNotifier {
       ),
     );
     _project = withUserMsg;
+    if (stage == SpecForgeStage.lexicon) {
+      _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
+    }
     _isSending = true;
     _stopRequested = false;
     _activeTurnUsage = null;
@@ -5349,6 +5498,15 @@ class SpecForgeController extends ChangeNotifier {
 
     var workingProject = withUserMsg;
     final baseSnapshotBeforeTurn = initialProject;
+    void syncLexiconTurnChanges(SpecLexicon nextLexicon) {
+      final diff = LexiconAiTurnChanges.diff(
+        before: baseSnapshotBeforeTurn.lexicon,
+        after: nextLexicon,
+      );
+      if (stage == SpecForgeStage.lexicon || diff.hasChanges) {
+        _lexiconAiTurnChanges = diff;
+      }
+    }
     var currentPrompt = SpecPromptBuilder.buildTurnPrompt(
       project: initialProject,
       stage: stage,
@@ -5426,6 +5584,7 @@ class SpecForgeController extends ChangeNotifier {
                 messages: [...currentStageState.messages, stoppedMessage],
               ),
             );
+            syncLexiconTurnChanges(_project!.lexicon);
             await _persistProject(_project!);
             recovered = true;
             break;
@@ -5477,6 +5636,7 @@ class SpecForgeController extends ChangeNotifier {
           );
 
           _project = updatedProject;
+          syncLexiconTurnChanges(updatedProject.lexicon);
           await _persistProject(updatedProject);
           recovered = true;
           break;
@@ -5513,6 +5673,7 @@ class SpecForgeController extends ChangeNotifier {
                 checkpointSummaries.add(salvage.appliedSummary);
               }
               _project = workingProject;
+              syncLexiconTurnChanges(workingProject.lexicon);
               notifyListeners();
               debugPrint(
                 '[SpecForge IA] Checkpoint partiel conservé '
@@ -5574,6 +5735,7 @@ class SpecForgeController extends ChangeNotifier {
               messages: [...currentStageState.messages, errMessage],
             ),
           );
+          syncLexiconTurnChanges(_project!.lexicon);
           _lastError = cause;
           await _persistProject(_project!);
           break;
@@ -5845,6 +6007,7 @@ class SpecForgeController extends ChangeNotifier {
 
       final completer = Completer<void>();
       _activeStreamCompleter = completer;
+      _beginActiveStreamRound();
       _activeStreamSubscription = _aiService
           .streamTurn(
             stage: stage,
@@ -5859,9 +6022,7 @@ class SpecForgeController extends ChangeNotifier {
           )
           .listen(
             (event) {
-              if (event.usage case final usage?) {
-                _recordActiveTurnUsage(usage);
-              }
+              _recordActiveStreamEvent(event);
               if (_stopRequested) return;
               if (event.functionCalls.isNotEmpty) {
                 nativeCalls = event.functionCalls;
@@ -6512,6 +6673,7 @@ class SpecForgeController extends ChangeNotifier {
           );
           final completer = Completer<void>();
           _activeStreamCompleter = completer;
+          _beginActiveStreamRound();
           _activeStreamSubscription = _aiService
               .streamTurn(
                 stage: SpecForgeStage.vision,
@@ -6524,9 +6686,7 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
-                  if (event.usage case final usage?) {
-                    _recordActiveTurnUsage(usage);
-                  }
+                  _recordActiveStreamEvent(event);
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -6588,11 +6748,16 @@ class SpecForgeController extends ChangeNotifier {
           final response = SpecAgentResponse.parse(parser.rawText);
           var workingProject = baseProject;
           var patchSummary = '';
-          if (response.specPatch != null && response.specPatch!.isNotEmpty) {
+          var portfolioTouchedByAi = false;
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
             final applied = PortfolioSlicingAiAgent.applyPatch(
               baseProject,
-              response.specPatch!,
+              patch,
             );
+            final hasInitiativesPayload =
+                patch['initiatives'] is List &&
+                (patch['initiatives'] as List).isNotEmpty;
             if (applied.project != baseProject) {
               _pushUndo(initialProject);
               if (applied.project.activeFeatureId !=
@@ -6601,6 +6766,9 @@ class SpecForgeController extends ChangeNotifier {
               }
               workingProject = applied.project;
               patchSummary = applied.summary;
+              portfolioTouchedByAi = true;
+            } else if (hasInitiativesPayload) {
+              portfolioTouchedByAi = true;
             }
           }
 
@@ -6619,6 +6787,9 @@ class SpecForgeController extends ChangeNotifier {
             ],
           );
           _project = finalProject;
+          if (portfolioTouchedByAi) {
+            _portfolioAiUpdateRevision++;
+          }
           await _persistProject(finalProject);
           return;
         } catch (error, stack) {
@@ -6947,6 +7118,7 @@ class SpecForgeController extends ChangeNotifier {
           );
           final completer = Completer<void>();
           _activeStreamCompleter = completer;
+          _beginActiveStreamRound();
           _activeStreamSubscription = _aiService
               .streamTurn(
                 stage: SpecForgeStage.reviewExport,
@@ -6959,9 +7131,7 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
-                  if (event.usage case final usage?) {
-                    _recordActiveTurnUsage(usage);
-                  }
+                  _recordActiveStreamEvent(event);
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -7165,6 +7335,7 @@ class SpecForgeController extends ChangeNotifier {
           );
           final completer = Completer<void>();
           _activeStreamCompleter = completer;
+          _beginActiveStreamRound();
           _activeStreamSubscription = _aiService
               .streamTurn(
                 stage: SpecForgeStage.lexicon,
@@ -7177,9 +7348,7 @@ class SpecForgeController extends ChangeNotifier {
               )
               .listen(
                 (event) {
-                  if (event.usage case final usage?) {
-                    _recordActiveTurnUsage(usage);
-                  }
+                  _recordActiveStreamEvent(event);
                   if (_stopRequested) return;
                   if (event.deltaText.isNotEmpty) {
                     final snap = parser.addChunk(event.deltaText);
@@ -12681,6 +12850,7 @@ class SpecForgeController extends ChangeNotifier {
   static const String _glossaryContextKey = 'glossary';
   static const String _adrContextKey = 'adr';
   static const String _runContextKey = 'run';
+  static const String _projectSearchContextKey = 'project_search';
 
   static String _ruleDetailContextKey(String ruleId) => 'ruleDetail:$ruleId';
 
@@ -14742,6 +14912,404 @@ class SpecForgeController extends ChangeNotifier {
       title: 'Assistant SRE & Run',
       systemInstruction: RunRecurringTasksAiAgent.systemInstruction,
       staticGuide: RunRecurringTasksAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ===========================================================================
+  // Chat IA de la page « Recherche de projet / évolution »
+  // ===========================================================================
+
+  /// Met à jour les filtres actifs de la page « Recherche de projet ».
+  ///
+  /// Lorsque [fromAiTool] vaut `true`, incrémente [projectSearchFilterRevision]
+  /// pour que `ProjectSearchView` synchronise immédiatement ses champs de saisie.
+  void updateProjectSearchFilters(
+    ProjectSearchFilterState filters, {
+    bool fromAiTool = false,
+    bool notify = true,
+  }) {
+    final changed = _projectSearchFilters != filters;
+    _projectSearchFilters = filters;
+    if (fromAiTool) {
+      _projectSearchFilterRevision++;
+    }
+    if (notify && (changed || fromAiTool)) {
+      notifyListeners();
+    }
+  }
+
+  /// Envoie un message à l'Assistant IA de recherche de projets.
+  Future<void> sendProjectSearchMessage(
+    String text, {
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions courtes pour affiner ma recherche de projet.'
+              : 'Analyse les pièces jointes et trouve les projets correspondants.');
+    await _runProjectSearchTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      activeFilters: activeFilters,
+      nowProvider: nowProvider,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire `askUser` du chat de recherche de projets.
+  Future<void> submitProjectSearchAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = _projectSearchChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runProjectSearchTurn(
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      activeFilters: activeFilters,
+      nowProvider: nowProvider,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire `askUser` du chat de recherche de projets avec les valeurs par défaut.
+  Future<void> skipProjectSearchAskUser(
+    String messageId, {
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+  }) async {
+    if (_isSending) return;
+    final target = _projectSearchChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runProjectSearchTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      activeFilters: activeFilters,
+      nowProvider: nowProvider,
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat de recherche de projets.
+  Future<void> retryLastProjectSearchTurn({
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+  }) async {
+    if (_isSending) return;
+    final lastUser = _projectSearchChatMessages.lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et réponds à ma recherche.',
+      ),
+    );
+    await _runProjectSearchTurn(
+      userDisplayText: 'Reprise de la recherche suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      activeFilters: activeFilters,
+      nowProvider: nowProvider,
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA de recherche de projets.
+  void clearProjectSearchChat() {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_projectSearchContextKey);
+    _projectSearchChatMessages = const <SpecChatMessage>[];
+    notifyListeners();
+  }
+
+  void _setProjectSearchChatMessages(List<SpecChatMessage> next) {
+    _projectSearchChatMessages = List<SpecChatMessage>.unmodifiable(next);
+    notifyListeners();
+  }
+
+  Future<void> _runProjectSearchTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    if (activeFilters != null) {
+      updateProjectSearchFilters(activeFilters, notify: false);
+    }
+    final clock = nowProvider ?? DateTime.now;
+    String buildPrompt({required bool afterReply}) =>
+        ProjectSearchAiAgent.buildTurnPrompt(
+          projects: _recentProjects,
+          domainCatalog: _domainCatalog,
+          activeFilters: _projectSearchFilters,
+          history: _projectSearchChatMessages,
+          userInput: promptInput,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          now: clock(),
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+        );
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'psmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    void append(SpecChatMessage message) =>
+        _setProjectSearchChatMessages([..._projectSearchChatMessages, message]);
+
+    const effectiveTools = ProjectSearchAiAgent.toolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readAdrFocus: () => adrFocusSnapshot,
+          readWorkspaceProjects: () => _recentProjects,
+          onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          readProjectSearchFilters: () => _projectSearchFilters,
+          onApplyProjectSearchFilters: (next) =>
+              updateProjectSearchFilters(next, fromAiTool: true),
+          onOpenWorkspaceProject:
+              (projectId, {destination = 'activate'}) async {
+                await openProject(projectId);
+                if (_project?.id != projectId) return false;
+                _projectSearchOpenRequest = (
+                  projectId: projectId,
+                  destination: destination,
+                  revision: ++_projectSearchOpenRevision,
+                );
+                notifyListeners();
+                return true;
+              },
+          readNow: clock,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: effectiveTools,
+        );
+
+    _isSending = true;
+    _sendingProjectSearch = true;
+    _stopRequested = false;
+    _activeTurnUsage = null;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Recherche dans les projets du workspace…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    _setProjectSearchChatMessages([
+      for (final message in _projectSearchChatMessages)
+        if (message.id == answered?.id) answered! else message,
+      userMessage,
+    ]);
+
+    try {
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Application des filtres de recherche…',
+            systemInstructionOverride: ProjectSearchAiAgent.systemInstruction,
+            staticGuideOverride: ProjectSearchAiAgent.staticGuide,
+            allowedToolNames: effectiveTools,
+            contextScopeKey: _projectSearchContextKey,
+            contextTitle: 'Assistant Recherche de Projets',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            append(
+              SpecChatMessage(
+                id: 'psmsg_${shortid.generate()}',
+                isUser: false,
+                usage: _consumeActiveTurnUsage(),
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Recherche IA interrompue par l’utilisateur.]'
+                    : 'Recherche IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+          append(
+            SpecChatMessage(
+              id: 'psmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge ProjectSearch IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: 'Recherche de projets',
+                  name: 'Recherche',
+                  id: 'project_search_retry',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          append(
+            SpecChatMessage(
+              id: 'psmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text:
+                  'Erreur lors de l’appel à l’Assistant Recherche de Projets '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _activeTurnUsage = null;
+      _isSending = false;
+      _sendingProjectSearch = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat « Assistant Recherche de Projets ».
+  SpecAiContextInspection inspectProjectSearchAiContext({
+    ProjectSearchFilterState? activeFilters,
+    DateTime Function()? nowProvider,
+  }) {
+    final effectiveFilters = activeFilters ?? _projectSearchFilters;
+    final prompt = ProjectSearchAiAgent.buildTurnPrompt(
+      projects: _recentProjects,
+      domainCatalog: _domainCatalog,
+      activeFilters: effectiveFilters,
+      history: _projectSearchChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      now: (nowProvider ?? DateTime.now)(),
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+    );
+    const allowedTools = ProjectSearchAiAgent.toolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: allowedTools,
+      allowedToolNames: allowedTools,
+    );
+    return _buildInspection(
+      scopeKey: _projectSearchContextKey,
+      title: 'Assistant Recherche de Projets',
+      systemInstruction: ProjectSearchAiAgent.systemInstruction,
+      staticGuide: ProjectSearchAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

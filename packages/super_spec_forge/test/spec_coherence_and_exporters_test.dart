@@ -160,7 +160,7 @@ void main() {
   group('Exporters & SpecProjectStore', () {
     test('SpecMarkdownExporter génère les sections, Mermaid et RG-001', () {
       final md = SpecMarkdownExporter.export(buildSampleProject());
-      expect(md, contains('# Cahier des charges — B2B Orders'));
+      expect(md, contains('# Dossier de spécification — B2B Orders'));
       expect(md, contains('## 1. Cadrage & Acteurs'));
       expect(md, contains('## 2. Lexique métier'));
       expect(

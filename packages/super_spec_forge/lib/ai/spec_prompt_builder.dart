@@ -408,14 +408,14 @@ abstract final class SpecPromptBuilder {
                   'En tenant compte du cadrage de la feature, de l’idée du projet (« ${project.initialIdea} ») et des ${project.lexicon.terms.length} terme(s) déjà présents dans le lexique partagé, '
                   'identifie les termes métier clés, sigles et ambiguïtés terminologiques à ajouter ou préciser.',
       SpecForgeStage.specifications =>
-        'Nous passons à l’étape $step (Cahier des charges). En t’appuyant sur le cadrage, les acteurs et le lexique métier validés, '
+        'Nous passons à l’étape $step (Cahier d’exigence). En t’appuyant sur le cadrage, les acteurs et le lexique métier validés, '
             'pose les questions nécessaires (ou propose la structure) pour détailler les modules, exigences fonctionnelles MoSCoW, capacités fonctionnelles et exigences non fonctionnelles.',
       SpecForgeStage.eventStorming =>
-        'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier des charges (modules, exigences et capacités fonctionnelles), '
+        'Nous passons à l’étape $step (Event Storming — DSL v1.0). En t’appuyant sur le lexique, les acteurs et le cahier d’exigence (modules, exigences et capacités fonctionnelles), '
             'modélise un document par Bounded Context (`dsl_version: "1.0"`, `meta`, `catalog` avec `ACT-*`/`AGG-*`/`EXT-*`, `flow[]` chronologique) : '
-            'commandes à l’infinitif (bleu), événements au passé composé (orange) ou `outcomes` exclusifs, politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$catalogSuffix',
+            'commandes à l’infinitif (bleu), événements au passé composé terminés directement par le participe passé sans adverbe ni complément après (orange, y compris dans chaque `outcomes[].domain_event`, les motifs allant dans `condition` ou `data`), politiques « Quand…, alors… » (violet), read models (vert), systèmes externes (rose pâle), synchronisations `all_of` / `any_of`, `backlog` et `hotspots` (rose vif).$catalogSuffix',
       SpecForgeStage.impactAnalysis =>
-        'Nous passons à l’étape $step (Recherche d’impact & Similitudes d’architecture). En t’appuyant sur le cadrage, le lexique, le cahier des charges'
+        'Nous passons à l’étape $step (Recherche d’impact & Similitudes d’architecture). En t’appuyant sur le cadrage, le lexique, le cahier d’exigence'
             '${hasEventStorming ? ' et l’Event Storming' : ''}, '
             'recherche les impacts parmi les domaines, services/systèmes, capacités et objets métiers existants dans le workspace et propose des similitudes concrètes dans le design d’architecture '
             '(frontières de domaine, topologie de services, mutualisation de capacités, réutilisation des modèles/Value Objects et patterns d’intégration) avant d’aborder les Objets métiers.$catalogSuffix',
@@ -426,17 +426,17 @@ abstract final class SpecPromptBuilder {
                   '(${project.businessObjects.map((o) => '${o.technicalName} [id: ${o.id}]').join(', ')}). '
                   'Pars IMPÉRATIVEMENT de cette base existante (ne recrée aucun de ces objets sous un nouvel id ni synonyme ; étends-les de manière additive si nécessaire en conservant leurs id et attributs existants) '
                   'et ne propose/modélise que les nouveaux objets métiers réellement manquants en les reliant aux objets déjà importés, '
-                  'en t’appuyant sur le lexique, le cadrage, le cahier des charges'
+                  'en t’appuyant sur le lexique, le cadrage, le cahier d’exigence'
                   '${hasEventStorming ? ', l’Event Storming' : ''}'
                   '${hasImpactAnalysis && project.impactAnalysis.hasContent ? ' et les décisions de la Recherche d’impact' : ''}.\n\n'
                   '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix'
-            : 'Nous passons à l’étape $step (Objets métiers). En t’appuyant sur le lexique, le cadrage, le cahier des charges'
+            : 'Nous passons à l’étape $step (Objets métiers). En t’appuyant sur le lexique, le cadrage, le cahier d’exigence'
                   '${hasEventStorming ? ', les agrégats/événements de l’Event Storming' : ''}'
                   '${hasImpactAnalysis && project.impactAnalysis.hasContent ? ' et les constats/similitudes de la Recherche d’impact' : ''}, '
                   'pose les questions nécessaires pour modéliser les entités métiers, leurs sous-objets, leurs attributs typés, leurs relations et leurs cycles de vie.\n\n'
                   '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}$catalogSuffix',
       SpecForgeStage.exampleMapping =>
-        'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les capacités fonctionnelles du cahier des charges, '
+        'Nous passons à l’étape $step (Example Mapping). En t’appuyant sur les objets métiers modélisés, le lexique${hasEventStorming ? ', l’Event Storming' : ''} et les capacités fonctionnelles du cahier d’exigence, '
             'explore avec l’utilisateur les règles (cartes bleues), exemples concrets et cas aux limites (cartes vertes) et zones d’ombre (cartes rouges) '
             'pour affiner les attributs, bornes JSON Schema, énumérations et cycles de vie des objets métiers.\n\n'
             '${businessObjectLanguageDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
@@ -445,11 +445,11 @@ abstract final class SpecPromptBuilder {
             '${hasEventStorming ? 'l’Event Storming (politiques, commandes, événements), ' : ''}'
             'les objets métiers, '
             '${hasExampleMapping ? 'les tableaux d’Example Mapping (règles bleues, exemples verts et questions résolues), ' : ''}'
-            'le lexique et le cahier des charges, '
+            'le lexique et le cahier d’exigence, '
             'pose les questions nécessaires pour formaliser les règles RG-xxx (validations, calculs, transitions d’état, habilitations et déclencheurs).',
       SpecForgeStage.reviewExport =>
         'Nous passons à l’étape $step (Revue globale & Cohérence). Audite l’ensemble du projet ('
-            'lexique métier, cadrage, cahier des charges'
+            'lexique métier, cadrage, cahier d’exigence'
             '${hasEventStorming ? ', Event Storming' : ''}'
             '${hasImpactAnalysis ? ', Recherche d’impact' : ''}'
             ', objets métiers'

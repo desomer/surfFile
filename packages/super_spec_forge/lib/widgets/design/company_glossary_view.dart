@@ -1345,13 +1345,15 @@ class _CompanyGlossaryTermCard extends StatelessWidget {
                       ),
                     ),
                 ],
-                const SizedBox(height: 10),
-                LexiconTermUsageSection(
-                  usage: usage,
-                  keyPrefix: 'company-glossary-term',
-                  isLight: cardIsLight,
-                  isExpert: cardPrism.infoLevel.isExpert,
-                ),
+                if (cardPrism.infoLevel.isExpert) ...[
+                  const SizedBox(height: 10),
+                  LexiconTermUsageSection(
+                    usage: usage,
+                    keyPrefix: 'company-glossary-term',
+                    isLight: cardIsLight,
+                    isExpert: true,
+                  ),
+                ],
                 if (term.createdAt != null || term.updatedAt != null) ...[
                   const SizedBox(height: 8),
                   Wrap(
@@ -1759,61 +1761,78 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                   itemCount: messages.length + (isSendingThis ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == messages.length) {
-                      return Card(
-                        elevation: 0,
-                        color: colors.surfaceContainerLow,
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Card(
+                            elevation: 0,
+                            color: colors.surfaceContainerLow,
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                  Row(
+                                    children: [
+                                      const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          widget
+                                                  .controller
+                                                  .streamingStatus
+                                                  .isNotEmpty
+                                              ? widget
+                                                    .controller
+                                                    .streamingStatus
+                                              : 'Analyse en cours…',
+                                          style: theme.textTheme.labelMedium,
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        key: const ValueKey(
+                                          'company-glossary-chat-stop-streaming',
+                                        ),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: colors.error,
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        onPressed:
+                                            widget.controller.stopAiGeneration,
+                                        icon: const Icon(
+                                          Icons.stop_circle_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text('Arrêter'),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      widget
-                                              .controller
-                                              .streamingStatus
-                                              .isNotEmpty
-                                          ? widget.controller.streamingStatus
-                                          : 'Analyse en cours…',
-                                      style: theme.textTheme.labelMedium,
-                                    ),
-                                  ),
-                                  TextButton.icon(
-                                    key: const ValueKey(
-                                      'company-glossary-chat-stop-streaming',
-                                    ),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: colors.error,
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed:
-                                        widget.controller.stopAiGeneration,
-                                    icon: const Icon(
-                                      Icons.stop_circle_outlined,
-                                      size: 16,
-                                    ),
-                                    label: const Text('Arrêter'),
-                                  ),
+                                  if ((widget.controller.streamingMessage ?? '')
+                                      .isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text(widget.controller.streamingMessage!),
+                                  ],
                                 ],
                               ),
-                              if ((widget.controller.streamingMessage ?? '')
-                                  .isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                Text(widget.controller.streamingMessage!),
-                              ],
-                            ],
+                            ),
                           ),
-                        ),
+                          AiLiveUsageBadge(
+                            key: const ValueKey(
+                              'company-glossary-chat-live-usage',
+                            ),
+                            startedAt: widget.controller.streamingStartedAt,
+                            usage: widget.controller.streamingLiveUsage,
+                            streamedCharCount:
+                                widget.controller.streamingCharCount,
+                          ),
+                        ],
                       );
                     }
                     final msg = messages[index];

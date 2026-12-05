@@ -9,6 +9,7 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import 'spec_forge_tooltip.dart';
 
 /// Description immuable d'une action rapide proposée au-dessus de la saisie du chat IA.
 @immutable
@@ -82,8 +83,13 @@ class SpecChatQuickActionsBar extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final action in actions)
-            Tooltip(
+            SpecForgeTooltip(
+              title: action.label,
               message: action.tooltip,
+              icon: action.icon,
+              tone: action.isPrimary
+                  ? SpecForgeTooltipTone.accent
+                  : SpecForgeTooltipTone.neutral,
               child: ActionChip(
                 key: action.actionKey ?? ValueKey(action.id),
                 avatar: Icon(
@@ -239,7 +245,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
                 'Détecter les exigences redondantes, critères vagues et personas/objectifs non couverts',
             icon: Icons.fact_check_outlined,
             onPressed: () => onSendPrompt(
-              'Audite le cahier des charges actuel : détecte les exigences ou capacités fonctionnelles en doublon ou contradictoires, les critères d’acceptation trop vagues, et vérifie que chaque persona et objectif du cadrage est bien couvert.',
+              'Audite le cahier d’exigence actuel : détecte les exigences ou capacités fonctionnelles en doublon ou contradictoires, les critères d’acceptation trop vagues, et vérifie que chaque persona et objectif du cadrage est bien couvert.',
             ),
           ),
       ];
@@ -248,6 +254,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
       final hasFlows = project.eventStorming.documents.any(
         (doc) => doc.flow.isNotEmpty,
       );
+      final openHotspots = project.eventStorming.openHotspotCount;
       return <SpecChatQuickAction>[
         SpecChatQuickAction(
           id: 'spec-chat-eventStorming-branches-action',
@@ -257,9 +264,22 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
           icon: Icons.alt_route_rounded,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Enrichis l’Event Storming avec les branches d’erreur (outcomes), les politiques réactives (« Quand …, alors … »), les read models et les systèmes externes (EXT-*) manquants.',
+            'Enrichis l’Event Storming avec les branches d’erreur (outcomes), les politiques réactives (« Quand …, alors … »), les read models et les systèmes externes (EXT-*) manquants. '
+            'Veille à ce que chaque `outcomes[].domain_event.name` se termine directement par son participe passé (sans adverbe ni complément après : place la cause dans `condition` ou `data`).',
           ),
         ),
+        if (openHotspots > 0)
+          SpecChatQuickAction(
+            id: 'spec-chat-eventStorming-arbitrate-hotspots-action',
+            label: 'Arbitrer hotspots ($openHotspots)',
+            tooltip:
+                'Trancher les hotspots ouverts via askUser puis enregistrer leur résolution et impact sur le flux',
+            icon: Icons.gavel_rounded,
+            onPressed: () => onSendPrompt(
+              'Aide-moi à arbitrer les $openHotspots hotspot(s) Event Storming encore ouvert(s) en commençant par les plus critiques : '
+              'propose des options métier claires via askUser puis enregistre chaque décision retenue dans `resolution` en passant le hotspot au statut `resolved` et en ajustant le flux si nécessaire.',
+            ),
+          ),
         if (hasFlows)
           SpecChatQuickAction(
             id: 'spec-chat-eventStorming-hotspots-action',
@@ -279,7 +299,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
                 'Contrôler les conventions DSL (infinitif / passé composé), le catalogue et les liens triggered_by',
             icon: Icons.fact_check_outlined,
             onPressed: () => onSendPrompt(
-              'Vérifie l’intégrité du DSL Event Storming : commandes à l’infinitif, événements au passé composé, références catalogue (ACT-*, AGG-*, EXT-*) sans doublon ni orphelin, et cohérence des chaînes triggered_by.',
+              'Vérifie l’intégrité du DSL Event Storming : commandes à l’infinitif, événements au passé composé terminés directement par le participe passé (sans adverbe ni complément après, y compris dans `outcomes[]`, en déplaçant les motifs dans `condition` ou `data`), références catalogue (ACT-*, AGG-*, EXT-*) sans doublon ni orphelin, et cohérence des chaînes triggered_by.',
             ),
           ),
       ];
@@ -354,7 +374,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
                 'Compléter les états initiaux/terminaux et les transitions avec déclencheurs et gardes',
             icon: Icons.sync_alt_rounded,
             onPressed: () => onSendPrompt(
-              'Passe en revue les cycles de vie des objets métiers : complète les états initiaux/terminaux et les transitions manquantes (déclencheur et condition de garde) alignées sur le cahier des charges et l’Event Storming.',
+              'Passe en revue les cycles de vie des objets métiers : complète les états initiaux/terminaux et les transitions manquantes (déclencheur et condition de garde) alignées sur le cahier d’exigence et l’Event Storming.',
             ),
           ),
       ];
@@ -445,7 +465,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
           icon: Icons.verified_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Lance l’outil run_coherence_audit et réalise un audit transversal complet (Cadrage, Lexique, Cahier des charges, Event Storming, Objets métiers, Example Mapping et Règles de gestion) en listant les anomalies prioritaires à corriger.',
+            'Lance l’outil run_coherence_audit et réalise un audit transversal complet (Cadrage, Lexique, Cahier d’exigence, Event Storming, Objets métiers, Example Mapping et Règles de gestion) en listant les anomalies prioritaires à corriger.',
           ),
         ),
         SpecChatQuickAction(

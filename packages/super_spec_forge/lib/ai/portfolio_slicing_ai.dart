@@ -93,7 +93,7 @@ SCHÉMA "specPatch" POUR INITIATIVES & FEATURES :
 }
 Règles de fusion :
 - Les initiatives de "initiatives" fusionnent par "id" (ou par "code" / "name" insensible à la casse) et créent les nouvelles initiatives.
-- Les features fusionnent par "id" (ou par "code" / "name") en conservant intégralement leurs livrables Wizards existants (vision, cahier des charges, objets métiers, règles, UX, QA, coûts).
+- Les features fusionnent par "id" (ou par "code" / "name") en conservant intégralement leurs livrables Wizards existants (vision, cahier d'exigence, objets métiers, règles, UX, QA, coûts).
 - Si le projet ne contient encore que la « Feature initiale » vide par défaut, "replaceDefaultPlaceholder": true remplace proprement cette coquille vide par le découpage proposé.
 - "removeInitiativeIds" et "removeFeatureIds" retirent les éléments explicitement supprimés (il restera toujours au moins 1 initiative et 1 feature dans le projet).
 ''';

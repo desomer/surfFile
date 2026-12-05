@@ -444,6 +444,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                         ),
                                         preferBelow: false,
                                         padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
                                         decoration: const BoxDecoration(
                                           color: Colors.transparent,
                                         ),

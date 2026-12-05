@@ -1123,7 +1123,7 @@ abstract final class QaAutoSeeder {
             narrative:
                 'En tant qu’utilisateur métier\n'
                 'Je veux disposer des capacités du périmètre « $groupTitle »\n'
-                'Afin de satisfaire les critères d’acceptation du cahier des charges',
+                'Afin de satisfaire les critères d’acceptation du cahier d’exigence',
             tags: <String>['@exigences', '@$groupSlug'],
             scenarios: scenarios,
           ),

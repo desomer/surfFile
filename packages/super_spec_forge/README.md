@@ -14,7 +14,7 @@ indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par pag
 
 1. **Lexique métier** (`Ubiquitous Language Expert`) : définition des termes canoniques, synonymes à unifier, sigles et conventions de vocabulaire.
 2. **Cadrage & Acteurs** (`Product Strategist`) : clarification de l'idée, objectifs, personas, contraintes et hors-périmètre.
-3. **Cahier des charges** (`Business Analyst`) : modules fonctionnels, exigences (MoSCoW), capacités fonctionnelles et exigences non fonctionnelles.
+3. **Cahier d’exigence** (`Business Analyst`) : modules fonctionnels, exigences (MoSCoW), capacités fonctionnelles et exigences non fonctionnelles.
 4. **Objets métiers** (`Domain Modeler`) : entités structurées JSON Schema avec sous-objets, attributs typés (≤ 200/objet, ≤ 200 lignes/tableau), relations (`1:1`, `1:N`, `N:M`) et cycles de vie.
 5. **Example Mapping** (`Example Mapper`) : atelier BDD à 4 couleurs (Story **Jaune**, Règles **Bleues**, Exemples concrets **Verts**, Questions ouvertes **Rouges**) pour affiner les objets métiers, injecter des exemples JSON Schema, promouvoir des règles en `RG-xxx` et alimenter les fixtures/Gherkin QA.
 6. **Règles de gestion** (`Rule Architect`) : règles `RG-xxx` de validation, calcul, transition d'état, permission et déclencheur (`Quand / Si / Alors`). Le bouton **Règle détaillée** de chaque carte ouvre un dialogue avec un chat IA dédié (Analyste règles de gestion) à gauche, un éditeur Markdown (barre d'outils, aperçu en direct, tableaux, Mermaid, images jointes via `attachment:nom`, collage d'images par Ctrl+V) et une zone de pièces jointes (Excel `.xlsx`, Word `.docx` convertis en Markdown pour l'IA, PDF, images, CSV…) à droite ; le tout est persisté dans `BusinessRuleSpec.detailedSpec` / `detailAttachments` / `detailChatMessages`.
@@ -201,7 +201,8 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 
 Dans **Design → Applicatifs**, le bouton **Reverse engineering**, à côté
 de **Découvrir via l’IA**, ouvre un préparateur de prompt : chemins inclus/exclus
-et consignes métier. L’aperçu permet
+et consignes métier. Le même préparateur est également accessible sous forme de
+page dédiée via **Spec → Promouvoir vers Design → Reverse spec**. L’aperçu permet
 de consulter le prompt complet avant **Copier le prompt** dans le presse-papiers.
 Il faut ensuite le transmettre à une IA disposant d’un accès au dépôt de son
 espace de travail courant. L’IA relève la branche et le commit inspectés.

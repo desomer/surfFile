@@ -82,10 +82,9 @@ class BuildLinksView extends StatelessWidget {
             id: 'front_nocode',
             label: frontNoCodeLabel,
             icon: Icons.dashboard_customize_outlined,
-            subtitle: 'Écrans, composants & flux visuels',
+            subtitle: 'Liens specs & objets métier → dossier SuperDesigner',
             tooltip:
-                'Construire visuellement les écrans et composants frontend sans code',
-            isComingSoon: true,
+                'Relier les écrans Frontend et objets métier (repos & JSON Schemas) et initialiser un dossier de specs par page pour SuperDesigner',
           ),
           DesignLinkItem(
             id: 'back_nocode',

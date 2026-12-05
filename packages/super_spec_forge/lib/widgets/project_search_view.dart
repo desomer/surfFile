@@ -1,115 +1,24 @@
 /// Page dédiée de recherche et de filtrage des projets du workspace
-/// ([ProjectSearchView]) : recherche plein texte, filtres par date, domaines
-/// impactés, étape du wizard, livrables et tri multi-critères.
+/// ([ProjectSearchView]) : assistant IA de recherche conversationnelle,
+/// recherche plein texte, filtres par date, domaines impactés, étape du wizard,
+/// livrables et tri multi-critères.
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show VibeChatAttachment;
 
 import '../models/domain_catalog.dart';
-import '../models/feature_object_sync_baseline.dart';
-import '../models/impact_analysis_spec.dart';
+import '../models/project_search_filters.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
+import 'project_search_chat_pane.dart';
+import 'spec_split_handle.dart';
 
-/// Champ de date utilisé par les filtres temporels de [ProjectSearchView].
-enum ProjectSearchDateTarget {
-  /// Filtre sur la date de dernière modification ([SpecProjectSummary.updatedAt]).
-  updatedAt('Modifié le'),
-
-  /// Filtre sur la date de création ([SpecProjectSummary.createdAt]).
-  createdAt('Créé le');
-
-  /// Construit une cible de date.
-  const ProjectSearchDateTarget(this.label);
-
-  /// Libellé affiché dans l'interface.
-  final String label;
-}
-
-/// Préréglages de période de date dans [ProjectSearchView].
-enum ProjectSearchDatePreset {
-  /// Aucune restriction de date.
-  all('Toutes les dates'),
-
-  /// Projets du jour courant.
-  today('Aujourd’hui'),
-
-  /// Projets des 7 derniers jours.
-  last7Days('7 derniers jours'),
-
-  /// Projets des 30 derniers jours.
-  last30Days('30 derniers jours'),
-
-  /// Projets des 90 derniers jours.
-  last90Days('90 derniers jours'),
-
-  /// Projets de l'année civile courante.
-  thisYear('Cette année'),
-
-  /// Période libre sélectionnée via un sélecteur de plage de dates.
-  custom('Période personnalisée');
-
-  /// Construit un préréglage de date.
-  const ProjectSearchDatePreset(this.label);
-
-  /// Libellé affiché dans l'interface.
-  final String label;
-}
-
-/// Critères de tri disponibles dans [ProjectSearchView].
-enum ProjectSearchSortOrder {
-  /// Dernière modification la plus récente en premier.
-  updatedDesc('Modifié (récent → ancien)'),
-
-  /// Dernière modification la plus ancienne en premier.
-  updatedAsc('Modifié (ancien → récent)'),
-
-  /// Date de création la plus récente en premier.
-  createdDesc('Créé (récent → ancien)'),
-
-  /// Ordre alphabétique croissant sur le nom.
-  nameAsc('Nom (A → Z)'),
-
-  /// Ordre alphabétique décroissant sur le nom.
-  nameDesc('Nom (Z → A)'),
-
-  /// Nombre d'objets métiers décroissant.
-  objectsDesc('Plus d’objets métiers');
-
-  /// Construit un critère de tri.
-  const ProjectSearchSortOrder(this.label);
-
-  /// Libellé affiché dans le menu de tri.
-  final String label;
-}
-
-/// Filtres booléens sur les livrables produits par un projet.
-enum ProjectSearchDeliverableFilter {
-  /// Au moins un objet métier modélisé.
-  hasObjects('Objets métiers'),
-
-  /// Au moins une règle de gestion RG formalisée.
-  hasRules('Règles RG'),
-
-  /// Au moins un parcours ou écran UX conçu.
-  hasUx('UX (parcours / écrans)'),
-
-  /// Au moins une feature Gherkin ou un cas TDD.
-  hasQa('QA (Gherkin / TDD)'),
-
-  /// Au moins un lot WBS ou poste Run chiffré.
-  hasCost('Chiffrage IT'),
-
-  /// Projet découpé en plusieurs features.
-  multiFeature('Multi-features');
-
-  /// Construit un filtre de livrable.
-  const ProjectSearchDeliverableFilter(this.label);
-
-  /// Libellé affiché dans la puce de filtre.
-  final String label;
-}
+export '../models/project_search_filters.dart';
 
 /// Vue complète « Recherche de projet » accessible depuis l'accueil Spec.
 class ProjectSearchView extends StatefulWidget {
@@ -121,6 +30,10 @@ class ProjectSearchView extends StatefulWidget {
     this.onOpenInitiatives,
     this.onCreateNewProject,
     this.nowProvider,
+    this.pickAttachments,
+    this.pasteAttachments,
+    this.hasClipboardMedia,
+    this.pasteClipboardMedia,
     super.key,
   });
 
@@ -142,24 +55,40 @@ class ProjectSearchView extends StatefulWidget {
   /// Horloge injectable pour les tests de filtres par date (par défaut `DateTime.now`).
   final DateTime Function()? nowProvider;
 
+  /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
+  final Future<List<VibeChatAttachment>> Function()? pickAttachments;
+  final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
+  final bool Function()? hasClipboardMedia;
+  final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
+
   @override
   State<ProjectSearchView> createState() => _ProjectSearchViewState();
 }
 
 class _ProjectSearchViewState extends State<ProjectSearchView> {
-  static const String _noDomainFilterId = '__no_domain__';
+  static const String _noDomainFilterId =
+      ProjectSearchFilterState.noDomainFilterId;
+  static const double _defaultChatFraction = 0.28;
 
+  final GlobalKey _splitKey = GlobalKey();
   final TextEditingController _queryController = TextEditingController();
 
-  String _query = '';
-  ProjectSearchDateTarget _dateTarget = ProjectSearchDateTarget.updatedAt;
-  ProjectSearchDatePreset _datePreset = ProjectSearchDatePreset.all;
-  DateTimeRange? _customDateRange;
-  final Set<String> _selectedDomainIds = <String>{};
-  SpecForgeStage? _selectedStage;
-  final Set<ProjectSearchDeliverableFilter> _selectedDeliverables =
-      <ProjectSearchDeliverableFilter>{};
-  ProjectSearchSortOrder _sortOrder = ProjectSearchSortOrder.updatedDesc;
+  double _chatFraction = _defaultChatFraction;
+  double _dragOffset = SpecSplitHandle.width / 2;
+
+  late ProjectSearchFilterState _filters;
+  late int _lastHandledFilterRevision;
+  late int _lastHandledOpenRevision;
+
+  @override
+  void initState() {
+    super.initState();
+    _filters = widget.controller.projectSearchFilters;
+    _queryController.text = _filters.query;
+    _lastHandledFilterRevision = widget.controller.projectSearchFilterRevision;
+    _lastHandledOpenRevision =
+        widget.controller.projectSearchOpenRequest?.revision ?? 0;
+  }
 
   @override
   void dispose() {
@@ -169,212 +98,57 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
 
   DateTime get _now => (widget.nowProvider ?? DateTime.now)();
 
-  bool get _hasActiveFilters =>
-      _query.trim().isNotEmpty ||
-      _datePreset != ProjectSearchDatePreset.all ||
-      _selectedDomainIds.isNotEmpty ||
-      _selectedStage != null ||
-      _selectedDeliverables.isNotEmpty;
+  bool get _hasActiveFilters => _filters.hasActiveFilters;
+
+  DateTimeRange? get _customDateRange {
+    final start = _filters.customStartDate;
+    final end = _filters.customEndDate;
+    if (start == null || end == null) return null;
+    return DateTimeRange(start: start, end: end);
+  }
+
+  void _updateFilters(ProjectSearchFilterState next) {
+    setState(() => _filters = next);
+    widget.controller.updateProjectSearchFilters(next, notify: false);
+  }
+
+  void _syncFromAiToolsIfNeeded() {
+    final filterRev = widget.controller.projectSearchFilterRevision;
+    if (filterRev != _lastHandledFilterRevision) {
+      _lastHandledFilterRevision = filterRev;
+      _filters = widget.controller.projectSearchFilters;
+      if (_queryController.text != _filters.query) {
+        _queryController.value = TextEditingValue(
+          text: _filters.query,
+          selection: TextSelection.collapsed(offset: _filters.query.length),
+        );
+      }
+    }
+
+    final openRequest = widget.controller.projectSearchOpenRequest;
+    if (openRequest != null &&
+        openRequest.revision != _lastHandledOpenRevision) {
+      _lastHandledOpenRevision = openRequest.revision;
+      final destination = openRequest.destination;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (destination) {
+          case 'wizard':
+            (widget.onOpenWizard ?? widget.onProjectSelected)?.call();
+          case 'initiatives':
+            (widget.onOpenInitiatives ?? widget.onProjectSelected)?.call();
+          default:
+            widget.onProjectSelected?.call();
+        }
+      });
+    }
+  }
 
   void _resetFilters() {
     _queryController.clear();
-    setState(() {
-      _query = '';
-      _dateTarget = ProjectSearchDateTarget.updatedAt;
-      _datePreset = ProjectSearchDatePreset.all;
-      _customDateRange = null;
-      _selectedDomainIds.clear();
-      _selectedStage = null;
-      _selectedDeliverables.clear();
-    });
-  }
-
-  /// Résout l'ensemble des identifiants de domaines fonctionnels impactés par
-  /// chaque projet en croisant :
-  /// 1. les empreintes de promotion (`ContractDetails.specOrigin.projectId`),
-  /// 2. les synchronisations persistées dans `project.json` (`impactedDomainIds`),
-  /// 3. les synchronisations temps réel du projet actif en mémoire.
-  Map<String, Set<String>> _resolveImpactedDomainsByProject(
-    List<SpecProjectSummary> projects,
-    DomainCatalog catalog,
-  ) {
-    final result = <String, Set<String>>{
-      for (final p in projects) p.id: <String>{...p.impactedDomainIds},
-    };
-    final validDomainIds = <String>{for (final d in catalog.domains) d.id};
-
-    // 1. Promotions Design -> SpecOriginBaseline.projectId
-    for (final domain in catalog.domains) {
-      final contracts = domain.contracts;
-      if (contracts == null) continue;
-      for (final detail in contracts.details.values) {
-        final originProjectId = detail.specOrigin?.projectId.trim();
-        if (originProjectId != null &&
-            originProjectId.isNotEmpty &&
-            result.containsKey(originProjectId)) {
-          result[originProjectId]!.add(domain.id);
-        }
-      }
-    }
-
-    // 2. Projet actif en mémoire (synchronisations Design & Event Storming)
-    final activeProject = widget.controller.project;
-    if (activeProject != null && result.containsKey(activeProject.id)) {
-      final targetSet = result[activeProject.id]!;
-      for (final feature in activeProject.allFeatures) {
-        for (final baseline in feature.objectSyncBaselines.values) {
-          if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
-              baseline.sourceDomainId.trim().isNotEmpty) {
-            targetSet.add(baseline.sourceDomainId.trim());
-          }
-        }
-        for (final finding in feature.impactAnalysis.findings) {
-          if (finding.status != ImpactDecisionStatus.rejected &&
-              finding.targetDomainId.trim().isNotEmpty) {
-            targetSet.add(finding.targetDomainId.trim());
-          }
-        }
-        for (final doc in feature.eventStorming.documents) {
-          final docDomain = doc.meta.domain.trim().toLowerCase();
-          final docCtx = doc.meta.boundedContext.trim().toLowerCase();
-          for (final domain in catalog.domains) {
-            final nameNorm = domain.name.trim().toLowerCase();
-            final codeNorm = domain.domainCode.trim().toLowerCase();
-            if ((docDomain.isNotEmpty &&
-                    (docDomain == nameNorm || docDomain == codeNorm)) ||
-                (docCtx.isNotEmpty &&
-                    (docCtx == nameNorm || docCtx == codeNorm))) {
-              targetSet.add(domain.id);
-            }
-          }
-        }
-      }
-    }
-
-    // Conserve uniquement les domaines encore présents dans le catalogue.
-    for (final entry in result.entries) {
-      entry.value.removeWhere((id) => !validDomainIds.contains(id));
-    }
-    return result;
-  }
-
-  DateTime _effectiveDateOf(SpecProjectSummary summary) =>
-      switch (_dateTarget) {
-        ProjectSearchDateTarget.updatedAt => summary.updatedAt.toLocal(),
-        ProjectSearchDateTarget.createdAt =>
-          (summary.createdAt ?? summary.updatedAt).toLocal(),
-      };
-
-  bool _matchesDateFilter(SpecProjectSummary summary) {
-    if (_datePreset == ProjectSearchDatePreset.all) return true;
-    final date = _effectiveDateOf(summary);
-    final nowLocal = _now.toLocal();
-    final startOfToday = DateTime(nowLocal.year, nowLocal.month, nowLocal.day);
-
-    switch (_datePreset) {
-      case ProjectSearchDatePreset.all:
-        return true;
-      case ProjectSearchDatePreset.today:
-        return !date.isBefore(startOfToday);
-      case ProjectSearchDatePreset.last7Days:
-        return !date.isBefore(startOfToday.subtract(const Duration(days: 6)));
-      case ProjectSearchDatePreset.last30Days:
-        return !date.isBefore(startOfToday.subtract(const Duration(days: 29)));
-      case ProjectSearchDatePreset.last90Days:
-        return !date.isBefore(startOfToday.subtract(const Duration(days: 89)));
-      case ProjectSearchDatePreset.thisYear:
-        return date.year == nowLocal.year;
-      case ProjectSearchDatePreset.custom:
-        final range = _customDateRange;
-        if (range == null) return true;
-        final start = DateTime(
-          range.start.year,
-          range.start.month,
-          range.start.day,
-        );
-        final endExclusive = DateTime(
-          range.end.year,
-          range.end.month,
-          range.end.day,
-        ).add(const Duration(days: 1));
-        return !date.isBefore(start) && date.isBefore(endExclusive);
-    }
-  }
-
-  bool _matchesDeliverables(SpecProjectSummary summary) {
-    for (final filter in _selectedDeliverables) {
-      final ok = switch (filter) {
-        ProjectSearchDeliverableFilter.hasObjects => summary.objectCount > 0,
-        ProjectSearchDeliverableFilter.hasRules => summary.ruleCount > 0,
-        ProjectSearchDeliverableFilter.hasUx =>
-          summary.journeyCount > 0 || summary.screenCount > 0,
-        ProjectSearchDeliverableFilter.hasQa =>
-          summary.featureCount > 0 || summary.tddCaseCount > 0,
-        ProjectSearchDeliverableFilter.hasCost =>
-          summary.wbsItemCount > 0 || summary.runItemCount > 0,
-        ProjectSearchDeliverableFilter.multiFeature =>
-          summary.specFeatureCount > 1,
-      };
-      if (!ok) return false;
-    }
-    return true;
-  }
-
-  bool _matchesQuery(
-    SpecProjectSummary summary,
-    Set<String> domainIds,
-    Map<String, FunctionalDomain> domainById,
-  ) {
-    final needle = _query.trim().toLowerCase();
-    if (needle.isEmpty) return true;
-    if (summary.name.toLowerCase().contains(needle) ||
-        summary.initialIdea.toLowerCase().contains(needle) ||
-        summary.activeFeatureName.toLowerCase().contains(needle) ||
-        summary.currentStage.title.toLowerCase().contains(needle) ||
-        summary.id.toLowerCase().contains(needle) ||
-        (summary.folderName?.toLowerCase().contains(needle) ?? false)) {
-      return true;
-    }
-    for (final domainId in domainIds) {
-      final domain = domainById[domainId];
-      if (domain != null &&
-          (domain.name.toLowerCase().contains(needle) ||
-              domain.domainCode.toLowerCase().contains(needle))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  bool _matchesDomains(Set<String> projectDomainIds) {
-    if (_selectedDomainIds.isEmpty) return true;
-    final wantsUnassigned = _selectedDomainIds.contains(_noDomainFilterId);
-    if (wantsUnassigned && projectDomainIds.isEmpty) return true;
-    for (final selectedId in _selectedDomainIds) {
-      if (selectedId == _noDomainFilterId) continue;
-      if (projectDomainIds.contains(selectedId)) return true;
-    }
-    return false;
-  }
-
-  List<SpecProjectSummary> _sortProjects(List<SpecProjectSummary> items) {
-    final sorted = List<SpecProjectSummary>.of(items);
-    sorted.sort((a, b) => switch (_sortOrder) {
-      ProjectSearchSortOrder.updatedDesc => b.updatedAt.compareTo(a.updatedAt),
-      ProjectSearchSortOrder.updatedAsc => a.updatedAt.compareTo(b.updatedAt),
-      ProjectSearchSortOrder.createdDesc => (b.createdAt ?? b.updatedAt)
-          .compareTo(a.createdAt ?? a.updatedAt),
-      ProjectSearchSortOrder.nameAsc => a.name.toLowerCase().compareTo(
-        b.name.toLowerCase(),
-      ),
-      ProjectSearchSortOrder.nameDesc => b.name.toLowerCase().compareTo(
-        a.name.toLowerCase(),
-      ),
-      ProjectSearchSortOrder.objectsDesc => b.objectCount.compareTo(
-        a.objectCount,
-      ),
-    });
-    return sorted;
+    _updateFilters(
+      ProjectSearchFilterState.initial.copyWith(sortOrder: _filters.sortOrder),
+    );
   }
 
   Future<void> _pickCustomDateRange() async {
@@ -394,10 +168,13 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
       saveText: 'Appliquer',
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _customDateRange = picked;
-      _datePreset = ProjectSearchDatePreset.custom;
-    });
+    _updateFilters(
+      _filters.copyWith(
+        datePreset: ProjectSearchDatePreset.custom,
+        customStartDate: picked.start,
+        customEndDate: picked.end,
+      ),
+    );
   }
 
   Future<void> _activateProject(
@@ -451,15 +228,18 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
       key: const ValueKey('project-search-view'),
       listenable: widget.controller,
       builder: (context, _) {
+        _syncFromAiToolsIfNeeded();
         final projects = widget.controller.recentProjects;
         final catalog = widget.controller.domainCatalog;
         final domainById = <String, FunctionalDomain>{
           for (final d in catalog.domains) d.id: d,
         };
-        final impactedByProject = _resolveImpactedDomainsByProject(
-          projects,
-          catalog,
-        );
+        final impactedByProject =
+            ProjectSearchEngine.resolveImpactedDomainsByProject(
+              projects: projects,
+              catalog: catalog,
+              activeProject: widget.controller.project,
+            );
 
         final domainProjectCounts = <String, int>{
           for (final d in catalog.domains) d.id: 0,
@@ -476,19 +256,13 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
           }
         }
 
-        final filtered = _sortProjects(
-          projects.where((summary) {
-            final domIds = impactedByProject[summary.id] ?? const <String>{};
-            if (!_matchesQuery(summary, domIds, domainById)) return false;
-            if (!_matchesDateFilter(summary)) return false;
-            if (!_matchesDomains(domIds)) return false;
-            if (_selectedStage != null &&
-                summary.currentStage != _selectedStage) {
-              return false;
-            }
-            if (!_matchesDeliverables(summary)) return false;
-            return true;
-          }).toList(),
+        final filtered = ProjectSearchEngine.filterAndSort(
+          projects: projects,
+          filters: _filters,
+          catalog: catalog,
+          activeProject: widget.controller.project,
+          precomputedImpactedByProject: impactedByProject,
+          now: _now,
         );
 
         return Column(
@@ -497,34 +271,140 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
             _buildHeader(context, filtered.length, projects.length),
             const Divider(height: 1),
             Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 300,
-                    child: _buildFiltersSidebar(
-                      context,
-                      catalog: catalog,
-                      domainProjectCounts: domainProjectCounts,
-                      unassignedDomainCount: unassignedDomainCount,
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: _buildResultsPane(
-                      context,
-                      allProjectsCount: projects.length,
-                      filtered: filtered,
-                      impactedByProject: impactedByProject,
-                      domainById: domainById,
-                    ),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final totalWidth = constraints.maxWidth;
+                  final collapsed = _chatFraction <= 0;
+                  final maxChat = math.min(
+                    480.0,
+                    math.max(240.0, totalWidth * 0.42),
+                  );
+                  final chatWidth = collapsed
+                      ? 44.0
+                      : (totalWidth * _chatFraction).clamp(240.0, maxChat);
+                  return SpecChatSplitRow(
+                    key: _splitKey,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: chatWidth,
+                        child: collapsed
+                            ? _buildCollapsedChatRail(context)
+                            : ProjectSearchChatPane(
+                                controller: widget.controller,
+                                activeFilters: _filters,
+                                visibleCount: filtered.length,
+                                totalCount: projects.length,
+                                onCollapse: () =>
+                                    setState(() => _chatFraction = 0),
+                                nowProvider: widget.nowProvider,
+                                pickAttachments: widget.pickAttachments,
+                                pasteAttachments: widget.pasteAttachments,
+                                hasClipboardMedia: widget.hasClipboardMedia,
+                                pasteClipboardMedia: widget.pasteClipboardMedia,
+                              ),
+                      ),
+                      if (!collapsed)
+                        SpecSplitHandle(
+                          onHorizontalDragDown: (details) {
+                            final box =
+                                _splitKey.currentContext?.findRenderObject()
+                                    as RenderBox?;
+                            if (box == null) return;
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            _dragOffset = (localX - chatWidth).clamp(
+                              0.0,
+                              SpecSplitHandle.width,
+                            );
+                          },
+                          onHorizontalDragUpdate: (details) {
+                            final box =
+                                _splitKey.currentContext?.findRenderObject()
+                                    as RenderBox?;
+                            if (box == null || totalWidth <= 0) return;
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            final nextFraction =
+                                (localX - _dragOffset) / totalWidth;
+                            setState(() {
+                              _chatFraction = nextFraction.clamp(0.18, 0.45);
+                            });
+                          },
+                          onDoubleTap: () => setState(
+                            () => _chatFraction = _defaultChatFraction,
+                          ),
+                        )
+                      else
+                        const VerticalDivider(width: 1),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, workspaceConstraints) {
+                            final w = workspaceConstraints.maxWidth;
+                            final sidebarWidth = w >= 880
+                                ? 290.0
+                                : (w >= 650 ? 240.0 : 205.0);
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: sidebarWidth,
+                                  child: _buildFiltersSidebar(
+                                    context,
+                                    catalog: catalog,
+                                    domainProjectCounts: domainProjectCounts,
+                                    unassignedDomainCount:
+                                        unassignedDomainCount,
+                                  ),
+                                ),
+                                const VerticalDivider(width: 1),
+                                Expanded(
+                                  child: _buildResultsPane(
+                                    context,
+                                    allProjectsCount: projects.length,
+                                    filtered: filtered,
+                                    impactedByProject: impactedByProject,
+                                    domainById: domainById,
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildCollapsedChatRail(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      color: colors.surfaceContainerLow,
+      child: Column(
+        children: [
+          const SizedBox(height: 8),
+          IconButton(
+            key: const ValueKey('project-search-chat-expand'),
+            tooltip: 'Afficher l’Assistant Recherche IA',
+            icon: Icon(
+              Icons.manage_search_rounded,
+              size: 20,
+              color: colors.primary,
+            ),
+            onPressed: () =>
+                setState(() => _chatFraction = _defaultChatFraction),
+          ),
+        ],
+      ),
     );
   }
 
@@ -626,10 +506,10 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   ),
                 ),
             ],
-            selected: <ProjectSearchDateTarget>{_dateTarget},
+            selected: <ProjectSearchDateTarget>{_filters.dateTarget},
             onSelectionChanged: (next) {
               if (next.isNotEmpty) {
-                setState(() => _dateTarget = next.first);
+                _updateFilters(_filters.copyWith(dateTarget: next.first));
               }
             },
           ),
@@ -644,20 +524,24 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                     key: ValueKey('project-search-date-${preset.name}'),
                     visualDensity: VisualDensity.compact,
                     label: Text(preset.label),
-                    selected: _datePreset == preset,
-                    onSelected: (_) => setState(() {
-                      _datePreset = preset;
-                    }),
+                    selected: _filters.datePreset == preset,
+                    onSelected: (_) => _updateFilters(
+                      _filters.copyWith(
+                        datePreset: preset,
+                        clearCustomDateRange: true,
+                      ),
+                    ),
                   ),
               ActionChip(
                 key: const ValueKey('project-search-date-custom'),
                 visualDensity: VisualDensity.compact,
                 avatar: const Icon(Icons.date_range_rounded, size: 15),
-                backgroundColor: _datePreset == ProjectSearchDatePreset.custom
+                backgroundColor:
+                    _filters.datePreset == ProjectSearchDatePreset.custom
                     ? colors.secondaryContainer
                     : null,
                 label: Text(
-                  _datePreset == ProjectSearchDatePreset.custom &&
+                  _filters.datePreset == ProjectSearchDatePreset.custom &&
                           _customDateRange != null
                       ? '${_formatDate(_customDateRange!.start)} → ${_formatDate(_customDateRange!.end)}'
                       : 'Période…',
@@ -693,14 +577,20 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                     label: Text(
                       '${domain.name} (${domainProjectCounts[domain.id] ?? 0})',
                     ),
-                    selected: _selectedDomainIds.contains(domain.id),
-                    onSelected: (selected) => setState(() {
+                    selected: _filters.selectedDomainIds.contains(domain.id),
+                    onSelected: (selected) {
+                      final nextDomains = <String>{
+                        ..._filters.selectedDomainIds,
+                      };
                       if (selected) {
-                        _selectedDomainIds.add(domain.id);
+                        nextDomains.add(domain.id);
                       } else {
-                        _selectedDomainIds.remove(domain.id);
+                        nextDomains.remove(domain.id);
                       }
-                    }),
+                      _updateFilters(
+                        _filters.copyWith(selectedDomainIds: nextDomains),
+                      );
+                    },
                   ),
                 FilterChip(
                   key: const ValueKey('project-search-domain-unassigned'),
@@ -708,14 +598,22 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   label: Text(
                     'Sans domaine applicatif lié ($unassignedDomainCount)',
                   ),
-                  selected: _selectedDomainIds.contains(_noDomainFilterId),
-                  onSelected: (selected) => setState(() {
+                  selected: _filters.selectedDomainIds.contains(
+                    _noDomainFilterId,
+                  ),
+                  onSelected: (selected) {
+                    final nextDomains = <String>{
+                      ..._filters.selectedDomainIds,
+                    };
                     if (selected) {
-                      _selectedDomainIds.add(_noDomainFilterId);
+                      nextDomains.add(_noDomainFilterId);
                     } else {
-                      _selectedDomainIds.remove(_noDomainFilterId);
+                      nextDomains.remove(_noDomainFilterId);
                     }
-                  }),
+                    _updateFilters(
+                      _filters.copyWith(selectedDomainIds: nextDomains),
+                    );
+                  },
                 ),
               ],
             ),
@@ -727,31 +625,41 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
             title: 'Étape du Wizard',
           ),
           const SizedBox(height: 8),
-          DropdownButtonFormField<SpecForgeStage?>(
+          KeyedSubtree(
             key: const ValueKey('project-search-stage-filter'),
-            initialValue: _selectedStage,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              isDense: true,
-              border: OutlineInputBorder(),
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            ),
-            items: [
-              const DropdownMenuItem<SpecForgeStage?>(
-                value: null,
-                child: Text('Toutes les étapes'),
-              ),
-              for (final stage in SpecForgeStage.values)
-                DropdownMenuItem<SpecForgeStage?>(
-                  value: stage,
-                  child: Text(
-                    stage.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+            child: DropdownButtonFormField<SpecForgeStage?>(
+              key: ValueKey(_filters.selectedStage),
+              initialValue: _filters.selectedStage,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
                 ),
-            ],
-            onChanged: (value) => setState(() => _selectedStage = value),
+              ),
+              items: [
+                const DropdownMenuItem<SpecForgeStage?>(
+                  value: null,
+                  child: Text('Toutes les étapes'),
+                ),
+                for (final stage in SpecForgeStage.values)
+                  DropdownMenuItem<SpecForgeStage?>(
+                    value: stage,
+                    child: Text(
+                      stage.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) => _updateFilters(
+                value == null
+                    ? _filters.copyWith(clearSelectedStage: true)
+                    : _filters.copyWith(selectedStage: value),
+              ),
+            ),
           ),
           const Divider(height: 28),
 
@@ -770,14 +678,20 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   key: ValueKey('project-search-deliverable-${deliverable.name}'),
                   visualDensity: VisualDensity.compact,
                   label: Text(deliverable.label),
-                  selected: _selectedDeliverables.contains(deliverable),
-                  onSelected: (selected) => setState(() {
+                  selected: _filters.selectedDeliverables.contains(deliverable),
+                  onSelected: (selected) {
+                    final nextDeliverables = <ProjectSearchDeliverableFilter>{
+                      ..._filters.selectedDeliverables,
+                    };
                     if (selected) {
-                      _selectedDeliverables.add(deliverable);
+                      nextDeliverables.add(deliverable);
                     } else {
-                      _selectedDeliverables.remove(deliverable);
+                      nextDeliverables.remove(deliverable);
                     }
-                  }),
+                    _updateFilters(
+                      _filters.copyWith(selectedDeliverables: nextDeliverables),
+                    );
+                  },
                 ),
             ],
           ),
@@ -826,52 +740,59 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                         hintText:
                             'Rechercher par nom, idée, feature, domaine applicatif ou identifiant…',
                         border: const OutlineInputBorder(),
-                        suffixIcon: _query.isEmpty
+                        suffixIcon: _filters.query.isEmpty
                             ? null
                             : IconButton(
                                 tooltip: 'Effacer la recherche',
                                 icon: const Icon(Icons.clear_rounded, size: 17),
                                 onPressed: () {
                                   _queryController.clear();
-                                  setState(() => _query = '');
+                                  _updateFilters(_filters.copyWith(query: ''));
                                 },
                               ),
                       ),
-                      onChanged: (value) => setState(() => _query = value),
+                      onChanged: (value) =>
+                          _updateFilters(_filters.copyWith(query: value)),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  SizedBox(
-                    width: 240,
-                    child: DropdownButtonFormField<ProjectSearchSortOrder>(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 160,
+                      maxWidth: 230,
+                    ),
+                    child: KeyedSubtree(
                       key: const ValueKey('project-search-sort-dropdown'),
-                      initialValue: _sortOrder,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        labelText: 'Trier par',
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 10,
-                        ),
-                      ),
-                      items: [
-                        for (final order in ProjectSearchSortOrder.values)
-                          DropdownMenuItem(
-                            value: order,
-                            child: Text(
-                              order.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                      child: DropdownButtonFormField<ProjectSearchSortOrder>(
+                        key: ValueKey(_filters.sortOrder),
+                        initialValue: _filters.sortOrder,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          labelText: 'Trier par',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
                           ),
-                      ],
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() => _sortOrder = value);
-                        }
-                      },
+                        ),
+                        items: [
+                          for (final order in ProjectSearchSortOrder.values)
+                            DropdownMenuItem(
+                              value: order,
+                              child: Text(
+                                order.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            _updateFilters(_filters.copyWith(sortOrder: value));
+                          }
+                        },
+                      ),
                     ),
                   ),
                 ],
@@ -881,21 +802,46 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    if (_datePreset != ProjectSearchDatePreset.all)
+                    if (_filters.aiMatchedProjectIds.isNotEmpty)
+                      InputChip(
+                        key: const ValueKey('project-search-ai-shortlist-chip'),
+                        avatar: Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 15,
+                          color: colors.primary,
+                        ),
+                        backgroundColor: colors.primaryContainer.withValues(
+                          alpha: 0.45,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          '${_filters.aiShortlistLabel.isNotEmpty ? _filters.aiShortlistLabel : 'Sélection IA'} (${_filters.aiMatchedProjectIds.length})',
+                        ),
+                        onDeleted: () => _updateFilters(
+                          _filters.copyWith(
+                            aiMatchedProjectIds: const <String>{},
+                            aiShortlistLabel: '',
+                          ),
+                        ),
+                      ),
+                    if (_filters.datePreset != ProjectSearchDatePreset.all)
                       InputChip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
-                          _datePreset == ProjectSearchDatePreset.custom &&
+                          _filters.datePreset ==
+                                      ProjectSearchDatePreset.custom &&
                                   _customDateRange != null
-                              ? '${_dateTarget.label} : ${_formatDate(_customDateRange!.start)} → ${_formatDate(_customDateRange!.end)}'
-                              : '${_dateTarget.label} : ${_datePreset.label}',
+                              ? '${_filters.dateTarget.label} : ${_formatDate(_customDateRange!.start)} → ${_formatDate(_customDateRange!.end)}'
+                              : '${_filters.dateTarget.label} : ${_filters.datePreset.label}',
                         ),
-                        onDeleted: () => setState(() {
-                          _datePreset = ProjectSearchDatePreset.all;
-                          _customDateRange = null;
-                        }),
+                        onDeleted: () => _updateFilters(
+                          _filters.copyWith(
+                            datePreset: ProjectSearchDatePreset.all,
+                            clearCustomDateRange: true,
+                          ),
+                        ),
                       ),
-                    for (final domId in _selectedDomainIds)
+                    for (final domId in _filters.selectedDomainIds)
                       InputChip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
@@ -903,21 +849,40 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                               ? 'Sans domaine applicatif lié'
                               : 'Domaine applicatif : ${domainById[domId]?.name ?? domId}',
                         ),
-                        onDeleted: () =>
-                            setState(() => _selectedDomainIds.remove(domId)),
+                        onDeleted: () {
+                          final nextDomains = <String>{
+                            ..._filters.selectedDomainIds,
+                          }..remove(domId);
+                          _updateFilters(
+                            _filters.copyWith(selectedDomainIds: nextDomains),
+                          );
+                        },
                       ),
-                    if (_selectedStage != null)
+                    if (_filters.selectedStage != null)
                       InputChip(
                         visualDensity: VisualDensity.compact,
-                        label: Text('Étape : ${_selectedStage!.title}'),
-                        onDeleted: () => setState(() => _selectedStage = null),
+                        label: Text(
+                          'Étape : ${_filters.selectedStage!.title}',
+                        ),
+                        onDeleted: () => _updateFilters(
+                          _filters.copyWith(clearSelectedStage: true),
+                        ),
                       ),
-                    for (final d in _selectedDeliverables)
+                    for (final d in _filters.selectedDeliverables)
                       InputChip(
                         visualDensity: VisualDensity.compact,
                         label: Text(d.label),
-                        onDeleted: () =>
-                            setState(() => _selectedDeliverables.remove(d)),
+                        onDeleted: () {
+                          final nextDeliverables =
+                              <ProjectSearchDeliverableFilter>{
+                                ..._filters.selectedDeliverables,
+                              }..remove(d);
+                          _updateFilters(
+                            _filters.copyWith(
+                              selectedDeliverables: nextDeliverables,
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),

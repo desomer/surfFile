@@ -293,6 +293,7 @@ abstract final class EventStormingDslCodec {
                   'type': 'string',
                   'enum': <String>['open', 'resolved'],
                 },
+                'resolution': <String, Object?>{'type': 'string'},
               },
             },
           },
@@ -478,6 +479,9 @@ abstract final class EventStormingDslCodec {
             buf.writeln('          owner: ${_q(hs.owner)}');
           }
           buf.writeln('          status: ${_q(hs.status.yamlValue)}');
+          if (hs.hasResolution) {
+            buf.writeln('          resolution: ${_q(hs.resolution.trim())}');
+          }
         }
       }
     }
@@ -825,7 +829,7 @@ abstract final class EventStormingDslCodec {
               message:
                   'Étape ${step.step} : l’événement « ${evt.name} » (${evt.id}) ne semble pas formulé au passé composé.',
               suggestion:
-                  'Formulez l’événement au passé composé (ex. « Panier validé », « Stock réservé », « Paiement refusé »).',
+                  'Formulez l’événement au passé composé terminé directement par le participe passé, sans complément ni adverbe après (ex. « Panier validé », « Stock réservé », « Paiement refusé »).',
             ),
           );
         }
@@ -924,9 +928,9 @@ abstract final class EventStormingDslCodec {
         .toList();
     if (words.isEmpty) return false;
     final last = words.last;
-    // Participes passés français avec ou sans accents (ex. validé, payée, annulés, créé, reçu, transmis, fait, ouvert, clos, émis)
+    // Participes passés français avec ou sans accents (ex. validé, payée, annulés, créé, reçu, transmis, soumise, émise, prise, acquise, incluse, fait, ouvert, clos, émis)
     if (RegExp(
-      r'(é|ée|és|ées|ee|ees|i|ie|is|ies|u|ue|us|ues|it|ite|its|ites|ait|aite|aits|aites|ert|erte|erts|ertes|int|inte|ints|intes|os|ose|oses|ed)$',
+      r'(é|ée|és|ées|ee|ees|i|ie|is|ies|u|ue|us|ues|it|ite|its|ites|ait|aite|aits|aites|ert|erte|erts|ertes|int|inte|ints|intes|os|ose|oses|mise|mises|prise|prises|quise|quises|cluse|cluses|ed)$',
     ).hasMatch(last)) {
       return true;
     }

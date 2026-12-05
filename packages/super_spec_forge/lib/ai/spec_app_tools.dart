@@ -21,6 +21,7 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
+import '../models/project_search_filters.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -43,7 +44,9 @@ import '../services/cost_coherence_analyzer.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
 import '../services/feature_object_sync_engine.dart';
 import '../services/spec_coherence_analyzer.dart';
+import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
+import 'project_search_tools.dart';
 
 /// Instantané immuable de la sélection et des filtres actifs dans l'atelier ADR.
 @immutable
@@ -87,6 +90,16 @@ abstract final class SpecForgeToolRegistry {
   static const Set<String> adrToolNames = <String>{
     'inspect_adr',
     'focus_adr',
+  };
+
+  /// Ensemble des outils dédiés à la recherche, l'exploration multi-projets et
+  /// le pilotage de la page « Recherche de projet » (disponibles même sans projet Spec actif).
+  static const Set<String> projectSearchToolNames = <String>{
+    'list_workspace_projects',
+    'search_across_projects',
+    'inspect_workspace_project',
+    'apply_project_search_filters',
+    'open_workspace_project',
   };
 
   /// Ensemble des outils d'inspection du catalogue Design Systèmes, Services &
@@ -349,6 +362,26 @@ abstract final class SpecForgeToolRegistry {
       'focus_adr',
       'positionne l\'atelier ADR sur une fiche précise (`idOrCode`) et/ou ajuste les filtres de scope (`scope`: `all`|`workspace`|`domain`, `domainId`, `kind`, `status`, `category`).',
     ),
+    (
+      'list_workspace_projects',
+      'liste et filtre tous les projets du workspace avec leurs domaines applicatifs impactés résolus, dates, étapes, livrables, compteurs et filtres actifs.',
+    ),
+    (
+      'search_across_projects',
+      'effectue une recherche plein texte et structurée en profondeur dans le contenu interne de tous les projets du workspace (vision, lexique, exigences EXF/ENF, Event Storming, analyse d\'impact, objets métiers et attributs, Example Mapping, règles RG, UX, QA, Coûts, initiatives/features).',
+    ),
+    (
+      'inspect_workspace_project',
+      'inspecte en détail un projet précis du workspace (actif ou non, sans changer le projet ouvert) : initiatives/features, vision, lexique, exigences, Event Storming, impacts, objets métiers, règles RG, UX, QA et Coûts.',
+    ),
+    (
+      'apply_project_search_filters',
+      'met à jour en direct les filtres, le tri et/ou la sélection ciblée (`matchedProjectIds`) de la page « Recherche de projet » (ou réinitialise tout avec `reset: true`).',
+    ),
+    (
+      'open_workspace_project',
+      'active et ouvre un projet du workspace (`destination`: `activate`, `wizard` ou `initiatives`) lorsque l\'utilisateur demande explicitement de l\'ouvrir.',
+    ),
   ];
 
   /// Guide succinct injecté dans le guide statique des agents, restreint aux
@@ -382,7 +415,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_requirements_summary',
-      description: 'Liste les modules, exigences fonctionnelles (EXF), capacités fonctionnelles et exigences non fonctionnelles (ENF) du cahier des charges.',
+      description: 'Liste les modules, exigences fonctionnelles (EXF), capacités fonctionnelles et exigences non fonctionnelles (ENF) du cahier d’exigence.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -1165,6 +1198,194 @@ abstract final class SpecForgeToolRegistry {
         },
       },
     ),
+    VibeToolDeclaration(
+      name: 'list_workspace_projects',
+      description: 'Liste et filtre tous les projets / évolutions du workspace avec leurs domaines applicatifs impactés résolus, dates, étape du wizard, compteurs de livrables (objets, RG, UX, QA, Coûts, features) et état courant des filtres.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre texte optionnel sur le nom, l’idée, la feature active, le domaine impacté ou l’identifiant.',
+          },
+          'dateTarget': <String, Object?>{
+            'type': 'string',
+            'description': 'Champ de date ciblé ("updatedAt" ou "createdAt").',
+          },
+          'datePreset': <String, Object?>{
+            'type': 'string',
+            'description': 'Préréglage temporel ("all", "today", "last7Days", "last30Days", "last90Days", "thisYear", "custom").',
+          },
+          'startDate': <String, Object?>{
+            'type': 'string',
+            'description': 'Date de début incluse au format YYYY-MM-DD (active automatiquement datePreset="custom").',
+          },
+          'endDate': <String, Object?>{
+            'type': 'string',
+            'description': 'Date de fin incluse au format YYYY-MM-DD (active automatiquement datePreset="custom").',
+          },
+          'domainIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Liste d’identifiants, codes ou noms de domaines applicatifs impactés (ou "unassigned" pour les projets sans domaine lié).',
+          },
+          'stage': <String, Object?>{
+            'type': 'string',
+            'description': 'Étape du Wizard Spec (vision, lexicon, specifications, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, reviewExport).',
+          },
+          'deliverables': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Filtres de livrables requis ("hasObjects", "hasRules", "hasUx", "hasQa", "hasCost", "multiFeature").',
+          },
+          'sortOrder': <String, Object?>{
+            'type': 'string',
+            'description': 'Ordre de tri ("updatedDesc", "updatedAsc", "createdDesc", "nameAsc", "nameDesc", "objectsDesc").',
+          },
+          'limit': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre maximal de projets retournés (défaut 50, max 200).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'search_across_projects',
+      description: 'Recherche plein texte et structurée en profondeur dans le contenu interne de tous les projets du workspace (vision/cadrage, lexique, cahier d’exigence EXF/ENF/use cases, Event Storming, analyse d’impact, objets métiers et attributs, Example Mapping, règles RG-xxx, parcours/écrans UX, fixtures/Gherkin/TDD QA, lots WBS/Run/risques Coûts, initiatives et features).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Expression ou mot-clé recherché (insensible à la casse et aux accents).',
+          },
+          'keywords': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Liste optionnelle de mots-clés ou synonymes complémentaires (ex. ["facture", "invoice", "avoir"]).',
+          },
+          'matchAllKeywords': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, tous les termes/mots-clés doivent apparaître dans le même projet (AND). Par défaut false (OR, idéal pour les synonymes).',
+          },
+          'scopes': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Périmètres d’artefacts ciblés parmi : metadata, initiatives, vision, lexicon, requirements, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, ux, qa, cost. Omettre pour tout fouiller.',
+          },
+          'projectIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Restreint optionnellement la recherche à une liste précise d’identifiants ou noms de projets.',
+          },
+          'maxMatchesPerProject': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre maximal d’extraits retournés par projet (défaut 8, max 25).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_workspace_project',
+      description: 'Lit la fiche détaillée d’un projet précis du workspace (actif ou non, sans modifier le projet ouvert) afin de comparer, résumer ou vérifier ses initiatives, features, objets métiers, règles RG, exigences, Event Storming, impacts, écrans UX, tests QA ou chiffrage IT.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'projectIdOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, nom ou nom de dossier du projet à inspecter.',
+          },
+          'sections': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Sections détaillées à inclure (initiatives, vision, lexicon, requirements, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, ux, qa, cost). Omettre pour une synthèse complète.',
+          },
+          'featureIdOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur une feature précise (id, code ou nom) pour les projets multi-features.',
+          },
+        },
+        'required': <String>['projectIdOrName'],
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'apply_project_search_filters',
+      description: 'Pilote directement les filtres, le tri et/ou une sélection ciblée de projets dans l’interface « Recherche de projet » afin que l’utilisateur voie immédiatement les résultats correspondants.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'reset': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, réinitialise tous les filtres existants avant d’appliquer les autres paramètres fournis.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Texte à placer dans la barre de recherche ("" pour vider).',
+          },
+          'dateTarget': <String, Object?>{
+            'type': 'string',
+            'description': 'Champ temporel ("updatedAt" ou "createdAt").',
+          },
+          'datePreset': <String, Object?>{
+            'type': 'string',
+            'description': 'Préréglage de date ("all", "today", "last7Days", "last30Days", "last90Days", "thisYear", "custom").',
+          },
+          'customStartDate': <String, Object?>{
+            'type': 'string',
+            'description': 'Date de début YYYY-MM-DD (passe datePreset à "custom").',
+          },
+          'customEndDate': <String, Object?>{
+            'type': 'string',
+            'description': 'Date de fin YYYY-MM-DD (passe datePreset à "custom").',
+          },
+          'domainIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Domaines applicatifs à filtrer (id, code, nom, ou "unassigned"). Passer [] pour effacer le filtre de domaines.',
+          },
+          'stage': <String, Object?>{
+            'type': 'string',
+            'description': 'Étape du Wizard Spec (ou "all" / "" pour effacer).',
+          },
+          'deliverables': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Livrables requis ("hasObjects", "hasRules", "hasUx", "hasQa", "hasCost", "multiFeature"). Passer [] pour effacer.',
+          },
+          'sortOrder': <String, Object?>{
+            'type': 'string',
+            'description': 'Critère de tri ("updatedDesc", "updatedAsc", "createdDesc", "nameAsc", "nameDesc", "objectsDesc").',
+          },
+          'matchedProjectIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Restreint l’affichage à une sélection précise d’identifiants de projets (idéal après search_across_projects). Passer [] pour retirer la sélection IA.',
+          },
+          'shortlistLabel': <String, Object?>{
+            'type': 'string',
+            'description': 'Libellé court affiché sur la puce de sélection IA (ex. "Contient Facture").',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'open_workspace_project',
+      description: 'Active et ouvre un projet du workspace dans l’application (à utiliser uniquement lorsque l’utilisateur demande explicitement d’ouvrir ou de basculer vers un projet).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'projectIdOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, nom ou nom de dossier du projet à ouvrir.',
+          },
+          'destination': <String, Object?>{
+            'type': 'string',
+            'description': 'Vue cible après activation : "activate" (accueil Spec, défaut), "wizard" (Wizard Spec), ou "initiatives" (Initiatives & Features).',
+          },
+        },
+        'required': <String>['projectIdOrName'],
+      },
+    ),
   ];
 
   /// Crée un [VibeAppToolRegistry] complet incluant par défaut les outils Spec, UX, QA et Coûts.
@@ -1228,11 +1449,20 @@ abstract final class SpecForgeToolRegistry {
       bool updateCategory,
     })?
     onFocusAdr,
+    List<SpecProjectSummary> Function()? readWorkspaceProjects,
+    Future<SpecForgeProject?> Function(String projectId)?
+    onLoadWorkspaceProject,
+    ProjectSearchFilterState Function()? readProjectSearchFilters,
+    void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
+    Future<bool> Function(String projectId, {String destination})?
+    onOpenWorkspaceProject,
+    DateTime Function()? readNow,
     Set<String>? toolNames,
     bool includeUxTools = true,
     bool includeQaTools = true,
     bool includeCostTools = true,
     bool includeAdrTools = false,
+    bool includeProjectSearchTools = false,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) => build(
     readProject: readProject,
@@ -1256,11 +1486,18 @@ abstract final class SpecForgeToolRegistry {
     readAdrCatalog: readAdrCatalog,
     readAdrFocus: readAdrFocus,
     onFocusAdr: onFocusAdr,
+    readWorkspaceProjects: readWorkspaceProjects,
+    onLoadWorkspaceProject: onLoadWorkspaceProject,
+    readProjectSearchFilters: readProjectSearchFilters,
+    onApplyProjectSearchFilters: onApplyProjectSearchFilters,
+    onOpenWorkspaceProject: onOpenWorkspaceProject,
+    readNow: readNow,
     toolNames: toolNames,
     includeUxTools: includeUxTools,
     includeQaTools: includeQaTools,
     includeCostTools: includeCostTools,
     includeAdrTools: includeAdrTools,
+    includeProjectSearchTools: includeProjectSearchTools,
     coherenceIssueFilter: coherenceIssueFilter,
   );
 
@@ -1330,11 +1567,20 @@ abstract final class SpecForgeToolRegistry {
       bool updateCategory,
     })?
     onFocusAdr,
+    List<SpecProjectSummary> Function()? readWorkspaceProjects,
+    Future<SpecForgeProject?> Function(String projectId)?
+    onLoadWorkspaceProject,
+    ProjectSearchFilterState Function()? readProjectSearchFilters,
+    void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
+    Future<bool> Function(String projectId, {String destination})?
+    onOpenWorkspaceProject,
+    DateTime Function()? readNow,
     Set<String>? toolNames,
     bool? includeUxTools,
     bool? includeQaTools,
     bool? includeCostTools,
     bool? includeAdrTools,
+    bool? includeProjectSearchTools,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) {
     final handlers = <String, VibeToolHandler>{
@@ -4074,6 +4320,80 @@ abstract final class SpecForgeToolRegistry {
           },
         );
       },
+      'list_workspace_projects': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        final currentFilters =
+            readProjectSearchFilters?.call() ??
+            ProjectSearchFilterState.initial;
+        final now = (readNow ?? DateTime.now)();
+        return ProjectSearchToolExecutor.executeListWorkspaceProjects(
+          call: call,
+          projects: projects,
+          catalog: catalog,
+          activeProject: readProject(),
+          currentFilters: currentFilters,
+          now: now,
+        );
+      },
+      'search_across_projects': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        return ProjectSearchToolExecutor.executeSearchAcrossProjects(
+          call: call,
+          projects: projects,
+          catalog: catalog,
+          activeProject: readProject(),
+          loadProject:
+              onLoadWorkspaceProject ?? ((_) async => null),
+        );
+      },
+      'inspect_workspace_project': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        return ProjectSearchToolExecutor.executeInspectWorkspaceProject(
+          call: call,
+          projects: projects,
+          catalog: catalog,
+          activeProject: readProject(),
+          loadProject:
+              onLoadWorkspaceProject ?? ((_) async => null),
+        );
+      },
+      'apply_project_search_filters': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final catalog = readDomainCatalog?.call() ?? DomainCatalog.empty;
+        final currentFilters =
+            readProjectSearchFilters?.call() ??
+            ProjectSearchFilterState.initial;
+        final now = (readNow ?? DateTime.now)();
+        return ProjectSearchToolExecutor.executeApplyProjectSearchFilters(
+          call: call,
+          projects: projects,
+          catalog: catalog,
+          activeProject: readProject(),
+          currentFilters: currentFilters,
+          onApplyFilters: onApplyProjectSearchFilters ?? ((_) {}),
+          now: now,
+        );
+      },
+      'open_workspace_project': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final opener = onOpenWorkspaceProject;
+        if (opener == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'L’ouverture directe de projet n’est pas disponible dans ce contexte.',
+          );
+        }
+        return ProjectSearchToolExecutor.executeOpenWorkspaceProject(
+          call: call,
+          projects: projects,
+          onOpenProject: opener,
+        );
+      },
     };
 
     final enableUx =
@@ -4088,6 +4408,11 @@ abstract final class SpecForgeToolRegistry {
     final enableAdr =
         includeAdrTools ??
         (readAdrCatalog != null || readAdrFocus != null || onFocusAdr != null);
+    final enableProjectSearch =
+        includeProjectSearchTools ??
+        (readWorkspaceProjects != null ||
+            onApplyProjectSearchFilters != null ||
+            onOpenWorkspaceProject != null);
     final effectiveNames =
         toolNames ??
         <String>{
@@ -4096,6 +4421,7 @@ abstract final class SpecForgeToolRegistry {
           if (enableQa) ...qaToolNames,
           if (enableCost) ...costToolNames,
           if (enableAdr) ...adrToolNames,
+          if (enableProjectSearch) ...projectSearchToolNames,
         };
 
     return VibeAppToolRegistry([
@@ -4302,6 +4628,21 @@ abstract final class SpecForgeToolRegistry {
               .trim();
         }
         return 'Focus scope ADR (${data['activeScopeFilter'] ?? 'atelier'})';
+      case 'list_workspace_projects':
+        return '${data['matchedCount'] ?? 0} projet(s) sur ${data['totalCount'] ?? 0}';
+      case 'search_across_projects':
+        return '${data['matchedProjectCount'] ?? 0} projet(s), ${data['totalHitCount'] ?? 0} correspondance(s)';
+      case 'inspect_workspace_project':
+        if (data['project'] is Map) {
+          final proj = data['project'] as Map;
+          return '${proj['name'] ?? proj['id'] ?? 'Projet'} (${proj['objectCount'] ?? 0} obj., ${proj['ruleCount'] ?? 0} RG)';
+        }
+        return 'Projet inspecté';
+      case 'apply_project_search_filters':
+        final resetPrefix = data['reset'] == true ? 'Filtres réinitialisés · ' : '';
+        return '$resetPrefix${data['visibleCount'] ?? 0} projet(s) affiché(s)';
+      case 'open_workspace_project':
+        return 'Ouverture de « ${data['projectName'] ?? ''} » (${data['destinationLabel'] ?? 'Spec'})';
     }
     return 'OK';
   }

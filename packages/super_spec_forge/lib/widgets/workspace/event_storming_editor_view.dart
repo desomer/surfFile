@@ -238,19 +238,24 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     );
   }
 
-  Future<void> _toggleHotspotStatus(
+  Future<void> _resolveOrEditHotspot(
+    BuildContext context,
     SpecForgeProject project,
     EventStormDocument doc,
     EventStormStep step,
     EventStormHotspot hotspot,
   ) async {
-    final nextStatus = hotspot.isResolved
-        ? EventStormHotspotStatus.open
-        : EventStormHotspotStatus.resolved;
+    final saved = await showEventStormHotspotResolveDialog(
+      context,
+      hotspot: hotspot,
+      stepNumber: step.step,
+      commandName: step.command.name,
+    );
+    if (saved == null) return;
     final updatedStep = step.copyWith(
       hotspots: [
         for (final h in step.hotspots)
-          if (h.id == hotspot.id) h.copyWith(status: nextStatus) else h,
+          if (h.id == hotspot.id) saved else h,
       ],
     );
     final nextSteps = [
@@ -261,6 +266,52 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
       project,
       doc.copyWith(flow: nextSteps),
       focusStepNumber: step.step,
+    );
+  }
+
+  Future<void> _reopenHotspot(
+    SpecForgeProject project,
+    EventStormDocument doc,
+    EventStormStep step,
+    EventStormHotspot hotspot,
+  ) async {
+    final updatedStep = step.copyWith(
+      hotspots: [
+        for (final h in step.hotspots)
+          if (h.id == hotspot.id)
+            h.copyWith(status: EventStormHotspotStatus.open)
+          else
+            h,
+      ],
+    );
+    final nextSteps = [
+      for (final s in doc.flow)
+        if (s.step == step.step) updatedStep else s,
+    ];
+    await _updateDocument(
+      project,
+      doc.copyWith(flow: nextSteps),
+      focusStepNumber: step.step,
+    );
+  }
+
+  void _arbitrateHotspotWithAi(
+    EventStormDocument doc,
+    EventStormStep step,
+    EventStormHotspot hotspot,
+  ) {
+    widget.controller.focusEventStormSelection(
+      flowId: doc.id,
+      nodeId: step.step.toString(),
+    );
+    unawaited(
+      widget.controller.sendUserMessage(
+        'Arbitrons le hotspot ${hotspot.id} (${hotspot.severity.label}) du Bounded Context « ${doc.meta.boundedContext} » '
+        '(étape #${step.step}, commande « ${step.command.name} ») : « ${hotspot.question} »'
+        '${hotspot.owner.isEmpty ? '' : ' (owner : ${hotspot.owner})'}. '
+        'Propose-moi des options métier claires via askUser puis enregistre la décision retenue dans `resolution`, '
+        'passe le hotspot au statut `resolved` et ajuste le flux Event Storming si nécessaire.',
+      ),
     );
   }
 
@@ -433,7 +484,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                         ? null
                         : () => _seedFromCahierDesCharges(context),
                     icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                    label: const Text('Amorcer depuis Cahier des charges'),
+                    label: const Text('Amorcer depuis Cahier d’exigence'),
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('spec-es-generate-objects-btn'),
@@ -488,7 +539,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                             const SizedBox(height: 12),
                             Text(
                               'Aucun Bounded Context Event Storming (.es.yaml) modélisé.\n'
-                              'Amorcez depuis le Cahier des charges, importez un `.es.yaml`, '
+                              'Amorcez depuis le Cahier d’exigence, importez un `.es.yaml`, '
                               'créez un contexte ou discutez avec « Event Storming Facilitator » à gauche.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(
@@ -693,7 +744,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                                               '${hs.question}'
                                               '${hs.owner.trim().isNotEmpty ? '\nResponsable : ${hs.owner.trim()}' : ''}',
                                           suggestion:
-                                              'Tranchez cette question métier avec les parties prenantes puis marquez le hotspot comme résolu.',
+                                              'Tranchez cette question métier, consignez la réponse (`resolution`) puis marquez le hotspot comme résolu.',
                                           severity:
                                               hs.severity ==
                                                       EventStormHotspotSeverity
@@ -911,7 +962,9 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
         onDeleteStep: _deleteStep,
         onSwapSteps: _swapSteps,
         onPromotePolicy: _promotePolicy,
-        onToggleHotspotStatus: _toggleHotspotStatus,
+        onResolveHotspot: _resolveOrEditHotspot,
+        onReopenHotspot: _reopenHotspot,
+        onArbitrateHotspotWithAi: _arbitrateHotspotWithAi,
       ),
     );
   }
@@ -942,8 +995,11 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
         documentId: doc.id,
         stepNumber: stepNumber,
       ),
-      onToggleHotspotStatus: (step, hs) =>
-          _toggleHotspotStatus(project, doc, step, hs),
+      onResolveHotspot: (step, hs) =>
+          _resolveOrEditHotspot(context, project, doc, step, hs),
+      onReopenHotspot: (step, hs) => _reopenHotspot(project, doc, step, hs),
+      onArbitrateHotspotWithAi: (step, hs) =>
+          _arbitrateHotspotWithAi(doc, step, hs),
     );
   }
 
@@ -1292,7 +1348,9 @@ class _EventStormTimelineContent extends StatelessWidget {
     required this.onDeleteStep,
     required this.onSwapSteps,
     required this.onPromotePolicy,
-    required this.onToggleHotspotStatus,
+    required this.onResolveHotspot,
+    required this.onReopenHotspot,
+    required this.onArbitrateHotspotWithAi,
   });
 
   final SpecForgeController controller;
@@ -1307,7 +1365,11 @@ class _EventStormTimelineContent extends StatelessWidget {
   final void Function(int indexA, int indexB) onSwapSteps;
   final ValueChanged<int> onPromotePolicy;
   final void Function(EventStormStep step, EventStormHotspot hotspot)
-  onToggleHotspotStatus;
+  onResolveHotspot;
+  final void Function(EventStormStep step, EventStormHotspot hotspot)
+  onReopenHotspot;
+  final void Function(EventStormStep step, EventStormHotspot hotspot)
+  onArbitrateHotspotWithAi;
 
   @override
   Widget build(BuildContext context) {
@@ -1423,8 +1485,13 @@ class _EventStormTimelineContent extends StatelessWidget {
                                   onPromotePolicy: steps[i].policy != null
                                       ? () => onPromotePolicy(steps[i].step)
                                       : null,
-                                  onToggleHotspotStatus: (hs) =>
-                                      onToggleHotspotStatus(steps[i], hs),
+                                  onResolveHotspot: (hs) =>
+                                      onResolveHotspot(steps[i], hs),
+                                  onReopenHotspot: (hs) =>
+                                      onReopenHotspot(steps[i], hs),
+                                  onArbitrateHotspotWithAi: (hs) =>
+                                      onArbitrateHotspotWithAi(steps[i], hs),
+                                  isAiBusy: controller.isSending,
                                 ),
                               ],
                             ],
@@ -1449,7 +1516,9 @@ class _MaximizedEventStormTimelineDialog extends StatefulWidget {
     required this.onDeleteStep,
     required this.onSwapSteps,
     required this.onPromotePolicy,
-    required this.onToggleHotspotStatus,
+    required this.onResolveHotspot,
+    required this.onReopenHotspot,
+    required this.onArbitrateHotspotWithAi,
   });
 
   final SpecForgeController controller;
@@ -1481,12 +1550,26 @@ class _MaximizedEventStormTimelineDialog extends StatefulWidget {
   })
   onPromotePolicy;
   final Future<void> Function(
+    BuildContext context,
     SpecForgeProject project,
     EventStormDocument doc,
     EventStormStep step,
     EventStormHotspot hotspot,
   )
-  onToggleHotspotStatus;
+  onResolveHotspot;
+  final Future<void> Function(
+    SpecForgeProject project,
+    EventStormDocument doc,
+    EventStormStep step,
+    EventStormHotspot hotspot,
+  )
+  onReopenHotspot;
+  final void Function(
+    EventStormDocument doc,
+    EventStormStep step,
+    EventStormHotspot hotspot,
+  )
+  onArbitrateHotspotWithAi;
 
   @override
   State<_MaximizedEventStormTimelineDialog> createState() =>
@@ -1698,8 +1781,19 @@ class _MaximizedEventStormTimelineDialogState
                       documentId: doc.id,
                       stepNumber: stepNumber,
                     ),
-                    onToggleHotspotStatus: (step, hs) =>
-                        widget.onToggleHotspotStatus(project, doc, step, hs),
+                    onResolveHotspot: (step, hs) => widget.onResolveHotspot(
+                      context,
+                      project,
+                      doc,
+                      step,
+                      hs,
+                    ),
+                    onReopenHotspot: (step, hs) =>
+                        widget.onReopenHotspot(project, doc, step, hs),
+                    onArbitrateHotspotWithAi: (step, hs) {
+                      Navigator.of(context).pop();
+                      widget.onArbitrateHotspotWithAi(doc, step, hs);
+                    },
                   ),
                 ),
               ],

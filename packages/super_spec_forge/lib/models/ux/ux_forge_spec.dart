@@ -74,7 +74,31 @@ class UxForgeSpec {
     return copyWith(stageStates: nextMap);
   }
 
-  /// Retourne une copie positionnée sur [targetStage] en validant optionnellement l'étape courante.
+  /// Vrai si l'étape UX [stage] dispose d'un contenu réel.
+  bool hasStageContent(UxForgeStage stage) => switch (stage) {
+    UxForgeStage.userJourneys => journeys.isNotEmpty,
+    UxForgeStage.iaNavigation => navigation.hasContent,
+    UxForgeStage.screenBlueprints => screens.isNotEmpty,
+    UxForgeStage.uxReviewExport =>
+      coherenceIssues.isNotEmpty ||
+          journeys.isNotEmpty ||
+          navigation.hasContent ||
+          screens.isNotEmpty,
+  };
+
+  /// Vrai si l'étape UX [stage] est effectivement validée : statut
+  /// [SpecStageStatus.validated] et contenu réel (sauf clôture explicite de
+  /// l'étape finale [UxForgeStage.uxReviewExport]).
+  bool isStageValidated(UxForgeStage stage) {
+    if (stageStateFor(stage).status != SpecStageStatus.validated) {
+      return false;
+    }
+    if (stage == UxForgeStage.uxReviewExport) return true;
+    return hasStageContent(stage);
+  }
+
+  /// Retourne une copie positionnée sur [targetStage] en validant optionnellement
+  /// l'étape courante uniquement si elle dispose d'un contenu réel ([hasStageContent]).
   UxForgeSpec moveToStage(
     UxForgeStage targetStage, {
     bool validateCurrentStage = false,
@@ -82,9 +106,16 @@ class UxForgeSpec {
     final nextMap = Map<UxForgeStage, UxStageState>.from(stageStates);
     if (validateCurrentStage && currentStage != targetStage) {
       final current = stageStateFor(currentStage);
-      nextMap[currentStage] = current.copyWith(
-        status: SpecStageStatus.validated,
-      );
+      if (hasStageContent(currentStage)) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.validated,
+        );
+      } else if (current.status == SpecStageStatus.validated &&
+          currentStage != UxForgeStage.uxReviewExport) {
+        nextMap[currentStage] = current.copyWith(
+          status: SpecStageStatus.inProgress,
+        );
+      }
     }
     final target = nextMap[targetStage] ?? UxStageState(stage: targetStage);
     if (target.status == SpecStageStatus.notStarted) {

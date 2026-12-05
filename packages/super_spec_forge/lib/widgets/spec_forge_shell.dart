@@ -22,6 +22,7 @@ import '../services/spec_project_store.dart';
 import '../services/ui_scale_controller.dart';
 import 'audit/project_audit_view.dart';
 import 'build/build_design_items_view.dart';
+import 'build/build_front_nocode_view.dart';
 import 'build/build_links_view.dart';
 import 'build/build_tech_stacks_dialog.dart';
 import 'cost_stage_ai_chat_pane.dart';
@@ -37,6 +38,7 @@ import 'design/inbound_entry_points_view.dart';
 import 'design/model_dictionary_view.dart';
 import 'design/models_contracts_view.dart';
 import 'design/outbound_mapping_view.dart';
+import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
 import 'design/usecase_orchestration_view.dart';
 import 'design/value_objects_catalog_view.dart';
@@ -57,6 +59,7 @@ import 'run/run_recurring_tasks_view.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_prism_selector.dart';
 import 'spec_forge_settings_dialog.dart';
+import 'spec_forge_tooltip.dart';
 import 'spec_links_view.dart';
 import 'spec_split_handle.dart';
 import 'spec_wizard_stepper.dart';
@@ -556,6 +559,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'project_audit' => 'Spec › ${SpecLinksView.projectAuditLabel}',
           'cost_wizard' when project != null =>
             'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
+          'reverse_spec' => 'Spec › ${SpecLinksView.reverseSpecLabel}',
           _ => 'Spec',
         };
       case 1:
@@ -605,6 +609,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             _buildNavController.level > 0
                 ? 'Build › ${BuildLinksView.agenticPromptsLabel} › Sélection des Prompts IA'
                 : 'Build › ${BuildLinksView.agenticPromptsLabel}',
+          'front_nocode' => 'Build › ${BuildLinksView.frontNoCodeLabel}',
           _ => 'Build',
         };
       case _railTest:
@@ -680,13 +685,16 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final backAction = _resolveBackAction();
-        final effectiveTheme = theme.snackBarTheme.showCloseIcon == null
+        final themeWithSnackBar = theme.snackBarTheme.showCloseIcon == null
             ? theme.copyWith(
                 snackBarTheme: theme.snackBarTheme.copyWith(
                   showCloseIcon: true,
                 ),
               )
             : theme;
+        final effectiveTheme = SpecForgeTooltipTheme.applyToTheme(
+          themeWithSnackBar,
+        );
 
         bool isPrimaryRailTab(int railIndex) => switch (prism.role) {
           SpecForgeRole.product => railIndex == _railSpec,
@@ -1115,12 +1123,42 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
       );
     }
+    if (_activeBuildLinkId == 'front_nocode') {
+      return KeyedSubtree(
+        key: const ValueKey('spec-forge-build-front-nocode-view'),
+        child: BuildFrontNoCodeView(
+          key: ObjectKey(widget.controller.store),
+          controller: widget.controller,
+          pickDirectory: widget.pickDirectory,
+          onManageDomains: () {
+            setState(() {
+              _selectedRailIndex = 1;
+              _activeDesignLinkId = 'domain_management';
+              _designDetail = null;
+              _modelsNavController.reset();
+              _buildNavController.reset();
+            });
+          },
+          onOpenFrontendScreens: () {
+            setState(() {
+              _selectedRailIndex = 1;
+              _activeDesignLinkId = 'front_presentation';
+              _designDetail = null;
+              _modelsNavController.reset();
+              _buildNavController.reset();
+            });
+          },
+        ),
+      );
+    }
     return BuildLinksView(
       key: const ValueKey('spec-forge-build-menu-view'),
       techStacksCount: catalog.techStacks.length,
       domainsCount: catalog.domains.length,
       onLinkTap: (item) {
-        if (item.id == 'tech_stacks' || item.id == 'agentic_prompts') {
+        if (item.id == 'tech_stacks' ||
+            item.id == 'agentic_prompts' ||
+            item.id == 'front_nocode') {
           setState(() {
             _activeBuildLinkId = item.id;
             _buildNavController.reset();
@@ -1420,6 +1458,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           _wizardOpenedFromInitiatives = false;
           _lexiconReturnSpecLinkId = null;
         }),
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
     if (_activeSpecLinkId == 'initiatives' && project != null) {
@@ -1448,6 +1490,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
         pasteClipboardMedia: widget.pasteClipboardMedia,
+        markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
+        markdownBrowserLauncher: widget.markdownBrowserLauncher,
       );
     }
     if (_activeSpecLinkId == 'project_lexicon' && project != null) {
@@ -1482,6 +1526,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     if (_activeSpecLinkId == 'cost_wizard' && project != null) {
       return _buildCostWizard(project, colors);
     }
+    if (_activeSpecLinkId == 'reverse_spec') {
+      return const ReverseEngineeringView(
+        key: ValueKey('spec-reverse-spec-view'),
+      );
+    }
     return SpecLinksView(
       key: const ValueKey('spec-forge-spec-menu-view'),
       activeProject: project,
@@ -1497,7 +1546,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'project_search' ||
             item.id == 'company_glossary' ||
             item.id == 'modeling_dictionary' ||
-            item.id == 'enterprise_rates') {
+            item.id == 'enterprise_rates' ||
+            item.id == 'reverse_spec') {
           setState(() {
             _activeSpecLinkId = item.id;
             _wizardOpenedFromInitiatives = false;
@@ -2051,7 +2101,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   Widget _buildWorkspaceForStage(SpecForgeStage stage) => switch (stage) {
-    SpecForgeStage.lexicon => LexiconEditorView(controller: widget.controller),
+    SpecForgeStage.lexicon => LexiconEditorView(
+      controller: widget.controller,
+      initialOnlyActiveFeature: true,
+    ),
     SpecForgeStage.vision => VisionEditorView(controller: widget.controller),
     SpecForgeStage.specifications => SpecificationsEditorView(
       controller: widget.controller,

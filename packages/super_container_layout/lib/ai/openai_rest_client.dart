@@ -890,6 +890,17 @@ class OpenAiRestClient {
               rawModelParts: List<Map<String, Object?>>.unmodifiable(
                 accumulatedModelParts,
               ),
+              liveUsage: hasUsageData
+                  ? AiUsageMetrics(
+                      model: resolvedModel,
+                      inputTokens: inputTokens,
+                      cachedInputTokens: cachedInputTokens,
+                      outputTokens: outputTokens,
+                      thinkingTokens: thinkingTokens,
+                      durationMs: totalStopwatch.elapsedMilliseconds,
+                      ttftMs: ttftMs,
+                    )
+                  : null,
             ),
           );
         }

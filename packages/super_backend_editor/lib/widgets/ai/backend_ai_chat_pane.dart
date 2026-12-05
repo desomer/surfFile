@@ -240,7 +240,17 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
   bool _isStreaming = false;
   bool _turnFinalized = false;
   String _streamingRawText = '';
+  DateTime? _streamingStartedAt;
   AiUsageMetrics? _streamingUsage;
+  AiUsageMetrics? _streamingLiveUsage;
+
+  AiUsageMetrics? get _effectiveStreamingLiveUsage {
+    final acc = _streamingUsage;
+    final live = _streamingLiveUsage;
+    if (acc == null) return live;
+    if (live == null) return acc;
+    return acc.merge(live);
+  }
 
   final Set<int> _applyingSuggestionIndices = <int>{};
   final Set<int> _appliedSuggestionIndices = <int>{};
@@ -344,7 +354,9 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
       _isStreaming = true;
       _turnFinalized = false;
       _streamingRawText = '';
+      _streamingStartedAt = DateTime.now();
       _streamingUsage = null;
+      _streamingLiveUsage = null;
     });
     widget.onMessagesChanged(updatedWithUser);
     _scrollToBottomSoon();
@@ -372,7 +384,11 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
     _streamSubscription = stream.listen(
       (event) {
         if (!mounted || _turnFinalized) return;
+        if (event.liveUsage case final live?) {
+          _streamingLiveUsage = live;
+        }
         if (event.usage case final usage?) {
+          _streamingLiveUsage = null;
           _streamingUsage = _streamingUsage == null
               ? usage
               : _streamingUsage!.merge(usage);
@@ -419,6 +435,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
 
     final turnUsage = _streamingUsage;
     _streamingUsage = null;
+    _streamingLiveUsage = null;
+    _streamingStartedAt = null;
     final assistantEntry = BackendChatMessageEntry(
       id: _chatUuid.v4(),
       role: 'assistant',
@@ -468,6 +486,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
 
     final turnUsage = _streamingUsage;
     _streamingUsage = null;
+    _streamingLiveUsage = null;
+    _streamingStartedAt = null;
     final errorEntry = BackendChatMessageEntry(
       id: _chatUuid.v4(),
       role: 'assistant',
@@ -495,6 +515,8 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
     final partial = _streamingRawText;
     final partialUsage = _streamingUsage;
     _streamingUsage = null;
+    _streamingLiveUsage = null;
+    _streamingStartedAt = null;
     if (sub != null) {
       await sub.cancel();
     }
@@ -672,6 +694,9 @@ class _BackendAiChatPaneState extends State<BackendAiChatPane> {
                         previewText: _extractStreamingPreviewText(
                           _streamingRawText,
                         ),
+                        startedAt: _streamingStartedAt,
+                        liveUsage: _effectiveStreamingLiveUsage,
+                        streamedCharCount: _streamingRawText.length,
                       );
                     },
                   ),
@@ -1061,51 +1086,71 @@ class _ChatMessageBubble extends StatelessWidget {
 }
 
 class _StreamingAssistantBubble extends StatelessWidget {
-  const _StreamingAssistantBubble({required this.previewText});
+  const _StreamingAssistantBubble({
+    required this.previewText,
+    this.startedAt,
+    this.liveUsage,
+    this.streamedCharCount = 0,
+  });
 
   final String previewText;
+  final DateTime? startedAt;
+  final AiUsageMetrics? liveUsage;
+  final int streamedCharCount;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: scheme.primary.withValues(alpha: 0.5)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: scheme.primary.withValues(alpha: 0.5)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Génération en cours…',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
+              Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: scheme.primary,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Génération en cours…',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+              const SizedBox(height: 6),
+              Text(previewText, style: theme.textTheme.bodyMedium),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(previewText, style: theme.textTheme.bodyMedium),
-        ],
-      ),
+        ),
+        AiLiveUsageBadge(
+          key: const ValueKey('backend-ai-live-usage'),
+          startedAt: startedAt,
+          usage: liveUsage,
+          streamedCharCount: streamedCharCount,
+        ),
+      ],
     );
   }
 }

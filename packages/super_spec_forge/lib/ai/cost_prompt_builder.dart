@@ -101,7 +101,7 @@ abstract final class CostPromptBuilder {
     return switch (stage) {
       CostForgeStage.rateCardAssumptions =>
         'Nous démarrons l’étape Coûts 1 (Équipe, TJM & Hypothèses) du projet « ${project.name} ». '
-            'En t’appuyant sur la vision, les personas, le cahier des charges, la complexité technique'
+            'En t’appuyant sur la vision, les personas, le cahier d’exigence, la complexité technique'
             '${hasEnterprise ? ' et la grille tarifaire d’entreprise de référence,' : ','} '
             'propose ou pose les questions nécessaires pour calibrer la devise, le mode de delivery, la volumétrie cible d’utilisateurs, '
             'les profils TJM, les calibres T-shirt PERT, les ratios transverses, les gains de productivité IA et les hypothèses budgétaires.\n\n'
@@ -370,7 +370,7 @@ abstract final class CostPromptBuilder {
       buffer
         ..writeln()
         ..writeln(
-          'ÉTAT DU VOLET UX : Non renseigné — estime les lots Frontend/API à partir du cahier des charges et laisse `uxScreenIds` vide.',
+          'ÉTAT DU VOLET UX : Non renseigné — estime les lots Frontend/API à partir du cahier d’exigence et laisse `uxScreenIds` vide.',
         );
     }
 

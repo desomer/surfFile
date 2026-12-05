@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/cost/cost_forge_stage.dart';
 import '../models/spec_forge_project.dart';
-import '../models/spec_forge_stage.dart';
 import 'spec_wizard_stepper.dart';
 
 /// Affiche la progression dans les 4 étapes FinOps & Chiffrage et permet de naviguer entre elles.
@@ -142,9 +141,9 @@ class CostWizardStepper extends StatelessWidget {
                       project,
                       CostForgeStage.values[i],
                     ),
-                    status: project.costSpec
-                        .stageStateFor(CostForgeStage.values[i])
-                        .status,
+                    isValidated: project.costSpec.isStageValidated(
+                      CostForgeStage.values[i],
+                    ),
                     isActive:
                         project.costSpec.currentStage ==
                         CostForgeStage.values[i],
@@ -189,14 +188,14 @@ class _CostStageStepTile extends StatelessWidget {
   const _CostStageStepTile({
     required this.stage,
     required this.itemCount,
-    required this.status,
+    required this.isValidated,
     required this.isActive,
     required this.onTap,
   });
 
   final CostForgeStage stage;
   final int itemCount;
-  final SpecStageStatus status;
+  final bool isValidated;
   final bool isActive;
   final VoidCallback? onTap;
 
@@ -212,7 +211,7 @@ class _CostStageStepTile extends StatelessWidget {
       bgColor = colors.primaryContainer;
       borderColor = colors.primary;
       fgColor = colors.onPrimaryContainer;
-    } else if (status == SpecStageStatus.validated) {
+    } else if (isValidated) {
       bgColor = colors.secondaryContainer.withValues(alpha: 0.6);
       borderColor = colors.secondary.withValues(alpha: 0.5);
       fgColor = colors.onSecondaryContainer;
@@ -257,10 +256,10 @@ class _CostStageStepTile extends StatelessWidget {
                     radius: avatarRadius,
                     backgroundColor: isActive
                         ? colors.primary
-                        : (status == SpecStageStatus.validated
+                        : (isValidated
                               ? colors.secondary
                               : colors.surfaceContainerHighest),
-                    child: status == SpecStageStatus.validated && !isActive
+                    child: isValidated && !isActive
                         ? Icon(
                             Icons.check_rounded,
                             size: isTight ? 12 : 15,

@@ -20,10 +20,21 @@ import 'lexicon_usage_widgets.dart';
 /// Vue structurée et éditable du lexique métier ([SpecLexicon]).
 class LexiconEditorView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
-  const LexiconEditorView({required this.controller, super.key});
+  ///
+  /// Lorsque [initialOnlyActiveFeature] vaut `true` (cas de l'étape Lexique du
+  /// wizard de spécification), le filtre limitant l'affichage aux termes utiles
+  /// dans la feature active est activé par défaut tout en restant modifiable.
+  const LexiconEditorView({
+    required this.controller,
+    this.initialOnlyActiveFeature = false,
+    super.key,
+  });
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Active par défaut le filtre sur les termes utilisés dans la feature active.
+  final bool initialOnlyActiveFeature;
 
   @override
   State<LexiconEditorView> createState() => _LexiconEditorViewState();
@@ -34,6 +45,8 @@ enum _LexiconCompanyFilter { all, inCompany, absent }
 class _LexiconEditorViewState extends State<LexiconEditorView> {
   String _search = '';
   _LexiconCompanyFilter _companyFilter = _LexiconCompanyFilter.all;
+  bool _onlyAiTurnChanges = false;
+  late bool _onlyActiveFeature = widget.initialOnlyActiveFeature;
   List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
   bool _loadingWorkspaceProjects = false;
   int _projectsLoadGeneration = 0;
@@ -48,6 +61,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
   @override
   void didUpdateWidget(LexiconEditorView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialOnlyActiveFeature != widget.initialOnlyActiveFeature) {
+      _onlyActiveFeature = widget.initialOnlyActiveFeature;
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
@@ -109,6 +125,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         if (project == null) return const SizedBox.shrink();
         final lexicon = project.lexicon;
         final glossary = widget.controller.companyGlossary;
+        final aiTurnChanges = widget.controller.lexiconAiTurnChanges;
+        final effectiveOnlyAiTurnChanges =
+            _onlyAiTurnChanges && aiTurnChanges.touchedTermsCount > 0;
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final prism = SpecForgePrismScope.of(context);
@@ -125,12 +144,42 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         final matchesByTerm = <LexiconTerm, CompanyGlossaryMatch?>{
           for (final t in lexicon.terms) t: glossary.matchLexiconTerm(t),
         };
-        final inCompanyCount =
-            matchesByTerm.values.where((m) => m != null).length;
-        final absentCount = lexicon.terms.length - inCompanyCount;
+        final activeFeature = project.activeFeature;
+        final featureShortLabel = activeFeature.code.trim().isNotEmpty
+            ? activeFeature.code.trim()
+            : activeFeature.name;
+        final activeFeatureTermIds = <String>{
+          for (final t in lexicon.terms)
+            if (usageSummary
+                .usageForTerm(t.id, termLabel: t.term)
+                .isUsedInFeature(
+                  projectId: project.id,
+                  featureId: activeFeature.id,
+                ))
+              t.id,
+        };
+        final scopedTerms = _onlyActiveFeature
+            ? <LexiconTerm>[
+                for (final t in lexicon.terms)
+                  if (activeFeatureTermIds.contains(t.id)) t,
+              ]
+            : lexicon.terms;
+        final inCompanyCount = scopedTerms
+            .where((t) => matchesByTerm[t] != null)
+            .length;
+        final absentCount = scopedTerms.length - inCompanyCount;
+        final hiddenAiTermsCount = _onlyActiveFeature
+            ? aiTurnChanges.termChanges.keys
+                  .where((id) => !activeFeatureTermIds.contains(id))
+                  .length
+            : 0;
 
         final query = _search.trim().toLowerCase();
-        final filteredTerms = lexicon.terms.where((t) {
+        final filteredTerms = scopedTerms.where((t) {
+          if (effectiveOnlyAiTurnChanges &&
+              aiTurnChanges.changeForTerm(t.id) == null) {
+            return false;
+          }
           final match = matchesByTerm[t];
           if (_companyFilter == _LexiconCompanyFilter.inCompany &&
               match == null) {
@@ -162,13 +211,15 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Lexique métier (${lexicon.terms.length})',
+                  _onlyActiveFeature
+                      ? 'Lexique métier (${scopedTerms.length} / ${lexicon.terms.length})'
+                      : 'Lexique métier (${lexicon.terms.length})',
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 Text(
-                  'Vocabulaire canonique partagé entre cadrage, cahier des charges, objets et règles.',
+                  'Vocabulaire canonique partagé entre cadrage, cahier d’exigence, objets et règles.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),
@@ -214,8 +265,20 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
             runSpacing: 6,
             children: [
               FilterChip(
+                key: const ValueKey('spec-lexicon-filter-active-feature'),
+                avatar: const Icon(Icons.extension_outlined, size: 15),
+                label: Text(
+                  'Utiles dans $featureShortLabel (${activeFeatureTermIds.length})',
+                ),
+                tooltip:
+                    'Afficher uniquement les termes utilisés dans la feature en cours (${activeFeature.displayLabel})',
+                selected: _onlyActiveFeature,
+                onSelected: (selected) =>
+                    setState(() => _onlyActiveFeature = selected),
+              ),
+              FilterChip(
                 key: const ValueKey('spec-lexicon-filter-all'),
-                label: Text('Tous (${lexicon.terms.length})'),
+                label: Text('Tous (${scopedTerms.length})'),
                 selected: _companyFilter == _LexiconCompanyFilter.all,
                 onSelected: (_) =>
                     setState(() => _companyFilter = _LexiconCompanyFilter.all),
@@ -242,10 +305,36 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                       : _LexiconCompanyFilter.absent,
                 ),
               ),
+              if (aiTurnChanges.touchedTermsCount > 0)
+                FilterChip(
+                  key: const ValueKey('spec-lexicon-filter-ai-turn'),
+                  avatar: const Icon(Icons.auto_awesome_rounded, size: 15),
+                  label: Text(
+                    'Modifiés / ajoutés par l’IA (${aiTurnChanges.touchedTermsCount})',
+                  ),
+                  selected: effectiveOnlyAiTurnChanges,
+                  onSelected: (selected) => setState(
+                    () => _onlyAiTurnChanges = selected,
+                  ),
+                ),
             ],
           ),
         ],
         const SizedBox(height: 14),
+        if (aiTurnChanges.hasChanges) ...[
+          _AiTurnChangesBanner(
+            changes: aiTurnChanges,
+            hiddenByFeatureFilterCount: hiddenAiTermsCount,
+            onShowAllTerms: hiddenAiTermsCount > 0
+                ? () => setState(() => _onlyActiveFeature = false)
+                : null,
+            onDismiss: () {
+              setState(() => _onlyAiTurnChanges = false);
+              widget.controller.clearLexiconAiTurnChanges();
+            },
+          ),
+          const SizedBox(height: 12),
+        ],
         if (lexicon.hasContent || !usageSummary.isEmpty) ...[
           LexiconUsageSummaryCard(
             keyPrefix: 'spec-lexicon',
@@ -267,16 +356,40 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
             ),
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                lexicon.terms.isEmpty
-                    ? 'Aucun terme défini pour le moment.\nDiscutez avec l’agent Ubiquitous Language Expert à gauche ou cliquez sur « Nouveau terme ».'
-                    : _search.trim().isNotEmpty
-                    ? 'Aucun terme ne correspond à « $_search ».'
-                    : 'Aucun terme ne correspond au filtre sélectionné.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    lexicon.terms.isEmpty
+                        ? 'Aucun terme défini pour le moment.\nDiscutez avec l’agent Ubiquitous Language Expert à gauche ou cliquez sur « Nouveau terme ».'
+                        : _search.trim().isNotEmpty
+                        ? 'Aucun terme ne correspond à « $_search ».'
+                        : _onlyActiveFeature &&
+                              activeFeatureTermIds.isEmpty &&
+                              _companyFilter == _LexiconCompanyFilter.all &&
+                              !effectiveOnlyAiTurnChanges
+                        ? 'Aucun terme du lexique n’est encore utilisé dans « ${activeFeature.displayLabel} ».'
+                        : 'Aucun terme ne correspond au filtre sélectionné.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  if (lexicon.terms.isNotEmpty &&
+                      _onlyActiveFeature &&
+                      activeFeatureTermIds.length < lexicon.terms.length) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      key: const ValueKey('spec-lexicon-show-all-terms'),
+                      onPressed: () =>
+                          setState(() => _onlyActiveFeature = false),
+                      icon: const Icon(Icons.visibility_outlined, size: 16),
+                      label: Text(
+                        'Afficher tout le lexique (${lexicon.terms.length})',
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           )
@@ -289,15 +402,24 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                 final cardIsLight = cardPrism.infoLevel.isLight;
                 final cardIsExpert = cardPrism.infoLevel.isExpert;
                 final glossaryMatch = matchesByTerm[term];
+                final aiChange = aiTurnChanges.changeForTerm(term.id);
+                final aiPalette = aiChange == null
+                    ? null
+                    : _aiTurnPaletteFor(aiChange, colors);
                 return Card(
+                  key: ValueKey('spec-lexicon-term-card-${term.id}'),
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 10),
+                  color: aiPalette?.cardBg,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
-                      color: isLocalExpert
-                          ? colors.primary.withValues(alpha: 0.65)
-                          : colors.outlineVariant,
+                      color:
+                          aiPalette?.cardBorder ??
+                          (isLocalExpert
+                              ? colors.primary.withValues(alpha: 0.65)
+                              : colors.outlineVariant),
+                      width: aiPalette != null ? 1.6 : 1.0,
                     ),
                   ),
                   child: Padding(
@@ -318,6 +440,13 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                     style: theme.textTheme.titleMedium
                                         ?.copyWith(fontWeight: FontWeight.w700),
                                   ),
+                                  if (aiChange != null)
+                                    _AiTurnChangeBadge(
+                                      badgeKey: ValueKey(
+                                        'spec-lexicon-ai-change-${term.id}',
+                                      ),
+                                      kind: aiChange,
+                                    ),
                                   _CompanyGlossaryStatusBadge(
                                     term: term,
                                     match: glossaryMatch,
@@ -418,16 +547,18 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                               ),
                             ),
                         ],
-                        const SizedBox(height: 10),
-                        LexiconTermUsageSection(
-                          usage: usageSummary.usageForTerm(
-                            term.id,
-                            termLabel: term.term,
+                        if (cardIsExpert) ...[
+                          const SizedBox(height: 10),
+                          LexiconTermUsageSection(
+                            usage: usageSummary.usageForTerm(
+                              term.id,
+                              termLabel: term.term,
+                            ),
+                            keyPrefix: 'spec-lexicon-term',
+                            isLight: cardIsLight,
+                            isExpert: true,
                           ),
-                          keyPrefix: 'spec-lexicon-term',
-                          isLight: cardIsLight,
-                          isExpert: cardIsExpert,
-                        ),
+                        ],
                         if (cardIsExpert) ...[
                           const SizedBox(height: 6),
                           Text(
@@ -457,6 +588,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               child: _StringListCard(
                 title: 'Conventions & unités (${lexicon.conventions.length})',
                 items: lexicon.conventions,
+                highlightedItems: aiTurnChanges.addedConventions,
+                highlightKeyPrefix: 'spec-lexicon-convention-ai',
                 emptyText: 'Aucune convention.',
                 onAdd: () => _addStringItem(
                   context,
@@ -485,6 +618,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               child: _StringListCard(
                 title: 'Ambiguïtés levées (${lexicon.ambiguousTerms.length})',
                 items: lexicon.ambiguousTerms,
+                highlightedItems: aiTurnChanges.addedAmbiguousTerms,
+                highlightKeyPrefix: 'spec-lexicon-ambiguous-ai',
                 emptyText: 'Aucune ambiguïté enregistrée.',
                 onAdd: () => _addStringItem(
                   context,
@@ -819,9 +954,45 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       } else {
         list.add(item);
       }
-      await widget.controller.updateProject(
-        project.copyWith(lexicon: project.lexicon.copyWith(terms: list)),
+      final updatedProject = project.copyWith(
+        lexicon: project.lexicon.copyWith(terms: list),
       );
+      await widget.controller.updateProject(updatedProject);
+      if (existing == null && _onlyActiveFeature && context.mounted) {
+        final summary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+          activeProject: updatedProject,
+          companyGlossary: widget.controller.companyGlossary,
+        );
+        final usedInActive = summary
+            .usageForTerm(item.id, termLabel: item.term)
+            .isUsedInFeature(
+              projectId: updatedProject.id,
+              featureId: updatedProject.activeFeatureId,
+            );
+        if (!usedInActive) {
+          final featCode = updatedProject.activeFeature.code.trim().isNotEmpty
+              ? updatedProject.activeFeature.code.trim()
+              : updatedProject.activeFeature.name;
+          ScaffoldMessenger.maybeOf(context)
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  '« ${item.term} » ajouté au lexique (masqué par le filtre $featCode).',
+                ),
+                behavior: SnackBarBehavior.floating,
+                action: SnackBarAction(
+                  label: 'Tout afficher',
+                  onPressed: () {
+                    if (mounted) {
+                      setState(() => _onlyActiveFeature = false);
+                    }
+                  },
+                ),
+              ),
+            );
+        }
+      }
     }
 
     termCtrl.dispose();
@@ -1011,6 +1182,8 @@ class _StringListCard extends StatelessWidget {
     required this.emptyText,
     required this.onAdd,
     required this.onRemove,
+    this.highlightedItems = const <String>{},
+    this.highlightKeyPrefix,
   });
 
   final String title;
@@ -1018,16 +1191,23 @@ class _StringListCard extends StatelessWidget {
   final String emptyText;
   final VoidCallback onAdd;
   final ValueChanged<int> onRemove;
+  final Set<String> highlightedItems;
+  final String? highlightKeyPrefix;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final hasHighlights = items.any(highlightedItems.contains);
+    final addedPalette = _aiTurnPaletteFor(LexiconAiChangeKind.added, colors);
     return Card(
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
+        side: BorderSide(
+          color: hasHighlights ? addedPalette.cardBorder : colors.outlineVariant,
+          width: hasHighlights ? 1.4 : 1.0,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -1059,18 +1239,210 @@ class _StringListCard extends StatelessWidget {
               )
             else
               for (var i = 0; i < items.length; i++)
-                Row(
-                  children: [
-                    const Text('• '),
-                    Expanded(child: Text(items[i])),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded, size: 16),
-                      onPressed: () => onRemove(i),
-                    ),
-                  ],
+                Builder(
+                  builder: (context) {
+                    final isHighlighted = highlightedItems.contains(items[i]);
+                    final row = Row(
+                      children: [
+                        const Text('• '),
+                        Expanded(child: Text(items[i])),
+                        if (isHighlighted) ...[
+                          const SizedBox(width: 6),
+                          _AiTurnChangeBadge(
+                            badgeKey: highlightKeyPrefix == null
+                                ? null
+                                : ValueKey('$highlightKeyPrefix-$i'),
+                            kind: LexiconAiChangeKind.added,
+                            compact: true,
+                          ),
+                        ],
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          onPressed: () => onRemove(i),
+                        ),
+                      ],
+                    );
+                    if (!isHighlighted) return row;
+                    return Container(
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      padding: const EdgeInsets.only(left: 8, right: 2),
+                      decoration: BoxDecoration(
+                        color: addedPalette.cardBg,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: addedPalette.pillBorder),
+                      ),
+                      child: row,
+                    );
+                  },
                 ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+typedef _AiTurnPalette = ({
+  Color cardBg,
+  Color cardBorder,
+  Color pillBg,
+  Color pillFg,
+  Color pillBorder,
+  IconData icon,
+  String label,
+  String tooltip,
+});
+
+_AiTurnPalette _aiTurnPaletteFor(
+  LexiconAiChangeKind kind,
+  ColorScheme colors,
+) {
+  final isDark = colors.brightness == Brightness.dark;
+  return switch (kind) {
+    LexiconAiChangeKind.added => (
+      cardBg: Colors.green.withValues(alpha: isDark ? 0.14 : 0.07),
+      cardBorder: Colors.green.withValues(alpha: isDark ? 0.68 : 0.56),
+      pillBg: Colors.green.withValues(alpha: isDark ? 0.24 : 0.13),
+      pillFg: isDark ? Colors.green.shade200 : Colors.green.shade800,
+      pillBorder: Colors.green.withValues(alpha: isDark ? 0.55 : 0.42),
+      icon: Icons.auto_awesome_rounded,
+      label: 'Ajouté par l’IA',
+      tooltip: 'Ajouté par l’IA lors de ce tour d’étape.',
+    ),
+    LexiconAiChangeKind.modified => (
+      cardBg: Colors.orange.withValues(alpha: isDark ? 0.14 : 0.07),
+      cardBorder: Colors.orange.withValues(alpha: isDark ? 0.68 : 0.56),
+      pillBg: Colors.orange.withValues(alpha: isDark ? 0.24 : 0.14),
+      pillFg: isDark ? Colors.amber.shade200 : Colors.orange.shade900,
+      pillBorder: Colors.orange.withValues(alpha: isDark ? 0.55 : 0.42),
+      icon: Icons.auto_fix_high_rounded,
+      label: 'Modifié par l’IA',
+      tooltip: 'Modifié par l’IA lors de ce tour d’étape.',
+    ),
+  };
+}
+
+class _AiTurnChangeBadge extends StatelessWidget {
+  const _AiTurnChangeBadge({
+    required this.kind,
+    this.badgeKey,
+    this.compact = false,
+  });
+
+  final LexiconAiChangeKind kind;
+  final Key? badgeKey;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = _aiTurnPaletteFor(kind, theme.colorScheme);
+    return Tooltip(
+      message: palette.tooltip,
+      child: Container(
+        key: badgeKey,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 6 : 8,
+          vertical: compact ? 2 : 3,
+        ),
+        decoration: BoxDecoration(
+          color: palette.pillBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: palette.pillBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(palette.icon, size: compact ? 11.5 : 13, color: palette.pillFg),
+            const SizedBox(width: 4),
+            Text(
+              compact ? 'IA' : palette.label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: palette.pillFg,
+                fontWeight: FontWeight.w700,
+                fontSize: compact ? 10.5 : null,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AiTurnChangesBanner extends StatelessWidget {
+  const _AiTurnChangesBanner({
+    required this.changes,
+    required this.onDismiss,
+    this.hiddenByFeatureFilterCount = 0,
+    this.onShowAllTerms,
+  });
+
+  final LexiconAiTurnChanges changes;
+  final VoidCallback onDismiss;
+  final int hiddenByFeatureFilterCount;
+  final VoidCallback? onShowAllTerms;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final addedCount = changes.addedTermsCount;
+    final modifiedCount = changes.modifiedTermsCount;
+    final conventionsCount = changes.addedConventions.length;
+    final ambiguousCount = changes.addedAmbiguousTerms.length;
+
+    final parts = <String>[
+      if (addedCount > 0)
+        '$addedCount terme${addedCount > 1 ? 's' : ''} ajouté${addedCount > 1 ? 's' : ''}',
+      if (modifiedCount > 0)
+        '$modifiedCount terme${modifiedCount > 1 ? 's' : ''} modifié${modifiedCount > 1 ? 's' : ''}',
+      if (conventionsCount > 0)
+        '$conventionsCount convention${conventionsCount > 1 ? 's' : ''}',
+      if (ambiguousCount > 0)
+        '$ambiguousCount ambiguïté${ambiguousCount > 1 ? 's' : ''}',
+    ];
+
+    return Container(
+      key: const ValueKey('spec-lexicon-ai-turn-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.auto_awesome_rounded, size: 16, color: colors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Mis à jour par l’IA dans ce tour : ${parts.join(' · ')}'
+              '${hiddenByFeatureFilterCount > 0 ? ' ($hiddenByFeatureFilterCount masqué${hiddenByFeatureFilterCount > 1 ? 's' : ''} par le filtre de la feature active)' : ''}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (onShowAllTerms != null)
+            TextButton(
+              key: const ValueKey('spec-lexicon-ai-banner-show-all'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: onShowAllTerms,
+              child: const Text('Tout afficher'),
+            ),
+          IconButton(
+            key: const ValueKey('spec-lexicon-ai-turn-dismiss'),
+            tooltip: 'Effacer la surbrillance de ce tour',
+            visualDensity: VisualDensity.compact,
+            iconSize: 16,
+            onPressed: onDismiss,
+            icon: const Icon(Icons.close_rounded),
+          ),
+        ],
       ),
     );
   }

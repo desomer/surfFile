@@ -388,6 +388,19 @@ class ClaudeCliClient {
         double? reportedCostUsd;
         var hasUsageData = false;
 
+        AiUsageMetrics? buildLiveUsage() => hasUsageData
+            ? AiUsageMetrics(
+                model: resolvedModel,
+                inputTokens: inputTokens,
+                cachedInputTokens: cacheReadTokens,
+                cacheWriteTokens: cacheWriteTokens,
+                outputTokens: outputTokens,
+                durationMs: totalStopwatch.elapsedMilliseconds,
+                ttftMs: ttftMs,
+                reportedCostUsd: reportedCostUsd,
+              )
+            : null;
+
         void absorbAnthropicUsage(Map<Object?, Object?> usage) {
           hasUsageData = true;
           final inp = (usage['input_tokens'] as num?)?.toInt();
@@ -463,6 +476,7 @@ class ClaudeCliClient {
                               accumulatedText: accumulatedBuffer.toString(),
                               isDone: false,
                               usedContextCache: cacheReadTokens > 0,
+                              liveUsage: buildLiveUsage(),
                             ),
                           );
                         }

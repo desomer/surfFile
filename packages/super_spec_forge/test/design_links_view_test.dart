@@ -1071,5 +1071,82 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'Spec > Promouvoir vers Design : le bouton Reverse spec ouvre la page ReverseEngineeringView et revient au menu Spec',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 950));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        );
+        await tester.pumpAndSettle();
+
+        final promoteHeader = find.byKey(
+          const ValueKey('spec-section-header-spec_promote_to_design'),
+        );
+        final reverseSpecCard = find.byKey(
+          const ValueKey('spec-link-reverse_spec'),
+        );
+        expect(promoteHeader, findsOneWidget);
+        expect(reverseSpecCard, findsOneWidget);
+        expect(
+          find.descendant(
+            of: reverseSpecCard,
+            matching: find.text(SpecLinksView.reverseSpecLabel),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(reverseSpecCard).dy,
+          greaterThan(tester.getTopLeft(promoteHeader).dy),
+        );
+
+        await tester.ensureVisible(reverseSpecCard);
+        await tester.pumpAndSettle();
+        await tester.tap(reverseSpecCard);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('spec-reverse-spec-view')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-engineering-dialog')),
+          findsNothing,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Spec › Reverse spec'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-engineering-included-paths')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reverse-engineering-copy')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

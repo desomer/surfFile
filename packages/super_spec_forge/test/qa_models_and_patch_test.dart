@@ -1716,7 +1716,7 @@ void main() {
       );
       expect(controller.canUndo, isTrue);
 
-      // 2. Navigation d'étape QA avec validation de l'étape précédente
+      // 2. Navigation d'étape QA sans contenu : l'étape vide ne passe PAS en validated
       await controller.goToQaStage(
         QaForgeStage.gherkinFeatures,
         validateCurrent: true,
@@ -1729,7 +1729,7 @@ void main() {
         controller.project!.qaSpec
             .stageStateFor(QaForgeStage.testFixtures)
             .status,
-        SpecStageStatus.validated,
+        isNot(SpecStageStatus.validated),
       );
       expect(
         controller.project!.qaSpec
@@ -1738,12 +1738,24 @@ void main() {
         SpecStageStatus.inProgress,
       );
 
-      // 3. Seeder 1-clic des fixtures depuis le schéma JSON
+      // 3. Seeder 1-clic des fixtures depuis le schéma JSON, puis validation effective au passage
       final addedFixtures = await controller.seedQaFixturesFromSchema();
       expect(addedFixtures, 4); // 2 objets métiers * (nominal + invalide/borne)
       expect(controller.project!.qaSpec.fixtures.length, 4);
       // Idempotence si tous les objets métiers sont déjà couverts
       expect(await controller.seedQaFixturesFromSchema(), 0);
+
+      await controller.goToQaStage(QaForgeStage.testFixtures);
+      await controller.goToQaStage(
+        QaForgeStage.gherkinFeatures,
+        validateCurrent: true,
+      );
+      expect(
+        controller.project!.qaSpec
+            .stageStateFor(QaForgeStage.testFixtures)
+            .status,
+        SpecStageStatus.validated,
+      );
 
       // 4. Seeder 1-clic des features Gherkin depuis Spec + UX
       final addedFeatures = await controller.seedQaFeaturesFromSpecAndUx();

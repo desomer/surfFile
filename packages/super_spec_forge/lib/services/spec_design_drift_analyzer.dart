@@ -959,7 +959,7 @@ abstract final class SpecDesignDriftAnalyzer {
           ownerId: useCaseId,
           ownerName: useCaseDisplayName,
           summary:
-              'L’exigence fonctionnelle « $ref » référencée par « $useCaseDisplayName » est introuvable dans le cahier des charges.',
+              'L’exigence fonctionnelle « $ref » référencée par « $useCaseDisplayName » est introuvable dans le cahier d’exigence.',
         );
       }
       if (req.priority == RequirementPriority.wont) {
@@ -1009,7 +1009,7 @@ abstract final class SpecDesignDriftAnalyzer {
           ownerId: useCaseId,
           ownerName: useCaseDisplayName,
           summary:
-              'La capacité fonctionnelle Spec « $ref » référencée par « $useCaseDisplayName » est introuvable dans le cahier des charges.',
+              'La capacité fonctionnelle Spec « $ref » référencée par « $useCaseDisplayName » est introuvable dans le cahier d’exigence.',
         );
       }
       return null;

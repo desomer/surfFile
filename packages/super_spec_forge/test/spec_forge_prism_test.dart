@@ -313,8 +313,9 @@ void main() {
         );
 
         // En mode Light sur SpecLinksView, la bannière citation est masquée et
-        // les vues hors rôle Product (ex. Dictionnaire technique, BDD/TDD) sont
-        // regroupées dans la section repliée « Autres vues ».
+        // les vues hors rôle Product (ex. Dictionnaire technique, BDD/TDD,
+        // section Promouvoir vers Design) sont regroupées dans la section
+        // repliée « Autres vues ».
         expect(find.byKey(const ValueKey('spec-quote-banner')), findsNothing);
         expect(
           find.byKey(const ValueKey('spec-prism-other-roles-section')),
@@ -322,6 +323,20 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('spec-section-header-spec_promote_to_design'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-promote_to_design')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-reverse_spec')),
           findsNothing,
         );
 
@@ -338,6 +353,20 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('spec-section-header-spec_promote_to_design'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-promote_to_design')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-reverse_spec')),
           findsOneWidget,
         );
       },
@@ -2009,7 +2038,7 @@ void main() {
         // 1. Product · Intermédiaire · Normal : 2 onglets métier, pas de BDD/TDD ni Promouvoir vers Design.
         expect(find.byKey(const ValueKey('spec-review-coherence-tab')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-md-tab')), findsOneWidget);
-        expect(find.text('Cahier des charges'), findsOneWidget);
+        expect(find.text('Dossier de spécification'), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-es-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-yaml-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
