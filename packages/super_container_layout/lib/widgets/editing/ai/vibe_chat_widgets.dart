@@ -111,6 +111,7 @@ class VibeMessageBubble extends StatelessWidget {
     this.sending = false,
     this.isActivePlan = false,
     this.canRetryFinishedPlan = false,
+    this.allowRejectAskUser = true,
     this.onSubmitAskUser,
     this.onSkipAskUser,
     this.onAskMoreAskUser,
@@ -142,6 +143,9 @@ class VibeMessageBubble extends StatelessWidget {
 
   /// Autorise les actions de relance sur un plan arrêté ou terminé.
   final bool canRetryFinishedPlan;
+
+  /// Autorise l'utilisateur à rejeter individuellement des questions dans [VibeAskUserCard].
+  final bool allowRejectAskUser;
 
   /// Reçoit les réponses à un questionnaire.
   final ValueChanged<Map<String, Object?>>? onSubmitAskUser;
@@ -366,6 +370,7 @@ class VibeMessageBubble extends StatelessWidget {
                       key: const ValueKey('vibe-ask-user-card'),
                       request: askUser,
                       sending: sending,
+                      allowRejectQuestion: allowRejectAskUser,
                       onSubmit: onSubmitAskUser ?? (_) {},
                       onSkip: onSkipAskUser ?? () {},
                       onAskMore: onAskMoreAskUser,

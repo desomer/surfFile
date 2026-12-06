@@ -14,7 +14,6 @@ import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
-import '../../models/ux/ux_forge_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
@@ -76,17 +75,37 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     super.dispose();
   }
 
-  UxScreenSpec? _resolveSelectedScreen(UxForgeSpec ux) {
-    if (ux.screens.isEmpty) return null;
+  List<UxScreenSpec> _visibleScreens(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final all = consolidatedProject.uxSpec.screens;
+    if (widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return all;
+    }
+    final ownership = widget.controller.consolidatedUxOwnershipMap;
+    return <UxScreenSpec>[
+      for (final s in all)
+        if (ownership.ownerOfScreen(s.id)?.featureId ==
+            rawProject.activeFeatureId)
+          s,
+    ];
+  }
+
+  UxScreenSpec? _resolveSelectedScreen(List<UxScreenSpec> visibleScreens) {
+    if (visibleScreens.isEmpty) return null;
     final focusedId = widget.controller.focusedScreenId;
     if (focusedId != null && focusedId.trim().isNotEmpty) {
-      for (final s in ux.screens) {
+      for (final s in visibleScreens) {
         if (s.id == focusedId) return s;
       }
-      final found = ux.findScreen(focusedId);
-      if (found != null) return found;
+      final needle = focusedId.trim().toLowerCase();
+      for (final s in visibleScreens) {
+        if (s.code.toLowerCase() == needle) return s;
+      }
     }
-    return ux.screens.first;
+    return visibleScreens.first;
   }
 
   UxLayoutZoneName _resolveSelectedZone(UxScreenSpec? screen) {
@@ -116,7 +135,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       for (final s in project.uxSpec.screens)
         if (s.id == updatedScreen.id) updatedScreen else s,
     ];
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(screens: nextScreens),
     );
   }
@@ -133,8 +152,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     project: widget.controller.project ?? project,
     screen: screen,
     initialScope: initialScope,
-    wholeProject:
-        widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject,
+    wholeProject: true,
     modelPreferences: widget.controller.modelPreferences,
   );
 
@@ -167,11 +185,16 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     final nextScreens = project.uxSpec.screens
         .where((s) => s.id != target.id)
         .toList();
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(screens: nextScreens),
     );
     if (!mounted) return;
-    final fallback = nextScreens.firstOrNull;
+    final raw = widget.controller.project;
+    final consolidated = widget.controller.consolidatedUxProject;
+    final remainingVisible = (raw != null && consolidated != null)
+        ? _visibleScreens(raw, consolidated)
+        : nextScreens;
+    final fallback = remainingVisible.firstOrNull;
     widget.controller.focusUxItem(
       journeyId: widget.controller.focusedJourneyId,
       routeId: fallback != null && fallback.routeId.isNotEmpty
@@ -182,12 +205,31 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
   }
 
+  List<UxRouteNode> _candidateRoutesForSeeding(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final allRoutes = consolidatedProject.uxSpec.navigation.routes;
+    if (widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return allRoutes;
+    }
+    final ownership = widget.controller.consolidatedUxOwnershipMap;
+    return <UxRouteNode>[
+      for (final r in allRoutes)
+        if (ownership.ownerOfRoute(r.id)?.featureId ==
+            rawProject.activeFeatureId)
+          r,
+    ];
+  }
+
   Future<void> _seedScreensFromRoutes(
     BuildContext context,
     SpecForgeProject project,
   ) async {
     final ux = project.uxSpec;
-    final routes = ux.navigation.routes;
+    final raw = widget.controller.project ?? project;
+    final routes = _candidateRoutesForSeeding(raw, project);
     if (routes.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -211,7 +253,6 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       return;
     }
 
-    final raw = widget.controller.project ?? project;
     final allExistingScreens = <UxScreenSpec>[
       for (final f in raw.allFeatures) ...f.uxSpec.screens,
       ...ux.screens,
@@ -247,7 +288,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       nextScreens.add(created);
     }
 
-    await widget.controller.updateUxSpec(ux.copyWith(screens: nextScreens));
+    await widget.controller.updateConsolidatedUxSpec(
+      ux.copyWith(screens: nextScreens),
+    );
     if (!mounted || firstCreated == null) return;
 
     widget.controller.focusUxItem(
@@ -274,12 +317,12 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
     if (created == null || !mounted) return;
 
-    final currentProject = widget.controller.effectiveUxProject ?? project;
+    final currentProject = widget.controller.consolidatedUxProject ?? project;
     final nextScreens = <UxScreenSpec>[
       ...currentProject.uxSpec.screens,
       created,
     ];
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       currentProject.uxSpec.copyWith(screens: nextScreens),
     );
     if (!mounted) return;
@@ -304,7 +347,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
     if (updated == null || !mounted) return;
 
-    final currentProject = widget.controller.effectiveUxProject ?? project;
+    final currentProject = widget.controller.consolidatedUxProject ?? project;
     await _replaceScreen(currentProject, updated);
     if (!mounted) return;
     widget.controller.focusUxItem(
@@ -325,13 +368,13 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       listenable: widget.controller,
       builder: (context, _) {
         final rawProject = widget.controller.project;
-        final project = widget.controller.effectiveUxProject;
+        final project = widget.controller.consolidatedUxProject;
         if (rawProject == null || project == null) {
           return const SizedBox.shrink(key: ValueKey('ux-screens-editor-view'));
         }
 
-        final ux = project.uxSpec;
-        final selectedScreen = _resolveSelectedScreen(ux);
+        final visibleScreens = _visibleScreens(rawProject, project);
+        final selectedScreen = _resolveSelectedScreen(visibleScreens);
         final selectedZone = _resolveSelectedZone(selectedScreen);
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
@@ -342,7 +385,15 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildTopToolbar(context, project, selectedScreen, theme, colors),
+              _buildTopToolbar(
+                context,
+                rawProject,
+                project,
+                visibleScreens,
+                selectedScreen,
+                theme,
+                colors,
+              ),
               const Divider(height: 1),
               Expanded(
                 child: LayoutBuilder(
@@ -350,6 +401,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     final masterPane = _buildMasterList(
                       context,
                       project,
+                      visibleScreens,
                       selectedScreen,
                       theme,
                       colors,
@@ -470,12 +522,15 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
 
   Widget _buildTopToolbar(
     BuildContext context,
+    SpecForgeProject rawProject,
     SpecForgeProject project,
+    List<UxScreenSpec> visibleScreens,
     UxScreenSpec? selectedScreen,
     ThemeData theme,
     ColorScheme colors,
   ) {
-    final orphanCount = project.uxSpec.navigation.routes
+    final candidateRoutes = _candidateRoutesForSeeding(rawProject, project);
+    final orphanCount = candidateRoutes
         .where(
           (r) => !project.uxSpec.screens.any((s) => _screenMatchesRoute(s, r)),
         )
@@ -512,7 +567,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                   ),
                   const SizedBox(width: 8),
                   _CompactBadge(
-                    label: '${project.uxSpec.screens.length}',
+                    label: visibleScreens.length == project.uxSpec.screens.length
+                        ? '${visibleScreens.length}'
+                        : '${visibleScreens.length}/${project.uxSpec.screens.length}',
                     backgroundColor: colors.primaryContainer,
                     foregroundColor: colors.onPrimaryContainer,
                   ),
@@ -598,11 +655,11 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
   Widget _buildMasterList(
     BuildContext context,
     SpecForgeProject project,
+    List<UxScreenSpec> screens,
     UxScreenSpec? selectedScreen,
     ThemeData theme,
     ColorScheme colors,
   ) {
-    final screens = project.uxSpec.screens;
     if (screens.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(16),
@@ -644,7 +701,9 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     UxWorkspaceScopeMode.wholeProject &&
                 rawProject != null &&
                 rawProject.totalFeatureCount > 1
-            ? widget.controller.uxOwnershipMap.ownerOfScreen(screen.id)
+            ? widget.controller.consolidatedUxOwnershipMap.ownerOfScreen(
+                screen.id,
+              )
             : null;
 
         return Card(

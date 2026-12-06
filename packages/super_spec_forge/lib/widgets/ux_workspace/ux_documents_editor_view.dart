@@ -13,7 +13,7 @@ import '../../models/business_object_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_document_spec.dart';
-import '../../models/ux/ux_forge_spec.dart';
+import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
@@ -53,14 +53,57 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
   double _masterDragOffset = SpecSplitHandle.width / 2;
   UxDocumentRegion _selectedRegion = UxDocumentRegion.body;
 
-  UxDocumentSpec? _resolveSelectedDocument(UxForgeSpec ux) {
-    if (ux.documents.isEmpty) return null;
+  List<UxDocumentSpec> _visibleDocuments(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final all = consolidatedProject.uxSpec.documents;
+    if (widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return all;
+    }
+    final ownership = widget.controller.consolidatedUxOwnershipMap;
+    return <UxDocumentSpec>[
+      for (final d in all)
+        if (ownership.ownerOfDocument(d.id)?.featureId ==
+            rawProject.activeFeatureId)
+          d,
+    ];
+  }
+
+  List<UxRouteNode> _candidateA4RoutesForSeeding(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final allA4 = consolidatedProject.uxSpec.navigation.routes
+        .where((r) => r.pageType == EditorPageType.a4Document)
+        .toList();
+    if (widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return allA4;
+    }
+    final ownership = widget.controller.consolidatedUxOwnershipMap;
+    return <UxRouteNode>[
+      for (final r in allA4)
+        if (ownership.ownerOfRoute(r.id)?.featureId ==
+            rawProject.activeFeatureId)
+          r,
+    ];
+  }
+
+  UxDocumentSpec? _resolveSelectedDocument(List<UxDocumentSpec> visibleDocs) {
+    if (visibleDocs.isEmpty) return null;
     final focusedId = widget.controller.focusedDocumentId;
     if (focusedId != null && focusedId.trim().isNotEmpty) {
-      final found = ux.findDocument(focusedId);
-      if (found != null) return found;
+      for (final d in visibleDocs) {
+        if (d.id == focusedId) return d;
+      }
+      final needle = focusedId.trim().toLowerCase();
+      for (final d in visibleDocs) {
+        if (d.code.toLowerCase() == needle) return d;
+      }
     }
-    return ux.documents.first;
+    return visibleDocs.first;
   }
 
   Future<void> _openSuperDesignerPreview(
@@ -75,8 +118,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
     project: widget.controller.project ?? project,
     document: document,
     initialScope: initialScope,
-    wholeProject:
-        widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject,
+    wholeProject: true,
     modelPreferences: widget.controller.modelPreferences,
   );
 
@@ -88,7 +130,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
       for (final d in project.uxSpec.documents)
         if (d.id == updated.id) updated else d,
     ];
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(documents: nextDocs),
     );
   }
@@ -112,9 +154,8 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
     SpecForgeProject project,
   ) async {
     final ux = project.uxSpec;
-    final a4Routes = ux.navigation.routes
-        .where((r) => r.pageType == EditorPageType.a4Document)
-        .toList();
+    final raw = widget.controller.project ?? project;
+    final a4Routes = _candidateA4RoutesForSeeding(raw, project);
     if (a4Routes.isEmpty) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
@@ -126,7 +167,6 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
       return;
     }
 
-    final raw = widget.controller.project ?? project;
     final allExistingDocs = <UxDocumentSpec>[
       for (final f in raw.allFeatures) ...f.uxSpec.documents,
       ...ux.documents,
@@ -170,7 +210,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
       return;
     }
 
-    await widget.controller.updateUxSpec(ux.copyWith(documents: existingDocs));
+    await widget.controller.updateConsolidatedUxSpec(
+      ux.copyWith(documents: existingDocs),
+    );
     if (!mounted) return;
     widget.controller.focusUxItem(
       journeyId: widget.controller.focusedJourneyId,
@@ -200,10 +242,10 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
     );
     if (edited == null || !mounted) return;
 
-    final freshProject = widget.controller.effectiveUxProject ?? project;
+    final freshProject = widget.controller.consolidatedUxProject ?? project;
     if (existing == null) {
       final nextDocs = <UxDocumentSpec>[...freshProject.uxSpec.documents, edited];
-      await widget.controller.updateUxSpec(
+      await widget.controller.updateConsolidatedUxSpec(
         freshProject.uxSpec.copyWith(documents: nextDocs),
       );
       if (!mounted) return;
@@ -249,15 +291,20 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
     final nextDocs = project.uxSpec.documents
         .where((d) => d.id != target.id)
         .toList();
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(documents: nextDocs),
     );
     if (!mounted) return;
+    final raw = widget.controller.project;
+    final consolidated = widget.controller.consolidatedUxProject;
+    final remainingVisible = (raw != null && consolidated != null)
+        ? _visibleDocuments(raw, consolidated)
+        : nextDocs;
     widget.controller.focusUxItem(
       journeyId: widget.controller.focusedJourneyId,
       routeId: widget.controller.focusedRouteId,
       screenId: widget.controller.focusedScreenId,
-      documentId: nextDocs.firstOrNull?.id,
+      documentId: remainingVisible.firstOrNull?.id,
     );
   }
 
@@ -296,20 +343,29 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
       animation: widget.controller,
       builder: (context, _) {
         final rawProject = widget.controller.project;
-        final project = widget.controller.effectiveUxProject;
+        final project = widget.controller.consolidatedUxProject;
         if (rawProject == null || project == null) {
           return const SizedBox.shrink();
         }
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
-        final selectedDoc = _resolveSelectedDocument(project.uxSpec);
+        final visibleDocs = _visibleDocuments(rawProject, project);
+        final selectedDoc = _resolveSelectedDocument(visibleDocs);
 
         return Column(
           key: const ValueKey('ux-documents-editor-view'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildTopBar(context, project, selectedDoc, theme, colors),
+            _buildTopBar(
+              context,
+              rawProject,
+              project,
+              visibleDocs,
+              selectedDoc,
+              theme,
+              colors,
+            ),
             Divider(height: 1, color: colors.outlineVariant),
             Expanded(
               child: LayoutBuilder(
@@ -320,7 +376,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                           _minDetailWidth +
                           SpecSplitHandle.width +
                           40);
-                  if (project.uxSpec.documents.isEmpty) {
+                  if (visibleDocs.isEmpty) {
                     return _buildEmptyWorkspace(context, project, theme, colors);
                   }
                   if (isCompact) {
@@ -332,6 +388,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                           child: _buildMasterList(
                             context,
                             project,
+                            visibleDocs,
                             selectedDoc,
                             theme,
                             colors,
@@ -370,6 +427,7 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                         child: _buildMasterList(
                           context,
                           project,
+                          visibleDocs,
                           selectedDoc,
                           theme,
                           colors,
@@ -426,14 +484,14 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
 
   Widget _buildTopBar(
     BuildContext context,
+    SpecForgeProject rawProject,
     SpecForgeProject project,
+    List<UxDocumentSpec> visibleDocs,
     UxDocumentSpec? selectedDoc,
     ThemeData theme,
     ColorScheme colors,
   ) {
-    final a4RoutesCount = project.uxSpec.navigation.routes
-        .where((r) => r.pageType == EditorPageType.a4Document)
-        .length;
+    final a4RoutesCount = _candidateA4RoutesForSeeding(rawProject, project).length;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
@@ -466,7 +524,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                   ),
                   const SizedBox(width: 8),
                   _DocBadge(
-                    label: '${project.uxSpec.documents.length}',
+                    label: visibleDocs.length == project.uxSpec.documents.length
+                        ? '${visibleDocs.length}'
+                        : '${visibleDocs.length}/${project.uxSpec.documents.length}',
                     background: colors.primaryContainer,
                     foreground: colors.onPrimaryContainer,
                   ),
@@ -607,11 +667,11 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
   Widget _buildMasterList(
     BuildContext context,
     SpecForgeProject project,
+    List<UxDocumentSpec> docs,
     UxDocumentSpec? selectedDoc,
     ThemeData theme,
     ColorScheme colors,
   ) {
-    final docs = project.uxSpec.documents;
     return ListView.builder(
       padding: const EdgeInsets.all(10),
       itemCount: docs.length,
@@ -627,7 +687,9 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
                     UxWorkspaceScopeMode.wholeProject &&
                 rawProject != null &&
                 rawProject.totalFeatureCount > 1
-            ? widget.controller.uxOwnershipMap.ownerOfDocument(doc.id)
+            ? widget.controller.consolidatedUxOwnershipMap.ownerOfDocument(
+                doc.id,
+              )
             : null;
 
         return Card(

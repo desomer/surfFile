@@ -27,7 +27,7 @@ Future<void> showUxSuperDesignerPreviewDialog(
   required UxScreenSpec screen,
   UxSuperDesignerPreviewScope initialScope =
       UxSuperDesignerPreviewScope.fullApp,
-  bool wholeProject = false,
+  bool wholeProject = true,
   BusinessObjectModelPreferences? modelPreferences,
   DirectoryPickerCallback? pickDirectory,
 }) => showDialog<void>(
@@ -52,7 +52,7 @@ Future<void> showUxDocumentSuperDesignerPreviewDialog(
   required UxDocumentSpec document,
   UxSuperDesignerPreviewScope initialScope =
       UxSuperDesignerPreviewScope.fullApp,
-  bool wholeProject = false,
+  bool wholeProject = true,
   BusinessObjectModelPreferences? modelPreferences,
   DirectoryPickerCallback? pickDirectory,
 }) => showDialog<void>(
@@ -77,7 +77,7 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
     required this.project,
     required UxScreenSpec this.screen,
     this.initialScope = UxSuperDesignerPreviewScope.fullApp,
-    this.wholeProject = false,
+    this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
     super.key,
@@ -89,7 +89,7 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
     required this.project,
     required UxDocumentSpec this.document,
     this.initialScope = UxSuperDesignerPreviewScope.fullApp,
-    this.wholeProject = false,
+    this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
     super.key,

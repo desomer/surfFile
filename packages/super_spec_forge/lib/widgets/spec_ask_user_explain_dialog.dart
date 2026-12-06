@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:markdown_widget/markdown_widget.dart' as mdw;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
@@ -160,7 +161,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
         'Tu es un coach produit et architecte logiciel pédagogue. '
         'Tu aides un utilisateur à comprendre une question de clarification '
         'et les conséquences concrètes de chaque réponse possible. '
-        'Sois clair, concret, concis et réponds en français en texte lisible (sans JSON).';
+        'Sois clair, concret, concis et réponds en français en Markdown structuré (sans JSON).';
 
     final stream = service.streamTurn(
       stage: widget.stage,
@@ -202,155 +203,66 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final screenSize = MediaQuery.sizeOf(context);
+    final dialogWidth = screenSize.width * 0.8;
+    final dialogHeight = screenSize.height * 0.8;
+    final mdBase = dark
+        ? mdw.MarkdownConfig.darkConfig
+        : mdw.MarkdownConfig.defaultConfig;
+    final mdConfig = mdBase.copy(
+      configs: [
+        if (dark) mdw.PreConfig.darkConfig,
+      ],
+    );
     final q = widget.question;
     final defaultDisplay = _formatDefaultValue(q);
     final description = q.description?.trim() ?? '';
+    final explanationText = _explanation.trim();
 
-    return AlertDialog(
+    return Dialog(
       key: const ValueKey('spec-ask-user-explain-dialog'),
-      title: Row(
-        children: [
-          Icon(Icons.help_outline_rounded, size: 20, color: colors.primary),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              'Comprendre la question & impacts',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: SelectableText(
-                            q.title,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: Text(
-                            _fieldTypeLabel(q.type),
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (description.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      SelectableText(
-                        description,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    Text(
-                      'Valeur par défaut : $defaultDisplay',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (q.options.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final opt in q.options)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: colors.outlineVariant,
-                                ),
-                              ),
-                              child: Text(
-                                opt,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ),
-                          if (q.allowOther)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colors.surface,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: colors.outlineVariant,
-                                ),
-                              ),
-                              child: Text(
-                                'Autre… (réponse libre)',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontStyle: FontStyle.italic,
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
+      insetPadding: const EdgeInsets.all(16),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: SizedBox(
+        width: dialogWidth,
+        height: dialogHeight,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 14, 14, 12),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                border: Border(
+                  bottom: BorderSide(color: colors.outlineVariant),
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
+              child: Row(
                 children: [
                   Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 16,
+                    Icons.help_outline_rounded,
+                    size: 20,
                     color: colors.primary,
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
+                  const SizedBox(width: 8),
+                  const Expanded(
                     child: Text(
-                      'Analyse & impact des réponses',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      'Comprendre la question & impacts',
+                      style: TextStyle(
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                   if (_loading)
-                    const SizedBox.square(
-                      dimension: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
                     )
                   else
                     TextButton.icon(
@@ -364,58 +276,221 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
-              if (_error != null)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.errorContainer,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onErrorContainer,
-                    ),
-                  ),
-                )
-              else if (_explanation.isEmpty && _loading)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Row(
-                    children: [
-                      const SizedBox.square(
-                        dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest.withValues(
+                          alpha: 0.55,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: colors.outlineVariant),
                       ),
-                      const SizedBox(width: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: SelectableText(
+                                  q.title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                label: Text(
+                                  _fieldTypeLabel(q.type),
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (description.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            SelectableText(
+                              description,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            'Valeur par défaut : $defaultDisplay',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (q.options.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final opt in q.options)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: colors.outlineVariant,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      opt,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ),
+                                if (q.allowOther)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colors.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: colors.outlineVariant,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      'Autre… (réponse libre)',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontStyle: FontStyle.italic,
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Analyse & impact des réponses',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (_error != null)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: colors.errorContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onErrorContainer,
+                          ),
+                        ),
+                      )
+                    else if (explanationText.isEmpty && _loading)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Row(
+                          children: [
+                            const SizedBox.square(
+                              dimension: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Analyse de la question et des impacts en cours…',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (explanationText.isEmpty)
                       Text(
-                        'Analyse de la question et des impacts en cours…',
+                        'Aucune explication générée.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
+                      )
+                    else
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: colors.outlineVariant),
+                        ),
+                        child: SelectionArea(
+                          child: mdw.MarkdownBlock(
+                            key: const ValueKey('spec-ask-user-explain-body'),
+                            data: explanationText,
+                            config: mdConfig,
+                            selectable: false,
+                          ),
+                        ),
                       ),
-                    ],
-                  ),
-                )
-              else
-                SelectableText(
-                  _explanation.trim(),
-                  key: const ValueKey('spec-ask-user-explain-body'),
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                  ],
                 ),
-            ],
-          ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  FilledButton(
+                    key: const ValueKey('spec-ask-user-explain-close'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Fermer'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        FilledButton(
-          key: const ValueKey('spec-ask-user-explain-close'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fermer'),
-        ),
-      ],
     );
   }
 }

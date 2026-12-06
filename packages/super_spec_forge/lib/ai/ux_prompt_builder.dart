@@ -76,11 +76,11 @@ abstract final class UxPromptBuilder {
       UxForgeStage.iaNavigation =>
         'Nous passons à l’étape UX 2 (Architecture & Navigation) $targetLabel.$featureScopeNote '
             'En t’appuyant sur les modules, les parcours utilisateurs JRN-xxx et les règles d’habilitation RG-xxx, '
-            'pose tes questions ou structure le shell applicatif, l’arborescence des routes (standard, modales, documents A4) et la graine de thème visuel Material 3.',
+            'pose tes questions ou structure le shell applicatif, l’arborescence des routes (standard, modales, et éventuelles routes a4Document pour les éditions PDF traitées à l’étape 4) et la graine de thème visuel Material 3.',
       UxForgeStage.screenBlueprints =>
         'Nous passons à l’étape UX 3 (Écrans, Zones & Interactions) $targetLabel.$featureScopeNote '
-            'En t’appuyant sur les parcours JRN-xxx, les routes définies, les objets métiers et les règles de gestion RG-xxx, '
-            'conçois ou clarifie les schémas directeurs d’écrans (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions et les états UX.\n\n'
+            'En t’appuyant sur les parcours JRN-xxx, les routes d’écrans interactifs définies (en excluant strictement les routes a4Document et tout document A4 / PDF, qui relèvent exclusivement de l’étape UX 4 Documents), les objets métiers et les règles de gestion RG-xxx, '
+            'conçois ou clarifie les schémas directeurs d’écrans interactifs (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions et les états UX (sans jamais générer de pattern documentA4 ici).\n\n'
             '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
       UxForgeStage.documentBlueprints =>
         'Nous passons à l’étape UX 4 (Documents & Éditions A4) $targetLabel.$featureScopeNote '
@@ -90,8 +90,8 @@ abstract final class UxPromptBuilder {
             '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
       UxForgeStage.uxReviewExport =>
         'Nous passons à l’étape UX 5 (Audit UX & Export SuperDesigner) $targetLabel.$featureScopeNote '
-            'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, objets/attributs et règles RG-xxx), '
-            'remonte les écarts éventuels et prépare le handoff vers SuperDesigner (DESIGN.md et squelettes d’écrans) ainsi que la suite BDD/TDD.',
+            'Exécute un audit complet de cohérence et de traçabilité Métier↔UX (personas, EXF, capacités fonctionnelles, routes, écrans SCR-xxx, documents A4 DOC-xxx, objets/attributs et règles RG-xxx), '
+            'remonte les écarts éventuels et prépare le handoff vers SuperDesigner (DESIGN.md et squelettes d’écrans/documents) ainsi que la suite BDD/TDD.',
     };
   }
 

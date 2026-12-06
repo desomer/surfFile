@@ -808,5 +808,368 @@ erDiagram
         );
       },
     );
+
+    test(
+      'SpecSuperDesignerExporter génère minItems > 5 (ex. 12 mensualités) et JsonSchemaSeedFixer répare les seeds non conformes',
+      () {
+        final base = buildSampleProject();
+        final project = base.copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_ligne_budget',
+              name: 'Ligne Budgétaire',
+              technicalName: 'LigneBudgetaire',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_alloc',
+                  name: 'monthlyAllocations',
+                  type: BusinessAttributeType.object,
+                  isArray: true,
+                  required: true,
+                  estimatedMaxRows: 12,
+                  schemaConstraints: JsonSchemaConstraints(
+                    minItems: 12,
+                    maxItems: 12,
+                  ),
+                  children: [
+                    BusinessAttribute(
+                      id: 'a_month',
+                      name: 'month',
+                      type: BusinessAttributeType.integer,
+                      required: true,
+                      schemaConstraints: JsonSchemaConstraints(
+                        minimum: 1,
+                        maximum: 12,
+                      ),
+                    ),
+                    BusinessAttribute(
+                      id: 'a_amount',
+                      name: 'amountEurHt',
+                      type: BusinessAttributeType.number,
+                      required: true,
+                      schemaConstraints: JsonSchemaConstraints(
+                        minimum: 0,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final bundle = SpecSuperDesignerExporter.toBundle(project);
+        final schema = bundle.repositoriesJsonSchemas['ligne_budgetaire']!;
+        final seed = bundle.repositoriesSeedData['ligne_budgetaire']!;
+        expect(
+          JsonSchemaValidator.validate(seed, schema).isValid,
+          isTrue,
+        );
+        final rows = seed['ligne_budgetaires']! as List;
+        final allocations =
+            (rows.single as Map)['monthlyAllocations']! as List;
+        expect(allocations, hasLength(12));
+
+        // Simule un seed corrompu (5 éléments au lieu de 12, type invalide, propriété inconnue, virgule finale).
+        final brokenSeed = '''
+{
+  "ligne_budgetaires": [
+    {
+      "id": "not-a-uuid",
+      "extraField": true,
+      "monthlyAllocations": [
+        {"month": 1, "amountEurHt": 1000},
+        {"month": 2, "amountEurHt": 1000},
+        {"month": 3, "amountEurHt": 1000},
+        {"month": 4, "amountEurHt": 1000},
+        {"month": 5, "amountEurHt": -10},
+      ],
+    }
+  ]
+}
+''';
+        final fixResult = JsonSchemaSeedFixer.fix(brokenSeed, schema);
+        expect(fixResult.syntaxError, isNull);
+        expect(fixResult.repairedSyntax, isTrue);
+        expect(fixResult.changed, isTrue);
+        expect(
+          fixResult.isValid,
+          isTrue,
+          reason: fixResult.validation?.formatSummary(),
+        );
+        final fixedDecoded = jsonDecode(fixResult.fixedJson) as Map;
+        final fixedRow = (fixedDecoded['ligne_budgetaires'] as List).single as Map;
+        final fixedAllocations = fixedRow['monthlyAllocations'] as List;
+        expect(fixedAllocations, hasLength(12));
+        expect((fixedAllocations[4] as Map)['amountEurHt'], greaterThanOrEqualTo(0));
+        expect((fixedAllocations[11] as Map)['month'], 12);
+      },
+    );
+
+    test(
+      'BusinessObjectExamplesBuilder génère plusieurs exemples variés, cohérents entre objets et conformes au JSON Schema',
+      () {
+        final base = buildSampleProject();
+        final project = base.copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_exercise',
+              name: 'Exercice Budgétaire',
+              technicalName: 'BudgetExercise',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_ex_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_ex_year',
+                  name: 'fiscalYear',
+                  type: BusinessAttributeType.integer,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_ex_status',
+                  name: 'status',
+                  type: BusinessAttributeType.enumeration,
+                  required: true,
+                  enumValues: const ['draft', 'under_arbitration', 'validated'],
+                ),
+              ],
+            ),
+            BusinessObjectSpec(
+              id: 'obj_node',
+              name: 'Nœud Analytique',
+              technicalName: 'AnalyticalNode',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_node_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_parent_id',
+                  name: 'parentNodeId',
+                  type: BusinessAttributeType.uuid,
+                  nullable: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_node_name',
+                  name: 'name',
+                  type: BusinessAttributeType.string,
+                  required: true,
+                ),
+              ],
+            ),
+            BusinessObjectSpec(
+              id: 'obj_line',
+              name: 'Ligne Budgétaire',
+              technicalName: 'BudgetLine',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_line_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_line_nature',
+                  name: 'budgetNature',
+                  type: BusinessAttributeType.enumeration,
+                  required: true,
+                  enumValues: const ['capex', 'opex'],
+                ),
+                BusinessAttribute(
+                  id: 'a_line_ex_id',
+                  name: 'budgetExerciseId',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                  referenceObjectId: 'obj_exercise',
+                ),
+                BusinessAttribute(
+                  id: 'a_line_amount',
+                  name: 'annualAmountHt',
+                  type: BusinessAttributeType.number,
+                  required: true,
+                  schemaConstraints: JsonSchemaConstraints(minimum: 0),
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final bundles = BusinessObjectExamplesBuilder.buildAll(
+          project,
+          exampleCount: 5,
+        );
+        expect(bundles, hasLength(3));
+        for (final bundle in bundles) {
+          expect(
+            bundle.validation.isValid,
+            isTrue,
+            reason:
+                '${bundle.alias}: ${bundle.validation.formatSummary()}',
+          );
+          final list = bundle.document[bundle.collectionKey]! as List;
+          expect(list, hasLength(5));
+        }
+
+        final exerciseRows =
+            bundles[0].document[bundles[0].collectionKey]! as List;
+        final exerciseIds = {
+          for (final r in exerciseRows.cast<Map>()) r['id'] as String,
+        };
+        expect(exerciseIds, hasLength(5));
+        final statuses = {
+          for (final r in exerciseRows.cast<Map>()) r['status'] as String,
+        };
+        expect(statuses, containsAll(['draft', 'under_arbitration', 'validated']));
+
+        final nodeRows =
+            bundles[1].document[bundles[1].collectionKey]! as List;
+        expect((nodeRows[0] as Map)['parentNodeId'], isNull);
+        expect((nodeRows[1] as Map)['parentNodeId'], (nodeRows[0] as Map)['id']);
+
+        final lineRows =
+            bundles[2].document[bundles[2].collectionKey]! as List;
+        final natures = {
+          for (final r in lineRows.cast<Map>()) r['budgetNature'] as String,
+        };
+        expect(natures, containsAll(['capex', 'opex']));
+        for (final r in lineRows.cast<Map>()) {
+          expect(exerciseIds, contains(r['budgetExerciseId']));
+        }
+      },
+    );
+
+    test(
+      'SpecMarkdownExporter.buildBusinessObjectsMermaidMarkdown génère erDiagram (PK/FK/UK, listes, relations) et stateDiagram-v2',
+      () async {
+        final base = buildSampleProject();
+        final project = base.copyWith(
+          businessObjects: [
+            BusinessObjectSpec(
+              id: 'obj_exercise',
+              name: 'Exercice Budgétaire',
+              technicalName: 'BudgetExercise',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                  required: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_code',
+                  name: 'code',
+                  type: BusinessAttributeType.string,
+                  unique: true,
+                ),
+                BusinessAttribute(
+                  id: 'a_allocs',
+                  name: 'monthlyAllocations',
+                  type: BusinessAttributeType.object,
+                  isArray: true,
+                  children: [
+                    BusinessAttribute(
+                      id: 'a_month',
+                      name: 'monthNumber',
+                      type: BusinessAttributeType.integer,
+                    ),
+                    BusinessAttribute(
+                      id: 'a_amount',
+                      name: 'allocatedAmountHt',
+                      type: BusinessAttributeType.number,
+                    ),
+                    BusinessAttribute(
+                      id: 'a_manual',
+                      name: 'isManualAdjusted',
+                      type: BusinessAttributeType.boolean,
+                    ),
+                  ],
+                ),
+              ],
+              lifecycleStates: const [
+                LifecycleState(name: 'draft', label: 'Brouillon', isInitial: true),
+                LifecycleState(name: 'validated', label: 'Validé', isTerminal: true),
+              ],
+              lifecycleTransitions: const [
+                LifecycleTransition(
+                  id: 'tr_1',
+                  fromState: 'draft',
+                  toState: 'validated',
+                  trigger: 'Valider campagne',
+                ),
+              ],
+            ),
+            BusinessObjectSpec(
+              id: 'obj_line',
+              name: 'Ligne Budgétaire',
+              technicalName: 'BudgetLine',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_l_id',
+                  name: 'id',
+                  type: BusinessAttributeType.uuid,
+                ),
+                BusinessAttribute(
+                  id: 'a_l_ex',
+                  name: 'budgetExerciseId',
+                  type: BusinessAttributeType.uuid,
+                  referenceObjectId: 'obj_exercise',
+                ),
+              ],
+            ),
+          ],
+        );
+
+        final md = SpecMarkdownExporter.buildBusinessObjectsMermaidMarkdown(
+          project,
+        );
+        expect(md, contains('```mermaid'));
+        expect(md, contains('erDiagram'));
+        expect(md, contains('uuid id PK'));
+        expect(md, contains('string code UK'));
+        expect(md, contains('list_object monthlyAllocations'));
+        expect(
+          md,
+          contains(
+            'BudgetExercise_monthlyAllocations["↳ monthlyAllocations · sous-objet[]"] {',
+          ),
+        );
+        expect(md, contains('int monthNumber'));
+        expect(md, contains('number allocatedAmountHt'));
+        expect(md, contains('bool isManualAdjusted'));
+        expect(
+          md,
+          contains(
+            'BudgetExercise ||..o{ BudgetExercise_monthlyAllocations : "monthlyAllocations"',
+          ),
+        );
+        expect(md, contains('uuid budgetExerciseId FK'));
+        expect(md, contains('BudgetLine }o--|| BudgetExercise : "budgetExerciseId"'));
+        expect(md, contains('stateDiagram-v2'));
+        expect(md, contains('draft --> validated : Valider campagne'));
+
+        final assets = await SpecMarkdownHtmlBuilder.loadAssets();
+        final html = SpecMarkdownHtmlBuilder.buildHtml(
+          markdown: md,
+          title: 'Visualisation Mermaid',
+          assets: assets,
+          darkMode: true,
+          showToc: false,
+        );
+        expect(html, contains('ssf-er-subobject'));
+        expect(html, contains('decorateErEntities'));
+      },
+    );
   });
 }

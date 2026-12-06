@@ -7,9 +7,11 @@ import 'package:shortid/shortid.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import 'business_rule_detail_dialog.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue structurée pour consulter, filtrer et éditer les règles de gestion (`RG-xxx`).
 class BusinessRulesEditorView extends StatefulWidget {
@@ -65,12 +67,17 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   ),
                 ),
               ),
-              if (canEdit)
+              const SpecForgeNotionsHelpButton(
+                stage: SpecForgeStage.businessRules,
+              ),
+              if (canEdit) ...[
+                const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   onPressed: () => _editRuleDialog(context, project),
                   icon: const Icon(Icons.add_rounded, size: 16),
                   label: const Text('Nouvelle règle'),
                 ),
+              ],
             ],
           ),
         ),

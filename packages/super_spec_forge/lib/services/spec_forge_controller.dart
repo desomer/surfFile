@@ -1113,6 +1113,27 @@ class SpecForgeController extends ChangeNotifier {
     return UxProjectAggregator.buildOwnershipMap(current, mode: _uxScopeMode);
   }
 
+  /// Projection consolidée de toutes les features non archivées du projet.
+  ///
+  /// Utilisée pour garantir la perméabilité inter-FEATs (références croisées
+  /// objets/routes/règles/personas, audit et aperçu/export `SuperDesigner`),
+  /// indépendamment du filtre d'affichage [uxScopeMode].
+  SpecForgeProject? get consolidatedUxProject {
+    final current = _project;
+    if (current == null) return null;
+    return UxProjectAggregator.buildWholeProjectProjection(current);
+  }
+
+  /// Carte d'appartenance complète des éléments consolidés vers leur feature propriétaire.
+  UxProjectOwnershipMap get consolidatedUxOwnershipMap {
+    final current = _project;
+    if (current == null) return UxProjectOwnershipMap.empty;
+    return UxProjectAggregator.buildOwnershipMap(
+      current,
+      mode: UxWorkspaceScopeMode.wholeProject,
+    );
+  }
+
   /// Met à jour la sélection courante dans l'atelier UX (parcours, route, écran, document et/ou zone).
   void focusUxItem({
     String? journeyId,
@@ -2753,6 +2774,30 @@ class SpecForgeController extends ChangeNotifier {
     } else {
       if (current.uxSpec == updatedUx) return;
       next = current.copyWith(uxSpec: updatedUx);
+    }
+    next.validate();
+    await updateProject(next, recordUndo: recordUndo);
+  }
+
+  /// Met à jour le volet UX à partir d'un [UxForgeSpec] consolidé multi-features,
+  /// quel que soit le filtre d'affichage [uxScopeMode] actif.
+  Future<void> updateConsolidatedUxSpec(
+    UxForgeSpec updatedConsolidatedUx, {
+    bool recordUndo = true,
+  }) async {
+    updatedConsolidatedUx.validate();
+    final current = _project;
+    if (current == null) return;
+    final SpecForgeProject next;
+    if (current.totalFeatureCount > 1) {
+      next = UxProjectAggregator.applyConsolidatedUxSpecToProject(
+        originalProject: current,
+        updatedConsolidatedUx: updatedConsolidatedUx,
+      );
+      if (next == current) return;
+    } else {
+      if (current.uxSpec == updatedConsolidatedUx) return;
+      next = current.copyWith(uxSpec: updatedConsolidatedUx);
     }
     next.validate();
     await updateProject(next, recordUndo: recordUndo);

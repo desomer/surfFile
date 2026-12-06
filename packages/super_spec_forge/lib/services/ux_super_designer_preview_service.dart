@@ -97,7 +97,7 @@ abstract final class UxSuperDesignerPreviewService {
     required SpecForgeProject project,
     required UxScreenSpec screen,
     required UxSuperDesignerPreviewScope scope,
-    bool wholeProject = false,
+    bool wholeProject = true,
   }) {
     final sep = Platform.pathSeparator;
     final projectSeg = SpecStorageSlug.slugify(
@@ -132,7 +132,7 @@ abstract final class UxSuperDesignerPreviewService {
     required SpecForgeProject project,
     required UxScreenSpec screen,
     required UxSuperDesignerPreviewScope scope,
-    bool wholeProject = false,
+    bool wholeProject = true,
   }) async {
     final dir = resolveSandboxDirectory(
       workspaceRoot: workspaceRoot,
@@ -151,26 +151,32 @@ abstract final class UxSuperDesignerPreviewService {
     required SpecForgeProject project,
     required UxScreenSpec screen,
     required UxSuperDesignerPreviewScope scope,
-    bool wholeProject = false,
+    bool wholeProject = true,
     bool regenerate = false,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     SandboxedApplicationStore? applicationStore,
   }) async {
     final appStore = applicationStore ?? createIsolatedApplicationStore();
-    final effectiveBaseProject = wholeProject
-        ? UxProjectAggregator.buildWholeProjectProjection(project)
-        : project;
+    final projection = wholeProject
+        ? UxProjectAggregator.buildWholeProjectProjectionWithOwnership(project)
+        : null;
+    final effectiveBaseProject = projection?.projectedProject ?? project;
+    final targetScreen = _resolveProjectedScreen(
+      screen: screen,
+      activeFeatureId: project.activeFeatureId,
+      projection: projection,
+    );
     final targetDir = resolveSandboxDirectory(
       workspaceRoot: workspaceRoot,
       project: effectiveBaseProject,
-      screen: screen,
+      screen: targetScreen,
       scope: scope,
       wholeProject: wholeProject,
     );
 
     final scopedProject = scope == UxSuperDesignerPreviewScope.fullApp
         ? effectiveBaseProject
-        : projectSingleScreenScope(effectiveBaseProject, screen);
+        : projectSingleScreenScope(effectiveBaseProject, targetScreen);
 
     final appearanceFile = SandboxedApplicationStore.appearanceFileFor(
       targetDir,
@@ -183,7 +189,7 @@ abstract final class UxSuperDesignerPreviewService {
 
     final appName = scope == UxSuperDesignerPreviewScope.fullApp
         ? '${project.name} — Aperçu UX'
-        : '${screen.code} — ${screen.name}';
+        : '${targetScreen.code} — ${targetScreen.name}';
 
     final inspection = await appStore.inspectDirectory(targetDir);
     if (!inspection.exists) {
@@ -243,34 +249,39 @@ abstract final class UxSuperDesignerPreviewService {
         // Premier lancement ou régénération explicite : sauvegarde l'apparence fraîche complète.
         await appearanceStore.save(rewrittenFreshAppearance);
         initialLocation = _resolveLocationForScreen(
-          screen: screen,
+          screen: targetScreen,
           scope: scope,
           pageByScreenId: builtBlueprint.pageByScreenId,
           activeCatalog: rewrittenFreshAppearance.pageCatalog,
         );
       } else {
-        // Sandbox déjà existant : préserve toutes les retouches utilisateur !
-        // Si en mode fullApp l'utilisateur a ajouté un NOUVEL écran UX absent du catalogue persisté,
-        // on injecte uniquement cette nouvelle page sans toucher aux pages existantes.
+        // Sandbox déjà existant : préserve toutes les retouches utilisateur sur toutes les FEATs !
+        // En mode fullApp, toute nouvelle page UX ajoutée (sur la FEAT active ou une autre FEAT)
+        // et absente du catalogue persisté est injectée sans écraser les pages existantes.
         var persistedAppearance = await appearanceStore.load();
-        final expectedPage = builtBlueprint.pageByScreenId[screen.id];
-        if (scope == UxSuperDesignerPreviewScope.fullApp &&
-            expectedPage != null &&
-            !_catalogContainsPageOrPath(
+        if (scope == UxSuperDesignerPreviewScope.fullApp) {
+          var catalogChanged = false;
+          for (final freshPage in rewrittenFreshAppearance.pageCatalog.pages) {
+            if (!_catalogContainsPageOrPath(
               persistedAppearance.pageCatalog,
-              expectedPage,
+              freshPage,
             )) {
-          persistedAppearance = _mergeMissingPageIntoPersistedAppearance(
-            persisted: persistedAppearance,
-            freshAppearance: rewrittenFreshAppearance,
-            missingPage: expectedPage,
-            registry: registry,
-          );
-          await appearanceStore.save(persistedAppearance);
+              persistedAppearance = _mergeMissingPageIntoPersistedAppearance(
+                persisted: persistedAppearance,
+                freshAppearance: rewrittenFreshAppearance,
+                missingPage: freshPage,
+                registry: registry,
+              );
+              catalogChanged = true;
+            }
+          }
+          if (catalogChanged) {
+            await appearanceStore.save(persistedAppearance);
+          }
         }
 
         initialLocation = _resolveLocationForScreen(
-          screen: screen,
+          screen: targetScreen,
           scope: scope,
           pageByScreenId: builtBlueprint.pageByScreenId,
           activeCatalog: persistedAppearance.pageCatalog,
@@ -297,7 +308,7 @@ abstract final class UxSuperDesignerPreviewService {
     required SpecForgeProject project,
     required UxDocumentSpec document,
     required UxSuperDesignerPreviewScope scope,
-    bool wholeProject = false,
+    bool wholeProject = true,
     bool regenerate = false,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     SandboxedApplicationStore? applicationStore,
@@ -317,19 +328,25 @@ abstract final class UxSuperDesignerPreviewService {
     }
 
     final appStore = applicationStore ?? createIsolatedApplicationStore();
-    final effectiveBaseProject = wholeProject
-        ? UxProjectAggregator.buildWholeProjectProjection(project)
-        : project;
+    final projection = wholeProject
+        ? UxProjectAggregator.buildWholeProjectProjectionWithOwnership(project)
+        : null;
+    final effectiveBaseProject = projection?.projectedProject ?? project;
+    final targetDocument = _resolveProjectedDocument(
+      document: document,
+      activeFeatureId: project.activeFeatureId,
+      projection: projection,
+    );
     final targetDir = resolveDocumentSandboxDirectory(
       workspaceRoot: workspaceRoot,
       project: effectiveBaseProject,
-      document: document,
+      document: targetDocument,
       scope: UxSuperDesignerPreviewScope.isolatedScreen,
       wholeProject: wholeProject,
     );
     final scopedProject = projectSingleDocumentScope(
       effectiveBaseProject,
-      document,
+      targetDocument,
     );
     final appearanceFile = SandboxedApplicationStore.appearanceFileFor(
       targetDir,
@@ -386,7 +403,7 @@ abstract final class UxSuperDesignerPreviewService {
       }
 
       final initialLocation = _resolveLocationForScreen(
-        screen: equivalentScreen,
+        screen: targetDocument.toEquivalentScreenSpec(),
         scope: UxSuperDesignerPreviewScope.isolatedScreen,
         pageByScreenId: builtBlueprint.pageByScreenId,
         activeCatalog: activeCatalog,
@@ -411,7 +428,7 @@ abstract final class UxSuperDesignerPreviewService {
     required SpecForgeProject project,
     required UxDocumentSpec document,
     required UxSuperDesignerPreviewScope scope,
-    bool wholeProject = false,
+    bool wholeProject = true,
   }) {
     if (scope == UxSuperDesignerPreviewScope.fullApp) {
       return resolveSandboxDirectory(
@@ -682,18 +699,90 @@ abstract final class UxSuperDesignerPreviewService {
       loadedPageIds: <String>{missingPage.id},
     );
     final slice = freshPartition.pages[missingPage.id];
-    var merged = persisted.copyWith(
-      pageCatalog: persisted.pageCatalog.copyWith(
+    final mergedShells = List<EditorShellConfig>.from(
+      persisted.pageCatalog.shells,
+    );
+    final knownShellIds = <String>{for (final s in mergedShells) s.id};
+    var merged = persisted;
+    final targetShellId = missingPage.shellId;
+    if (targetShellId != null &&
+        targetShellId.isNotEmpty &&
+        !knownShellIds.contains(targetShellId)) {
+      final freshShell = freshAppearance.pageCatalog.shells
+          .where((s) => s.id == targetShellId)
+          .firstOrNull;
+      if (freshShell != null) {
+        mergedShells.add(freshShell);
+        final globalSlice = EditorPageAppearanceSlice(
+          styles: freshPartition.global.styles,
+          components: freshPartition.global.components,
+          behaviors: freshPartition.global.behaviors,
+          usages: freshPartition.global.usages,
+        );
+        if (!globalSlice.isEmpty) {
+          merged = globalSlice.mergeInto(merged, overwriteExisting: false);
+        }
+      }
+    }
+    final nextHomePageId =
+        (merged.pageCatalog.homePageId == null ||
+            merged.pageCatalog.homePageId!.trim().isEmpty)
+        ? freshAppearance.pageCatalog.homePageId
+        : merged.pageCatalog.homePageId;
+    merged = merged.copyWith(
+      pageCatalog: merged.pageCatalog.copyWith(
         pages: <EditorPageConfig>[
-          ...persisted.pageCatalog.pages,
+          ...merged.pageCatalog.pages,
           missingPage,
         ],
+        shells: mergedShells,
+        homePageId: nextHomePageId,
       ),
     );
     if (slice != null && !slice.isEmpty) {
       merged = slice.mergeInto(merged, overwriteExisting: false);
     }
     return merged;
+  }
+
+  static UxScreenSpec _resolveProjectedScreen({
+    required UxScreenSpec screen,
+    required String activeFeatureId,
+    required UxWholeProjectProjectionResult? projection,
+  }) {
+    if (projection == null) return screen;
+    final screens = projection.projectedProject.uxSpec.screens;
+    final ownerById = projection.ownershipMap.ownerOfScreen(screen.id);
+    if (ownerById != null && ownerById.featureId == activeFeatureId) {
+      return screens.where((s) => s.id == screen.id).firstOrNull ?? screen;
+    }
+    for (final entry in projection.ownershipMap.screens.entries) {
+      if (entry.value.featureId == activeFeatureId &&
+          entry.value.originalItemId == screen.id) {
+        return screens.where((s) => s.id == entry.key).firstOrNull ?? screen;
+      }
+    }
+    return screens.where((s) => s.id == screen.id).firstOrNull ?? screen;
+  }
+
+  static UxDocumentSpec _resolveProjectedDocument({
+    required UxDocumentSpec document,
+    required String activeFeatureId,
+    required UxWholeProjectProjectionResult? projection,
+  }) {
+    if (projection == null) return document;
+    final docs = projection.projectedProject.uxSpec.documents;
+    final ownerById = projection.ownershipMap.ownerOfDocument(document.id);
+    if (ownerById != null && ownerById.featureId == activeFeatureId) {
+      return docs.where((d) => d.id == document.id).firstOrNull ?? document;
+    }
+    for (final entry in projection.ownershipMap.documents.entries) {
+      if (entry.value.featureId == activeFeatureId &&
+          entry.value.originalItemId == document.id) {
+        return docs.where((d) => d.id == entry.key).firstOrNull ?? document;
+      }
+    }
+    return docs.where((d) => d.id == document.id).firstOrNull ?? document;
   }
 
   static String _resolveLocationForScreen({

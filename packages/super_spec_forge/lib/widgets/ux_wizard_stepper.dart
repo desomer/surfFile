@@ -190,8 +190,8 @@ class UxWizardStepper extends StatelessWidget {
                     ),
                     Text(
                       scopeMode == UxWorkspaceScopeMode.wholeProject
-                          ? 'Vue consolidée (${sourceProject.totalFeatureCount} FEAT) · Nouveaux ajouts dans ${sourceProject.activeFeature.displayLabel}'
-                          : 'Périmètre actif : ${sourceProject.activeFeature.displayLabel}',
+                          ? 'Filtre liste : Tout le projet (${sourceProject.totalFeatureCount} FEAT) · Nouveaux ajouts dans ${sourceProject.activeFeature.displayLabel} · SuperDesigner partagé'
+                          : 'Filtre liste : ${sourceProject.activeFeature.displayLabel} · SuperDesigner partagé (${sourceProject.totalFeatureCount} FEAT)',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),

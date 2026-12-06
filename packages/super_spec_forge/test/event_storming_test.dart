@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1095,15 +1096,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Amorçage 1-clic depuis le Cahier des charges
-        await tester.tap(find.byKey(const ValueKey('spec-es-seed-btn')));
+        // Vérifie que les anciens boutons de barre d'outils ont été retirés
+        // et que Importer .es.yaml n'apparaît pas hors de l'onglet YAML.
+        expect(find.byKey(const ValueKey('spec-es-seed-btn')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('spec-es-generate-objects-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-es-import-yaml-btn')),
+          findsNothing,
+        );
+
+        // 1. Amorçage depuis le Cahier des charges via le contrôleur
+        await controller.seedEventStormingFromSpecifications();
         await tester.pumpAndSettle();
         expect(controller.project!.eventStorming.documents, hasLength(1));
 
-        // 2. Génération 1-clic des Objets métiers
-        await tester.tap(
-          find.byKey(const ValueKey('spec-es-generate-objects-btn')),
-        );
+        // 2. Génération des Objets métiers via le contrôleur
+        await controller.generateBusinessObjectsFromEventStorming();
         await tester.pumpAndSettle();
         expect(controller.project!.businessObjects, isNotEmpty);
 
@@ -1131,11 +1142,15 @@ void main() {
         expect(controller.project!.businessRules, hasLength(1));
         expect(controller.project!.businessRules.single.code, 'RG-001');
 
-        // 5. Bascule sur l'onglet YAML (.es.yaml) et vérification de la sortie
+        // 5. Bascule sur l'onglet YAML (.es.yaml) et vérification de la sortie et du bouton Importer
         await tester.tap(find.textContaining('YAML (.es.yaml)'));
         await tester.pumpAndSettle();
         expect(
           find.byKey(const ValueKey('spec-es-yaml-preview')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-es-import-yaml-btn')),
           findsOneWidget,
         );
       },
@@ -1577,7 +1592,7 @@ void main() {
     );
 
     testWidgets(
-      'EventStormingEditorView : le bouton Maximiser ouvre en presque plein écran la frise des étapes et synchronise les actions',
+      'EventStormingEditorView : Maximiser ouvre une page et le retour conserve les actions',
       (tester) async {
         const surfaceSize = Size(1360, 840);
         await tester.binding.setSurfaceSize(surfaceSize);
@@ -1607,8 +1622,11 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: ThemeData(platform: TargetPlatform.windows),
-            home: Scaffold(
-              body: EventStormingEditorView(controller: controller),
+            home: Theme(
+              data: ThemeData.dark(),
+              child: Scaffold(
+                body: EventStormingEditorView(controller: controller),
+              ),
             ),
           ),
         );
@@ -1621,17 +1639,20 @@ void main() {
         await tester.tap(maxBtn);
         await tester.pumpAndSettle();
 
-        final dialogFinder = find.byKey(
-          const ValueKey('spec-es-maximized-timeline-dialog'),
+        final pageFinder = find.byKey(
+          const ValueKey('spec-es-maximized-timeline-page'),
         );
-        expect(dialogFinder, findsOneWidget);
+        expect(pageFinder, findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+        expect(
+          Theme.of(tester.element(pageFinder)).brightness,
+          Brightness.dark,
+        );
 
-        // Vérifie la taille presque plein écran (marge de 8 px de chaque côté).
-        final dialogSize = tester.getSize(
+        final pageSize = tester.getSize(
           find.byKey(const ValueKey('spec-es-maximized-timeline-surface')),
         );
-        expect(dialogSize.width, surfaceSize.width - 16);
-        expect(dialogSize.height, surfaceSize.height - 16);
+        expect(pageSize, surfaceSize);
 
         expect(
           find.byKey(const ValueKey('spec-es-max-timeline-h-scrollbar')),
@@ -1646,9 +1667,17 @@ void main() {
           findsOneWidget,
         );
 
+        await tester.tap(find.byKey(const ValueKey('spec-es-max-help-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-es-help-close-btn')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('spec-es-help-close-btn')), findsNothing);
+        expect(pageFinder, findsOneWidget);
+
         // Promotion d'une politique depuis la frise maximisée -> reflétée en direct.
         final promoteInMax = find.descendant(
-          of: dialogFinder,
+          of: pageFinder,
           matching: find.byKey(
             const ValueKey('spec-es-promote-policy-gestion-commandes-2'),
           ),
@@ -1659,10 +1688,29 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.project!.businessRules, hasLength(1));
 
-        // Fermeture de la vue maximisée.
+        // Le retour retrouve la frise initiale avec les modifications.
         await tester.tap(find.byKey(const ValueKey('spec-es-max-close-btn')));
         await tester.pumpAndSettle();
-        expect(dialogFinder, findsNothing);
+        expect(pageFinder, findsNothing);
+        expect(
+          find.byKey(const ValueKey('spec-es-timeline-h-scrollbar')),
+          findsOneWidget,
+        );
+        expect(controller.project!.businessRules, hasLength(1));
+
+        await tester.tap(maxBtn);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(pageFinder, findsNothing);
+        expect(maxBtn, findsOneWidget);
+
+        await tester.tap(maxBtn);
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(pageFinder, findsNothing);
+        expect(maxBtn, findsOneWidget);
       },
     );
   });

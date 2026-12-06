@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:markdown_widget/markdown_widget.dart' as mdw;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
 class _FakeExplainAiService implements SpecAiService {
+  _FakeExplainAiService({this.markdownBody});
+
+  final String? markdownBody;
   int callCount = 0;
   String? lastPrompt;
 
@@ -24,6 +28,17 @@ class _FakeExplainAiService implements SpecAiService {
     callCount++;
     lastPrompt = prompt;
     final currentCall = callCount;
+    final body = markdownBody;
+    if (body != null) {
+      return Stream<GeminiStreamEvent>.fromIterable(<GeminiStreamEvent>[
+        GeminiStreamEvent(
+          deltaText: body,
+          accumulatedText: body,
+          isDone: true,
+          usedContextCache: false,
+        ),
+      ]);
+    }
     return Stream<GeminiStreamEvent>.fromIterable(<GeminiStreamEvent>[
       GeminiStreamEvent(
         deltaText: 'Explication #$currentCall : ',
@@ -129,6 +144,72 @@ void main() {
         find.byKey(const ValueKey('spec-ask-user-explain-dialog')),
         findsNothing,
       );
+    },
+  );
+
+  testWidgets(
+    'SpecAskUserExplainDialog occupe 80% de la fenêtre et rend l’explication en Markdown',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fakeAi = _FakeExplainAiService(
+        markdownBody:
+            '## Sens de la question\n\n'
+            'Choisir **SSO OIDC** centralise la gestion des accès.\n\n'
+            '- **SSO OIDC** : authentification unifiée\n'
+            '- **Email / Mot de passe** : autonome',
+      );
+      final question = VibeAskUserQuestion(
+        id: 'q_md',
+        title: 'Quel mode d’authentification ?',
+        type: VibeAskUserFieldType.single,
+        options: <String>['SSO OIDC', 'Email / Mot de passe'],
+        defaultValue: 'SSO OIDC',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSpecAskUserExplainDialog(
+                  context,
+                  question: question,
+                  aiService: fakeAi,
+                ),
+                child: const Text('Ouvrir'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Ouvrir'));
+      await tester.pumpAndSettle();
+
+      final dialogSurface = find.descendant(
+        of: find.byKey(const ValueKey('spec-ask-user-explain-dialog')),
+        matching: find.byType(Material),
+      ).first;
+      final surfaceSize = tester.getSize(dialogSurface);
+      expect(surfaceSize.width, closeTo(960, 0.5));
+      expect(surfaceSize.height, closeTo(640, 0.5));
+
+      expect(
+        find.byKey(const ValueKey('spec-ask-user-explain-body')),
+        findsOneWidget,
+      );
+      expect(find.byType(mdw.MarkdownBlock), findsOneWidget);
+      expect(find.text('Sens de la question'), findsOneWidget);
+      expect(
+        find.text('Choisir SSO OIDC centralise la gestion des accès.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('**'), findsNothing);
+      expect(find.textContaining('## '), findsNothing);
     },
   );
 }

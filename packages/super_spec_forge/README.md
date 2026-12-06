@@ -10,6 +10,10 @@ séparateur. Le contenu principal occupe alors toute la largeur disponible.
 Les chats restent visibles par défaut ; le réglage est mémorisé localement,
 indépendamment du mode Lecteur/Éditeur et des réglages de visibilité par page.
 
+Dans Event Storming, **Maximiser** ouvre la frise dans une page plein écran.
+La flèche de retour, Échap ou le retour système ramène à l'atelier ; les
+modifications restent synchronisées avec le projet.
+
 ## Étapes du wizard IA de spécification métier
 
 1. **Lexique métier** (`Ubiquitous Language Expert`) : définition des termes canoniques, synonymes à unifier, sigles et conventions de vocabulaire.

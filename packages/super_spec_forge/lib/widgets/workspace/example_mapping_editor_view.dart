@@ -14,11 +14,13 @@ import 'package:shortid/shortid.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/example_mapping_spec.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../services/example_mapping_operations.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import 'example_injection_dialog.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue interactive à 4 couleurs pour l'Example Mapping d'un [SpecForgeProject].
 class ExampleMappingEditorView extends StatefulWidget {
@@ -198,6 +200,9 @@ class _ExampleMappingEditorViewState extends State<ExampleMappingEditorView> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  const SpecForgeNotionsHelpButton(
+                    stage: SpecForgeStage.exampleMapping,
+                  ),
                   if (project.businessObjects.isNotEmpty)
                     DropdownButton<String?>(
                       value:

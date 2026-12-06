@@ -9294,6 +9294,16 @@ $response
     final isScoped = _scope != null;
     return <VibeQuickAction>[
       VibeQuickAction(
+        id: 'vibe-chat-quick-complete',
+        label: 'Compléter',
+        tooltip:
+            'Pré-remplir une demande d’ajout des KPI, barre de recherche/tri, actions métier et retours visuels manquants',
+        icon: Icons.dashboard_customize_outlined,
+        onPressed: () => _prefillQuickPrompt(
+          'Complète $target avec les éléments fonctionnels manquants : indicateurs clés (KPI), barre de recherche/filtrage, actions métier principales/secondaires hiérarchisées et états de retour visuel.',
+        ),
+      ),
+      VibeQuickAction(
         id: 'vibe-chat-quick-improve',
         label: 'Améliorer',
         tooltip: isScoped
@@ -9337,16 +9347,6 @@ $response
         icon: Icons.dataset_outlined,
         onPressed: () => _prefillQuickPrompt(
           'Enrichis les repositories JSON utilisés par $target avec un jeu de données métier cohérent, varié et réaliste en français, en complétant ou alignant leur jsonSchema (formats, masques, bornes et libellés de validation).',
-        ),
-      ),
-      VibeQuickAction(
-        id: 'vibe-chat-quick-complete',
-        label: 'Compléter',
-        tooltip:
-            'Pré-remplir une demande d’ajout des KPI, barre de recherche/tri, actions métier et retours visuels manquants',
-        icon: Icons.dashboard_customize_outlined,
-        onPressed: () => _prefillQuickPrompt(
-          'Complète $target avec les éléments fonctionnels manquants : indicateurs clés (KPI), barre de recherche/filtrage, actions métier principales/secondaires hiérarchisées et états de retour visuel.',
         ),
       ),
       if (activePageSpec != null && activeSpecBridge != null)

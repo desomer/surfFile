@@ -101,6 +101,24 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
     return null;
   }
 
+  List<UxJourneySpec> _visibleJourneys(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final all = consolidatedProject.uxSpec.journeys;
+    if (widget.controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return all;
+    }
+    final ownership = widget.controller.consolidatedUxOwnershipMap;
+    return <UxJourneySpec>[
+      for (final j in all)
+        if (ownership.ownerOfJourney(j.id)?.featureId ==
+            rawProject.activeFeatureId)
+          j,
+    ];
+  }
+
   Future<void> _saveJourney(
     SpecForgeProject project,
     UxJourneySpec journey, {
@@ -113,7 +131,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
     } else {
       currentJourneys.add(journey);
     }
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(journeys: currentJourneys),
     );
     if (focusAfterSave) {
@@ -128,11 +146,16 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
     final nextJourneys = project.uxSpec.journeys
         .where((j) => j.id != journey.id)
         .toList();
-    await widget.controller.updateUxSpec(
+    await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(journeys: nextJourneys),
     );
     if (widget.controller.focusedJourneyId == journey.id) {
-      widget.controller.focusUxItem(journeyId: nextJourneys.firstOrNull?.id);
+      final raw = widget.controller.project;
+      final consolidated = widget.controller.consolidatedUxProject;
+      final remainingVisible = (raw != null && consolidated != null)
+          ? _visibleJourneys(raw, consolidated)
+          : nextJourneys;
+      widget.controller.focusUxItem(journeyId: remainingVisible.firstOrNull?.id);
     }
   }
 
@@ -159,7 +182,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       ),
     );
     if (result == null) return;
-    final freshProject = widget.controller.effectiveUxProject ?? project;
+    final freshProject = widget.controller.consolidatedUxProject ?? project;
     await _saveJourney(freshProject, result, focusAfterSave: existing == null);
   }
 
@@ -182,7 +205,7 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       ),
     );
     if (result == null) return;
-    final freshProject = widget.controller.effectiveUxProject ?? project;
+    final freshProject = widget.controller.consolidatedUxProject ?? project;
     final freshJourney =
         freshProject.uxSpec.journeys
             .where((j) => j.id == journey.id)
@@ -240,12 +263,12 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
       listenable: widget.controller,
       builder: (context, _) {
         final rawProject = widget.controller.project;
-        final project = widget.controller.effectiveUxProject;
+        final project = widget.controller.consolidatedUxProject;
         if (rawProject == null || project == null) {
           return const SizedBox.shrink();
         }
 
-        final journeys = project.uxSpec.journeys;
+        final journeys = _visibleJourneys(rawProject, project);
         final personas = project.vision.personas;
         final effectivePersonaFilter =
             _personaFilterId != null &&
@@ -691,7 +714,9 @@ class _UxJourneysEditorViewState extends State<UxJourneysEditorView> {
             rawProject != null &&
             rawProject.totalFeatureCount > 1;
         final owner = showOwnerBadge
-            ? widget.controller.uxOwnershipMap.ownerOfJourney(journey.id)
+            ? widget.controller.consolidatedUxOwnershipMap.ownerOfJourney(
+                journey.id,
+              )
             : null;
 
         return Material(

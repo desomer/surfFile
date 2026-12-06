@@ -517,4 +517,134 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'ajoute et édite un module et une ENF depuis les boutons du Cahier d’exigence',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _createController(
+        _sampleProject(useCases: const <UseCaseSpec>[]),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) =>
+                  SpecificationsEditorView(controller: controller),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Ajout d'un module
+      await tester.tap(find.byKey(const ValueKey('spec-cdc-add-module-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-module-name-field')),
+        'Arborescence analytique',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-module-desc-field')),
+        'Structure budgétaire à 4 niveaux',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-module-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(controller.project!.cahierDesCharges.modules, hasLength(1));
+      expect(
+        controller.project!.cahierDesCharges.modules.first.name,
+        'Arborescence analytique',
+      );
+      expect(find.text('Modules (1)'), findsOneWidget);
+
+      // Navigation vers Modules et édition
+      await tester.tap(find.text('Modules (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Arborescence analytique'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-module-name-field')),
+        'Arborescence analytique V2',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-module-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.project!.cahierDesCharges.modules.first.name,
+        'Arborescence analytique V2',
+      );
+      expect(find.text('Arborescence analytique V2'), findsOneWidget);
+
+      // Ajout d'une ENF
+      await tester.tap(find.byKey(const ValueKey('spec-cdc-add-nfr-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-nfr-title-field')),
+        'Temps de réponse API',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-nfr-desc-field')),
+        'Latence p95 sous charge nominale',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-nfr-metric-field')),
+        '< 200 ms p95',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-nfr-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.project!.cahierDesCharges.nonFunctionalRequirements,
+        hasLength(1),
+      );
+      final enf =
+          controller.project!.cahierDesCharges.nonFunctionalRequirements.first;
+      expect(enf.code, 'ENF-001');
+      expect(enf.title, 'Temps de réponse API');
+      expect(enf.targetMetric, '< 200 ms p95');
+      expect(find.text('Non fonctionnel (1)'), findsOneWidget);
+
+      // Navigation vers Non fonctionnel et édition
+      await tester.tap(find.text('Non fonctionnel (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('ENF-001 · Temps de réponse API (Performance)'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-nfr-title-field')),
+        'Temps de réponse API critique',
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-nfr-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller
+            .project!
+            .cahierDesCharges
+            .nonFunctionalRequirements
+            .first
+            .title,
+        'Temps de réponse API critique',
+      );
+      expect(
+        find.text('ENF-001 · Temps de réponse API critique (Performance)'),
+        findsOneWidget,
+      );
+    },
+  );
 }

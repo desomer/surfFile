@@ -13,12 +13,14 @@ import 'package:material_ui/material_ui.dart';
 import '../../models/event_storming_spec.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'event_storming/event_storming_dialogs.dart';
 import 'event_storming/event_storming_step_column.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue interactive de l'étape 4 Event Storming (DSL v1.0) pour un [SpecForgeProject].
 class EventStormingEditorView extends StatefulWidget {
@@ -48,29 +50,6 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     _timelineScrollController.dispose();
     _timelineVerticalScrollController.dispose();
     super.dispose();
-  }
-
-  Future<void> _seedFromCahierDesCharges(BuildContext context) async {
-    final res = await widget.controller.seedEventStormingFromSpecifications();
-    if (!context.mounted) return;
-    final msg = res.addedDocumentsCount > 0 || res.addedStepsCount > 0
-        ? '${res.addedDocumentsCount} Bounded Context(s) et ${res.addedStepsCount} étape(s) amorcé(s).'
-        : 'Tous les modules et capacités fonctionnelles sont déjà couverts par l’Event Storming.';
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
-  }
-
-  Future<void> _generateBusinessObjects(BuildContext context) async {
-    final res = await widget.controller
-        .generateBusinessObjectsFromEventStorming();
-    if (!context.mounted) return;
-    final msg = (res.createdObjectsCount > 0 || res.enrichedObjectsCount > 0)
-        ? '${res.createdObjectsCount} objet(s) créé(s), ${res.enrichedObjectsCount} enrichi(s) dans Objets métiers.'
-        : 'Aucun nouvel objet ou attribut à générer depuis les agrégats (AGG-*) actuels.';
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
   }
 
   Future<void> _importYaml(BuildContext context) async {
@@ -472,33 +451,14 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  const SpecForgeNotionsHelpButton(
+                    stage: SpecForgeStage.eventStorming,
+                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('spec-es-help-btn'),
                     onPressed: () => showEventStormCardsHelpDialog(context),
                     icon: const Icon(Icons.help_outline_rounded, size: 16),
                     label: const Text('Aide cartes'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-es-seed-btn'),
-                    onPressed: !project.cahierDesCharges.hasContent
-                        ? null
-                        : () => _seedFromCahierDesCharges(context),
-                    icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                    label: const Text('Amorcer depuis Cahier d’exigence'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-es-generate-objects-btn'),
-                    onPressed: es.documents.isEmpty
-                        ? null
-                        : () => _generateBusinessObjects(context),
-                    icon: const Icon(Icons.hub_outlined, size: 16),
-                    label: const Text('Générer Objets métiers'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('spec-es-import-yaml-btn'),
-                    onPressed: () => _importYaml(context),
-                    icon: const Icon(Icons.upload_file_outlined, size: 16),
-                    label: const Text('Importer .es.yaml'),
                   ),
                   FilledButton.tonalIcon(
                     key: const ValueKey('spec-es-add-doc-btn'),
@@ -539,8 +499,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                             const SizedBox(height: 12),
                             Text(
                               'Aucun Bounded Context Event Storming (.es.yaml) modélisé.\n'
-                              'Amorcez depuis le Cahier d’exigence, importez un `.es.yaml`, '
-                              'créez un contexte ou discutez avec « Event Storming Facilitator » à gauche.',
+                              'Créez un contexte ou discutez avec « Event Storming Facilitator » à gauche.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: colors.onSurfaceVariant,
@@ -953,9 +912,9 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
     BuildContext context,
     String initialDocumentId,
   ) {
-    return showDialog<void>(
-      context: context,
-      builder: (_) => _MaximizedEventStormTimelineDialog(
+    final themes = InheritedTheme.captureAll(
+      context,
+      _MaximizedEventStormTimelinePage(
         controller: widget.controller,
         initialDocumentId: initialDocumentId,
         onAddOrEditStep: _addOrEditStep,
@@ -967,6 +926,8 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
         onArbitrateHotspotWithAi: _arbitrateHotspotWithAi,
       ),
     );
+    return Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => themes));
   }
 
   Widget _buildFlowTimelineTab(
@@ -1245,6 +1206,7 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
               ),
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () {
@@ -1255,6 +1217,12 @@ class _EventStormingEditorViewState extends State<EventStormingEditorView> {
                     },
                     icon: const Icon(Icons.copy_rounded, size: 16),
                     label: const Text('Copier YAML'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('spec-es-import-yaml-btn'),
+                    onPressed: () => _importYaml(context),
+                    icon: const Icon(Icons.upload_file_outlined, size: 16),
+                    label: const Text('Importer .es.yaml'),
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('spec-es-edit-yaml-btn'),
@@ -1507,9 +1475,9 @@ class _EventStormTimelineContent extends StatelessWidget {
   }
 }
 
-/// Fenêtre maximisée affichant en grand la frise des étapes d'un Bounded Context.
-class _MaximizedEventStormTimelineDialog extends StatefulWidget {
-  const _MaximizedEventStormTimelineDialog({
+/// Page affichant en grand la frise des étapes d'un Bounded Context.
+class _MaximizedEventStormTimelinePage extends StatefulWidget {
+  const _MaximizedEventStormTimelinePage({
     required this.controller,
     required this.initialDocumentId,
     required this.onAddOrEditStep,
@@ -1572,12 +1540,12 @@ class _MaximizedEventStormTimelineDialog extends StatefulWidget {
   onArbitrateHotspotWithAi;
 
   @override
-  State<_MaximizedEventStormTimelineDialog> createState() =>
-      _MaximizedEventStormTimelineDialogState();
+  State<_MaximizedEventStormTimelinePage> createState() =>
+      _MaximizedEventStormTimelinePageState();
 }
 
-class _MaximizedEventStormTimelineDialogState
-    extends State<_MaximizedEventStormTimelineDialog> {
+class _MaximizedEventStormTimelinePageState
+    extends State<_MaximizedEventStormTimelinePage> {
   final ScrollController _hScrollController = ScrollController();
   final ScrollController _vScrollController = ScrollController();
   late String _documentId = widget.initialDocumentId;
@@ -1594,15 +1562,20 @@ class _MaximizedEventStormTimelineDialogState
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
-    return Dialog(
-      key: const ValueKey('spec-es-maximized-timeline-dialog'),
-      insetPadding: const EdgeInsets.all(8),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        key: const ValueKey('spec-es-maximized-timeline-surface'),
-        width: double.infinity,
-        height: double.infinity,
-        child: ListenableBuilder(
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.escape) {
+          Navigator.of(context).pop();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Scaffold(
+        key: const ValueKey('spec-es-maximized-timeline-page'),
+        body: ListenableBuilder(
+          key: const ValueKey('spec-es-maximized-timeline-surface'),
           listenable: widget.controller,
           builder: (context, _) {
             final project = widget.controller.project;
@@ -1622,15 +1595,13 @@ class _MaximizedEventStormTimelineDialogState
                     padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
                     child: Row(
                       children: [
-                        const Expanded(
-                          child: Text('Frise Event Storming'),
-                        ),
                         IconButton(
                           key: const ValueKey('spec-es-max-close-btn'),
-                          tooltip: 'Fermer',
-                          icon: const Icon(Icons.close_fullscreen_rounded),
+                          tooltip: 'Retour à Event Storming (Échap)',
+                          icon: const Icon(Icons.arrow_back_rounded),
                           onPressed: () => Navigator.of(context).pop(),
                         ),
+                        const Expanded(child: Text('Frise Event Storming')),
                       ],
                     ),
                   ),
@@ -1657,11 +1628,13 @@ class _MaximizedEventStormTimelineDialogState
                   padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
                   child: Row(
                     children: [
-                      Icon(
-                        Icons.bolt_rounded,
-                        size: 20,
-                        color: colors.primary,
+                      IconButton(
+                        key: const ValueKey('spec-es-max-close-btn'),
+                        tooltip: 'Retour à Event Storming (Échap)',
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
+                      Icon(Icons.bolt_rounded, size: 20, color: colors.primary),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -1745,13 +1718,6 @@ class _MaximizedEventStormTimelineDialogState
                             widget.onAddOrEditStep(context, project, doc),
                         icon: const Icon(Icons.add_rounded, size: 16),
                         label: const Text('Nouvelle étape'),
-                      ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        key: const ValueKey('spec-es-max-close-btn'),
-                        tooltip: 'Réduire la frise (Échap)',
-                        icon: const Icon(Icons.close_fullscreen_rounded),
-                        onPressed: () => Navigator.of(context).pop(),
                       ),
                     ],
                   ),

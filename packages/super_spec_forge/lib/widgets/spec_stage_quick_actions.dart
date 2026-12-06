@@ -583,11 +583,11 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
           id: 'ux-chat-screenBlueprints-generate-action',
           label: 'Concevoir écrans manquants',
           tooltip:
-              'Générer les schémas d’écrans SCR-xxx pour les routes non couvertes avec liaisons atomiques',
+              'Générer les schémas d’écrans SCR-xxx pour les routes interactives non couvertes avec liaisons atomiques (hors documents A4)',
           icon: Icons.dashboard_customize_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Génère ou complète les schémas directeurs d’écrans (SCR-xxx) pour les routes qui n’en ont pas encore, en appliquant les patterns adaptés (masterDetail, dashboard, form, tableExplorer) et des liaisons atomiques aux attributs métiers.',
+            'Génère ou complète les schémas directeurs d’écrans interactifs (SCR-xxx) pour les routes qui n’en ont pas encore (en excluant strictement les routes a4Document et tout document A4 / PDF, qui relèvent de l’étape UX 4 Documents), en appliquant les patterns adaptés (masterDetail, dashboard, form, tableExplorer) et des liaisons atomiques aux attributs métiers.',
           ),
         ),
         if (hasScreens)

@@ -1827,7 +1827,7 @@ Future<void> showEventStormCardsHelpDialog(BuildContext context) async {
           role:
               'Entité ou groupe d’entités métier qui reçoit la commande, vérifie les invariants métier et émet les événements de domaine.',
           usage:
-              'Déclaré dans le Catalogue (AGG-*). Le bouton « Générer Objets métiers » exploite vos agrégats et événements pour créer/enrichir les objets de l’étape suivante.',
+              'Déclaré dans le Catalogue (AGG-*). Exploité à l’étape suivante pour modéliser ou enrichir les Objets métiers depuis vos agrégats et événements.',
           example: 'AGG-COMMANDE · « Commande », AGG-STOCK · « StockProduit »',
         ),
         _EventStormCardHelpInfo(

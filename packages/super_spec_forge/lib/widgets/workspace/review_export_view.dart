@@ -20,6 +20,7 @@ import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import 'json_schema_viewer_dialog.dart';
 import 'markdown_viewer_dialog.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue de revue globale, audit de cohérence et export multi-formats.
 class ReviewExportView extends StatefulWidget {
@@ -247,6 +248,9 @@ class _ReviewExportViewState extends State<ReviewExportView>
                     runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      const SpecForgeNotionsHelpButton(
+                        stage: SpecForgeStage.reviewExport,
+                      ),
                       if (widget.onContinueToUxWizard != null)
                         FilledButton.tonalIcon(
                           key: const ValueKey('spec-review-continue-to-ux-btn'),

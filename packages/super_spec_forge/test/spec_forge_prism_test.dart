@@ -772,6 +772,8 @@ void main() {
 
         // Mode Éditeur (défaut) : boutons d'ajout, édition et suppression présents.
         expect(find.text('Éditer la synthèse'), findsOneWidget);
+        expect(find.text('Ajouter module'), findsOneWidget);
+        expect(find.text('Ajouter ENF'), findsOneWidget);
         expect(find.text('Ajouter EXF'), findsOneWidget);
         expect(find.text('Nouvelle règle'), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-objects-add-root')), findsOneWidget);
@@ -783,6 +785,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Éditer la synthèse'), findsNothing);
+        expect(find.text('Ajouter module'), findsNothing);
+        expect(find.text('Ajouter ENF'), findsNothing);
         expect(find.text('Ajouter EXF'), findsNothing);
         expect(find.text('Nouvelle règle'), findsNothing);
         expect(find.byKey(const ValueKey('spec-objects-add-root')), findsNothing);
@@ -1125,6 +1129,7 @@ void main() {
 
         // Product · Intermédiaire : ENF, Repositories et DSL masqués par défaut.
         expect(find.byKey(const ValueKey('spec-cdc-nfr-tab')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-cdc-add-nfr-btn')), findsNothing);
         expect(
           find.byKey(const ValueKey('spec-objects-schema-tab')),
           findsNothing,
@@ -1135,6 +1140,10 @@ void main() {
         prismController.setRoleLevel(SpecForgeRoleLevel.expert);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('spec-cdc-nfr-tab')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('spec-cdc-add-nfr-btn')),
+          findsOneWidget,
+        );
         expect(
           find.byKey(const ValueKey('spec-objects-schema-tab')),
           findsOneWidget,

@@ -1680,5 +1680,36 @@ void main() {
       expect(controller.project!.uxSpec.screens.single.id, 'scr_commandes');
       expect(controller.project!.businessRules.length, 3);
     });
+
+    test('UxStageAgent et UxPromptBuilder excluent les documents A4/PDF de l’étape Écrans (screenBlueprints)', () {
+      final screenAgent = UxStageAgent.forStage(UxForgeStage.screenBlueprints);
+      expect(
+        screenAgent.systemInstruction,
+        contains('EXCLUSION STRICTE DES DOCUMENTS A4 / PDF'),
+      );
+      expect(
+        screenAgent.systemInstruction,
+        contains('Ignore toutes les routes de type `pageType: "a4Document"`'),
+      );
+      expect(
+        screenAgent.patchSchemaGuide,
+        contains(
+          'Patterns `pattern` autorisés à l\'étape Écrans : masterDetail, dashboard, form, tableExplorer, wizard, kanban, custom',
+        ),
+      );
+
+      final reviewAgent = UxStageAgent.forStage(UxForgeStage.uxReviewExport);
+      expect(reviewAgent.systemInstruction, contains('étape UX 5'));
+      expect(reviewAgent.patchSchemaGuide, contains('documentBlueprints'));
+      expect(reviewAgent.patchSchemaGuide, contains('`documents`'));
+
+      final project = _buildRichBusinessProject();
+      final kickoff = UxPromptBuilder.buildStageKickoffPrompt(
+        project,
+        UxForgeStage.screenBlueprints,
+      );
+      expect(kickoff, contains('en excluant strictement les routes a4Document'));
+      expect(kickoff, contains('sans jamais générer de pattern documentA4'));
+    });
   });
 }

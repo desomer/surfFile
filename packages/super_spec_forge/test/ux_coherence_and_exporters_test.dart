@@ -812,6 +812,39 @@ void main() {
         }),
       );
     });
+
+    test('COH-UX-NAV-002 considère une route a4Document couverte par UxDocumentSpec sans exiger de UxScreenSpec', () {
+      final base = buildCoherentUxProject();
+      final docOnlyProject = base.copyWith(
+        uxSpec: base.uxSpec.copyWith(
+          screens: base.uxSpec.screens
+              .where((s) => s.id != 'scr_bon_pdf')
+              .toList(),
+          documents: [
+            UxDocumentSpec(
+              id: 'doc_bon_pdf',
+              code: 'DOC-001',
+              name: 'Bon de commande A4',
+              routeId: 'route_bon_pdf',
+              primaryObjectId: 'obj_commande',
+            ),
+          ],
+        ),
+      );
+      expect(UxCoherenceAnalyzer.analyze(docOnlyProject), isEmpty);
+
+      final uncoveredA4Project = docOnlyProject.copyWith(
+        uxSpec: docOnlyProject.uxSpec.copyWith(documents: const []),
+      );
+      final issues = UxCoherenceAnalyzer.analyze(uncoveredA4Project);
+      final navIssues = issues
+          .where((i) => i.code == 'COH-UX-NAV-002')
+          .toList();
+      expect(navIssues, hasLength(1));
+      expect(navIssues.single.stage, UxForgeStage.documentBlueprints);
+      expect(navIssues.single.targetRef, 'route_bon_pdf');
+      expect(navIssues.single.suggestion, contains('UxDocumentSpec'));
+    });
   });
 
   group('UxMarkdownExporter & UxDesignMdExporter', () {

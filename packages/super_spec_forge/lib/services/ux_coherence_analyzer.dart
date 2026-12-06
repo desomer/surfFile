@@ -1,6 +1,9 @@
 /// Analyseur déterministe de cohérence Métier↔UX ([UxCoherenceAnalyzer]).
 library;
 
+import 'package:super_container_layout/super_container_layout.dart'
+    show EditorPageType;
+
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
@@ -9,6 +12,7 @@ import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_vision.dart';
 import '../models/ux/ux_coherence_issue.dart';
+import '../models/ux/ux_document_spec.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
@@ -260,23 +264,46 @@ abstract final class UxCoherenceAnalyzer {
         }
       }
 
-      // 4. COH-UX-NAV-002 : Route sans écran associé
-      final hasScreen = ux.screens.any(
-        (s) => _screenMatchesRoute(s, route),
-      );
-      if (!hasScreen) {
-        addIssue(
-          id: 'ux_nav_orphan_route_${route.id}',
-          severity: CoherenceSeverity.warning,
-          stage: UxForgeStage.iaNavigation,
-          code: 'COH-UX-NAV-002',
-          title: 'Route sans fiche d’écran : ${route.title} (${route.path})',
-          description:
-              'La route « ${route.title} » (${route.id}) n’est associée à aucun schéma directeur d’écran (UxScreenSpec.routeId).',
-          targetRef: route.id,
-          suggestion:
-              'Créez un UxScreenSpec rattaché à « ${route.id} » dans l’étape Écrans.',
+      // 4. COH-UX-NAV-002 : Route sans écran (ou document A4) associé
+      if (route.pageType == EditorPageType.a4Document) {
+        final hasDocument = ux.documents.any(
+          (d) => _documentMatchesRoute(d, route),
         );
+        final hasLegacyA4Screen = ux.screens.any(
+          (s) => _screenMatchesRoute(s, route),
+        );
+        if (!hasDocument && !hasLegacyA4Screen) {
+          addIssue(
+            id: 'ux_nav_orphan_route_${route.id}',
+            severity: CoherenceSeverity.warning,
+            stage: UxForgeStage.documentBlueprints,
+            code: 'COH-UX-NAV-002',
+            title: 'Route A4 sans document associé : ${route.title} (${route.path})',
+            description:
+                'La route A4 « ${route.title} » (${route.id}) n’est associée à aucun modèle de document (UxDocumentSpec.routeId).',
+            targetRef: route.id,
+            suggestion:
+                'Créez un UxDocumentSpec (DOC-xxx) rattaché à « ${route.id} » dans l’étape Documents.',
+          );
+        }
+      } else {
+        final hasScreen = ux.screens.any(
+          (s) => _screenMatchesRoute(s, route),
+        );
+        if (!hasScreen) {
+          addIssue(
+            id: 'ux_nav_orphan_route_${route.id}',
+            severity: CoherenceSeverity.warning,
+            stage: UxForgeStage.iaNavigation,
+            code: 'COH-UX-NAV-002',
+            title: 'Route sans fiche d’écran : ${route.title} (${route.path})',
+            description:
+                'La route « ${route.title} » (${route.id}) n’est associée à aucun schéma directeur d’écran (UxScreenSpec.routeId).',
+            targetRef: route.id,
+            suggestion:
+                'Créez un UxScreenSpec rattaché à « ${route.id} » dans l’étape Écrans.',
+          );
+        }
       }
     }
 
@@ -555,7 +582,10 @@ abstract final class UxCoherenceAnalyzer {
       final coveredByScreen = ux.screens.any(
         (s) => s.requirementIds.any((ref) => _matchesRequirement(req, ref)),
       );
-      if (!coveredByJourney && !coveredByScreen) {
+      final coveredByDoc = ux.documents.any(
+        (d) => d.requirementIds.any((ref) => _matchesRequirement(req, ref)),
+      );
+      if (!coveredByJourney && !coveredByScreen && !coveredByDoc) {
         final reqRef = req.code.trim().isNotEmpty ? req.code.trim() : req.id;
         addIssue(
           id: 'ux_cov_must_req_${req.id}',
@@ -579,7 +609,10 @@ abstract final class UxCoherenceAnalyzer {
       final coveredByScreen = ux.screens.any(
         (s) => s.useCaseIds.any((ref) => _matchesUseCase(uc, ref)),
       );
-      if (!coveredByJourney && !coveredByScreen) {
+      final coveredByDoc = ux.documents.any(
+        (d) => d.useCaseIds.any((ref) => _matchesUseCase(uc, ref)),
+      );
+      if (!coveredByJourney && !coveredByScreen && !coveredByDoc) {
         addIssue(
           id: 'ux_cov_use_case_${uc.id}',
           severity: CoherenceSeverity.warning,
@@ -870,6 +903,16 @@ abstract final class UxCoherenceAnalyzer {
 
   static bool _screenMatchesRoute(UxScreenSpec screen, UxRouteNode route) {
     final raw = screen.routeId.trim();
+    if (raw.isEmpty) return false;
+    final lower = raw.toLowerCase();
+    if (route.id.toLowerCase() == lower) return true;
+    final normalized = UxRouteNode.normalizePath(raw).toLowerCase();
+    return route.path.toLowerCase() == lower ||
+        route.path.toLowerCase() == normalized;
+  }
+
+  static bool _documentMatchesRoute(UxDocumentSpec doc, UxRouteNode route) {
+    final raw = doc.routeId.trim();
     if (raw.isEmpty) return false;
     final lower = raw.toLowerCase();
     if (route.id.toLowerCase() == lower) return true;

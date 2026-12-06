@@ -10,12 +10,14 @@ import 'package:shortid/shortid.dart';
 import '../../models/company_glossary.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
 import 'lexicon_usage_widgets.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue structurée et éditable du lexique métier ([SpecLexicon]).
 class LexiconEditorView extends StatefulWidget {
@@ -226,11 +228,15 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                 ),
               ],
             ),
-            if (SpecForgePrismScope.of(context).canEdit)
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const SpecForgeNotionsHelpButton(
+                  stage: SpecForgeStage.lexicon,
+                ),
+                if (SpecForgePrismScope.of(context).canEdit) ...[
                   OutlinedButton.icon(
                     key: const ValueKey('spec-lexicon-import-company-glossary'),
                     onPressed: () =>
@@ -245,7 +251,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                     label: const Text('Nouveau terme'),
                   ),
                 ],
-              ),
+              ],
+            ),
           ],
         ),
         const SizedBox(height: 14),

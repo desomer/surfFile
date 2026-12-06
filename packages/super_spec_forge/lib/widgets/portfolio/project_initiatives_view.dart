@@ -956,6 +956,11 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                     !hasFilter && _collapsedInitiativeIds.contains(init.id);
                 final isInitiativeInspected =
                     inspectedInitiative?.id == init.id;
+                final containsActiveFeature =
+                    inspectedInitiative == null &&
+                    init.features.any((f) => f.id == project.activeFeatureId);
+                final isInitiativeHighlighted =
+                    isInitiativeInspected || containsActiveFeature;
                 final isInitValidated =
                     init.effectiveStatus == SpecPortfolioStatus.validated;
                 final isDark = theme.brightness == Brightness.dark;
@@ -966,18 +971,20 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                 return Card(
                   key: ValueKey('portfolio-initiative-card-${init.id}'),
                   elevation: 0,
-                  margin: const EdgeInsets.only(bottom: 10),
+                  clipBehavior: Clip.antiAlias,
+                  color: isDark ? colors.surfaceContainerLowest : colors.surface,
+                  margin: const EdgeInsets.only(bottom: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                     side: BorderSide(
                       color: isInitValidated
                           ? validatedGreen
-                          : (isInitiativeInspected
+                          : (isInitiativeHighlighted
                                 ? colors.primary
                                 : colors.outlineVariant),
                       width: isInitValidated
-                          ? (isInitiativeInspected ? 1.8 : 1.5)
-                          : (isInitiativeInspected ? 1.5 : 1),
+                          ? (isInitiativeHighlighted ? 1.8 : 1.5)
+                          : (isInitiativeHighlighted ? 1.5 : 1),
                     ),
                   ),
                   child: Column(
@@ -985,96 +992,171 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                     children: [
                       InkWell(
                         key: ValueKey('portfolio-initiative-header-${init.id}'),
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(12),
+                        borderRadius: BorderRadius.vertical(
+                          top: const Radius.circular(12),
+                          bottom: isCollapsed
+                              ? const Radius.circular(12)
+                              : Radius.zero,
                         ),
                         onTap: () => setState(() {
                           _inspectedInitiativeId = init.id;
                         }),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(8, 9, 6, 10),
                           decoration: BoxDecoration(
                             color: isInitiativeInspected
-                                ? colors.primaryContainer.withValues(alpha: 0.5)
-                                : colors.surfaceContainerLow,
-                            borderRadius: BorderRadius.vertical(
-                              top: const Radius.circular(11),
-                              bottom: isCollapsed
-                                  ? const Radius.circular(11)
-                                  : Radius.zero,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              InkWell(
-                                borderRadius: BorderRadius.circular(6),
-                                onTap: () => setState(() {
-                                  if (_collapsedInitiativeIds.contains(
-                                    init.id,
-                                  )) {
-                                    _collapsedInitiativeIds.remove(init.id);
-                                  } else {
-                                    _collapsedInitiativeIds.add(init.id);
-                                  }
-                                }),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: Icon(
-                                    isCollapsed
-                                        ? Icons.chevron_right_rounded
-                                        : Icons.expand_more_rounded,
-                                    size: 18,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      init.displayLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                                ? colors.primaryContainer.withValues(
+                                    alpha: isDark ? 0.65 : 0.72,
+                                  )
+                                : Color.alphaBlend(
+                                    colors.primary.withValues(
+                                      alpha: isDark ? 0.14 : 0.08,
                                     ),
-                                    Text(
+                                    colors.surfaceContainerHigh,
+                                  ),
+                            border: isCollapsed
+                                ? null
+                                : Border(
+                                    bottom: BorderSide(
+                                      color: isInitiativeInspected
+                                          ? colors.primary.withValues(
+                                              alpha: 0.45,
+                                            )
+                                          : colors.outlineVariant,
+                                    ),
+                                  ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(6),
+                                    onTap: () => setState(() {
+                                      if (_collapsedInitiativeIds.contains(
+                                        init.id,
+                                      )) {
+                                        _collapsedInitiativeIds.remove(init.id);
+                                      } else {
+                                        _collapsedInitiativeIds.add(init.id);
+                                      }
+                                    }),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(2),
+                                      child: Icon(
+                                        isCollapsed
+                                            ? Icons.chevron_right_rounded
+                                            : Icons.expand_more_rounded,
+                                        size: 18,
+                                        color: isInitiativeInspected
+                                            ? colors.onPrimaryContainer
+                                            : colors.onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  if (init.code.trim().isNotEmpty) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isInitValidated
+                                            ? validatedGreen
+                                            : colors.primary,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        init.code.trim(),
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.4,
+                                              color: isInitValidated
+                                                  ? (isDark
+                                                        ? Colors.black
+                                                        : Colors.white)
+                                                  : colors.onPrimary,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ] else ...[
+                                    Icon(
+                                      Icons.layers_rounded,
+                                      size: 15,
+                                      color: isInitValidated
+                                          ? validatedGreen
+                                          : colors.primary,
+                                    ),
+                                    const SizedBox(width: 6),
+                                  ],
+                                  Expanded(
+                                    child: Text(
                                       '${init.features.length} feature(s) · ${init.priority.code}'
                                       '${init.targetTimeframe.isNotEmpty ? ' · ${init.targetTimeframe}' : ''}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.labelSmall
                                           ?.copyWith(
-                                            color: colors.onSurfaceVariant,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: isInitiativeInspected
+                                                ? colors.onPrimaryContainer
+                                                      .withValues(alpha: 0.82)
+                                                : colors.onSurfaceVariant,
                                           ),
                                     ),
-                                  ],
+                                  ),
+                                  if (SpecForgePrismScope.of(context).canEdit)
+                                    IconButton(
+                                      key: ValueKey(
+                                        'portfolio-add-feature-in-${init.id}',
+                                      ),
+                                      tooltip:
+                                          'Ajouter une feature dans ${init.name}',
+                                      visualDensity: VisualDensity.compact,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 28,
+                                        minHeight: 28,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      iconSize: 18,
+                                      onPressed: widget.controller.isSending
+                                          ? null
+                                          : () => _showFeatureDialog(
+                                              context,
+                                              initialInitiativeId: init.id,
+                                            ),
+                                      icon: const Icon(Icons.add_rounded),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: 26,
+                                  right: 8,
+                                ),
+                                child: Text(
+                                  init.name.trim().isNotEmpty
+                                      ? init.name
+                                      : init.displayLabel,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.25,
+                                    color: isInitiativeInspected
+                                        ? colors.onPrimaryContainer
+                                        : colors.onSurface,
+                                  ),
                                 ),
                               ),
-                              if (SpecForgePrismScope.of(context).canEdit)
-                                IconButton(
-                                  key: ValueKey(
-                                    'portfolio-add-feature-in-${init.id}',
-                                  ),
-                                  tooltip:
-                                      'Ajouter une feature dans ${init.name}',
-                                  visualDensity: VisualDensity.compact,
-                                  iconSize: 18,
-                                  onPressed: widget.controller.isSending
-                                      ? null
-                                      : () => _showFeatureDialog(
-                                          context,
-                                          initialInitiativeId: init.id,
-                                        ),
-                                  icon: const Icon(Icons.add_rounded),
-                                ),
                             ],
                           ),
                         ),
@@ -1091,19 +1173,24 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                             ),
                           )
                         else
-                          for (final feat in visibleFeatures)
+                          for (var i = 0; i < visibleFeatures.length; i++)
                             _FeatureTreeTile(
-                              feature: feat,
+                              feature: visibleFeatures[i],
                               featCrossReport: portfolioObjects
-                                  ?.reportForFeature(feat.id),
+                                  ?.reportForFeature(visibleFeatures[i].id),
                               isSelected:
                                   inspectedInitiative == null &&
-                                  project.activeFeatureId == feat.id,
+                                  project.activeFeatureId ==
+                                      visibleFeatures[i].id,
                               isActiveInProject:
-                                  project.activeFeatureId == feat.id,
+                                  project.activeFeatureId ==
+                                  visibleFeatures[i].id,
+                              showTopDivider: i > 0,
                               onTap: () {
                                 setState(() => _inspectedInitiativeId = null);
-                                widget.controller.selectActiveFeature(feat.id);
+                                widget.controller.selectActiveFeature(
+                                  visibleFeatures[i].id,
+                                );
                               },
                             ),
                       ],
@@ -2011,12 +2098,14 @@ class _FeatureTreeTile extends StatelessWidget {
     required this.isActiveInProject,
     required this.onTap,
     this.featCrossReport,
+    this.showTopDivider = true,
   });
 
   final SpecFeatureSpec feature;
   final FeatureCrossObjectReport? featCrossReport;
   final bool isSelected;
   final bool isActiveInProject;
+  final bool showTopDivider;
   final VoidCallback onTap;
 
   @override
@@ -2053,20 +2142,26 @@ class _FeatureTreeTile extends StatelessWidget {
       if (showStatBdd && feature.qaSpec.features.isNotEmpty)
         '${feature.qaSpec.features.length} BDD',
     ];
+    final featureCode = feature.code.trim();
+    final featureTitle = feature.name.trim().isNotEmpty
+        ? feature.name
+        : feature.displayLabel;
 
     return InkWell(
       key: ValueKey('portfolio-feature-tile-${feature.id}'),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
         decoration: BoxDecoration(
           color: isSelected
-              ? colors.primaryContainer.withValues(alpha: 0.55)
+              ? colors.primaryContainer.withValues(alpha: isDark ? 0.45 : 0.5)
               : Colors.transparent,
           border: Border(
-            top: BorderSide(
-              color: colors.outlineVariant.withValues(alpha: 0.5),
-            ),
+            top: showTopDivider
+                ? BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.4),
+                  )
+                : BorderSide.none,
             left: BorderSide(
               color: isActiveInProject ? colors.primary : Colors.transparent,
               width: 3,
@@ -2078,18 +2173,51 @@ class _FeatureTreeTile extends StatelessWidget {
           children: [
             Row(
               children: [
+                if (featureCode.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? colors.primary.withValues(
+                              alpha: isDark ? 0.22 : 0.14,
+                            )
+                          : colors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: isSelected
+                            ? colors.primary.withValues(alpha: 0.4)
+                            : colors.outlineVariant.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: Text(
+                      featureCode,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: isSelected
+                            ? colors.onPrimaryContainer
+                            : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 Expanded(
                   child: Text(
-                    feature.displayLabel,
+                    featureTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 12.5,
                       fontWeight: isActiveInProject
-                          ? FontWeight.w700
-                          : FontWeight.w600,
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                       color: isSelected
                           ? colors.onPrimaryContainer
-                          : colors.onSurface,
+                          : colors.onSurface.withValues(alpha: 0.88),
                     ),
                   ),
                 ),

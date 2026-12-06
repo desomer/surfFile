@@ -60,7 +60,7 @@ class UxScopeModeSelector extends StatelessWidget {
             icon: Icons.filter_center_focus_rounded,
             label: compact ? featCode : 'FEAT : $featCode',
             tooltip:
-                'Afficher uniquement la feature en cours (${activeFeat.displayLabel})',
+                'Filtrer la liste affichée sur ${activeFeat.displayLabel} (SuperDesigner et les références métier restent partagés sur tout le projet)',
             onTap: onChanged == null
                 ? null
                 : () => onChanged!(UxWorkspaceScopeMode.activeFeature),
@@ -74,7 +74,7 @@ class UxScopeModeSelector extends StatelessWidget {
                 ? 'Projet ($totalFeatures)'
                 : 'Tout le projet ($totalFeatures)',
             tooltip:
-                'Consolider les parcours, routes, écrans et documents des $totalFeatures feature(s) du projet',
+                'Afficher dans la liste les parcours, routes, écrans et documents des $totalFeatures feature(s) du projet',
             onTap: onChanged == null
                 ? null
                 : () => onChanged!(UxWorkspaceScopeMode.wholeProject),

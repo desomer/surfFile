@@ -465,6 +465,94 @@ abstract final class SpecMarkdownHtmlBuilder {
       font-size: 12.5px;
       padding: 8px;
     }
+    .ssf-mermaid-card svg .ssf-er-root-object rect.entityBox {
+      stroke: #16a34a !important;
+      stroke-width: 2px !important;
+    }
+    .ssf-mermaid-card svg .ssf-er-root-object text.entityLabel {
+      font-weight: 700 !important;
+    }
+    .ssf-mermaid-card svg .ssf-er-subobject rect.entityBox {
+      fill: #fffbeb !important;
+      stroke: #d97706 !important;
+      stroke-width: 1.7px !important;
+      stroke-dasharray: 5 3 !important;
+    }
+    .ssf-mermaid-card svg .ssf-er-subobject rect.attributeBoxOdd {
+      fill: #fef3c7 !important;
+      stroke: #f59e0b !important;
+    }
+    .ssf-mermaid-card svg .ssf-er-subobject rect.attributeBoxEven {
+      fill: #fffdf2 !important;
+      stroke: #f59e0b !important;
+    }
+    .ssf-mermaid-card svg .ssf-er-subobject text.entityLabel {
+      fill: #92400e !important;
+      font-weight: 600 !important;
+      font-style: italic !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-card svg .ssf-er-root-object rect.entityBox {
+      stroke: #4ade80 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-card svg .ssf-er-subobject rect.entityBox {
+      fill: #271e10 !important;
+      stroke: #f59e0b !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-card svg .ssf-er-subobject rect.attributeBoxOdd {
+      fill: #332613 !important;
+      stroke: #b45309 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-card svg .ssf-er-subobject rect.attributeBoxEven {
+      fill: #21190c !important;
+      stroke: #b45309 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-card svg .ssf-er-subobject text.entityLabel {
+      fill: #fcd34d !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-root-object rect.entityBox {
+      stroke: #16a34a !important;
+      stroke-width: 2px !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-root-object text.entityLabel {
+      font-weight: 700 !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-subobject rect.entityBox {
+      fill: #fffbeb !important;
+      stroke: #d97706 !important;
+      stroke-width: 1.7px !important;
+      stroke-dasharray: 5 3 !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-subobject rect.attributeBoxOdd {
+      fill: #fef3c7 !important;
+      stroke: #f59e0b !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-subobject rect.attributeBoxEven {
+      fill: #fffdf2 !important;
+      stroke: #f59e0b !important;
+    }
+    .ssf-mermaid-lightbox svg .ssf-er-subobject text.entityLabel {
+      fill: #92400e !important;
+      font-weight: 600 !important;
+      font-style: italic !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-lightbox svg .ssf-er-root-object rect.entityBox {
+      stroke: #4ade80 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-lightbox svg .ssf-er-subobject rect.entityBox {
+      fill: #271e10 !important;
+      stroke: #f59e0b !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-lightbox svg .ssf-er-subobject rect.attributeBoxOdd {
+      fill: #332613 !important;
+      stroke: #b45309 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-lightbox svg .ssf-er-subobject rect.attributeBoxEven {
+      fill: #21190c !important;
+      stroke: #b45309 !important;
+    }
+    [data-theme="dark"] .ssf-mermaid-lightbox svg .ssf-er-subobject text.entityLabel {
+      fill: #fcd34d !important;
+    }
     body.ssf-mermaid-lightbox-open {
       overflow: hidden;
     }
@@ -899,6 +987,19 @@ abstract final class SpecMarkdownHtmlBuilder {
         }
       }
 
+      function decorateErEntities(nodes) {
+        nodes.forEach(function (container) {
+          container.querySelectorAll('svg text.er.entityLabel').forEach(function (labelEl) {
+            const g = labelEl.closest('g');
+            if (!g) return;
+            const txt = (labelEl.textContent || '').trim();
+            const isSub = txt.startsWith('↳') || txt.includes('sous-objet');
+            g.classList.toggle('ssf-er-subobject', isSub);
+            g.classList.toggle('ssf-er-root-object', !isSub);
+          });
+        });
+      }
+
       async function renderMermaid(themeName) {
         if (typeof window.mermaid === 'undefined') return;
         const nodes = targetEl.querySelectorAll('.mermaid[data-mermaid-source]');
@@ -914,6 +1015,7 @@ abstract final class SpecMarkdownHtmlBuilder {
             securityLevel: 'strict'
           });
           await window.mermaid.run({ nodes: Array.from(nodes) });
+          decorateErEntities(Array.from(nodes));
           if (activeLightboxDiagram) syncLightboxContent();
         } catch (err) {
           nodes.forEach(function (el) {

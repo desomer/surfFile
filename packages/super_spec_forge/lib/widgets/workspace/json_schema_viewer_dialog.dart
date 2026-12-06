@@ -20,6 +20,7 @@ import 'package:webview_flutter_windows/webview_flutter_windows.dart' as winwv;
 import '../../services/exporters/spec_json_schema_html_builder.dart';
 import '../../services/exporters/spec_markdown_html_builder.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
+import '../../services/json_schema_seed_fixer.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'markdown_viewer_dialog.dart';
@@ -384,6 +385,45 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
     _seedDraftsByAlias[alias] = encoded;
     _validateAliasSeed(alias, encoded, notify: true);
     _seedEditorConfig.repaintCode();
+  }
+
+  void _fixSelectedSeed() {
+    final alias = _selectedAlias;
+    if (alias == null) return;
+    final rawSeed = _seedDraftsByAlias[alias] ?? '{}';
+    final schema = widget.bundle.repositoriesJsonSchemas[alias];
+    final result = JsonSchemaSeedFixer.fix(rawSeed, schema);
+    if (result.syntaxError != null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Impossible de réparer automatiquement la syntaxe JSON : ${result.syntaxError}',
+          ),
+        ),
+      );
+      return;
+    }
+
+    _seedDraftsByAlias[alias] = result.fixedJson;
+    _validateAliasSeed(alias, result.fixedJson, notify: true);
+    _seedEditorConfig.repaintCode();
+
+    final remainingCount = result.validation?.issues.length ?? 0;
+    if (remainingCount == 0) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Seed corrigé automatiquement selon le JSON Schema.'),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Correction partielle appliquée ($remainingCount erreur(s) restante(s) nécessitant une retouche manuelle ou du schéma).',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _prepareHtmlViewer() async {
@@ -1163,6 +1203,23 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
                               icon: const Icon(Icons.copy_rounded, size: 15),
                               label: const Text('Copier'),
                             ),
+                            if (!isValid)
+                              Tooltip(
+                                message:
+                                    'Corriger automatiquement le Seed selon les contraintes du JSON Schema',
+                                child: FilledButton.tonalIcon(
+                                  key: const ValueKey('spec-schema-fix-seed'),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: _fixSelectedSeed,
+                                  icon: const Icon(
+                                    Icons.auto_fix_high_rounded,
+                                    size: 15,
+                                  ),
+                                  label: const Text('Corriger'),
+                                ),
+                              ),
                           ],
                         ),
                       ],

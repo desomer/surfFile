@@ -49,15 +49,34 @@ class UxNavigationEditorView extends StatelessWidget {
     return lower.isEmpty ? 'page' : lower;
   }
 
+  List<UxRouteNode> _visibleRoutes(
+    SpecForgeProject rawProject,
+    SpecForgeProject consolidatedProject,
+  ) {
+    final all = consolidatedProject.uxSpec.navigation.routes;
+    if (controller.uxScopeMode == UxWorkspaceScopeMode.wholeProject ||
+        rawProject.totalFeatureCount <= 1) {
+      return all;
+    }
+    final ownership = controller.consolidatedUxOwnershipMap;
+    return <UxRouteNode>[
+      for (final r in all)
+        if (ownership.ownerOfRoute(r.id)?.featureId ==
+            rawProject.activeFeatureId)
+          r,
+    ];
+  }
+
   Future<void> _updateNavigation(
     SpecForgeProject project,
     UxNavigationSpec nextNav,
-  ) => controller.updateUxSpec(
+  ) => controller.updateConsolidatedUxSpec(
     project.uxSpec.copyWith(navigation: nextNav),
   );
 
   Future<void> _seedRoutesFromModules(SpecForgeProject project) async {
     final nav = project.uxSpec.navigation;
+    final raw = controller.project ?? project;
     final nextRoutes = List<UxRouteNode>.from(nav.routes);
     final usedIds = <String>{for (final r in nextRoutes) r.id};
     final usedNonModalPaths = <String>{
@@ -111,7 +130,13 @@ class UxNavigationEditorView extends StatelessWidget {
       homeRouteId = existingHome.id;
     }
 
-    for (final module in project.cahierDesCharges.modules) {
+    final modulesToSeed =
+        (controller.uxScopeMode == UxWorkspaceScopeMode.activeFeature &&
+            raw.totalFeatureCount > 1)
+        ? raw.activeFeature.cahierDesCharges.modules
+        : project.cahierDesCharges.modules;
+
+    for (final module in modulesToSeed) {
       final alreadyMapped = nextRoutes.any((r) => r.moduleId == module.id);
       if (alreadyMapped) continue;
       final slug = _slugify(module.name);
@@ -151,7 +176,7 @@ class UxNavigationEditorView extends StatelessWidget {
       ),
     );
     if (result == null) return;
-    final freshProject = controller.effectiveUxProject ?? project;
+    final freshProject = controller.consolidatedUxProject ?? project;
     final nav = freshProject.uxSpec.navigation;
     final nextRoutes = List<UxRouteNode>.from(nav.routes);
     final idx = nextRoutes.indexWhere((r) => r.id == result.id);
@@ -255,12 +280,13 @@ class UxNavigationEditorView extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final rawProject = controller.project;
-        final project = controller.effectiveUxProject;
+        final project = controller.consolidatedUxProject;
         if (rawProject == null || project == null) {
           return const SizedBox.shrink();
         }
 
         final nav = project.uxSpec.navigation;
+        final visibleRoutes = _visibleRoutes(rawProject, project);
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
 
@@ -288,7 +314,12 @@ class UxNavigationEditorView extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 14),
-              _buildRoutesSection(context, project: project, nav: nav),
+              _buildRoutesSection(
+                context,
+                project: project,
+                nav: nav,
+                visibleRoutes: visibleRoutes,
+              ),
             ],
           ),
         );
@@ -300,12 +331,13 @@ class UxNavigationEditorView extends StatelessWidget {
     BuildContext context, {
     required SpecForgeProject project,
     required UxNavigationSpec nav,
+    required List<UxRouteNode> visibleRoutes,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final orderedTree = _buildOrderedRouteTree(nav.routes);
+    final orderedTree = _buildOrderedRouteTree(visibleRoutes);
     final focusedRouteId = controller.focusedRouteId;
-    final selectedRouteId = nav.routes.any((r) => r.id == focusedRouteId)
+    final selectedRouteId = visibleRoutes.any((r) => r.id == focusedRouteId)
         ? focusedRouteId
         : orderedTree.firstOrNull?.route.id;
 
@@ -333,7 +365,9 @@ class UxNavigationEditorView extends StatelessWidget {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'Arborescence des routes & Matrice d’accès (${nav.routes.length})',
+                        visibleRoutes.length == nav.routes.length
+                            ? 'Arborescence des routes & Matrice d’accès (${visibleRoutes.length})'
+                            : 'Arborescence des routes & Matrice d’accès (${visibleRoutes.length}/${nav.routes.length})',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -429,7 +463,7 @@ class UxNavigationEditorView extends StatelessWidget {
                           controller.uxScopeMode ==
                                   UxWorkspaceScopeMode.wholeProject &&
                               (controller.project?.totalFeatureCount ?? 0) > 1
-                          ? controller.uxOwnershipMap.ownerOfRoute(
+                          ? controller.consolidatedUxOwnershipMap.ownerOfRoute(
                               entry.route.id,
                             )
                           : null,

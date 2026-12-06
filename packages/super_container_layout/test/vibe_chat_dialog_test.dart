@@ -1660,6 +1660,126 @@ void main() {
   );
 
   testWidgets(
+    'askUser card in VibeChatDialog allows rejecting and restoring individual questions before generating',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final registry = Registry()..bootstrap();
+      final appearance = ValueNotifier(Appearance());
+      registry.bindAppearance(appearance);
+      registry.layoutController('mainLayout');
+      addTearDown(appearance.dispose);
+      addTearDown(registry.unbindAppearance);
+
+      final prompts = <String>[];
+      await pumpChat(tester, appearance, registry, (prompt) async {
+        prompts.add(prompt);
+        if (prompts.length == 1) {
+          return jsonEncode({
+            'message': 'Quelques précisions :',
+            'askUser': {
+              'questions': [
+                {
+                  'id': 'layout',
+                  'title': 'Disposition',
+                  'type': 'single',
+                  'options': ['1 colonne', '2 colonnes'],
+                  'default': '2 colonnes',
+                },
+                {
+                  'id': 'cta',
+                  'title': 'Texte du bouton',
+                  'type': 'text',
+                  'default': 'Valider',
+                },
+              ],
+            },
+            'vibe': null,
+          });
+        }
+        return jsonEncode({
+          'message': 'Écran généré sans les questions rejetées.',
+          'askUser': null,
+          'vibe': {
+            'components': {
+              'mainLayout': {
+                'type': 'layout',
+                'placements': {
+                  'center': [
+                    {'id': 'cta-btn', 'type': 'registry:Action'},
+                  ],
+                },
+              },
+              'cta-btn': {'type': 'action', 'label': 'Valider'},
+            },
+          },
+        });
+      });
+
+      await tester.enterText(
+        find.byKey(const ValueKey('vibe-chat-input')),
+        'Crée une vue simple.',
+      );
+      await tester.tap(find.byKey(const ValueKey('vibe-chat-send')));
+      await tester.pumpAndSettle();
+
+      // Chaque question expose un bouton Rejeter dans le chat IA de SuperDesigner.
+      expect(find.byKey(const ValueKey('vibe-ask-reject-layout')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vibe-ask-reject-cta')), findsOneWidget);
+
+      // Rejette la question 'layout', puis vérifie qu'on peut la rétablir.
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-reject-layout')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-rejected-badge-layout')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('vibe-ask-option-layout-0')), findsNothing);
+      expect(find.byKey(const ValueKey('vibe-ask-restore-layout')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-restore-layout')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-rejected-badge-layout')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('vibe-ask-option-layout-0')),
+        findsOneWidget,
+      );
+
+      // Rejette finalement 'layout' et conserve 'cta', puis soumet via « Générer ».
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-reject-layout')));
+      await tester.pump();
+
+      final submitButton = find.byKey(const ValueKey('vibe-ask-user-submit'));
+      await tester.ensureVisible(submitButton);
+      await tester.tap(submitButton);
+      await tester.pumpAndSettle();
+
+      expect(prompts, hasLength(2));
+      expect(
+        prompts[1],
+        contains('• Disposition : Question rejetée (ignorée)'),
+      );
+      expect(prompts[1], contains('• Texte du bouton : Valider'));
+      expect(
+        prompts[1],
+        contains(
+          'Pour les questions marquées « Question rejetée (ignorée) », ne t’appuie pas dessus et ne les repose pas.',
+        ),
+      );
+      expect(
+        find.text('Écran généré sans les questions rejetées.'),
+        findsWidgets,
+      );
+      expect(appearance.value.actionComponent('cta-btn').label, 'Valider');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'askUser Passer button skips in 1 click with recommended defaults and streaming bubble shows Préparation des questions…',
     (tester) async {
       final registry = Registry()..bootstrap();
@@ -9126,6 +9246,13 @@ void main() {
             reason: 'Action rapide attendue en bas : $keyId',
           );
         }
+
+        // « Compléter » apparaît en premier dans la barre d'actions rapides.
+        final quickBarWidget = tester.widget<VibeQuickActionsBar>(
+          bottomQuickBar,
+        );
+        expect(quickBarWidget.actions.first.id, 'vibe-chat-quick-complete');
+        expect(quickBarWidget.actions.first.label, 'Compléter');
 
         // La barre d'actions rapides se situe sous la liste de messages et au-dessus du champ de saisie.
         final quickBarRect = tester.getRect(bottomQuickBar);

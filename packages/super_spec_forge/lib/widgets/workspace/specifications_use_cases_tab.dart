@@ -91,6 +91,12 @@ class SpecificationsUseCasesTab extends StatefulWidget {
   const SpecificationsUseCasesTab({
     required this.project,
     required this.controller,
+    this.actorFilterRequest,
+    this.useCaseSelectionRequest,
+    this.navigationRevision = 0,
+    this.onOpenActor,
+    this.onOpenRequirement,
+    this.onOpenModule,
     super.key,
   });
 
@@ -99,6 +105,24 @@ class SpecificationsUseCasesTab extends StatefulWidget {
 
   /// Contrôleur principal orchestrant les mises à jour et l'historique Undo/Redo.
   final SpecForgeController controller;
+
+  /// Filtre acteur demandé depuis un autre onglet du Cahier d'exigence.
+  final String? actorFilterRequest;
+
+  /// Identifiant de capacité fonctionnelle à sélectionner lors d'une navigation croisée.
+  final String? useCaseSelectionRequest;
+
+  /// Compteur incrémenté à chaque demande de navigation croisée.
+  final int navigationRevision;
+
+  /// Callback pour ouvrir l'onglet Acteurs sur un acteur donné.
+  final ValueChanged<String>? onOpenActor;
+
+  /// Callback pour ouvrir l'onglet Exigences filtré sur une référence d'acteur.
+  final ValueChanged<String>? onOpenRequirement;
+
+  /// Callback pour ouvrir l'onglet Modules filtré sur une référence d'acteur.
+  final ValueChanged<String>? onOpenModule;
 
   @override
   State<SpecificationsUseCasesTab> createState() =>
@@ -113,8 +137,36 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
   final GlobalKey _splitRowKey = GlobalKey();
   double _masterDragOffset = SpecSplitHandle.width / 2;
   String? _selectedActorKey;
+  String? _selectedModuleId;
   String? _selectedUseCaseId;
   final Set<String> _collapsedIds = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _applyExternalNavigationRequest();
+  }
+
+  @override
+  void didUpdateWidget(covariant SpecificationsUseCasesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.navigationRevision != widget.navigationRevision) {
+      _applyExternalNavigationRequest();
+    }
+  }
+
+  void _applyExternalNavigationRequest() {
+    final actorReq = widget.actorFilterRequest?.trim();
+    if (actorReq != null && actorReq.isNotEmpty) {
+      _selectedActorKey = _actorDisplayLabel(actorReq).toLowerCase();
+      _selectedModuleId = null;
+    }
+    final ucReq = widget.useCaseSelectionRequest?.trim();
+    if (ucReq != null && ucReq.isNotEmpty) {
+      _selectedUseCaseId = ucReq;
+      _collapsedIds.remove(ucReq);
+    }
+  }
 
   void _selectUseCase(String id) {
     setState(() {
@@ -147,6 +199,44 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
     final persona = _resolvePersona(actorId);
     if (persona != null) return persona.name;
     return actorId.trim();
+  }
+
+  bool _requirementMatchesActor(FunctionalRequirement req, String actorRef) {
+    final persona = _resolvePersona(actorRef);
+    final refLower = actorRef.trim().toLowerCase();
+    for (final id in req.actorIds) {
+      final norm = id.trim().toLowerCase();
+      if (norm.isEmpty) continue;
+      if (norm == refLower) return true;
+      if (persona != null &&
+          (norm == persona.id.trim().toLowerCase() ||
+              norm == persona.name.trim().toLowerCase())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  List<FunctionalRequirement> _linkedRequirementsFor(UseCaseSpec uc) {
+    final actorRef = uc.actorId.trim();
+    if (actorRef.isEmpty) return const <FunctionalRequirement>[];
+    return [
+      for (final req in widget.project.cahierDesCharges.functionalRequirements)
+        if (_requirementMatchesActor(req, actorRef)) req,
+    ];
+  }
+
+  List<SpecModule> _linkedModulesFor(UseCaseSpec uc) {
+    final reqs = _linkedRequirementsFor(uc);
+    if (reqs.isEmpty) return const <SpecModule>[];
+    final modIds = {
+      for (final r in reqs)
+        if (r.moduleId.trim().isNotEmpty) r.moduleId.trim(),
+    };
+    return [
+      for (final m in widget.project.cahierDesCharges.modules)
+        if (modIds.contains(m.id)) m,
+    ];
   }
 
   Future<void> _openUseCaseDialog(
@@ -206,6 +296,7 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLight = SpecForgePrismScope.of(context).infoLevel.isLight;
     final cases = widget.project.cahierDesCharges.useCases;
 
     // Collecte les acteurs distincts présents dans les capacités fonctionnelles pour le filtre.
@@ -222,15 +313,30 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
         ? _selectedActorKey
         : null;
 
-    final filteredCases = activeActorFilter == null
-        ? cases
-        : cases
-              .where(
-                (uc) =>
-                    _actorDisplayLabel(uc.actorId).toLowerCase() ==
-                    activeActorFilter,
-              )
-              .toList();
+    // Modules joignables via les exigences des acteurs associés aux capacités.
+    final moduleFilterEntries = <String, SpecModule>{};
+    for (final uc in cases) {
+      for (final mod in _linkedModulesFor(uc)) {
+        moduleFilterEntries[mod.id] = mod;
+      }
+    }
+    final activeModuleFilter =
+        _selectedModuleId != null &&
+            moduleFilterEntries.containsKey(_selectedModuleId)
+        ? _selectedModuleId
+        : null;
+
+    final filteredCases = cases.where((uc) {
+      if (activeActorFilter != null &&
+          _actorDisplayLabel(uc.actorId).toLowerCase() != activeActorFilter) {
+        return false;
+      }
+      if (activeModuleFilter != null &&
+          !_linkedModulesFor(uc).any((m) => m.id == activeModuleFilter)) {
+        return false;
+      }
+      return true;
+    }).toList();
 
     final selectedUseCase =
         (_selectedUseCaseId != null
@@ -342,39 +448,78 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
                   ),
                 ],
               ),
-              if (actorFilterEntries.length > 1)
+              if (!isLight &&
+                  (actorFilterEntries.length > 1 ||
+                      activeActorFilter != null ||
+                      moduleFilterEntries.isNotEmpty))
                 Wrap(
+                  key: const ValueKey('spec-uc-filters-bar'),
                   spacing: 6,
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text(
-                      'Acteur :',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
+                    if (actorFilterEntries.length > 1 ||
+                        activeActorFilter != null) ...[
+                      Text(
+                        'Acteur :',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    FilterChip(
-                      label: Text('Tous (${cases.length})'),
-                      selected: activeActorFilter == null,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setState(() => _selectedActorKey = null),
-                    ),
-                    for (final entry in actorFilterEntries.entries)
                       FilterChip(
-                        avatar: const Icon(
-                          Icons.person_outline_rounded,
-                          size: 15,
-                        ),
-                        label: Text(entry.value),
-                        selected: activeActorFilter == entry.key,
+                        label: Text('Tous (${cases.length})'),
+                        selected: activeActorFilter == null,
                         visualDensity: VisualDensity.compact,
-                        onSelected: (_) => setState(
-                          () => _selectedActorKey =
-                              activeActorFilter == entry.key ? null : entry.key,
+                        onSelected: (_) =>
+                            setState(() => _selectedActorKey = null),
+                      ),
+                      for (final entry in actorFilterEntries.entries)
+                        FilterChip(
+                          avatar: const Icon(
+                            Icons.person_outline_rounded,
+                            size: 15,
+                          ),
+                          label: Text(entry.value),
+                          selected: activeActorFilter == entry.key,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) => setState(
+                            () => _selectedActorKey =
+                                activeActorFilter == entry.key
+                                    ? null
+                                    : entry.key,
+                          ),
                         ),
+                    ],
+                    if (moduleFilterEntries.isNotEmpty)
+                      DropdownButton<String?>(
+                        key: const ValueKey('spec-uc-module-filter'),
+                        value: activeModuleFilter,
+                        hint: const Text('Tous les modules'),
+                        underline: const SizedBox.shrink(),
+                        isDense: true,
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Tous les modules'),
+                          ),
+                          for (final mod in moduleFilterEntries.values)
+                            DropdownMenuItem<String?>(
+                              value: mod.id,
+                              child: Text(mod.name),
+                            ),
+                        ],
+                        onChanged: (val) =>
+                            setState(() => _selectedModuleId = val),
+                      ),
+                    if (activeActorFilter != null || activeModuleFilter != null)
+                      TextButton.icon(
+                        onPressed: () => setState(() {
+                          _selectedActorKey = null;
+                          _selectedModuleId = null;
+                        }),
+                        icon: const Icon(Icons.filter_alt_off_outlined, size: 15),
+                        label: const Text('Réinitialiser'),
                       ),
                   ],
                 ),
@@ -659,18 +804,35 @@ class _SpecificationsUseCasesTabState extends State<SpecificationsUseCasesTab> {
     final originalIndex = allCases.indexOf(selected);
     final displayNumber = (originalIndex >= 0 ? originalIndex : 0) + 1;
 
+    final persona = _resolvePersona(selected.actorId);
+    final linkedReqs = _linkedRequirementsFor(selected);
+    final linkedMods = _linkedModulesFor(selected);
+
     return SingleChildScrollView(
       key: ValueKey('spec-uc-detail-pane-${selected.id}'),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       child: _UseCaseCard(
         useCase: selected,
         number: displayNumber,
-        persona: _resolvePersona(selected.actorId),
+        persona: persona,
+        linkedRequirements: linkedReqs,
+        linkedModules: linkedMods,
         traceability: _computeTraceability(selected),
         isExpanded: !_collapsedIds.contains(selected.id),
         onToggleExpanded: () => _toggleExpanded(selected.id),
         onEdit: () => _openUseCaseDialog(context, existing: selected),
         onDelete: () => _deleteUseCase(selected),
+        onOpenActor: persona == null
+            ? null
+            : () => widget.onOpenActor?.call(persona.id),
+        onOpenRequirement: widget.onOpenRequirement == null
+            ? null
+            : () => widget.onOpenRequirement?.call(
+                persona?.id ?? selected.actorId.trim(),
+              ),
+        onOpenModule: widget.onOpenModule == null
+            ? null
+            : (modId) => widget.onOpenModule?.call(modId),
       ),
     );
   }
@@ -1068,21 +1230,31 @@ class _UseCaseCard extends StatelessWidget {
     required this.useCase,
     required this.number,
     required this.persona,
+    required this.linkedRequirements,
+    required this.linkedModules,
     required this.traceability,
     required this.isExpanded,
     required this.onToggleExpanded,
     required this.onEdit,
     required this.onDelete,
+    this.onOpenActor,
+    this.onOpenRequirement,
+    this.onOpenModule,
   });
 
   final UseCaseSpec useCase;
   final int number;
   final SpecPersona? persona;
+  final List<FunctionalRequirement> linkedRequirements;
+  final List<SpecModule> linkedModules;
   final _UseCaseTraceability traceability;
   final bool isExpanded;
   final VoidCallback onToggleExpanded;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final VoidCallback? onOpenActor;
+  final VoidCallback? onOpenRequirement;
+  final ValueChanged<String>? onOpenModule;
 
   static final RegExp _leadingStepPrefix = RegExp(
     r'^\s*(?:étape\s+)?\d+\s*[.):\-–]\s*',
@@ -1561,6 +1733,64 @@ class _UseCaseCard extends StatelessWidget {
             ),
           ),
 
+          // Dépendances avec les autres notions de la page (Prism Normal / Expert)
+          if (!cardIsLight &&
+              (persona != null ||
+                  linkedModules.isNotEmpty ||
+                  linkedRequirements.isNotEmpty))
+            Container(
+              key: ValueKey('spec-uc-deps-${useCase.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow.withValues(alpha: 0.5),
+                border: Border(
+                  top: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Dépendances :',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (persona != null)
+                    _MetaPill(
+                      icon: Icons.person_outline_rounded,
+                      label: 'Acteur : ${persona!.name}',
+                      background: colors.secondaryContainer,
+                      foreground: colors.onSecondaryContainer,
+                      onTap: onOpenActor,
+                    ),
+                  for (final mod in linkedModules)
+                    _MetaPill(
+                      icon: Icons.widgets_outlined,
+                      label: mod.name,
+                      background: colors.primaryContainer.withValues(alpha: 0.65),
+                      foreground: colors.onPrimaryContainer,
+                      onTap: onOpenModule == null
+                          ? null
+                          : () => onOpenModule!(mod.id),
+                    ),
+                  for (final req in linkedRequirements)
+                    _MetaPill(
+                      icon: Icons.checklist_rtl_rounded,
+                      label: req.code,
+                      background: colors.tertiaryContainer.withValues(alpha: 0.7),
+                      foreground: colors.onTertiaryContainer,
+                      onTap: onOpenRequirement,
+                    ),
+                ],
+              ),
+            ),
+
           // Pied de carte discret : traçabilité aval & identifiant
           if (traceability.hasAny)
             Container(
@@ -1781,17 +2011,19 @@ class _MetaPill extends StatelessWidget {
     required this.label,
     required this.background,
     required this.foreground,
+    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final Color background;
   final Color foreground;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
         color: background,
@@ -1814,6 +2046,15 @@ class _MetaPill extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: pill,
       ),
     );
   }

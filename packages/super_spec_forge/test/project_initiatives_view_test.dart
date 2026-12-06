@@ -2133,6 +2133,208 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'ProjectInitiativesView : hiérarchie visuelle renforcée entre l’en-tête INIT- et les tuiles FEAT-',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final now = DateTime.utc(2026, 12, 6);
+      final project = SpecForgeProject(
+        id: 'proj_hierarchy',
+        name: 'BudgetCore',
+        initialIdea: 'Pilotage budgétaire',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_budget',
+            code: 'INIT-01',
+            name: 'Cadrage Budgétaire & Enveloppes',
+            targetTimeframe: 'MVP - Q1',
+            features: [
+              SpecFeatureSpec.create(
+                id: 'feat_tree',
+                code: 'FEAT-01',
+                name: 'Arborescence analytique',
+              ),
+              SpecFeatureSpec.create(
+                id: 'feat_nocode',
+                code: '',
+                name: 'Ajustements sans code',
+              ),
+            ],
+          ),
+          SpecInitiative(
+            id: 'init_nocode',
+            code: '',
+            name: 'Initiative sans code',
+            features: [
+              SpecFeatureSpec.create(
+                id: 'feat_other',
+                code: 'FEAT-02',
+                name: 'Contrôle des engagements',
+              ),
+            ],
+          ),
+        ],
+        activeFeatureId: 'feat_tree',
+      );
+
+      final store = _MemorySpecProjectStore();
+      await store.saveProject(project);
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(useMaterial3: true),
+          home: Scaffold(
+            body: ProjectInitiativesView(
+              controller: controller,
+              initialStep: SpecPortfolioWizardStep.initiatives,
+              onOpenWizard: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final initHeaderFinder = find.byKey(
+        const ValueKey('portfolio-initiative-header-init_budget'),
+      );
+      final featTileFinder = find.byKey(
+        const ValueKey('portfolio-feature-tile-feat_tree'),
+      );
+      expect(initHeaderFinder, findsOneWidget);
+      expect(featTileFinder, findsOneWidget);
+
+      // Le titre de l'initiative est séparé du badge INIT-01 et typographiquement plus grand que celui de la feature.
+      final initTitleText = tester.widget<Text>(
+        find.descendant(
+          of: initHeaderFinder,
+          matching: find.text('Cadrage Budgétaire & Enveloppes'),
+        ),
+      );
+      final featTitleText = tester.widget<Text>(
+        find.descendant(
+          of: featTileFinder,
+          matching: find.text('Arborescence analytique'),
+        ),
+      );
+      expect(
+        initTitleText.style!.fontSize!,
+        greaterThan(featTitleText.style!.fontSize!),
+      );
+      expect(initTitleText.style!.fontWeight, FontWeight.w700);
+
+      // Le code INIT-01 est affiché dans son badge dédié, distinct de l'étiquette FEAT-01.
+      expect(
+        find.descendant(of: initHeaderFinder, matching: find.text('INIT-01')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: featTileFinder, matching: find.text('FEAT-01')),
+        findsOneWidget,
+      );
+
+      // Repli sans code : icône fallback présente sur l'initiative sans code.
+      final noCodeHeaderFinder = find.byKey(
+        const ValueKey('portfolio-initiative-header-init_nocode'),
+      );
+      expect(
+        find.descendant(
+          of: noCodeHeaderFinder,
+          matching: find.byIcon(Icons.layers_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: noCodeHeaderFinder,
+          matching: find.text('Initiative sans code'),
+        ),
+        findsOneWidget,
+      );
+
+      // Pas de bordure gauche sur l'en-tête d'initiative, et la sélection de feat_tree
+      // met en avant sa carte parente init_budget exactement comme lors de la sélection directe de l'initiative.
+      final activeTheme = Theme.of(
+        tester.element(find.byKey(const ValueKey('portfolio-tree-pane'))),
+      );
+      final initCardActive = tester.widget<Card>(
+        find.byKey(const ValueKey('portfolio-initiative-card-init_budget')),
+      );
+      final initCardInactive = tester.widget<Card>(
+        find.byKey(const ValueKey('portfolio-initiative-card-init_nocode')),
+      );
+      expect(
+        (initCardActive.shape! as RoundedRectangleBorder).side.color,
+        activeTheme.colorScheme.primary,
+      );
+      expect(
+        (initCardActive.shape! as RoundedRectangleBorder).side.width,
+        1.5,
+      );
+      expect(
+        (initCardInactive.shape! as RoundedRectangleBorder).side.color,
+        activeTheme.colorScheme.outlineVariant,
+      );
+
+      final headerContainer = tester.widget<Container>(
+        find
+            .descendant(
+              of: initHeaderFinder,
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      final headerDeco = headerContainer.decoration! as BoxDecoration;
+      expect((headerDeco.border! as Border).left, BorderSide.none);
+      expect(
+        headerDeco.color,
+        isNot(activeTheme.colorScheme.primaryContainer.withValues(alpha: 0.65)),
+      );
+
+      // En sélectionnant directement l'initiative, le fond de l'en-tête passe bien en surbrillance.
+      await tester.tap(initHeaderFinder);
+      await tester.pumpAndSettle();
+      final selectedHeaderContainer = tester.widget<Container>(
+        find
+            .descendant(
+              of: initHeaderFinder,
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(
+        (selectedHeaderContainer.decoration! as BoxDecoration).color,
+        activeTheme.colorScheme.primaryContainer.withValues(alpha: 0.65),
+      );
+
+      // Replier INIT-01 masque ses features sans erreur.
+      await tester.tap(
+        find.descendant(
+          of: initHeaderFinder,
+          matching: find.byIcon(Icons.expand_more_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(featTileFinder, findsNothing);
+    },
+  );
 }
 
 class _ScriptedPortfolioAiService implements SpecAiService {

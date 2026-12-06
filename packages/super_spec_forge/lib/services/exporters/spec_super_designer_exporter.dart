@@ -943,17 +943,11 @@ abstract final class SpecSuperDesignerExporter {
     final record = <String, Object?>{};
     for (final attr in obj.attributes) {
       if (attr.isArray) {
-        final minItems = attr.schemaConstraints.minItems ?? 1;
-        final count = minItems < 1 ? 1 : (minItems > 5 ? 5 : minItems);
-        record[attr.name] = [
-          for (var i = 0; i < count; i++)
-            _sampleValueForAttribute(
-              attr,
-              index: i,
-              localeProfile: localeProfile,
-              valueObjects: valueObjects,
-            ),
-        ];
+        record[attr.name] = _sampleArrayForAttribute(
+          attr,
+          localeProfile: localeProfile,
+          valueObjects: valueObjects,
+        );
       } else {
         record[attr.name] = _sampleValueForAttribute(
           attr,
@@ -979,6 +973,30 @@ abstract final class SpecSuperDesignerExporter {
       record[rel.name] = isList ? [value] : value;
     }
     return record;
+  }
+
+  static List<Object?> _sampleArrayForAttribute(
+    BusinessAttribute attr, {
+    required ModelLocaleProfile localeProfile,
+    required List<ValueObjectSpec> valueObjects,
+    Set<String>? visitedVoIds,
+  }) {
+    final explicitMin = attr.schemaConstraints.minItems;
+    final maxItems = attr.schemaConstraints.maxItems ?? attr.estimatedMaxRows;
+    var count = (explicitMin == null || explicitMin < 1) ? 1 : explicitMin;
+    if (maxItems != null && count > maxItems) {
+      count = maxItems < 0 ? 0 : maxItems;
+    }
+    return [
+      for (var i = 0; i < count; i++)
+        _sampleValueForAttribute(
+          attr,
+          index: i,
+          localeProfile: localeProfile,
+          valueObjects: valueObjects,
+          visitedVoIds: visitedVoIds,
+        ),
+    ];
   }
 
   static Object? _sampleValueForValueObject(
@@ -1064,15 +1082,12 @@ abstract final class SpecSuperDesignerExporter {
       return <String, Object?>{
         for (final child in attr.children)
           child.name: child.isArray
-              ? [
-                  _sampleValueForAttribute(
-                    child,
-                    index: index,
-                    localeProfile: localeProfile,
-                    valueObjects: valueObjects,
-                    visitedVoIds: visitedVoIds,
-                  ),
-                ]
+              ? _sampleArrayForAttribute(
+                  child,
+                  localeProfile: localeProfile,
+                  valueObjects: valueObjects,
+                  visitedVoIds: visitedVoIds,
+                )
               : _sampleValueForAttribute(
                   child,
                   index: index,

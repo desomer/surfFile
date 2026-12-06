@@ -6,9 +6,11 @@ import 'package:shortid/shortid.dart';
 
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue structurée et éditable du cadrage ([SpecVision]).
 class VisionEditorView extends StatelessWidget {
@@ -128,12 +130,17 @@ class VisionEditorView extends StatelessWidget {
                 ),
               ),
             ),
-            if (canEdit)
+            const SpecForgeNotionsHelpButton(
+              stage: SpecForgeStage.vision,
+            ),
+            if (canEdit) ...[
+              const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () => _editVisionSummaryDialog(context, project),
                 icon: const Icon(Icons.edit_outlined, size: 16),
                 label: const Text('Éditer la synthèse'),
               ),
+            ],
           ],
         ),
         if (isExpert) ...[

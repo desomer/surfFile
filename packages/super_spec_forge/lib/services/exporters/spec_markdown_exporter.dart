@@ -52,6 +52,205 @@ abstract final class SpecMarkdownExporter {
     return buf.toString();
   }
 
+  /// Génère un document Markdown ciblé sur la visualisation Mermaid des objets
+  /// métiers de [project] : diagramme entité-relation (`erDiagram`) complet
+  /// avec clés `PK`/`FK`/`UK`, relations et références, suivi des diagrammes
+  /// d'état (`stateDiagram-v2`) pour chaque cycle de vie modélisé.
+  static String buildBusinessObjectsMermaidMarkdown(SpecForgeProject project) {
+    final buf = StringBuffer()
+      ..writeln('# Modèle des objets métiers — ${project.name}')
+      ..writeln();
+
+    if (project.businessObjects.isEmpty) {
+      buf
+        ..writeln('_Aucun objet métier modélisé dans ce projet._')
+        ..writeln();
+      return buf.toString();
+    }
+
+    final hasSubObjects = project.businessObjects.any(
+      (obj) => _hasNestedChildren(obj.attributes),
+    );
+
+    buf
+      ..writeln('## Diagramme entité-relation (`erDiagram`)')
+      ..writeln();
+    if (hasSubObjects) {
+      buf
+        ..writeln(
+          '> **Légende :** Cadre et lien pleins = **Objet métier** · '
+          'Cadre pointillé ambre (`↳ … · sous-objet`) et lien pointillé = **Sous-objet imbriqué**',
+        )
+        ..writeln();
+    }
+    buf
+      ..writeln('```mermaid')
+      ..writeln('erDiagram');
+
+    final usedEntityIds = <String>{
+      for (final obj in project.businessObjects)
+        _mermaidErToken(obj.technicalName),
+    };
+    final subEntityIds = Map<BusinessAttribute, String>.identity();
+    final nestedRelations = <String>[];
+
+    void emitEntity({
+      required String entityId,
+      String? displayAlias,
+      required List<BusinessAttribute> attributes,
+    }) {
+      if (displayAlias != null && displayAlias.isNotEmpty) {
+        buf.writeln('  $entityId["${_mermaidEsc(displayAlias)}"] {');
+      } else {
+        buf.writeln('  $entityId {');
+      }
+      for (final attr in attributes) {
+        final typeToken = attr.isArray
+            ? 'list_${_mermaidErToken(attr.type.dslKeyword)}'
+            : _mermaidErToken(attr.type.dslKeyword);
+        final attrName = _mermaidErToken(attr.name);
+        final keyTag = attr.name == 'id'
+            ? ' PK'
+            : (attr.type == BusinessAttributeType.reference ||
+                      attr.referenceObjectId.isNotEmpty
+                  ? ' FK'
+                  : (attr.unique ? ' UK' : ''));
+        buf.writeln('    $typeToken $attrName$keyTag');
+      }
+      buf.writeln('  }');
+
+      for (final attr in attributes) {
+        if (attr.children.isEmpty) continue;
+        var childEntityId = '${entityId}_${_mermaidErToken(attr.name)}';
+        var suffix = 2;
+        while (!usedEntityIds.add(childEntityId)) {
+          childEntityId = '${entityId}_${_mermaidErToken(attr.name)}_$suffix';
+          suffix++;
+        }
+        subEntityIds[attr] = childEntityId;
+        final kindTag = attr.isArray ? 'sous-objet[]' : 'sous-objet';
+        final arrow = attr.isArray
+            ? '||..o{'
+            : (attr.required ? '||..||' : '||..o|');
+        nestedRelations.add(
+          '  $entityId $arrow $childEntityId : "${_mermaidEsc(attr.name)}"',
+        );
+        emitEntity(
+          entityId: childEntityId,
+          displayAlias: '↳ ${attr.name} · $kindTag',
+          attributes: attr.children,
+        );
+      }
+    }
+
+    for (final obj in project.businessObjects) {
+      emitEntity(
+        entityId: _mermaidErToken(obj.technicalName),
+        attributes: obj.attributes,
+      );
+    }
+
+    for (final line in nestedRelations) {
+      buf.writeln(line);
+    }
+
+    final emittedPairs = <String>{};
+    for (final obj in project.businessObjects) {
+      final fromId = _mermaidErToken(obj.technicalName);
+      for (final rel in obj.relations) {
+        final target = project.findBusinessObject(rel.targetObjectId);
+        final targetId = _mermaidErToken(
+          target?.technicalName ?? rel.targetObjectId,
+        );
+        final arrow = switch (rel.cardinality) {
+          BusinessRelationCardinality.oneToOne => '||--||',
+          BusinessRelationCardinality.oneToMany => '||--o{',
+          BusinessRelationCardinality.manyToMany => '}o--o{',
+        };
+        emittedPairs.add('$fromId->$targetId');
+        buf.writeln(
+          '  $fromId $arrow $targetId : "${_mermaidEsc(rel.name)}"',
+        );
+      }
+
+      // Complète avec les attributs de référence non déjà couverts par une relation
+      // (y compris à l'intérieur des sous-objets imbriqués).
+      void emitAttributeRefs(
+        String ownerEntityId,
+        List<BusinessAttribute> attrs,
+      ) {
+        for (final attr in attrs) {
+          if (attr.referenceObjectId.isNotEmpty) {
+            final target = project.findBusinessObject(attr.referenceObjectId);
+            if (target != null) {
+              final targetId = _mermaidErToken(target.technicalName);
+              if (emittedPairs.add('$ownerEntityId->$targetId')) {
+                final arrow = attr.isArray ? '||--o{' : '}o--||';
+                buf.writeln(
+                  '  $ownerEntityId $arrow $targetId : "${_mermaidEsc(attr.name)}"',
+                );
+              }
+            }
+          }
+          if (attr.children.isNotEmpty) {
+            final childEntityId = subEntityIds[attr];
+            if (childEntityId != null) {
+              emitAttributeRefs(childEntityId, attr.children);
+            }
+          }
+        }
+      }
+
+      emitAttributeRefs(fromId, obj.attributes);
+    }
+    buf
+      ..writeln('```')
+      ..writeln();
+
+    final lifecycleObjects = project.businessObjects
+        .where((o) => o.lifecycleTransitions.isNotEmpty)
+        .toList();
+    if (lifecycleObjects.isNotEmpty) {
+      buf
+        ..writeln('## Cycles de vie (`stateDiagram-v2`)')
+        ..writeln();
+      for (final obj in lifecycleObjects) {
+        buf
+          ..writeln('### ${obj.name} (`${obj.technicalName}`)')
+          ..writeln()
+          ..writeln('```mermaid')
+          ..writeln('stateDiagram-v2');
+        for (final s in obj.lifecycleStates) {
+          if (s.isInitial) buf.writeln('  [*] --> ${s.name}');
+        }
+        for (final t in obj.lifecycleTransitions) {
+          final label = t.trigger.isEmpty ? '' : ' : ${_mermaidEsc(t.trigger)}';
+          buf.writeln('  ${t.fromState} --> ${t.toState}$label');
+        }
+        for (final s in obj.lifecycleStates) {
+          if (s.isTerminal) buf.writeln('  ${s.name} --> [*]');
+        }
+        buf
+          ..writeln('```')
+          ..writeln();
+      }
+    }
+
+    return buf.toString();
+  }
+
+  static String _mermaidErToken(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return cleaned.isEmpty ? 'Item' : cleaned;
+  }
+
+  static bool _hasNestedChildren(List<BusinessAttribute> attributes) {
+    for (final attr in attributes) {
+      if (attr.children.isNotEmpty) return true;
+    }
+    return false;
+  }
+
   static void _writeLexicon(
     StringBuffer buf,
     SpecForgeProject project, {

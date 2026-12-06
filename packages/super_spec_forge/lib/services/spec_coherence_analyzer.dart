@@ -362,7 +362,7 @@ abstract final class SpecCoherenceAnalyzer {
                       'L’agrégat « ${agg.name} » (${agg.id}) du contexte « ${doc.meta.boundedContext} » ne correspond à aucun objet métier de l’étape 5.',
                   targetRef: doc.id,
                   suggestion:
-                      'Utilisez « Générer Objets métiers » ou modélisez cet agrégat à l’étape 6.',
+                      'Modélisez cet agrégat dans les Objets métiers à l’étape 6.',
                 ),
               );
             }

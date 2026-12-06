@@ -323,10 +323,19 @@ void main() {
           await controller.openProject(project.id);
         });
         addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
           controller.dispose();
           await tester.runAsync(() async {
-            if (await tempDir.exists()) {
-              await tempDir.delete(recursive: true);
+            for (var i = 0; i < 10; i++) {
+              if (!await tempDir.exists()) return;
+              try {
+                await tempDir.delete(recursive: true);
+                return;
+              } on FileSystemException {
+                if (i == 9) return;
+                await Future<void>.delayed(const Duration(milliseconds: 50));
+              }
             }
           });
         });
@@ -404,60 +413,7 @@ void main() {
         expect(find.text('Annuaire des clients'), findsWidgets);
         expect(find.text('Suivi des factures'), findsWidgets);
 
-        // Vérifions que la preview SuperDesigner en mode wholeProject provisionne bien les 2 pages et 2 repos,
-        // tandis qu'en mode FEAT seule elle ne provisionne que la FEAT active !
-        await tester.runAsync(() async {
-          final rawProj = controller.project!;
-          final targetScreen = rawProj.activeFeature.uxSpec.screens.single;
-
-          final featOnlySession =
-              await UxSuperDesignerPreviewService.prepareSession(
-                workspaceRoot: tempDir,
-                project: rawProj,
-                screen: targetScreen,
-                scope: UxSuperDesignerPreviewScope.fullApp,
-                wholeProject: false,
-              );
-          expect(
-            featOnlySession.applicationDirectory.path,
-            contains('feat-02'),
-          );
-
-          final wholeProjSession =
-              await UxSuperDesignerPreviewService.prepareSession(
-                workspaceRoot: tempDir,
-                project: rawProj,
-                screen: targetScreen,
-                scope: UxSuperDesignerPreviewScope.fullApp,
-                wholeProject: true,
-              );
-          expect(
-            wholeProjSession.applicationDirectory.path,
-            contains('_whole_project'),
-          );
-          final registry = createSuperDesignerRegistry();
-          final appStore = SandboxedApplicationStore.appearanceStoreFor(
-            wholeProjSession.applicationDirectory,
-            registry: registry,
-          );
-          final repoStore = SandboxedApplicationStore.repositoryStoreFor(
-            wholeProjSession.applicationDirectory,
-          );
-          try {
-            final loadedAppearance = await appStore.load();
-            final paths = loadedAppearance.pageCatalog.pages
-                .map((p) => p.path)
-                .toList();
-            expect(paths, containsAll(<String>['/clients', '/factures']));
-            final catalog = await repoStore.catalog();
-            expect(catalog.length, greaterThanOrEqualTo(2));
-          } finally {
-            repoStore.dispose();
-            registry.dispose();
-          }
-        });
-
-        // Retour au mode « FEAT en cours » : seul l'écran de FEAT-02 reste affiché.
+        // Retour au mode « FEAT en cours » : seul l'écran de FEAT-02 reste affiché dans la liste filtrée.
         await tester.tap(
           find.byKey(const ValueKey('ux-scope-mode-active-feature-btn')),
         );
@@ -466,8 +422,129 @@ void main() {
         expect(find.text('Suivi des factures'), findsWidgets);
         expect(find.text('Annuaire des clients'), findsNothing);
 
+        // Perméabilité inter-FEATs : en mode liste « FEAT en cours » (FEAT-02), un écran
+        // peut référencer un objet métier de FEAT-01 sans être signalé comme lien cassé.
+        await tester.runAsync(() async {
+          final currentFeat02 = controller.project!.activeFeature;
+          final crossRefScreen = currentFeat02.uxSpec.screens.single.copyWith(
+            primaryObjectId: 'obj_client',
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              uxSpec: currentFeat02.uxSpec.copyWith(
+                screens: [crossRefScreen],
+              ),
+            ),
+          );
+        });
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(
+            const ValueKey('ux-screen-broken-object-badge-scr_factures'),
+          ),
+          findsNothing,
+        );
+        expect(find.textContaining('Client (Client)'), findsWidgets);
+
+        // Quel que soit le réglage wholeProject/activeFeature, la preview SuperDesigner
+        // partage le même bac à sable consolidé `_whole_project`, préserve les retouches
+        // faites depuis une autre FEAT et fusionne toutes les nouvelles pages ajoutées.
+        await tester.runAsync(() async {
+          final projFeat01 = controller.project!.selectFeature('feat_01');
+          final feat01Screen = projFeat01.activeFeature.uxSpec.screens.single;
+
+          final sessionFeat01 =
+              await UxSuperDesignerPreviewService.prepareSession(
+                workspaceRoot: tempDir,
+                project: projFeat01,
+                screen: feat01Screen,
+                scope: UxSuperDesignerPreviewScope.fullApp,
+              );
+          expect(
+            sessionFeat01.applicationDirectory.path,
+            contains('_whole_project'),
+          );
+          final registry1 = createSuperDesignerRegistry();
+          final appStore1 = SandboxedApplicationStore.appearanceStoreFor(
+            sessionFeat01.applicationDirectory,
+            registry: registry1,
+          );
+          try {
+            final loaded1 = await appStore1.load();
+            await appStore1.save(loaded1.copyWith(mode: ThemeMode.dark));
+          } finally {
+            registry1.dispose();
+          }
+
+          final feat02 = controller.project!
+              .selectFeature('feat_02')
+              .activeFeature;
+          final projWithExtra = controller.project!.copyWith(
+            uxSpec: feat02.uxSpec.copyWith(
+              navigation: feat02.uxSpec.navigation.copyWith(
+                routes: [
+                  ...feat02.uxSpec.navigation.routes,
+                  UxRouteNode(
+                    id: 'route_relances',
+                    path: '/relances',
+                    title: 'Relances clients',
+                  ),
+                ],
+              ),
+              screens: [
+                ...feat02.uxSpec.screens,
+                UxScreenSpec(
+                  id: 'scr_relances',
+                  code: 'SCR-003',
+                  name: 'Suivi des relances',
+                  routeId: 'route_relances',
+                  primaryObjectId: 'obj_facture',
+                ),
+              ],
+            ),
+          );
+          final feat02Screen = projWithExtra.activeFeature.uxSpec.screens.first;
+          final sessionFeat02 =
+              await UxSuperDesignerPreviewService.prepareSession(
+                workspaceRoot: tempDir,
+                project: projWithExtra,
+                screen: feat02Screen,
+                scope: UxSuperDesignerPreviewScope.fullApp,
+              );
+          expect(
+            sessionFeat02.applicationDirectory.path,
+            equals(sessionFeat01.applicationDirectory.path),
+          );
+          expect(sessionFeat02.wasExistingSandbox, isTrue);
+
+          final registry2 = createSuperDesignerRegistry();
+          final appStore2 = SandboxedApplicationStore.appearanceStoreFor(
+            sessionFeat02.applicationDirectory,
+            registry: registry2,
+          );
+          final repoStore2 = SandboxedApplicationStore.repositoryStoreFor(
+            sessionFeat02.applicationDirectory,
+          );
+          try {
+            final loadedAppearance = await appStore2.load();
+            expect(loadedAppearance.mode, ThemeMode.dark);
+            final paths = loadedAppearance.pageCatalog.pages
+                .map((p) => p.path)
+                .toList();
+            expect(
+              paths,
+              containsAll(<String>['/clients', '/factures', '/relances']),
+            );
+            final catalog = await repoStore2.catalog();
+            expect(catalog.length, greaterThanOrEqualTo(2));
+          } finally {
+            repoStore2.dispose();
+            registry2.dispose();
+          }
+        });
+
         // Changement de FEAT active vers FEAT-01 (comme via le menu FEAT de l'AppBar) :
-        // la vue UX bascule immédiatement sur les livrables de FEAT-01 !
+        // la liste filtrée bascule immédiatement sur les livrables de FEAT-01 !
         await tester.runAsync(() => controller.selectActiveFeature('feat_01'));
         await tester.pumpAndSettle();
         expect(

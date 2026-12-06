@@ -17,10 +17,12 @@ import '../../models/business_object_spec.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
 import '../../services/cross_feature_object_analyzer.dart';
+import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/spec_forge_controller.dart';
@@ -33,12 +35,14 @@ import 'business_object_diff_dialog.dart';
 import 'business_objects/business_object_inspector_panes.dart';
 import 'business_objects/business_object_tree_models.dart';
 import 'business_objects/business_object_tree_tooltip_card.dart';
+import 'business_objects_json_examples_view.dart';
 import 'import_sync_business_objects_dialog.dart';
 import 'json_schema_viewer_dialog.dart';
 import 'markdown_viewer_dialog.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
-/// Vue structurée à 3 onglets (« Objets », « Repositories » avec [SpecJsonSchemaViewerView],
-/// et « DSL » via [CodeEditor]).
+/// Vue structurée à 4 onglets (« Objets », « Exemples JSON », « Repositories »
+/// avec [SpecJsonSchemaViewerView], et « DSL » via [CodeEditor]).
 class BusinessObjectsEditorView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const BusinessObjectsEditorView({
@@ -637,7 +641,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
               notionId: SpecWizardNotions.objectsTechnicalNamesSchema,
             );
         final tabCount =
-            1 + (showRepositoriesTab ? 1 : 0) + (showDslTab ? 1 : 0);
+            2 + (showRepositoriesTab ? 1 : 0) + (showDslTab ? 1 : 0);
         final tabController = _ensureTabController(tabCount);
 
         return JsonRepositoryScope(
@@ -671,12 +675,36 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                           ),
                       ],
                     ),
-                    if (canEdit)
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const SpecForgeNotionsHelpButton(
+                          stage: SpecForgeStage.businessObjects,
+                        ),
+                        Tooltip(
+                          message: objects.isEmpty
+                              ? 'Modélisez au moins un objet métier pour générer le diagramme Mermaid'
+                              : 'Visualiser le modèle ER et les cycles de vie en Mermaid',
+                          child: OutlinedButton.icon(
+                            key: const ValueKey(
+                              'spec-objects-visualize-mermaid-btn',
+                            ),
+                            onPressed: objects.isEmpty
+                                ? null
+                                : () => _openMermaidVisualizer(
+                                    context,
+                                    project,
+                                  ),
+                            icon: const Icon(
+                              Icons.schema_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Visualiser'),
+                          ),
+                        ),
+                        if (canEdit) ...[
                           Tooltip(
                             message: canImportOrSync
                                 ? 'Importer ou synchroniser en 3-voies depuis une autre Feature ou un domaine applicatif Design'
@@ -706,7 +734,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                             label: const Text('Nouvel objet'),
                           ),
                         ],
-                      ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -716,6 +745,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                   const Tab(
                     key: ValueKey('spec-objects-tree-tab'),
                     text: 'Objets',
+                  ),
+                  const Tab(
+                    key: ValueKey('spec-objects-examples-tab'),
+                    text: 'Exemples JSON',
                   ),
                   if (showRepositoriesTab)
                     const Tab(
@@ -807,6 +840,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                         showTechnicalInfo: showTechnicalInfo,
                         canEdit: canEdit,
                       ),
+                    ),
+                    KeyedSubtree(
+                      key: const ValueKey('spec-objects-examples-tab-content'),
+                      child: _buildJsonExamplesTab(project),
                     ),
                     if (showRepositoriesTab)
                       KeyedSubtree(
@@ -2183,6 +2220,37 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildJsonExamplesTab(SpecForgeProject project) {
+    return BusinessObjectsJsonExamplesView(
+      key: const ValueKey('spec-objects-examples-viewer'),
+      project: project,
+      modelPreferencesOverride: widget.controller.modelPreferences,
+    );
+  }
+
+  Future<void> _openMermaidVisualizer(
+    BuildContext context,
+    SpecForgeProject project,
+  ) async {
+    final markdown = SpecMarkdownExporter.buildBusinessObjectsMermaidMarkdown(
+      project,
+    );
+    final safeProject = _safeFileSlug(project.name);
+    final safeId = _safeFileSlug(project.id);
+    await showSpecMarkdownViewerDialog(
+      context,
+      markdown: markdown,
+      title: 'Visualisation Mermaid — Objets métiers (${project.name})',
+      filenameStem: '${safeProject}_objets_metiers_mermaid',
+      exportDirectory: Directory(
+        '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}$safeId',
+      ),
+      openInBrowser: widget.schemaBrowserLauncher,
+      surfaceBuilder: widget.schemaViewerSurfaceBuilder,
+      initialShowToc: false,
     );
   }
 

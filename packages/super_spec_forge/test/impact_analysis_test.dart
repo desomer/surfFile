@@ -716,6 +716,20 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Vérifie que le bandeau d'en-tête occupe toute la largeur même si la Wrap passe sur 2 lignes.
+        expect(
+          tester.getSize(find.byKey(const ValueKey('impact-header-bar'))).width,
+          tester.getSize(find.byType(ImpactAnalysisEditorView)).width,
+        );
+        await tester.binding.setSurfaceSize(const Size(960, 900));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(find.byKey(const ValueKey('impact-header-bar'))).width,
+          tester.getSize(find.byType(ImpactAnalysisEditorView)).width,
+        );
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        await tester.pumpAndSettle();
+
         // Vérifie la présence de l'étape Impact dans le stepper avec le numéro 5.
         final impactTile = find.byKey(
           const ValueKey('spec-step-tile-impactAnalysis'),

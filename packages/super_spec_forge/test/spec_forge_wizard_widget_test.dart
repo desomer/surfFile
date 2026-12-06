@@ -637,6 +637,10 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.byKey(const ValueKey('spec-objects-examples-tab')),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(const ValueKey('spec-objects-schema-tab')),
         findsOneWidget,
       );
@@ -645,6 +649,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Objets'), findsOneWidget);
+      expect(find.text('Exemples JSON'), findsOneWidget);
       expect(find.text('Repositories'), findsOneWidget);
       expect(find.text('DSL'), findsOneWidget);
       expect(find.text('Arbre & Inspecteur'), findsNothing);
@@ -652,6 +657,20 @@ void main() {
       expect(
         tester
             .getTopLeft(find.byKey(const ValueKey('spec-objects-tree-tab')))
+            .dx,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('spec-objects-examples-tab')),
+              )
+              .dx,
+        ),
+      );
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('spec-objects-examples-tab')),
+            )
             .dx,
         lessThan(
           tester
@@ -3745,6 +3764,80 @@ Facture:
         find.textContaining('Document Seed conforme au JSON Schema'),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('spec-schema-fix-seed')), findsNothing);
+
+      // 2b. Édition invalide puis correction automatique via le bouton « Corriger ».
+      seedEditorState.controller.fullText =
+          '{"devis": [{"code": 123, "totalAmount": -5}]}';
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('erreur(s) de validation JSON Schema'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-schema-fix-seed')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-schema-fix-seed')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Document Seed conforme au JSON Schema'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('spec-schema-fix-seed')), findsNothing);
+
+      // 2c. Onglet « Exemples JSON » : 5 exemples par défaut, tableau, changement vers 8 ex. et correction live.
+      final examplesTab = find.byKey(
+        const ValueKey('spec-objects-examples-tab'),
+      );
+      expect(examplesTab, findsOneWidget);
+      await tester.tap(examplesTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-objects-examples-viewer')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('5 exemples JSON conformes au JSON Schema'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-examples-table-preview')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('1 ex.'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('1 exemple JSON conforme au JSON Schema'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('8 ex.'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('8 exemples JSON conformes au JSON Schema'),
+        findsOneWidget,
+      );
+
+      final examplesEditorFinder = find.byKey(
+        const ValueKey('spec-examples-editor-devis'),
+      );
+      expect(examplesEditorFinder, findsOneWidget);
+      final examplesEditorState = tester.state<CodeEditorState>(
+        examplesEditorFinder,
+      );
+      examplesEditorState.controller.fullText =
+          '{"devis": [{"code": 42, "totalAmount": -1}]}';
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('spec-examples-fix')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('spec-examples-fix')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('spec-examples-fix')), findsNothing);
+
+      // Revenir sur Repositories pour vérifier la synchronisation dynamique.
+      await tester.tap(find.byKey(const ValueKey('spec-objects-schema-tab')));
+      await tester.pumpAndSettle();
 
       // 3. Synchronisation dynamique quand un nouvel objet métier est ajouté au projet.
       await controller.updateProject(
@@ -3815,6 +3908,32 @@ Facture:
         await tester.pump(const Duration(milliseconds: 20));
       }
       expect(launchedFiles.length, 1);
+
+      // 5. Bouton « Visualiser » : ouvre la modale Mermaid (erDiagram).
+      final visualizeBtn = find.byKey(
+        const ValueKey('spec-objects-visualize-mermaid-btn'),
+      );
+      expect(visualizeBtn, findsOneWidget);
+      await tester.tap(visualizeBtn);
+      await tester.pump();
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (find
+                .byKey(const ValueKey('spec-objects-schema-html-mock'))
+                .evaluate()
+                .length >=
+            2) {
+          break;
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Visualisation Mermaid — Objets métiers'),
+        findsOneWidget,
+      );
     },
   );
 

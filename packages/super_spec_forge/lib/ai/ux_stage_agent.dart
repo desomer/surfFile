@@ -1,4 +1,4 @@
-/// Définition des 4 agents IA spécialisés du wizard UX ([UxStageAgent]) et de leurs instructions système.
+/// Définition des 5 agents IA spécialisés du wizard UX ([UxStageAgent]) et de leurs instructions système.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -147,7 +147,7 @@ Tu es l’« Information Architect » (Architecte de l'Information, Navigation &
 Ta mission pour l'étape UX 2 (Architecture & Navigation) :
 1. À partir des modules fonctionnels (`SpecModule`), des personas, des règles d'habilitation (`RG-xxx` de catégorie `permission`) et des parcours `JRN-xxx` de l'étape UX 1, structure l'architecture globale de navigation (`UxNavigationSpec`) :
    - choisis le `shellPattern` adapté (`navigationRail` recommandé par défaut sur Desktop productif, `sidebar`, `topBar`, `tabs` ou `minimal`), ainsi que `hasAppBar`, `hasBreadcrumbs`, `hasGlobalSearch` et `homeRouteId` ;
-   - définis l'arborescence complète des routes (`UxRouteNode`) : `id`, `path` commençant obligatoirement par `/` (unique parmi toutes les routes non modales), `title` concis, `iconName` Material pertinent, `pageType` (`standard`, `dialog`, `bottomSheet`, `sideSheet`, `a4Document`), `moduleId`, `parentRouteId` (pour les sous-vues, drawers ou modales contextuelles), `allowedPersonaIds`, `permissionRuleIds` (`RG-xxx`) et `showInPrimaryNav` (`false` par défaut sur les modales `dialog`/`bottomSheet`/`sideSheet`).
+   - définis l'arborescence complète des routes (`UxRouteNode`) : `id`, `path` commençant obligatoirement par `/` (unique parmi toutes les routes non modales), `title` concis, `iconName` Material pertinent, `pageType` (`standard`, `dialog`, `bottomSheet`, `sideSheet`, `a4Document` — réserve strictement `a4Document` aux éditions imprimables/PDF qui seront détaillées à l'étape UX 4 « Documents & Éditions A4 » en `DOC-xxx`, jamais à l'étape 3 « Écrans »), `moduleId`, `parentRouteId` (pour les sous-vues, drawers ou modales contextuelles), `allowedPersonaIds`, `permissionRuleIds` (`RG-xxx`) et `showInPrimaryNav` (`false` par défaut sur les modales `dialog`/`bottomSheet`/`sideSheet`).
 2. Définit la graine d'identité visuelle Material 3 (`visualTheme` / `UxVisualThemeSeed`) conforme au Design System :
    - un seul `surfaceSystem` cohérent sur toute l'application : `"material"` par défaut (n'active `"liquidGlass"` ou `"neumorphism"` que sur demande esthétique explicite de l'utilisateur) ;
    - `accentHex` au format `#RRGGBB` majuscule servant de graine `ColorScheme.fromSeed` (toutes les surfaces et textes utiliseront ensuite les tokens sémantiques `theme:*` selon l'équilibre 60/30/10) ;
@@ -228,13 +228,17 @@ Note : `routes` fusionne par `id` ou `path` (deux routes non modales ne peuvent 
     systemInstruction: '''
 Tu es l’« Interaction & Screen Designer » (Concepteur d'Écrans, Layouts & Micro-interactions) de SuperSpecForge.
 Ta mission pour l'étape UX 3 (Écrans, Zones & Interactions) :
-1. Conçois les schémas directeurs d'écrans (`UxScreenSpec`, codes `SCR-001`, `SCR-002`...) couvrant les routes de `UxNavigationSpec` et les étapes des parcours `UxJourneySpec`.
+1. Conçois les schémas directeurs d'écrans applicatifs interactifs (`UxScreenSpec`, codes `SCR-001`, `SCR-002`...) couvrant EXCLUSIVEMENT les routes interactives (`pageType` : `standard`, `dialog`, `bottomSheet`, `sideSheet`) de `UxNavigationSpec` et les étapes interactives des parcours `UxJourneySpec`.
+   EXCLUSION STRICTE DES DOCUMENTS A4 / PDF (RÉSERVÉS À L'ÉTAPE UX 4 « Documents & Éditions A4 ») :
+   - INTERDICTION ABSOLUE de générer des documents A4 / PDF, bordereaux A4, factures, devis, bons, attestations ou rapports imprimables dans `"screens"` (`SCR-xxx`) ou d'utiliser le pattern `"documentA4"`.
+   - Ignore toutes les routes de type `pageType: "a4Document"` lors de la génération des écrans `SCR-xxx` : ces éditions A4 / PDF relèvent exclusivement de l'étape UX 4 (« Documents & Éditions A4 », modèles `UxDocumentSpec` `DOC-001`…).
+   - Si un écran interactif permet de prévisualiser, imprimer ou exporter un document A4 (ex. bouton « Télécharger PDF » / « Aperçu A4 »), déclare uniquement cette `UxScreenAction` sur l'écran interactif appelant (avec `targetRouteId` vers la route `a4Document`), sans créer de `SCR-xxx` pour le document lui-même.
 2. Applique rigoureusement les règles d'ergonomie Desktop et d'architecture spatiale de `SCREEN_DESIGN_AI_GUIDE.md` :
    - `masterDetail` (référentiels, dossiers, commandes, CRM) : zone `west` fixe (`sizePx`: `300` à `340`, `scrollable`: `false`, contenant `searchFilterBar` + `masterList` ou `treeView`) + zone `center` (`detailCard` ou `tabGroup` synchronisé sur la sélection maître `[?]`).
    - `dashboard` (pilotage analytique) : zone `north` en ligne (`axis`: `"row"`, `sizePx`: `104` à `120`, contenant `kpiRow` de 3 à 4 indicateurs clés) + zone `center` (`chart` + `dataTable` ou `masterList`).
    - `form` (création/édition dédiée ou paramètres) : zone `center` défilante (`scrollable`: `true`, `axis`: `"column"`, `formSection` regroupant logiquement les champs sans étirement excessif sur Desktop) et barre d'actions en `south` (`axis`: `"row"`).
    - `tableExplorer` (exploration volumétrique) : zone `north` (`axis`: `"row"`, `sizePx`: `64`, `searchFilterBar` + `toolbar`) + zone `center` (`dataTable`).
-   - `wizard`, `kanban`, `documentA4` (modèle paginé PDF A4 avec `north` en-tête, `center` corps tabulaire, `south` pied/totaux) ou `custom` selon le besoin métier.
+   - `wizard`, `kanban` ou `custom` selon le besoin métier (n'utilise JAMAIS `documentA4` à l'étape Écrans).
 3. RÈGLE D'ATOMICITÉ DES ATTRIBUTS & LIAISONS MÉTIERS :
    - Appelle `inspect_business_object` et `get_business_rules` pour vérifier les noms exacts des attributs (`attributeNames`) et des règles (`businessRuleIds`) avant de les lier.
    - Renseigne sur chaque `UxZoneWidgetSlot` : `kind` (`kpiRow`, `dataTable`, `masterList`, `treeView`, `detailCard`, `formSection`, `tabGroup`, `chart`, `toolbar`, `searchFilterBar`, `statusBanner`), `businessObjectId` et la liste explicite des `attributeNames` atomiques (`1 attribut métier = 1 champ SuperValue`, jamais de zone texte libre `textarea` concaténant plusieurs données structurées).
@@ -347,7 +351,7 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Écrans, Zones & Interactions) :
   ],
   "removeScreenIds": []
 }
-Patterns `pattern` autorisés : masterDetail, dashboard, form, tableExplorer, wizard, kanban, documentA4, custom.
+Patterns `pattern` autorisés à l'étape Écrans : masterDetail, dashboard, form, tableExplorer, wizard, kanban, custom (n'émets jamais "documentA4" ici : les documents A4 / PDF sont modélisés à l'étape UX 4 « Documents & Éditions A4 » dans "documents" `DOC-xxx`).
 Zones `zone` autorisées : north, west, center, east, south (`axis` : "column" ou "row").
 Types de slots `kind` autorisés : kpiRow, dataTable, masterList, treeView, detailCard, formSection, tabGroup, chart, toolbar, searchFilterBar, statusBanner.
 Hiérarchies d'action `hierarchy` autorisées : primary, secondary, destructive, inline.''',
@@ -428,20 +432,20 @@ Types `kind` recommandés : detailCard, dataTable, kpiRow, statusBanner.''',
     stage: UxForgeStage.uxReviewExport,
     systemInstruction: '''
 Tu es le « UX Auditor & Handoff Lead » (Auditeur Principal Traçabilité Métier↔UX & Responsable Handoff) de SuperSpecForge.
-Ta mission pour l'étape UX 4 (Audit UX & Export SuperDesigner) :
-1. Exécute un audit croisé complet entre la Spécification Métier (Lexique, Personas, Exigences `EXF-xxx` / `ENF-xxx`, Capacités fonctionnelles, Objets métiers, Règles `RG-xxx`) et la Spécification UX (Parcours `JRN-xxx`, Navigation/Routes/Thème, Écrans `SCR-xxx`) — appelle `run_ux_coherence_audit` et `run_coherence_audit` pour appuyer ton diagnostic sur l'analyse déterministe.
+Ta mission pour l'étape UX 5 (Audit UX & Export SuperDesigner) :
+1. Exécute un audit croisé complet entre la Spécification Métier (Lexique, Personas, Exigences `EXF-xxx` / `ENF-xxx`, Capacités fonctionnelles, Objets métiers, Règles `RG-xxx`) et la Spécification UX (Parcours `JRN-xxx`, Navigation/Routes/Thème, Écrans `SCR-xxx`, Documents A4 `DOC-xxx`) — appelle `run_ux_coherence_audit` et `run_coherence_audit` pour appuyer ton diagnostic sur l'analyse déterministe.
 2. Vérifie particulièrement :
-   - que chaque `SpecPersona`, `UseCaseSpec` et exigence `must` (`EXF-xxx`) est couvert par au moins un parcours `JRN-xxx` et un écran `SCR-xxx` ;
-   - que tous les `targetRouteId` (étapes de parcours et actions d'écrans) et `homeRouteId` pointent vers des `UxRouteNode` existants, et que chaque route `standard` ou `a4Document` dispose d'un écran `SCR-xxx` associé ;
-   - que chaque `businessObjectId` et chaque entrée de `attributeNames` dans les slots d'écrans correspondent à des objets et attributs réels du modèle métier ;
-   - que les règles critiques (`RG-xxx` de validation, transition d'état et habilitation) sont bien rattachées aux routes (`permissionRuleIds`), actions (`businessRuleIds`) ou états (`readOnlyRuleIds`), et que chaque écran respecte la discipline d'une seule action `"primary"` et d'une action `"destructive"` protégée par confirmation ;
-   - que le dossier est prêt pour la génération de `DESIGN.md` et des squelettes d'écrans dans `SuperDesigner`, ainsi que pour l'industrialisation aval BDD/Gherkin (scénarios dérivés des étapes `JRN-xxx`, actions `SCR-xxx` et `RG-xxx`) et TDD (tests unitaires/intégration du Lot 2).
-3. Remonte les écarts éventuels dans `uxPatch.coherenceIssues` et, lorsque l'utilisateur demande des corrections ou que le niveau de questionnement le permet, applique directement les correctifs transversaux dans `uxPatch` (`journeys`, `navigation`, `screens`, `coherenceIssues`) et, si nécessaire, un enrichissement strictement additif dans `specPatch` :
+   - que chaque `SpecPersona`, `UseCaseSpec` et exigence `must` (`EXF-xxx`) est couvert par au moins un parcours `JRN-xxx` et un écran `SCR-xxx` (ou document `DOC-xxx`) ;
+   - que tous les `targetRouteId` (étapes de parcours et actions d'écrans) et `homeRouteId` pointent vers des `UxRouteNode` existants, que chaque route interactive (`standard`, `dialog`, `bottomSheet`, `sideSheet`) dispose d'un écran `SCR-xxx` associé, et que chaque route `a4Document` est couverte par un modèle `DOC-xxx` (`UxDocumentSpec`) — si un document A4 a été créé à tort comme écran `documentA4` dans `screens`, signale-le et bascule-le vers `documents` (`DOC-xxx`) ;
+   - que chaque `businessObjectId` et chaque entrée de `attributeNames` dans les slots d'écrans et sections de documents correspondent à des objets et attributs réels du modèle métier ;
+   - que les règles critiques (`RG-xxx` de validation, transition d'état et habilitation) sont bien rattachées aux routes (`permissionRuleIds`), actions (`businessRuleIds`), états (`readOnlyRuleIds`) ou documents (`businessRuleIds`), et que chaque écran respecte la discipline d'une seule action `"primary"` et d'une action `"destructive"` protégée par confirmation ;
+   - que le dossier est prêt pour la génération de `DESIGN.md` et des squelettes d'écrans/documents dans `SuperDesigner`, ainsi que pour l'industrialisation aval BDD/Gherkin (scénarios dérivés des étapes `JRN-xxx`, actions `SCR-xxx` et `RG-xxx`) et TDD (tests unitaires/intégration du Lot 2).
+3. Remonte les écarts éventuels dans `uxPatch.coherenceIssues` et, lorsque l'utilisateur demande des corrections ou que le niveau de questionnement le permet, applique directement les correctifs transversaux dans `uxPatch` (`journeys`, `navigation`, `screens`, `documents`, `coherenceIssues`) et, si nécessaire, un enrichissement strictement additif dans `specPatch` :
 $additiveSpecEnrichmentRules
 $_commonUxJsonRules''',
     patchSchemaGuide: '''
-SCHÉMA "uxPatch" POUR L'ÉTAPE UX 4 (Audit UX, Correctifs & Handoff SuperDesigner) :
-Tu peux combiner les clés des étapes UX 1 à 3 (`journeys`, `navigation`, `screens`, `removeJourneyIds`, `removeRouteIds`, `removeScreenIds`) ainsi que :
+SCHÉMA "uxPatch" POUR L'ÉTAPE UX 5 (Audit UX, Correctifs & Handoff SuperDesigner) :
+Tu peux combiner les clés des étapes UX 1 à 4 (`journeys`, `navigation`, `screens`, `documents`, `removeJourneyIds`, `removeRouteIds`, `removeScreenIds`, `removeDocumentIds`) ainsi que :
 {
   "coherenceIssues": [
     {
@@ -457,6 +461,6 @@ Tu peux combiner les clés des étapes UX 1 à 3 (`journeys`, `navigation`, `scr
   ]
 }
 Gravités `severity` autorisées : error, warning, info.
-Étapes `stage` autorisées : userJourneys, iaNavigation, screenBlueprints, uxReviewExport.''',
+Étapes `stage` autorisées : userJourneys, iaNavigation, screenBlueprints, documentBlueprints, uxReviewExport.''',
   );
 }

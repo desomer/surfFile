@@ -11,6 +11,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/impact_analysis_engine.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
+import 'spec_forge_notions_help_dialog.dart';
 
 /// Vue interactive de l'étape 5 (Recherche d'impact) connectée au [SpecForgeController].
 class ImpactAnalysisEditorView extends StatefulWidget {
@@ -269,8 +270,11 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
     return DefaultTabController(
       length: 3,
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
+            key: const ValueKey('impact-header-bar'),
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: colors.surfaceContainerLow,
@@ -287,32 +291,38 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                   children: [
                     Icon(Icons.radar_rounded, color: colors.primary, size: 20),
                     const SizedBox(width: 8),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Recherche d’impact & Similitudes d’architecture',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
+                    Flexible(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Recherche d’impact & Similitudes d’architecture',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
-                        Text(
-                          'Patrimoine indexé : ${inventory.activeDomainsCount} domaine(s) applicatif(s) · '
-                          '${inventory.activeServicesCount} applicatif(s) · '
-                          '${inventory.activeCapabilitiesCount} capacité(s) · '
-                          '${inventory.totalExistingObjectsCount} objet(s) métier',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                          Text(
+                            'Patrimoine indexé : ${inventory.activeDomainsCount} domaine(s) applicatif(s) · '
+                            '${inventory.activeServicesCount} applicatif(s) · '
+                            '${inventory.activeCapabilitiesCount} capacité(s) · '
+                            '${inventory.totalExistingObjectsCount} objet(s) métier',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    const SpecForgeNotionsHelpButton(
+                      stage: SpecForgeStage.impactAnalysis,
+                    ),
                     FilledButton.icon(
                       key: const ValueKey('impact-run-scan-btn'),
                       onPressed: _scanning ? null : () => _runScan(context),
