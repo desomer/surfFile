@@ -183,7 +183,7 @@ abstract final class SpecBridgeSyncService {
       if (!nextAppearance.components.containsKey(shellEntry.id)) {
         nextAppearance = nextAppearance.withComponent(
           shellEntry.id,
-          _defaultShellScaffold(),
+          _buildShellScaffold(shellEntry),
         );
       }
       createdShells++;
@@ -324,23 +324,70 @@ abstract final class SpecBridgeSyncService {
     );
   }
 
-  static ScaffoldPageConfig _defaultShellScaffold() =>
-      ScaffoldPageConfig.fromNative(
-        NativeComponentConfig(
-          regions: {
-            ScaffoldPageRegion.appBar.name: true,
-            ScaffoldPageRegion.sidebarStart.name: true,
-            ScaffoldPageRegion.body.name: true,
-          },
-          placements: {
-            ScaffoldPageRegion.body.name: const [EditorPageGraph.outletSlotId],
-          },
-          slotTypes: const {
-            EditorPageGraph.outletSlotId: EditorPageGraph.outletSlotId,
-          },
-          slotLabels: const {EditorPageGraph.outletSlotId: 'Contenu de la page'},
-        ),
-      );
+  static ScaffoldPageConfig _buildShellScaffold(SpecBridgeShellEntry shell) {
+    final patternLower = shell.pattern.trim().toLowerCase();
+    final isMinimal = patternLower == 'minimal';
+    final isTopBar = patternLower == 'topbar';
+    final isTabs = patternLower == 'tabs';
+    final isSidebar = patternLower == 'sidebar';
+
+    final appBar = shell.hasAppBar ?? !isMinimal;
+    final sidebarStart =
+        shell.hasSidebarStart ?? (!isMinimal && !isTopBar && !isTabs);
+    final bottomNav = shell.hasBottomNavigationBar ?? isTabs;
+
+    final startWidth = sidebarStart
+        ? (shell.sidebarStartWidth ?? (isSidebar ? 240.0 : 80.0)).clamp(
+            ScaffoldPageConfig.minSidebarWidth,
+            ScaffoldPageConfig.maxSidebarWidth,
+          )
+        : null;
+    final endWidth = shell.hasSidebarEnd == true && shell.sidebarEndWidth != null
+        ? shell.sidebarEndWidth!.clamp(
+            ScaffoldPageConfig.minSidebarWidth,
+            ScaffoldPageConfig.maxSidebarWidth,
+          )
+        : null;
+
+    return ScaffoldPageConfig.fromNative(
+      NativeComponentConfig(
+        properties: <String, Object>{
+          if (shell.headerSpan.trim().isNotEmpty &&
+              shell.headerSpan.trim() != ScaffoldHeaderSpan.fullWidth.name)
+            'headerSpan': ScaffoldHeaderSpan.fromName(shell.headerSpan).name,
+          'sidebarStartWidth': ?startWidth,
+          'sidebarEndWidth': ?endWidth,
+          if (shell.responsiveSidebarToDrawer == true)
+            'responsiveSidebarToDrawer': true,
+          if (shell.bodyMode.trim().isNotEmpty &&
+              shell.bodyMode.trim() != ScaffoldBodyMode.standard.name)
+            'bodyMode': ScaffoldBodyMode.fromName(shell.bodyMode).name,
+        },
+        regions: <String, bool>{
+          if (appBar) ScaffoldPageRegion.appBar.name: true,
+          if (sidebarStart) ScaffoldPageRegion.sidebarStart.name: true,
+          ScaffoldPageRegion.body.name: true,
+          if (shell.hasSidebarEnd == true) ScaffoldPageRegion.sidebarEnd.name: true,
+          if (shell.hasDrawer == true) ScaffoldPageRegion.drawer.name: true,
+          if (shell.hasEndDrawer == true) ScaffoldPageRegion.endDrawer.name: true,
+          if (bottomNav) ScaffoldPageRegion.bottomNavigationBar.name: true,
+          if (shell.hasFloatingActionButton == true)
+            ScaffoldPageRegion.floatingActionButton.name: true,
+          if (shell.hasBottomSheet == true)
+            ScaffoldPageRegion.bottomSheet.name: true,
+        },
+        placements: const <String, List<String>>{
+          'body': <String>[EditorPageGraph.outletSlotId],
+        },
+        slotTypes: const <String, String>{
+          EditorPageGraph.outletSlotId: EditorPageGraph.outletSlotId,
+        },
+        slotLabels: const <String, String>{
+          EditorPageGraph.outletSlotId: 'Contenu de la page',
+        },
+      ),
+    );
+  }
 
   static EditorPageAppearanceSlice _rewriteSliceAliases(
     EditorPageAppearanceSlice slice,

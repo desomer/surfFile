@@ -12,6 +12,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 
 import '../ai/adr_architect_ai.dart';
 import '../ai/company_glossary_ai.dart';
+import '../ai/context_map_ai.dart';
 import '../ai/cost_patch_applier.dart';
 import '../ai/cost_prompt_builder.dart';
 import '../ai/cost_stage_agent.dart';
@@ -291,6 +292,7 @@ class SpecForgeController extends ChangeNotifier {
   bool _sendingPortfolio = false;
   bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
+  bool _sendingArchitectureChat = false;
   bool _sendingRun = false;
   bool _sendingProjectSearch = false;
 
@@ -538,6 +540,13 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Vrai lorsqu'un tour IA Architecte ADR est en cours.
   bool get isSendingAdr => _isSending && _sendingAdr;
+
+  /// Historique des échanges IA de l'atelier Cartographie (Capability Map, Context Map & C4).
+  List<SpecChatMessage> get architectureChatMessages =>
+      _domainCatalog.architectureChat;
+
+  /// Vrai lorsqu'un tour IA Architecte Cartographie / Context Map est en cours.
+  bool get isSendingArchitectureChat => _isSending && _sendingArchitectureChat;
 
   /// Historique des échanges IA de la vue « Recherche de projet ».
   List<SpecChatMessage> get projectSearchChatMessages =>
@@ -1697,6 +1706,7 @@ class SpecForgeController extends ChangeNotifier {
     _sendingPortfolio = false;
     _sendingProjectAudit = false;
     _sendingAdr = false;
+    _sendingArchitectureChat = false;
     _sendingRun = false;
     _sendingProjectSearch = false;
     _sendingRuleDetailId = null;
@@ -3996,7 +4006,9 @@ class SpecForgeController extends ChangeNotifier {
         UxForgeStage.userJourneys =>
           'Modéliser les parcours utilisateurs à partir des personas et du cahier d’exigence.',
         UxForgeStage.iaNavigation =>
-          'Structurer l’architecture de navigation, les routes et le thème visuel.',
+          'Structurer l’architecture de navigation, les routes et la matrice d’accès.',
+        UxForgeStage.appShell =>
+          'Concevoir les cadres applicatifs partagés (Shells compatibles SuperDesigner) et le thème visuel.',
         UxForgeStage.screenBlueprints =>
           'Concevoir les schémas directeurs d’écrans, zones et interactions.',
         UxForgeStage.documentBlueprints =>
@@ -14402,6 +14414,395 @@ class SpecForgeController extends ChangeNotifier {
       title: 'Architecte ADR',
       systemInstruction: AdrArchitectAiAgent.systemInstruction,
       staticGuide: AdrArchitectAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Chat IA de l'atelier Cartographie · Capability Map, Context Map & Modèle C4
+  // ---------------------------------------------------------------------------
+
+  static const String _architectureContextKey = 'architecture_context_map';
+
+  Future<void> _setArchitectureChatMessages(List<SpecChatMessage> next) async {
+    await updateDomainCatalog(
+      _domainCatalog.copyWith(
+        architectureChat: List<SpecChatMessage>.unmodifiable(next),
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  /// Envoie un message à l'Architecte IA Cartographie (Capability Map, Context Map & C4).
+  Future<void> sendArchitectureChatMessage(
+    String text, {
+    String activeTabLabel = 'Context Map',
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions d’urbanisme et de découpage DDD complémentaires.'
+              : 'Analyse les pièces jointes et enrichis la Capability Map, le Context Map et le Modèle C4.');
+    await _runArchitectureTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      activeTabLabel: activeTabLabel,
+      focusedDomainId: focusedDomainId,
+      focusedBoundedContextId: focusedBoundedContextId,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat Cartographie / Context Map.
+  Future<void> submitArchitectureAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    String activeTabLabel = 'Context Map',
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+    bool usedDefaults = false,
+    bool askMore = false,
+  }) async {
+    if (_isSending) return;
+    final target = architectureChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runArchitectureTurn(
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      activeTabLabel: activeTabLabel,
+      focusedDomainId: focusedDomainId,
+      focusedBoundedContextId: focusedBoundedContextId,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat Cartographie avec les valeurs par défaut.
+  Future<void> skipArchitectureAskUser(
+    String messageId, {
+    String activeTabLabel = 'Context Map',
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+  }) async {
+    if (_isSending) return;
+    final target = architectureChatMessages
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runArchitectureTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      activeTabLabel: activeTabLabel,
+      focusedDomainId: focusedDomainId,
+      focusedBoundedContextId: focusedBoundedContextId,
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat Cartographie.
+  Future<void> retryLastArchitectureTurn({
+    String activeTabLabel = 'Context Map',
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+  }) async {
+    if (_isSending) return;
+    final lastUser = architectureChatMessages.lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et mets à jour la cartographie.',
+      ),
+    );
+    await _runArchitectureTurn(
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      activeTabLabel: activeTabLabel,
+      focusedDomainId: focusedDomainId,
+      focusedBoundedContextId: focusedBoundedContextId,
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA Cartographie.
+  Future<void> clearArchitectureChat() async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(_architectureContextKey);
+    await _setArchitectureChatMessages(const <SpecChatMessage>[]);
+  }
+
+  Future<void> _runArchitectureTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    required String activeTabLabel,
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    String buildPrompt({required bool afterReply}) =>
+        ContextMapAiAgent.buildTurnPrompt(
+          domainCatalog: _domainCatalog,
+          history: architectureChatMessages,
+          userInput: promptInput,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          activeTabLabel: activeTabLabel,
+          focusedDomainId: focusedDomainId,
+          focusedBoundedContextId: focusedBoundedContextId,
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          companyGlossary: _companyGlossary,
+        );
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'archmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<void> append(SpecChatMessage message) =>
+        _setArchitectureChatMessages([...architectureChatMessages, message]);
+
+    final effectiveTools = _project != null
+        ? ContextMapAiAgent.toolNames
+        : ContextMapAiAgent.workspaceToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: effectiveTools,
+        );
+
+    _isSending = true;
+    _sendingArchitectureChat = true;
+    _stopRequested = false;
+    _activeTurnUsage = null;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Cartographie SI & Context Map…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _setArchitectureChatMessages([
+        for (final message in architectureChatMessages)
+          if (message.id == answered?.id) answered! else message,
+        userMessage,
+      ]);
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour Context Map & C4…',
+            systemInstructionOverride: ContextMapAiAgent.systemInstruction,
+            staticGuideOverride: ContextMapAiAgent.staticGuide,
+            allowedToolNames: effectiveTools,
+            contextScopeKey: _architectureContextKey,
+            contextTitle: 'Architecte Context Map & C4',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'archmsg_${shortid.generate()}',
+                isUser: false,
+                usage: _consumeActiveTurnUsage(),
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = ContextMapAiAgent.applyPatch(
+              _domainCatalog,
+              patch: patch,
+            );
+            await updateDomainCatalog(applied.catalog);
+            patchSummary = applied.summary;
+          }
+          await append(
+            SpecChatMessage(
+              id: 'archmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+              appliedPatchSummary: patchSummary,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge Context Map IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: 'Cartographie Context Map',
+                  name: 'Context Map',
+                  id: 'context_map_retry',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'archmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text:
+                  'Erreur lors de l’appel à l’Architecte Context Map '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _activeTurnUsage = null;
+      _isSending = false;
+      _sendingArchitectureChat = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat « Architecte Context Map & C4 ».
+  SpecAiContextInspection inspectArchitectureAiContext({
+    String activeTabLabel = 'Context Map',
+    String? focusedDomainId,
+    String? focusedBoundedContextId,
+  }) {
+    final effectiveTools = _project != null
+        ? ContextMapAiAgent.toolNames
+        : ContextMapAiAgent.workspaceToolNames;
+    final prompt = ContextMapAiAgent.buildTurnPrompt(
+      domainCatalog: _domainCatalog,
+      history: architectureChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      activeTabLabel: activeTabLabel,
+      focusedDomainId: focusedDomainId,
+      focusedBoundedContextId: focusedBoundedContextId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: effectiveTools,
+      allowedToolNames: effectiveTools,
+    );
+    return _buildInspection(
+      scopeKey: _architectureContextKey,
+      title: 'Architecte Context Map & C4',
+      systemInstruction: ContextMapAiAgent.systemInstruction,
+      staticGuide: ContextMapAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

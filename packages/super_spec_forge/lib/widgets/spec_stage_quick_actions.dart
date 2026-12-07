@@ -544,23 +544,13 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
       return <SpecChatQuickAction>[
         SpecChatQuickAction(
           id: 'ux-chat-iaNavigation-routes-action',
-          label: 'Structurer shell & routes',
+          label: 'Structurer l’arborescence',
           tooltip:
-              'Concevoir le shell applicatif, les routes standard et les vues modales/sideSheets',
+              'Concevoir les routes standard, modales/sideSheets et la route d’accueil',
           icon: Icons.account_tree_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Propose et complète l’architecture de navigation (shellPattern, route d’accueil, routes standard et sideSheet/dialog) couvrant tous les modules et parcours JRN-xxx.',
-          ),
-        ),
-        SpecChatQuickAction(
-          id: 'ux-chat-iaNavigation-theme-action',
-          label: 'Définir thème & voix UX',
-          tooltip:
-              'Calibrer l’identité Material 3 (accent, police, densité) et les lignes directrices UX',
-          icon: Icons.palette_outlined,
-          onPressed: () => onSendPrompt(
-            'Affine le thème visuel Material 3 (accentHex, fontFamily, density, cardRadius) et rédige des lignes directrices claires de voix UX et d’accessibilité adaptées au domaine.',
+            'Propose et complète l’arborescence des routes (route d’accueil, routes standard et sideSheet/dialog) couvrant tous les modules et parcours JRN-xxx.',
           ),
         ),
         if (hasRoutes)
@@ -572,6 +562,43 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
             icon: Icons.fact_check_outlined,
             onPressed: () => onSendPrompt(
               'Audite l’arborescence des routes : vérifie l’unicité des chemins /path, les doublons ou routes orphelines, l’alignement avec allowedPersonaIds et le rattachement des règles d’habilitation (permissionRuleIds).',
+            ),
+          ),
+      ];
+
+    case UxForgeStage.appShell:
+      final hasShells = ux.navigation.shells.isNotEmpty;
+      return <SpecChatQuickAction>[
+        SpecChatQuickAction(
+          id: 'ux-chat-appShell-design-action',
+          label: 'Concevoir cadre(s) & thème',
+          tooltip:
+              'Créer les cadres partagés SuperDesigner (regions SuperScaffold) et calibrer la charte Material 3',
+          icon: Icons.web_outlined,
+          isPrimary: true,
+          onPressed: () => onSendPrompt(
+            'Conçois le ou les cadres applicatifs partagés (shells compatibles SuperDesigner : regions appBar, sidebarStart, headerSpan, repli responsive, rootShellId), rattache les routes non modales via routeShellAssignments et calibre le thème visuel Material 3.',
+          ),
+        ),
+        SpecChatQuickAction(
+          id: 'ux-chat-appShell-theme-action',
+          label: 'Affiner thème & voix UX',
+          tooltip:
+              'Calibrer l’identité Material 3 (accent, police, densité, cardRadius) et les consignes éditoriales',
+          icon: Icons.palette_outlined,
+          onPressed: () => onSendPrompt(
+            'Affine le thème visuel Material 3 (accentHex, fontFamily, density, cardRadius) et rédige des lignes directrices claires de voix UX et d’accessibilité adaptées au domaine.',
+          ),
+        ),
+        if (hasShells)
+          SpecChatQuickAction(
+            id: 'ux-chat-appShell-audit-action',
+            label: 'Vérifier compatibilité SuperDesigner',
+            tooltip:
+                'Contrôler rootShellId, rattachement des pages non modales, exclusion des modales et régions Scaffold',
+            icon: Icons.fact_check_outlined,
+            onPressed: () => onSendPrompt(
+              'Audite les cadres applicatifs (shells) pour garantir une compatibilité parfaite avec SuperDesigner : vérifie rootShellId, l’absence de collision d’identifiant avec les routes, le rattachement des routes standard et l’exclusion des routes modales.',
             ),
           ),
       ];

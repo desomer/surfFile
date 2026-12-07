@@ -4,6 +4,8 @@ library;
 
 import '../../models/json_text_binding.dart';
 import '../../models/text_field_constraints.dart';
+import 'json_schema_validator.dart';
+import 'regex_sample_generator.dart';
 
 /// Inspecte un JSON Schema (Draft 7 / Draft 2020-12) le long d'un chemin de
 /// liaison [JsonAttributePath] afin d'en extraire un [SchemaFieldProfile].
@@ -39,10 +41,15 @@ abstract final class JsonSchemaFieldResolver {
   /// Construit une valeur/ligne par défaut pour les éléments du tableau situé à
   /// [arrayPath] à partir de [rootSchema], ou retourne `null` si aucun schéma
   /// d'élément n'est résolu.
+  ///
+  /// Lorsque [existingItems] est fourni, ses valeurs existantes peuvent servir
+  /// à incrémenter proprement les identifiants contraints par `pattern`/`x-mask`
+  /// (ex. `"DE-2026-000142"` -> `"DE-2026-000143"`).
   static Object? buildDefaultArrayItem(
     Map<String, Object?>? rootSchema,
-    String arrayPath,
-  ) {
+    String arrayPath, {
+    List<Object?>? existingItems,
+  }) {
     final arrayNode = resolveSchemaNode(rootSchema, arrayPath);
     if (arrayNode == null || rootSchema == null) return null;
 
@@ -56,7 +63,13 @@ abstract final class JsonSchemaFieldResolver {
     }
     final itemNode = _unwrapNode(rawItemSchema, rootSchema, <String>{});
     if (itemNode == null) return null;
-    return _buildDefaultValue(itemNode, rootSchema, <Object>{});
+    return _buildDefaultValue(
+      itemNode,
+      rootSchema,
+      <Object>{},
+      existingSamples: existingItems,
+      itemIndex: existingItems?.length ?? 0,
+    );
   }
 
   /// Résout le [SchemaFieldProfile] associé à [attributePath] dans [rootSchema],
@@ -160,8 +173,10 @@ abstract final class JsonSchemaFieldResolver {
   static Object? _buildDefaultValue(
     Map<String, Object?> node,
     Map<String, Object?> rootSchema,
-    Set<Object> activeNodes,
-  ) {
+    Set<Object> activeNodes, {
+    List<Object?>? existingSamples,
+    int itemIndex = 0,
+  }) {
     if (node.containsKey('default')) {
       return _cloneJsonValue(node['default']);
     }
@@ -191,7 +206,19 @@ abstract final class JsonSchemaFieldResolver {
                 _shouldOmitOptionalProperty(propNode)) {
               continue;
             }
-            result[key] = _buildDefaultValue(propNode, rootSchema, activeNodes);
+            final List<Object?>? propSamples = existingSamples == null
+                ? null
+                : <Object?>[
+                    for (final sample in existingSamples)
+                      if (sample is Map && sample.containsKey(key)) sample[key],
+                  ];
+            result[key] = _buildDefaultValue(
+              propNode,
+              rootSchema,
+              activeNodes,
+              existingSamples: propSamples,
+              itemIndex: itemIndex,
+            );
           }
         }
         return result;
@@ -209,7 +236,12 @@ abstract final class JsonSchemaFieldResolver {
           if (itemNode != null) {
             return <Object?>[
               for (var i = 0; i < count; i++)
-                _buildDefaultValue(itemNode, rootSchema, activeNodes),
+                _buildDefaultValue(
+                  itemNode,
+                  rootSchema,
+                  activeNodes,
+                  itemIndex: i,
+                ),
             ];
           }
         } finally {
@@ -223,12 +255,35 @@ abstract final class JsonSchemaFieldResolver {
       return _cloneJsonValue((node['enum'] as List).first);
     }
 
+    if (rawType == null) {
+      for (final compKey in const ['anyOf', 'oneOf']) {
+        if (node[compKey] is List) {
+          for (final branch in node[compKey] as List) {
+            final resolved = _unwrapNode(branch, rootSchema, <String>{});
+            if (resolved != null && resolved['type'] != 'null') {
+              return _buildDefaultValue(
+                resolved,
+                rootSchema,
+                activeNodes,
+                existingSamples: existingSamples,
+                itemIndex: itemIndex,
+              );
+            }
+          }
+        }
+      }
+    }
+
     if (_allowsNullType(node) && _hasConstrainedStringRule(node)) {
       return null;
     }
 
     return switch (rawType) {
-      'string' => _defaultStringFor(node),
+      'string' => _defaultStringFor(
+        node,
+        existingSamples: existingSamples,
+        itemIndex: itemIndex,
+      ),
       'boolean' => false,
       'integer' => _defaultIntegerFor(node),
       'number' => _defaultNumberFor(node),
@@ -277,39 +332,200 @@ abstract final class JsonSchemaFieldResolver {
     return false;
   }
 
-  static String _defaultStringFor(Map<String, Object?> node) {
-    final format = (node['format'] as String?)?.trim().toLowerCase();
-    if (format != null && format.isNotEmpty) {
-      final nowUtc = DateTime.now().toUtc();
-      String two(int v) => v.toString().padLeft(2, '0');
-      final isoDate =
-          '${nowUtc.year.toString().padLeft(4, '0')}-${two(nowUtc.month)}-${two(nowUtc.day)}';
-      switch (format) {
-        case 'date':
-          return isoDate;
-        case 'date-time':
-          return '${isoDate}T${two(nowUtc.hour)}:${two(nowUtc.minute)}:${two(nowUtc.second)}Z';
-        case 'time':
-          return '00:00:00';
-        case 'uuid':
-          return '00000000-0000-0000-0000-000000000000';
-        case 'email':
-          return 'nouveau@exemple.com';
-        case 'uri':
-        case 'url':
-          return 'https://exemple.com';
-        case 'ipv4':
-          return '127.0.0.1';
-        case 'ipv6':
-          return '::1';
-        case 'hostname':
-          return 'exemple.com';
+  static bool _matchesStringConstraints(
+    String candidate,
+    Map<String, Object?> node,
+  ) {
+    final len = candidate.runes.length;
+    final minLen = node['minLength'];
+    if (minLen is int && len < minLen) return false;
+    final maxLen = node['maxLength'];
+    if (maxLen is int && len > maxLen) return false;
+    final rawPattern = node['pattern'];
+    if (rawPattern is String && rawPattern.isNotEmpty) {
+      try {
+        if (!RegExp(rawPattern).hasMatch(candidate)) return false;
+      } on FormatException {
+        try {
+          if (!RegExp(rawPattern, unicode: true).hasMatch(candidate)) {
+            return false;
+          }
+        } on FormatException {
+          return false;
+        }
       }
     }
-    final minLen = node['minLength'];
-    if (minLen is int && minLen > 0) {
-      final maxLen = node['maxLength'];
-      final targetLen = maxLen is int && maxLen > 0 && maxLen < minLen
+    final rawFormat = node['format'];
+    if (rawFormat is String && rawFormat.trim().isNotEmpty) {
+      final check = JsonSchemaValidator.validate(candidate, <String, Object?>{
+        'type': 'string',
+        'format': rawFormat.trim(),
+      });
+      if (!check.isValid) return false;
+    }
+    return true;
+  }
+
+  static String? _defaultForFormat(String format) {
+    final nowUtc = DateTime.now().toUtc();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final isoDate =
+        '${nowUtc.year.toString().padLeft(4, '0')}-${two(nowUtc.month)}-${two(nowUtc.day)}';
+    return switch (format) {
+      'date' => isoDate,
+      'date-time' =>
+        '${isoDate}T${two(nowUtc.hour)}:${two(nowUtc.minute)}:${two(nowUtc.second)}Z',
+      'time' => '00:00:00',
+      'uuid' => '00000000-0000-0000-0000-000000000000',
+      'email' => 'nouveau@exemple.com',
+      'uri' || 'url' => 'https://exemple.com',
+      'ipv4' => '127.0.0.1',
+      'ipv6' => '::1',
+      'hostname' => 'exemple.com',
+      'phone' => '+33600000000',
+      _ => null,
+    };
+  }
+
+  static String _defaultStringFor(
+    Map<String, Object?> node, {
+    List<Object?>? existingSamples,
+    int itemIndex = 0,
+  }) {
+    final format = (node['format'] as String?)?.trim().toLowerCase();
+    if (format != null && format.isNotEmpty) {
+      final formatted = _defaultForFormat(format);
+      if (formatted != null && _matchesStringConstraints(formatted, node)) {
+        return formatted;
+      }
+    }
+
+    final rawPattern = node['pattern'];
+    final hasPattern = rawPattern is String && rawPattern.isNotEmpty;
+    final rawMask = node['x-mask'];
+    final hasMask = rawMask is String && rawMask.isNotEmpty;
+    final minLen = node['minLength'] is int ? node['minLength'] as int : null;
+    final maxLen = node['maxLength'] is int ? node['maxLength'] as int : null;
+
+    if (hasPattern || hasMask) {
+      final existingStrings = <String>[
+        if (existingSamples != null)
+          for (var i = existingSamples.length - 1; i >= 0; i--)
+            if (existingSamples[i] is String &&
+                (existingSamples[i] as String).isNotEmpty)
+              existingSamples[i] as String,
+      ];
+      final usedValues = existingStrings.toSet();
+
+      // 1. Incrémente le dernier échantillon existant du tableau (ex. DE-2026-000142 -> DE-2026-000143).
+      for (final existing in existingStrings) {
+        for (var step = 1; step <= 20; step++) {
+          final bumped = RegexSampleGenerator.incrementTrailingDigits(
+            existing,
+            step: step,
+          );
+          if (bumped == null) break;
+          if (!usedValues.contains(bumped) &&
+              _matchesStringConstraints(bumped, node)) {
+            return bumped;
+          }
+        }
+      }
+
+      // 2. Utilise un exemple déclaré dans le schéma (incrémenté si déjà présent).
+      if (node['examples'] is List) {
+        for (final ex in node['examples'] as List) {
+          if (ex is! String || ex.isEmpty) continue;
+          if (usedValues.contains(ex) || itemIndex > 0) {
+            final startStep = itemIndex > 0 ? itemIndex : 1;
+            for (var offset = 0; offset < 20; offset++) {
+              final bumped = RegexSampleGenerator.incrementTrailingDigits(
+                ex,
+                step: startStep + offset,
+              );
+              if (bumped == null) break;
+              if (!usedValues.contains(bumped) &&
+                  _matchesStringConstraints(bumped, node)) {
+                return bumped;
+              }
+            }
+          }
+          if (_matchesStringConstraints(ex, node)) {
+            return ex;
+          }
+        }
+      }
+
+      // 3. Génère depuis x-mask (en respectant x-maskIncludeLiterals ou sa déduction).
+      if (hasMask) {
+        try {
+          PatternMask.validatePattern(rawMask);
+          final maskModel = PatternMask(rawMask);
+          final preferredLiterals = node['x-maskIncludeLiterals'] is bool
+              ? node['x-maskIncludeLiterals'] as bool
+              : (inferMaskIncludeLiteralsFromSchemaNode(
+                      mask: rawMask,
+                      node: node,
+                    ) ??
+                    true);
+          final year = DateTime.now().year.toString().padLeft(4, '0');
+          final seq = (itemIndex + 1).toString().padLeft(6, '0');
+          final seeds = <String?>[
+            '$year${seq}000000',
+            null,
+            '1234567890123456',
+          ];
+          String? fallbackMatch;
+          for (final includeLiterals in <bool>[
+            preferredLiterals,
+            !preferredLiterals,
+          ]) {
+            for (final seed in seeds) {
+              final candidate = maskModel.buildSample(
+                index: itemIndex,
+                includeLiterals: includeLiterals,
+                digitSeed: seed,
+              );
+              if (_matchesStringConstraints(candidate, node)) {
+                if (!usedValues.contains(candidate)) return candidate;
+                fallbackMatch ??= candidate;
+              }
+            }
+          }
+          if (fallbackMatch != null) return fallbackMatch;
+        } on FormatException {
+          // Ignore un x-mask invalide.
+        }
+      }
+
+      // 4. Synthétise directement à partir de l'expression régulière `pattern`.
+      if (hasPattern) {
+        String? fallbackMatch;
+        for (var offset = 0; offset < 10; offset++) {
+          final generated = RegexSampleGenerator.generate(
+            rawPattern,
+            minLength: minLen,
+            maxLength: maxLen,
+            index: itemIndex + offset,
+          );
+          if (generated != null && _matchesStringConstraints(generated, node)) {
+            if (!usedValues.contains(generated)) return generated;
+            fallbackMatch ??= generated;
+          }
+        }
+        if (fallbackMatch != null) return fallbackMatch;
+      }
+
+      // 5. Repli : réutilise une valeur existante déjà valide (ex. regex complexe avec lookahead).
+      for (final existing in existingStrings) {
+        if (_matchesStringConstraints(existing, node)) {
+          return existing;
+        }
+      }
+    }
+
+    if (minLen != null && minLen > 0) {
+      final targetLen = maxLen != null && maxLen > 0 && maxLen < minLen
           ? maxLen
           : minLen;
       return '-' * targetLen;
@@ -336,7 +552,7 @@ abstract final class JsonSchemaFieldResolver {
     final exMax = node['exclusiveMaximum'];
     int? lower;
     if (min is num && min.isFinite) {
-      lower = min.ceil();
+      lower = exMin == true ? min.floor() + 1 : min.ceil();
     }
     if (exMin is num && exMin.isFinite) {
       final exLower = exMin.floor() + 1;
@@ -344,7 +560,7 @@ abstract final class JsonSchemaFieldResolver {
     }
     int? upper;
     if (max is num && max.isFinite) {
-      upper = max.floor();
+      upper = exMax == true ? max.ceil() - 1 : max.floor();
     }
     if (exMax is num && exMax.isFinite) {
       final exUpper = exMax.ceil() - 1;
@@ -385,33 +601,40 @@ abstract final class JsonSchemaFieldResolver {
         ? multipleOf.toDouble()
         : null;
 
+    final effectiveExMin = exMin is num && exMin.isFinite
+        ? exMin.toDouble()
+        : (exMin == true && min is num && min.isFinite ? min.toDouble() : null);
+    final effectiveExMax = exMax is num && exMax.isFinite
+        ? exMax.toDouble()
+        : (exMax == true && max is num && max.isFinite ? max.toDouble() : null);
+
     var candidate = 0.0;
-    if (min is num && min.isFinite && candidate < min) {
+    if (min is num && min.isFinite && exMin != true && candidate < min) {
       candidate = min.toDouble();
     }
-    if (exMin is num && exMin.isFinite && candidate <= exMin) {
+    if (effectiveExMin != null && candidate <= effectiveExMin) {
       final upperBound = max is num && max.isFinite
           ? max.toDouble()
-          : (exMax is num && exMax.isFinite ? exMax.toDouble() : null);
+          : effectiveExMax;
       final delta = step ?? 1.0;
-      if (upperBound != null && exMin.toDouble() + delta > upperBound) {
-        candidate = (exMin.toDouble() + upperBound) / 2.0;
+      if (upperBound != null && effectiveExMin + delta > upperBound) {
+        candidate = (effectiveExMin + upperBound) / 2.0;
       } else {
-        candidate = exMin.toDouble() + delta;
+        candidate = effectiveExMin + delta;
       }
     }
-    if (max is num && max.isFinite && candidate > max) {
+    if (max is num && max.isFinite && exMax != true && candidate > max) {
       candidate = max.toDouble();
     }
-    if (exMax is num && exMax.isFinite && candidate >= exMax) {
+    if (effectiveExMax != null && candidate >= effectiveExMax) {
       final lowerBound = min is num && min.isFinite
           ? min.toDouble()
-          : (exMin is num && exMin.isFinite ? exMin.toDouble() : null);
+          : effectiveExMin;
       final delta = step ?? 1.0;
-      if (lowerBound != null && exMax.toDouble() - delta < lowerBound) {
-        candidate = (lowerBound + exMax.toDouble()) / 2.0;
+      if (lowerBound != null && effectiveExMax - delta < lowerBound) {
+        candidate = (lowerBound + effectiveExMax) / 2.0;
       } else {
-        candidate = exMax.toDouble() - delta;
+        candidate = effectiveExMax - delta;
       }
     }
     if (step != null) {

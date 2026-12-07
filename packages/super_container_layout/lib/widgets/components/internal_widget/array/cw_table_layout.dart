@@ -24,6 +24,10 @@ class FrozenTableView extends StatefulWidget {
   final double rowWidthBorderR;
   final double rowWidthBorderL;
 
+  /// Décalage horizontal gauche appliqué aux lignes d'en-tête et de pied lorsque
+  /// aucune colonne n'est figée à gauche, afin de rester aligné sur les lignes de données.
+  final double rowLeadingInset;
+
   final Widget Function(int row, int col) buildTopCell;
   final Widget Function(int row, int col) buildBottomCell;
   final Widget Function(int row, int col) buildLeftCell;
@@ -83,6 +87,7 @@ class FrozenTableView extends StatefulWidget {
     required this.buildRow,
     required this.rowWidthBorderR,
     required this.rowWidthBorderL,
+    this.rowLeadingInset = 0.0,
     this.onRowTap,
     this.onHeaderActionTap,
     this.onColumnWidthsChanged,
@@ -787,9 +792,25 @@ class FrozenTableViewState extends State<FrozenTableView> {
     );
   }
 
+  EdgeInsets _rightFixedRowInsets() {
+    if (widget.rowWidthBorderR <= 0) return EdgeInsets.zero;
+    final freeze = widget.colFreezeLeftCount.clamp(0, widget.colCount);
+    if (freeze > 0) {
+      return EdgeInsets.only(right: widget.rowWidthBorderR);
+    }
+    final left = widget.rowLeadingInset.clamp(0.0, widget.rowWidthBorderR);
+    final right = math.max(0.0, widget.rowWidthBorderR - left);
+    return EdgeInsets.only(left: left, right: right);
+  }
+
+  EdgeInsets _leftFixedRowInsets() => widget.rowWidthBorderL > 0
+      ? EdgeInsets.only(left: widget.rowWidthBorderL)
+      : EdgeInsets.zero;
+
   // Ligne gelée en bas
   Widget _bottomFrozenRow() {
     var witdh = getWitdhR(widget.colFreezeLeftCount, widget.colCount);
+    final fixedInsets = _rightFixedRowInsets();
     return _getWeellPointerScrollBehavior(
       horizontal2,
       ScrollbarOrientation.bottom,
@@ -809,24 +830,27 @@ class FrozenTableViewState extends State<FrozenTableView> {
               false,
               SizedBox(
                 width: witdh,
-                child: Row(
-                  children: [
-                    for (
-                      int col = widget.colFreezeLeftCount;
-                      col < widget.colCount;
-                      col++
-                    )
-                      SizedBox(
-                        width: getColWidth(col),
-                        height: widget.getRowHeight(
-                          row + widget.rowCount - widget.rowCountBottom,
+                child: Padding(
+                  padding: fixedInsets,
+                  child: Row(
+                    children: [
+                      for (
+                        int col = widget.colFreezeLeftCount;
+                        col < widget.colCount;
+                        col++
+                      )
+                        SizedBox(
+                          width: getColWidth(col),
+                          height: widget.getRowHeight(
+                            row + widget.rowCount - widget.rowCountBottom,
+                          ),
+                          child: widget.buildBottomCell(
+                            row + widget.rowCount - widget.rowCountBottom,
+                            col,
+                          ),
                         ),
-                        child: widget.buildBottomCell(
-                          row + widget.rowCount - widget.rowCountBottom,
-                          col,
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               this,
@@ -846,6 +870,7 @@ class FrozenTableViewState extends State<FrozenTableView> {
     }
 
     var witdh = getWitdhL(0, widget.colFreezeLeftCount);
+    final fixedInsets = _leftFixedRowInsets();
 
     return Container(
       margin: EdgeInsets.fromLTRB(0, topMargin, 0, 0),
@@ -859,15 +884,18 @@ class FrozenTableViewState extends State<FrozenTableView> {
           true,
           SizedBox(
             width: witdh,
-            child: Row(
-              children: [
-                for (int col = 0; col < widget.colFreezeLeftCount; col++)
-                  SizedBox(
-                    width: getColWidth(col),
-                    height: widget.getRowHeight(row),
-                    child: getHeader(widget.buildLeftCell(row, col), row, col),
-                  ),
-              ],
+            child: Padding(
+              padding: fixedInsets,
+              child: Row(
+                children: [
+                  for (int col = 0; col < widget.colFreezeLeftCount; col++)
+                    SizedBox(
+                      width: getColWidth(col),
+                      height: widget.getRowHeight(row),
+                      child: getHeader(widget.buildLeftCell(row, col), row, col),
+                    ),
+                ],
+              ),
             ),
           ),
           this,
@@ -882,6 +910,7 @@ class FrozenTableViewState extends State<FrozenTableView> {
       return const SizedBox.shrink();
     }
     var witdh = getWitdhL(0, widget.colFreezeLeftCount);
+    final fixedInsets = _leftFixedRowInsets();
     return Container(
       margin: const EdgeInsets.fromLTRB(0, 0, 0, 10),
       width: witdh,
@@ -894,20 +923,23 @@ class FrozenTableViewState extends State<FrozenTableView> {
           true,
           SizedBox(
             width: witdh,
-            child: Row(
-              children: [
-                for (int col = 0; col < widget.colFreezeLeftCount; col++)
-                  SizedBox(
-                    width: getColWidth(col),
-                    height: widget.getRowHeight(
-                      row + widget.rowCount - widget.rowCountBottom,
+            child: Padding(
+              padding: fixedInsets,
+              child: Row(
+                children: [
+                  for (int col = 0; col < widget.colFreezeLeftCount; col++)
+                    SizedBox(
+                      width: getColWidth(col),
+                      height: widget.getRowHeight(
+                        row + widget.rowCount - widget.rowCountBottom,
+                      ),
+                      child: widget.buildLeftCell(
+                        row + widget.rowCount - widget.rowCountBottom,
+                        col,
+                      ),
                     ),
-                    child: widget.buildLeftCell(
-                      row + widget.rowCount - widget.rowCountBottom,
-                      col,
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           this,
@@ -1112,12 +1144,14 @@ class FrozenTableViewState extends State<FrozenTableView> {
           SizedBox(width: rightSpacer, height: heightRow),
       ],
     );
+    final Widget rowContent = isHeader
+        ? Padding(padding: _rightFixedRowInsets(), child: aRow)
+        : aRow;
     return RepaintBoundary(
-      child: widget.buildRow(
-        targetRow,
-        false,
-        SizedBox(width: witdhRow, height: heightRow, child: aRow),
-        this,
+      child: SizedBox(
+        width: witdhRow,
+        height: heightRow,
+        child: widget.buildRow(targetRow, false, rowContent, this),
       ),
     );
   }

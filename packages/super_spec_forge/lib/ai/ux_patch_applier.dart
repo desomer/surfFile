@@ -16,6 +16,7 @@ import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_journey_spec.dart';
 import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
+import '../models/ux/ux_shell_spec.dart';
 import 'spec_delta_recovery.dart';
 import 'spec_patch_applier.dart';
 
@@ -168,6 +169,10 @@ abstract final class UxPatchApplier {
 
       if (uxPatch['navigation'] is Map ||
           uxPatch['removeRouteIds'] is List ||
+          uxPatch['shells'] is List ||
+          uxPatch['removeShellIds'] is List ||
+          uxPatch['rootShellId'] is String ||
+          uxPatch['routeShellAssignments'] is Map ||
           uxPatch['visualTheme'] is Map) {
         final rawNav = uxPatch['navigation'];
         final navMap = rawNav is Map ? rawNav : const <Object?, Object?>{};
@@ -175,10 +180,69 @@ abstract final class UxPatchApplier {
           for (final entry in navMap.entries)
             if (entry.key is String &&
                 entry.key != 'routes' &&
+                entry.key != 'shells' &&
+                entry.key != 'removeShellIds' &&
+                entry.key != 'routeShellAssignments' &&
                 entry.key != 'visualTheme')
               entry.key as String: entry.value,
         };
+        if (uxPatch['rootShellId'] is String &&
+            !scalarNav.containsKey('rootShellId')) {
+          scalarNav['rootShellId'] = uxPatch['rootShellId'];
+        }
         final rawTheme = navMap['visualTheme'] ?? uxPatch['visualTheme'];
+        final rawShells = navMap['shells'] ?? uxPatch['shells'];
+        final rawRemoveShells =
+            navMap['removeShellIds'] ?? uxPatch['removeShellIds'];
+        final rawAssignments =
+            navMap['routeShellAssignments'] ?? uxPatch['routeShellAssignments'];
+
+        if (rawRemoveShells is List) {
+          try {
+            final res = apply(
+              current,
+              uxPatch: <String, Object?>{'removeShellIds': rawRemoveShells},
+            );
+            current = res.project;
+            appliedSummaries.add('suppression cadre(s)');
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'uxPatch.removeShellIds',
+                key: 'removeShellIds',
+                reason: _reasonOf(e),
+              ),
+            );
+          }
+        }
+
+        if (rawShells is List) {
+          var count = 0;
+          for (var i = 0; i < rawShells.length; i++) {
+            final item = rawShells[i];
+            try {
+              final res = apply(
+                current,
+                uxPatch: <String, Object?>{
+                  'navigation': <String, Object?>{
+                    'shells': <Object?>[item],
+                  },
+                },
+              );
+              current = res.project;
+              count++;
+            } catch (e) {
+              rejected.add(
+                SpecPatchRejectedEntry(
+                  section: 'uxPatch.navigation.shells',
+                  key: _labelForItem(item, fallback: '#$i'),
+                  reason: _reasonOf(e),
+                ),
+              );
+            }
+          }
+          if (count > 0) appliedSummaries.add('$count cadre(s) applicatif(s)');
+        }
 
         if (scalarNav.isNotEmpty || uxPatch['removeRouteIds'] is List) {
           try {
@@ -191,7 +255,7 @@ abstract final class UxPatchApplier {
               },
             );
             current = res.project;
-            appliedSummaries.add('shell navigation');
+            appliedSummaries.add('cadre & navigation');
           } catch (e) {
             rejected.add(
               SpecPatchRejectedEntry(
@@ -251,6 +315,29 @@ abstract final class UxPatchApplier {
             }
           }
           if (count > 0) appliedSummaries.add('$count route(s)');
+        }
+
+        if (rawAssignments is Map && rawAssignments.isNotEmpty) {
+          try {
+            final res = apply(
+              current,
+              uxPatch: <String, Object?>{
+                'navigation': <String, Object?>{
+                  'routeShellAssignments': rawAssignments,
+                },
+              },
+            );
+            current = res.project;
+            appliedSummaries.add('rattachement routes↔cadres');
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'uxPatch.navigation.routeShellAssignments',
+                key: 'routeShellAssignments',
+                reason: _reasonOf(e),
+              ),
+            );
+          }
         }
       }
 
@@ -697,6 +784,10 @@ abstract final class UxPatchApplier {
 
     if (uxPatch['navigation'] is Map ||
         uxPatch['removeRouteIds'] is List ||
+        uxPatch['shells'] is List ||
+        uxPatch['removeShellIds'] is List ||
+        uxPatch['rootShellId'] is String ||
+        uxPatch['routeShellAssignments'] is Map ||
         uxPatch['visualTheme'] is Map) {
       final navMap = uxPatch['navigation'] is Map
           ? uxPatch['navigation'] as Map
@@ -709,13 +800,96 @@ abstract final class UxPatchApplier {
         for (final r in removeRoutes)
           if (r.startsWith('/')) UxRouteNode.normalizePath(r).toLowerCase(),
       };
+      final removeShells = <String>{
+        ..._lowerStringSet(uxPatch['removeShellIds']),
+        ..._lowerStringSet(navMap['removeShellIds']),
+      };
 
       final currentNav = nextUx.navigation;
+      final mergedShells = <UxShellSpec>[
+        for (final s in currentNav.shells)
+          if (!removeShells.contains(s.id.toLowerCase()) &&
+              !removeShells.contains(s.name.toLowerCase()))
+            s,
+      ];
+
+      String? implicitRootShellId;
+      final rawShellsList = navMap['shells'] ?? uxPatch['shells'];
+      if (rawShellsList is List) {
+        for (final rawShell in rawShellsList) {
+          var incoming = UxShellSpec.fromJson(rawShell);
+          if (removeShells.contains(incoming.id.toLowerCase()) ||
+              removeShells.contains(incoming.name.toLowerCase())) {
+            continue;
+          }
+          final hasExplicitId =
+              rawShell is Map &&
+              (rawShell['id'] as String?)?.trim().isNotEmpty == true;
+          var idx = mergedShells.indexWhere(
+            (s) => s.id.toLowerCase() == incoming.id.toLowerCase(),
+          );
+          if (idx < 0 && !hasExplicitId) {
+            idx = mergedShells.indexWhere(
+              (s) => s.name.toLowerCase() == incoming.name.toLowerCase(),
+            );
+          }
+          if (idx >= 0) {
+            final prev = mergedShells[idx];
+            if (!hasExplicitId) {
+              incoming = incoming.copyWith(id: prev.id);
+            }
+            mergedShells[idx] = incoming;
+          } else {
+            var candidate = incoming;
+            final usedIds = <String>{
+              for (final s in mergedShells) s.id.toLowerCase(),
+            };
+            if (usedIds.contains(candidate.id.toLowerCase())) {
+              var suffix = 2;
+              while (usedIds.contains('${incoming.id}_$suffix'.toLowerCase())) {
+                suffix++;
+              }
+              candidate = candidate.copyWith(id: '${incoming.id}_$suffix');
+            }
+            incoming = candidate;
+            mergedShells.add(candidate);
+          }
+          if (rawShell is Map && rawShell['isRootShell'] == true) {
+            implicitRootShellId = incoming.id;
+          }
+        }
+      }
+
+      var nextRootShellId = currentNav.rootShellId;
+      if (navMap['rootShellId'] is String) {
+        nextRootShellId = (navMap['rootShellId'] as String).trim();
+      } else if (uxPatch['rootShellId'] is String) {
+        nextRootShellId = (uxPatch['rootShellId'] as String).trim();
+      } else if (implicitRootShellId != null) {
+        nextRootShellId = implicitRootShellId;
+      } else if (removeShells.contains(nextRootShellId.toLowerCase())) {
+        nextRootShellId = '';
+      }
+      if (nextRootShellId.isNotEmpty &&
+          mergedShells.isNotEmpty &&
+          !mergedShells.any(
+            (s) => s.id.toLowerCase() == nextRootShellId.toLowerCase(),
+          )) {
+        final byName = mergedShells
+            .where((s) => s.name.toLowerCase() == nextRootShellId.toLowerCase())
+            .firstOrNull;
+        if (byName != null) {
+          nextRootShellId = byName.id;
+        }
+      }
+
       final mergedRoutes = <UxRouteNode>[
         for (final r in currentNav.routes)
           if (!removeRoutes.contains(r.id.toLowerCase()) &&
               !normalizedRemovePaths.contains(r.path.toLowerCase()))
-            r,
+            (removeShells.contains(r.shellId.toLowerCase())
+                ? r.copyWith(shellId: '')
+                : r),
       ];
 
       if (navMap['routes'] is List) {
@@ -728,6 +902,8 @@ abstract final class UxPatchApplier {
           final hasExplicitId =
               rawRoute is Map &&
               (rawRoute['id'] as String?)?.trim().isNotEmpty == true;
+          final hasExplicitShellId =
+              rawRoute is Map && rawRoute.containsKey('shellId');
           var idx = mergedRoutes.indexWhere(
             (r) => r.id.toLowerCase() == incoming.id.toLowerCase(),
           );
@@ -751,6 +927,11 @@ abstract final class UxPatchApplier {
             final prev = mergedRoutes[idx];
             if (!hasExplicitId) {
               incoming = incoming.copyWith(id: prev.id);
+            }
+            if (!hasExplicitShellId &&
+                prev.shellId.isNotEmpty &&
+                !incoming.pageType.isModal) {
+              incoming = incoming.copyWith(shellId: prev.shellId);
             }
             mergedRoutes[idx] = incoming;
             if (!incoming.pageType.isModal) {
@@ -778,6 +959,42 @@ abstract final class UxPatchApplier {
         }
       }
 
+      final rawAssignments =
+          navMap['routeShellAssignments'] ?? uxPatch['routeShellAssignments'];
+      if (rawAssignments is Map) {
+        for (final entry in rawAssignments.entries) {
+          final routeKey = entry.key?.toString().trim().toLowerCase() ?? '';
+          if (routeKey.isEmpty) continue;
+          final rawTargetShell = entry.value?.toString().trim() ?? '';
+          final resolvedShellId = rawTargetShell.isEmpty
+              ? ''
+              : (mergedShells
+                        .where(
+                          (s) =>
+                              s.id.toLowerCase() ==
+                                  rawTargetShell.toLowerCase() ||
+                              s.name.toLowerCase() ==
+                                  rawTargetShell.toLowerCase(),
+                        )
+                        .firstOrNull
+                        ?.id ??
+                    rawTargetShell);
+          final normalizedKeyPath = routeKey.startsWith('/')
+              ? UxRouteNode.normalizePath(routeKey).toLowerCase()
+              : null;
+          for (var i = 0; i < mergedRoutes.length; i++) {
+            final route = mergedRoutes[i];
+            if (route.pageType.isModal) continue;
+            if (route.id.toLowerCase() == routeKey ||
+                route.path.toLowerCase() == routeKey ||
+                (normalizedKeyPath != null &&
+                    route.path.toLowerCase() == normalizedKeyPath)) {
+              mergedRoutes[i] = route.copyWith(shellId: resolvedShellId);
+            }
+          }
+        }
+      }
+
       final rawTheme = navMap['visualTheme'] ?? uxPatch['visualTheme'];
       final mergedTheme = rawTheme is Map
           ? _mergeVisualThemeIncrementally(currentNav.visualTheme, rawTheme)
@@ -790,29 +1007,53 @@ abstract final class UxPatchApplier {
         nextHomeRouteId = '';
       }
 
+      // Synchronise les champs hérités du shell principal lorsque des cadres sont fournis.
+      final primaryShell = mergedShells.isEmpty
+          ? null
+          : (mergedShells
+                    .where(
+                      (s) =>
+                          nextRootShellId.isNotEmpty && s.id == nextRootShellId,
+                    )
+                    .firstOrNull ??
+                mergedShells.first);
+
       final updatedNav = UxNavigationSpec(
         shellPattern: navMap['shellPattern'] != null
             ? UxShellPattern.fromJson(navMap['shellPattern'])
-            : currentNav.shellPattern,
+            : (rawShellsList is List && primaryShell != null
+                  ? primaryShell.pattern
+                  : currentNav.shellPattern),
         hasAppBar: navMap['hasAppBar'] is bool
             ? navMap['hasAppBar'] as bool
-            : currentNav.hasAppBar,
+            : (rawShellsList is List && primaryShell != null
+                  ? primaryShell.hasAppBar
+                  : currentNav.hasAppBar),
         hasBreadcrumbs: navMap['hasBreadcrumbs'] is bool
             ? navMap['hasBreadcrumbs'] as bool
-            : currentNav.hasBreadcrumbs,
+            : (rawShellsList is List && primaryShell != null
+                  ? primaryShell.hasBreadcrumbs
+                  : currentNav.hasBreadcrumbs),
         hasGlobalSearch: navMap['hasGlobalSearch'] is bool
             ? navMap['hasGlobalSearch'] as bool
-            : currentNav.hasGlobalSearch,
+            : (rawShellsList is List && primaryShell != null
+                  ? primaryShell.hasGlobalSearch
+                  : currentNav.hasGlobalSearch),
         homeRouteId: nextHomeRouteId,
         routes: mergedRoutes,
+        shells: mergedShells,
+        rootShellId: nextRootShellId,
         visualTheme: mergedTheme,
       );
       updatedNav.validate();
 
       if (updatedNav != currentNav) {
         nextUx = nextUx.copyWith(navigation: updatedNav);
+        final shellPart = updatedNav.shells.isNotEmpty
+            ? ', ${updatedNav.shells.length} cadre(s)'
+            : '';
         summaries.add(
-          'navigation & thème (${updatedNav.routes.length} route(s))',
+          'navigation & thème (${updatedNav.routes.length} route(s)$shellPart)',
         );
       }
     }

@@ -3120,6 +3120,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         attachments: attachments,
         traceScopeLabel: _planMode ? 'Plan][Phase 1' : 'Tour',
         phaseUiLabel: _planMode ? 'Planification (Phase 1)' : null,
+        isAuditMode: runPageAudit,
       );
       turnStopwatch.stop();
       final totalTurnMs = turnStopwatch.elapsedMilliseconds;
@@ -4234,6 +4235,12 @@ class _VibeChatDialogState extends State<VibeChatDialog>
       if (!mounted) return;
       VibeTimedTrace? planFinalReactiveTrace;
       final planBeforeFinalize = _messages[messageIndex].plan;
+      final isAuditExecution =
+          planBeforeFinalize != null &&
+          VibePromptBuilder.isAuditPlan(
+            planBeforeFinalize,
+            sourcePrompt: _messages[messageIndex].planSourcePrompt,
+          );
       if (_reactiveValuesEnabled &&
           !ranFinalReactivePassInLastLot &&
           !_planStopRequested &&
@@ -4241,6 +4248,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
           planBeforeFinalize.doneCount > 0) {
         planFinalReactiveTrace = await _runPlanFinalReactiveValuesPass(
           messageIndex,
+          isAuditMode: isAuditExecution,
         );
         if (!mounted) return;
       }
@@ -4318,8 +4326,9 @@ class _VibeChatDialogState extends State<VibeChatDialog>
   /// Exécute une passe finale « Valeurs réactives » sur l'état fusionné d'un
   /// plan terminé par une vague parallèle (qui n'a pas eu de lot final séquentiel).
   Future<VibeTimedTrace?> _runPlanFinalReactiveValuesPass(
-    int messageIndex,
-  ) async {
+    int messageIndex, {
+    bool isAuditMode = false,
+  }) async {
     if (!mounted) return null;
     final history = EditorHistoryScope.controllerOf(context);
     final fontManager = DynamicFontScope.readOf(context);
@@ -4366,6 +4375,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         isDirectGemini: isDirectGemini,
         useStreaming: useStreaming,
         traceScopeLabel: 'Plan][Valeurs réactives',
+        isAuditMode: isAuditMode,
       );
       if (reactive.updatedAppearance case final updated?) {
         widget.controller.value = updated;
@@ -4635,6 +4645,10 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         scopeLabel: lotScopeLabel,
       );
 
+      final isAuditLot = VibePromptBuilder.isAuditPlan(
+        plan,
+        sourcePrompt: sourcePrompt,
+      );
       final generated = await _generateAndApply(
         turnPrompt,
         systemGuide: guide,
@@ -4645,6 +4659,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         traceScopeLabel: lotScopeLabel,
         phaseUiLabel: lotUiLabel,
         isIntermediatePlanLot: isIntermediateLot,
+        isAuditMode: isAuditLot,
         preserveCheckpointOnFailure: true,
         initialCheckpoint: initialCheckpoint,
       );
@@ -6369,6 +6384,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     required bool useStreaming,
     List<VibeChatAttachment> cachedAttachments = const <VibeChatAttachment>[],
     String traceScopeLabel = 'Tour',
+    bool isAuditMode = false,
   }) async {
     const maxReactiveToolRounds = 3;
     final reactiveWatch = Stopwatch()..start();
@@ -6415,6 +6431,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         visibleOnlyMode: _visibleOnlyMode,
         visibleViewportContext: session.visibleViewportSnapshot
             ?.toPromptContext(),
+        isAuditMode: isAuditMode,
       );
 
       var roundPrompt = reactivePrompt;
@@ -7596,6 +7613,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     String traceScopeLabel = 'Tour',
     String? phaseUiLabel,
     bool isIntermediatePlanLot = false,
+    bool isAuditMode = false,
     bool preserveCheckpointOnFailure = false,
     _LotPartialCheckpoint? initialCheckpoint,
     String Function({
@@ -8407,8 +8425,8 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             repositoriesPatch != null;
 
         // Phase finale « Valeurs réactives » (exécutée avant « Vérif. rendu »
-        // afin que la vérification post-rendu contrôle aussi les calculs,
-        // liaisons et graphiques ajoutés ou ajustés).
+        // afin que la vérification post-rendu contrôle aussi les calculs et
+        // liaisons ajustés ; en mode audit, interdit l'ajout de nouveaux graphiques).
         final wantsPostReactiveValues =
             _reactiveValuesEnabled &&
             !isIntermediatePlanLot &&
@@ -8425,6 +8443,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             useStreaming: useStreaming,
             cachedAttachments: effectiveCachedAttachments,
             traceScopeLabel: traceScopeLabel,
+            isAuditMode: isAuditMode,
           );
           reactiveStopwatch.stop();
           _recordTimedTrace(

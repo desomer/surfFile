@@ -103,16 +103,44 @@ abstract final class UxSuperDesignerPromptExporter {
   ) {
     final theme = nav.visualTheme;
     buf
-      ..writeln('## 2. Identité Visuelle & Shell Applicatif')
+      ..writeln('## 2. Identité Visuelle & Cadres Applicatifs (Shells SuperDesigner)')
       ..writeln(
         '- **Système de surface** : `${theme.surfaceSystem}` · **Mode** : `${theme.themeMode}` · **Graine d’accent (`accent`)** : `${UxVisualThemeSeed.normalizeAccentHex(theme.accentHex)}`',
       )
       ..writeln(
         '- **Police principale (`fontFamily`)** : `${theme.fontFamily}` · **Densité** : ${theme.density.label} · **Rayon des cartes (`cardRadius`)** : `${theme.cardRadius.toStringAsFixed(0)}px`',
-      )
-      ..writeln(
+      );
+    if (nav.shells.isEmpty) {
+      buf.writeln(
         '- **Shell de navigation** : `${nav.shellPattern.name}` (${nav.shellPattern.label}) · AppBar : `${nav.hasAppBar}` · Fil d’Ariane : `${nav.hasBreadcrumbs}` · Recherche globale : `${nav.hasGlobalSearch}`',
       );
+    } else {
+      buf.writeln(
+        '- **Cadres partagés (`pageCatalog.shells`)** : ${nav.shells.length} cadre(s)${nav.rootShellId.isNotEmpty ? ' · `rootShellId`: `${nav.rootShellId}`' : ''}',
+      );
+      for (final shell in nav.shells) {
+        final regions = shell.enabledRegions.map((r) => r.name).join(', ');
+        final widthNotes = <String>[
+          if (shell.hasSidebarStart && shell.sidebarStartWidth != null)
+            'sidebarStartWidth=${shell.sidebarStartWidth!.toInt()}px',
+          if (shell.hasSidebarEnd && shell.sidebarEndWidth != null)
+            'sidebarEndWidth=${shell.sidebarEndWidth!.toInt()}px',
+          if (shell.responsiveSidebarToDrawer) 'responsiveSidebarToDrawer=true',
+          'headerSpan=${shell.headerSpan.name}',
+          if (shell.bodyMode.name != 'standard') 'bodyMode=${shell.bodyMode.name}',
+        ];
+        final isRoot = nav.rootShellId == shell.id ? ' · **RACINE `/`**' : '';
+        buf.writeln(
+          '  - **`${shell.id}`** — **${shell.name}** (`${shell.pattern.name}`$isRoot) · régions: `[$regions]` · ${widthNotes.join(', ')}',
+        );
+        if (shell.description.trim().isNotEmpty) {
+          buf.writeln('    - ${shell.description.trim()}');
+        }
+      }
+      buf.writeln(
+        '- **Règle SuperDesigner** : déclarer chaque cadre dans `pageCatalog.shells` et `components[<shellId>]` (`type: "scaffold"`, `placements.body: [{"id": "scaffold:outlet", "type": "scaffold:outlet"}]`), et écrire les pages rattachées (`page.shellId != null`) directement en `"type": "layout"` sans dupliquer de `Scaffold` ni d’`AppBar`.',
+      );
+    }
     if (theme.uxVoiceGuidelines.trim().isNotEmpty) {
       buf.writeln(
         '- **Ton & Microcopie UX** : ${theme.uxVoiceGuidelines.trim()}',
@@ -234,8 +262,11 @@ abstract final class UxSuperDesignerPromptExporter {
       final personas = route.allowedPersonaIds.isNotEmpty
           ? ' · personas: ${route.allowedPersonaIds.join(', ')}'
           : '';
+      final shellPart = route.shellId.isNotEmpty
+          ? ' · shellId: `${route.shellId}`'
+          : '';
       buf.writeln(
-        '- **`${route.path}`** — **${route.title}** (`id`: `${route.id}`, type: `${route.pageType.name}`, $navFlag${isHome ? ', **ACCUEIL**' : ''}$personas)',
+        '- **`${route.path}`** — **${route.title}** (`id`: `${route.id}`, type: `${route.pageType.name}`, $navFlag$shellPart${isHome ? ', **ACCUEIL**' : ''}$personas)',
       );
     }
     buf.writeln();
@@ -268,12 +299,26 @@ abstract final class UxSuperDesignerPromptExporter {
                 ? '`${screen.primaryObjectId}`'
                 : 'aucun');
 
+      final shellInfo = () {
+        if (route == null) return 'aucun';
+        if (route.pageType.isModal) return 'hors cadre (page modale)';
+        if (route.shellId.isEmpty) {
+          return project.uxSpec.navigation.shells.isNotEmpty
+              ? 'autonome (`shellId: null`)'
+              : 'par défaut';
+        }
+        final matchedShell = project.uxSpec.navigation.findShell(route.shellId);
+        return matchedShell != null
+            ? '`${matchedShell.id}` (**${matchedShell.name}** — *écrire `components[pageId]` directement en `type: "layout"` dans `scaffold:outlet` sans dupliquer `Scaffold`/`AppBar`*)'
+            : '`${route.shellId}`';
+      }();
+
       buf
         ..writeln(
           '### ${screen.code.isNotEmpty ? '${screen.code} — ' : ''}${screen.name}',
         )
         ..writeln(
-          '- **Route** : $routeLabel · **Pattern spatial** : `${screen.pattern.name}` (${screen.pattern.label}) · **Repository principal** : $primaryRepoInfo',
+          '- **Route** : $routeLabel · **Cadre applicatif** : $shellInfo · **Pattern spatial** : `${screen.pattern.name}` (${screen.pattern.label}) · **Repository principal** : $primaryRepoInfo',
         );
       if (screen.purpose.trim().isNotEmpty) {
         buf.writeln('- **Objectif UX** : ${screen.purpose.trim()}');

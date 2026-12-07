@@ -183,6 +183,7 @@ abstract final class RepositoryArrayCreationService {
     Object? row = JsonSchemaFieldResolver.buildDefaultArrayItem(
       schema,
       normalizedArray,
+      existingItems: existingItems,
     );
 
     if (row == null) {

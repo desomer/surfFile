@@ -192,7 +192,75 @@ abstract final class UxCoherenceAnalyzer {
       );
     }
 
+    // 3b. COH-UX-SHL-001 & COH-UX-SHL-002 : Cohérence des cadres applicatifs (Shells SuperDesigner)
+    if (navigation.rootShellId.trim().isNotEmpty &&
+        navigation.findShell(navigation.rootShellId) == null) {
+      addIssue(
+        id: 'ux_shell_invalid_root_${navigation.rootShellId}',
+        severity: CoherenceSeverity.error,
+        stage: UxForgeStage.appShell,
+        code: 'COH-UX-SHL-001',
+        title: 'Cadre racine introuvable : ${navigation.rootShellId}',
+        description:
+            'UxNavigationSpec.rootShellId (« ${navigation.rootShellId} ») ne correspond à aucun cadre applicatif déclaré.',
+        targetRef: navigation.rootShellId,
+        suggestion:
+            'Sélectionnez un cadre existant dans l’étape Cadre applicatif ou videz rootShellId.',
+      );
+    }
+
+    final routeIdsLower = <String>{
+      for (final r in navigation.routes) r.id.toLowerCase(),
+    };
+    for (final shell in navigation.shells) {
+      if (routeIdsLower.contains(shell.id.toLowerCase())) {
+        addIssue(
+          id: 'ux_shell_id_collision_${shell.id}',
+          severity: CoherenceSeverity.error,
+          stage: UxForgeStage.appShell,
+          code: 'COH-UX-SHL-001',
+          title: 'Collision d’identifiant entre le cadre et une route : ${shell.id}',
+          description:
+              'Le cadre « ${shell.name} » (${shell.id}) partage le même identifiant qu’une route, ce qui est interdit dans SuperDesigner (EditorPageCatalog).',
+          targetRef: shell.id,
+          suggestion:
+              'Renommez l’identifiant technique du cadre (ex. shell_${shell.id}).',
+        );
+      }
+      if (shell.pattern != UxShellPattern.minimal &&
+          !shell.hasAnyNavigationRegion) {
+        addIssue(
+          id: 'ux_shell_no_nav_region_${shell.id}',
+          severity: CoherenceSeverity.warning,
+          stage: UxForgeStage.appShell,
+          code: 'COH-UX-SHL-002',
+          title: 'Cadre sans région de navigation active : ${shell.name}',
+          description:
+              'Le cadre « ${shell.name} » (${shell.id}) utilise le pattern « ${shell.pattern.label} » mais aucune région de navigation (appBar, sidebarStart, drawer ou bottomNavigationBar) n’est activée.',
+          targetRef: shell.id,
+          suggestion:
+              'Activez au moins une région de navigation ou passez le pattern sur « Minimal ».',
+        );
+      }
+    }
+
     for (final route in navigation.routes) {
+      if (route.shellId.trim().isNotEmpty &&
+          navigation.findShell(route.shellId) == null) {
+        addIssue(
+          id: 'ux_route_unknown_shell_${route.id}_${route.shellId}',
+          severity: CoherenceSeverity.error,
+          stage: UxForgeStage.appShell,
+          code: 'COH-UX-SHL-001',
+          title: 'Cadre applicatif inconnu sur la route ${route.path}',
+          description:
+              'La route « ${route.title} » (${route.id}) est rattachée au cadre introuvable « ${route.shellId} ».',
+          targetRef: route.id,
+          suggestion:
+              'Rattachez un cadre existant dans l’étape Cadre applicatif ou détachez la route.',
+        );
+      }
+
       if (route.moduleId.trim().isNotEmpty &&
           _resolveModule(project, route.moduleId) == null) {
         addIssue(

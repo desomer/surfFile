@@ -1699,7 +1699,7 @@ void main() {
       );
 
       final reviewAgent = UxStageAgent.forStage(UxForgeStage.uxReviewExport);
-      expect(reviewAgent.systemInstruction, contains('étape UX 5'));
+      expect(reviewAgent.systemInstruction, contains('étape UX 6'));
       expect(reviewAgent.patchSchemaGuide, contains('documentBlueprints'));
       expect(reviewAgent.patchSchemaGuide, contains('`documents`'));
 

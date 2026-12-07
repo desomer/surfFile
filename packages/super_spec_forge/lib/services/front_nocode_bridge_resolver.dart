@@ -22,6 +22,7 @@ import '../models/domain_contracts.dart';
 import '../models/front_nocode_bridge_config.dart';
 import '../models/frontend_design_spec.dart';
 import '../models/spec_forge_project.dart';
+import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/value_object_spec.dart';
 import 'exporters/spec_super_designer_exporter.dart';
@@ -362,12 +363,29 @@ abstract final class FrontNoCodeBridgeResolver {
       final isRoot =
           shell.homeRouteId.isNotEmpty &&
           routes.any((r) => r.id == shell.homeRouteId && r.path == '/');
+      final pat = shell.desktopPattern;
+      final hasSidebarStart =
+          pat == UxShellPattern.navigationRail || pat == UxShellPattern.sidebar;
+      final hasBottomNav = pat == UxShellPattern.tabs;
       shellEntries.add(
         SpecBridgeShellEntry(
           id: shellId,
           name: shell.name,
-          pattern: shell.desktopPattern.name,
+          pattern: pat.name,
           isRootShell: isRoot,
+          description: shell.notes,
+          hasAppBar: shell.hasAppBar,
+          hasBreadcrumbs: shell.hasBreadcrumbs,
+          hasGlobalSearch: shell.hasGlobalSearch,
+          hasSidebarStart: hasSidebarStart,
+          sidebarStartWidth: pat == UxShellPattern.sidebar
+              ? 240.0
+              : (pat == UxShellPattern.navigationRail ? 80.0 : null),
+          hasBottomNavigationBar: hasBottomNav,
+          headerSpan: pat == UxShellPattern.sidebar
+              ? ScaffoldHeaderSpan.contentOnly.name
+              : ScaffoldHeaderSpan.fullWidth.name,
+          responsiveSidebarToDrawer: hasSidebarStart,
         ),
       );
     }

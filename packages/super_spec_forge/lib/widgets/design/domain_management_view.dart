@@ -32,6 +32,7 @@ class DomainManagementView extends StatefulWidget {
     this.onDomainSelected,
     this.onOpenAdrWorkspace,
     this.onOpenSystemsServices,
+    this.onOpenContextMap,
     super.key,
   });
 
@@ -46,6 +47,9 @@ class DomainManagementView extends StatefulWidget {
 
   /// Ouvre la vue « Systèmes & Services » contextualisée sur [domainId].
   final ValueChanged<String>? onOpenSystemsServices;
+
+  /// Ouvre l'atelier « Context Map, Capabilities & C4 » filtré sur [domainId].
+  final ValueChanged<String>? onOpenContextMap;
 
   @override
   State<DomainManagementView> createState() => _DomainManagementViewState();
@@ -388,6 +392,15 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (widget.onOpenContextMap != null)
+                      OutlinedButton.icon(
+                        key: const ValueKey('domain-open-context-map-btn'),
+                        onPressed: () => widget.onOpenContextMap!(domain.id),
+                        icon: const Icon(Icons.account_tree_rounded, size: 17),
+                        label: Text(
+                          'Context Map (${catalog.boundedContextsForDomain(domain.id).length} BC)',
+                        ),
+                      ),
                     OutlinedButton.icon(
                       key: const ValueKey('domain-export-design-spec-btn'),
                       onPressed: () => _showDesignSpecExportDialog(
@@ -2039,10 +2052,11 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     )) {
       return;
     }
-    final next = catalog.copyWith(
-      domains: catalog.domains.where((item) => item.id != domain.id).toList(),
+    final cleaned = catalog.withoutDomainArchitectureReferences(domain.id);
+    final next = cleaned.copyWith(
+      domains: cleaned.domains.where((item) => item.id != domain.id).toList(),
       auditLog: [
-        ...catalog.auditLog,
+        ...cleaned.auditLog,
         _audit(
           domain.id,
           action: DomainAuditAction.delete,
@@ -2704,11 +2718,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     }
     await _saveCatalog(
       _withAudit(
-        catalog.copyWith(
-          microservices: catalog.microservices
-              .where((item) => item.id != service.id)
-              .toList(),
-        ),
+        catalog.withoutService(service.id),
         _audit(
           domain.id,
           action: DomainAuditAction.delete,

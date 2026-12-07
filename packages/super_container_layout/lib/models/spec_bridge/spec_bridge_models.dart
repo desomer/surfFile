@@ -180,6 +180,22 @@ class SpecBridgeShellEntry {
     required String name,
     this.pattern = '',
     this.isRootShell = false,
+    this.description = '',
+    this.hasAppBar,
+    this.hasBreadcrumbs,
+    this.hasGlobalSearch,
+    this.hasSidebarStart,
+    this.sidebarStartWidth,
+    this.hasSidebarEnd,
+    this.sidebarEndWidth,
+    this.hasDrawer,
+    this.hasEndDrawer,
+    this.hasBottomNavigationBar,
+    this.hasFloatingActionButton,
+    this.hasBottomSheet,
+    this.headerSpan = '',
+    this.responsiveSidebarToDrawer,
+    this.bodyMode = '',
   }) : id = id.trim(),
        name = name.trim();
 
@@ -189,11 +205,72 @@ class SpecBridgeShellEntry {
   /// Nom lisible du shell.
   final String name;
 
-  /// Pattern indicatif de navigation (ex. `sidebar`, `tabs`, `topNav`).
+  /// Pattern indicatif de navigation (ex. `navigationRail`, `sidebar`, `tabs`, `topBar`, `minimal`).
   final String pattern;
 
   /// Indique si ce shell enveloppe également la route racine `'/'`.
   final bool isRootShell;
+
+  /// Description fonctionnelle optionnelle du cadre applicatif.
+  final String description;
+
+  /// Indique si la région `appBar` est activée sur le `SuperScaffold` du shell.
+  final bool? hasAppBar;
+
+  /// Indique si un fil d'Ariane contextuel est prévu dans le shell.
+  final bool? hasBreadcrumbs;
+
+  /// Indique si une recherche globale transversale est prévue dans le shell.
+  final bool? hasGlobalSearch;
+
+  /// Indique si la région `sidebarStart` est activée sur le `SuperScaffold` du shell.
+  final bool? hasSidebarStart;
+
+  /// Largeur optionnelle (px) de `sidebarStart` (`48..2000`).
+  final double? sidebarStartWidth;
+
+  /// Indique si la région `sidebarEnd` est activée sur le `SuperScaffold` du shell.
+  final bool? hasSidebarEnd;
+
+  /// Largeur optionnelle (px) de `sidebarEnd` (`48..2000`).
+  final double? sidebarEndWidth;
+
+  /// Indique si la région `drawer` est activée.
+  final bool? hasDrawer;
+
+  /// Indique si la région `endDrawer` est activée.
+  final bool? hasEndDrawer;
+
+  /// Indique si la région `bottomNavigationBar` est activée.
+  final bool? hasBottomNavigationBar;
+
+  /// Indique si la région `floatingActionButton` est activée.
+  final bool? hasFloatingActionButton;
+
+  /// Indique si la région `bottomSheet` est activée.
+  final bool? hasBottomSheet;
+
+  /// Portée horizontale optionnelle de l'en-tête (`fullWidth` ou `contentOnly`).
+  final String headerSpan;
+
+  /// Indique si `sidebarStart` se replie automatiquement en tiroir sur écran étroit.
+  final bool? responsiveSidebarToDrawer;
+
+  /// Mode du corps optionnel (`standard`, `singleChildScrollView`, `customScrollView`).
+  final String bodyMode;
+
+  /// Liste résumée des régions `SuperScaffold` explicitement activées.
+  List<String> get enabledRegionNames => <String>[
+    if (hasAppBar == true) 'appBar',
+    if (hasSidebarStart == true) 'sidebarStart',
+    'body (scaffold:outlet)',
+    if (hasSidebarEnd == true) 'sidebarEnd',
+    if (hasDrawer == true) 'drawer',
+    if (hasEndDrawer == true) 'endDrawer',
+    if (hasBottomNavigationBar == true) 'bottomNavigationBar',
+    if (hasFloatingActionButton == true) 'floatingActionButton',
+    if (hasBottomSheet == true) 'bottomSheet',
+  ];
 
   /// Vérifie les invariants du shell.
   void validate() {
@@ -211,11 +288,46 @@ class SpecBridgeShellEntry {
     String? name,
     String? pattern,
     bool? isRootShell,
+    String? description,
+    bool? hasAppBar,
+    bool? hasBreadcrumbs,
+    bool? hasGlobalSearch,
+    bool? hasSidebarStart,
+    double? sidebarStartWidth,
+    bool? hasSidebarEnd,
+    double? sidebarEndWidth,
+    bool? hasDrawer,
+    bool? hasEndDrawer,
+    bool? hasBottomNavigationBar,
+    bool? hasFloatingActionButton,
+    bool? hasBottomSheet,
+    String? headerSpan,
+    bool? responsiveSidebarToDrawer,
+    String? bodyMode,
   }) => SpecBridgeShellEntry(
     id: id ?? this.id,
     name: name ?? this.name,
     pattern: pattern ?? this.pattern,
     isRootShell: isRootShell ?? this.isRootShell,
+    description: description ?? this.description,
+    hasAppBar: hasAppBar ?? this.hasAppBar,
+    hasBreadcrumbs: hasBreadcrumbs ?? this.hasBreadcrumbs,
+    hasGlobalSearch: hasGlobalSearch ?? this.hasGlobalSearch,
+    hasSidebarStart: hasSidebarStart ?? this.hasSidebarStart,
+    sidebarStartWidth: sidebarStartWidth ?? this.sidebarStartWidth,
+    hasSidebarEnd: hasSidebarEnd ?? this.hasSidebarEnd,
+    sidebarEndWidth: sidebarEndWidth ?? this.sidebarEndWidth,
+    hasDrawer: hasDrawer ?? this.hasDrawer,
+    hasEndDrawer: hasEndDrawer ?? this.hasEndDrawer,
+    hasBottomNavigationBar:
+        hasBottomNavigationBar ?? this.hasBottomNavigationBar,
+    hasFloatingActionButton:
+        hasFloatingActionButton ?? this.hasFloatingActionButton,
+    hasBottomSheet: hasBottomSheet ?? this.hasBottomSheet,
+    headerSpan: headerSpan ?? this.headerSpan,
+    responsiveSidebarToDrawer:
+        responsiveSidebarToDrawer ?? this.responsiveSidebarToDrawer,
+    bodyMode: bodyMode ?? this.bodyMode,
   );
 
   /// Sérialise en JSON.
@@ -224,6 +336,25 @@ class SpecBridgeShellEntry {
     'name': name,
     if (pattern.trim().isNotEmpty) 'pattern': pattern.trim(),
     if (isRootShell) 'isRootShell': true,
+    if (description.trim().isNotEmpty) 'description': description.trim(),
+    if (hasAppBar != null) 'hasAppBar': hasAppBar,
+    if (hasBreadcrumbs != null) 'hasBreadcrumbs': hasBreadcrumbs,
+    if (hasGlobalSearch != null) 'hasGlobalSearch': hasGlobalSearch,
+    if (hasSidebarStart != null) 'hasSidebarStart': hasSidebarStart,
+    if (sidebarStartWidth != null) 'sidebarStartWidth': sidebarStartWidth,
+    if (hasSidebarEnd != null) 'hasSidebarEnd': hasSidebarEnd,
+    if (sidebarEndWidth != null) 'sidebarEndWidth': sidebarEndWidth,
+    if (hasDrawer != null) 'hasDrawer': hasDrawer,
+    if (hasEndDrawer != null) 'hasEndDrawer': hasEndDrawer,
+    if (hasBottomNavigationBar != null)
+      'hasBottomNavigationBar': hasBottomNavigationBar,
+    if (hasFloatingActionButton != null)
+      'hasFloatingActionButton': hasFloatingActionButton,
+    if (hasBottomSheet != null) 'hasBottomSheet': hasBottomSheet,
+    if (headerSpan.trim().isNotEmpty) 'headerSpan': headerSpan.trim(),
+    if (responsiveSidebarToDrawer != null)
+      'responsiveSidebarToDrawer': responsiveSidebarToDrawer,
+    if (bodyMode.trim().isNotEmpty) 'bodyMode': bodyMode.trim(),
   };
 
   /// Sérialise au format compact.
@@ -234,11 +365,50 @@ class SpecBridgeShellEntry {
     if (raw is! Map) {
       throw const FormatException('SpecBridgeShellEntry doit être un objet.');
     }
+    double? parseDouble(Object? v) => switch (v) {
+      final num n when n.isFinite => n.toDouble(),
+      final String s => double.tryParse(s.trim()),
+      _ => null,
+    };
     final entry = SpecBridgeShellEntry(
       id: (raw['id'] as String?) ?? '',
       name: (raw['name'] as String?) ?? '',
       pattern: (raw['pattern'] as String?)?.trim() ?? '',
       isRootShell: raw['isRootShell'] == true,
+      description: (raw['description'] as String?)?.trim() ?? '',
+      hasAppBar: raw['hasAppBar'] is bool ? raw['hasAppBar'] as bool : null,
+      hasBreadcrumbs: raw['hasBreadcrumbs'] is bool
+          ? raw['hasBreadcrumbs'] as bool
+          : null,
+      hasGlobalSearch: raw['hasGlobalSearch'] is bool
+          ? raw['hasGlobalSearch'] as bool
+          : null,
+      hasSidebarStart: raw['hasSidebarStart'] is bool
+          ? raw['hasSidebarStart'] as bool
+          : null,
+      sidebarStartWidth: parseDouble(raw['sidebarStartWidth']),
+      hasSidebarEnd: raw['hasSidebarEnd'] is bool
+          ? raw['hasSidebarEnd'] as bool
+          : null,
+      sidebarEndWidth: parseDouble(raw['sidebarEndWidth']),
+      hasDrawer: raw['hasDrawer'] is bool ? raw['hasDrawer'] as bool : null,
+      hasEndDrawer: raw['hasEndDrawer'] is bool
+          ? raw['hasEndDrawer'] as bool
+          : null,
+      hasBottomNavigationBar: raw['hasBottomNavigationBar'] is bool
+          ? raw['hasBottomNavigationBar'] as bool
+          : null,
+      hasFloatingActionButton: raw['hasFloatingActionButton'] is bool
+          ? raw['hasFloatingActionButton'] as bool
+          : null,
+      hasBottomSheet: raw['hasBottomSheet'] is bool
+          ? raw['hasBottomSheet'] as bool
+          : null,
+      headerSpan: (raw['headerSpan'] as String?)?.trim() ?? '',
+      responsiveSidebarToDrawer: raw['responsiveSidebarToDrawer'] is bool
+          ? raw['responsiveSidebarToDrawer'] as bool
+          : null,
+      bodyMode: (raw['bodyMode'] as String?)?.trim() ?? '',
     );
     entry.validate();
     return entry;
@@ -251,10 +421,47 @@ class SpecBridgeShellEntry {
           other.id == id &&
           other.name == name &&
           other.pattern == pattern &&
-          other.isRootShell == isRootShell;
+          other.isRootShell == isRootShell &&
+          other.description == description &&
+          other.hasAppBar == hasAppBar &&
+          other.hasBreadcrumbs == hasBreadcrumbs &&
+          other.hasGlobalSearch == hasGlobalSearch &&
+          other.hasSidebarStart == hasSidebarStart &&
+          other.sidebarStartWidth == sidebarStartWidth &&
+          other.hasSidebarEnd == hasSidebarEnd &&
+          other.sidebarEndWidth == sidebarEndWidth &&
+          other.hasDrawer == hasDrawer &&
+          other.hasEndDrawer == hasEndDrawer &&
+          other.hasBottomNavigationBar == hasBottomNavigationBar &&
+          other.hasFloatingActionButton == hasFloatingActionButton &&
+          other.hasBottomSheet == hasBottomSheet &&
+          other.headerSpan == headerSpan &&
+          other.responsiveSidebarToDrawer == responsiveSidebarToDrawer &&
+          other.bodyMode == bodyMode;
 
   @override
-  int get hashCode => Object.hash(id, name, pattern, isRootShell);
+  int get hashCode => Object.hashAll(<Object?>[
+    id,
+    name,
+    pattern,
+    isRootShell,
+    description,
+    hasAppBar,
+    hasBreadcrumbs,
+    hasGlobalSearch,
+    hasSidebarStart,
+    sidebarStartWidth,
+    hasSidebarEnd,
+    sidebarEndWidth,
+    hasDrawer,
+    hasEndDrawer,
+    hasBottomNavigationBar,
+    hasFloatingActionButton,
+    hasBottomSheet,
+    headerSpan,
+    responsiveSidebarToDrawer,
+    bodyMode,
+  ]);
 }
 
 /// Règle métier résumée attachée à un repository ou une page.

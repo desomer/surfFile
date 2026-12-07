@@ -17,7 +17,6 @@ import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
-import '../../services/ux_super_designer_preview_service.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
 import 'ux_super_designer_preview_dialog.dart';
@@ -109,15 +108,12 @@ class _UxDocumentsEditorViewState extends State<UxDocumentsEditorView> {
   Future<void> _openSuperDesignerPreview(
     BuildContext context,
     SpecForgeProject project,
-    UxDocumentSpec document, {
-    UxSuperDesignerPreviewScope initialScope =
-        UxSuperDesignerPreviewScope.fullApp,
-  }) => showUxDocumentSuperDesignerPreviewDialog(
+    UxDocumentSpec document,
+  ) => showUxDocumentSuperDesignerPreviewDialog(
     context,
     workspaceRoot: widget.controller.store.rootDirectory,
     project: widget.controller.project ?? project,
     document: document,
-    initialScope: initialScope,
     wholeProject: true,
     modelPreferences: widget.controller.modelPreferences,
   );

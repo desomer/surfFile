@@ -1,14 +1,8 @@
-/// Service de provisionnement et de gestion des bacs à sable persistants
-/// d'aperçu `SuperDesigner` depuis l'étape **Wizard UX › Écrans**
-/// ([UxSuperDesignerPreviewService]).
+/// Service de provisionnement et de gestion du bac à sable persistant
+/// d'aperçu `SuperDesigner` depuis le Wizard UX ([UxSuperDesignerPreviewService]).
 ///
-/// Propose deux périmètres complémentaires ([UxSuperDesignerPreviewScope]) :
-/// - [UxSuperDesignerPreviewScope.fullApp] : l'application UX complète du projet/feature,
-///   ouverte directement sur la route de l'écran UX sélectionné ;
-/// - [UxSuperDesignerPreviewScope.isolatedScreen] : un bac à sable dédié au seul
-///   écran UX sélectionné et à ses objets métiers liés.
-///
-/// Les dossiers sont persistés sous `<workspaceRoot>/exports/ux_preview/<project>/<feature>/`
+/// L'application UX complète du projet (toutes les pages, cadres et repositories)
+/// est persistée directement sous `<workspaceRoot>/exports/ux_preview/<projectSlug>/`
 /// afin de conserver les retouches faites dans `SuperDesigner` entre deux ouvertures,
 /// tout en offrant une action explicite de régénération depuis la spec UX.
 library;
@@ -19,44 +13,24 @@ import 'package:flutter/foundation.dart' show immutable;
 import 'package:super_designer/super_designer.dart';
 
 import '../models/business_object_model_preferences.dart';
-import '../models/business_object_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_document_spec.dart';
-import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
+import '../models/ux/ux_shell_spec.dart';
 import 'exporters/spec_super_designer_exporter.dart';
 import 'spec_storage_slug.dart';
 import 'ux_project_aggregator.dart';
 
-/// Périmètre chargé dans la preview `SuperDesigner` d'un écran UX.
-enum UxSuperDesignerPreviewScope {
-  /// Application UX complète (toutes les pages + tous les repos), ciblée sur la route de l'écran.
-  fullApp('Écran + Navigation UX'),
-
-  /// Écran isolé uniquement (l'écran sélectionné + ses objets métiers liés).
-  isolatedScreen('Écran isolé');
-
-  /// Construit un mode de périmètre d'aperçu.
-  const UxSuperDesignerPreviewScope(this.label);
-
-  /// Libellé court affiché dans l'interface.
-  final String label;
-}
-
-/// Session prête à être montée dans [SuperDesignerApp] pour prévisualiser un écran UX.
+/// Session prête à être montée dans [SuperDesignerApp] pour prévisualiser le projet UX.
 @immutable
 class UxSuperDesignerPreviewSession {
   /// Crée un descripteur de session de preview.
   const UxSuperDesignerPreviewSession({
-    required this.scope,
     required this.applicationDirectory,
     required this.initialLocation,
     required this.wasExistingSandbox,
     required this.applicationStore,
   });
-
-  /// Périmètre actif de cette session.
-  final UxSuperDesignerPreviewScope scope;
 
   /// Dossier de l'application sandboxée sur disque.
   final Directory applicationDirectory;
@@ -72,7 +46,7 @@ class UxSuperDesignerPreviewSession {
 }
 
 /// Service orchestrant la création, la synchronisation non destructive et la
-/// régénération des dossiers d'aperçu `SuperDesigner` pour le Wizard UX.
+/// régénération du dossier d'aperçu `SuperDesigner` pour le Wizard UX.
 abstract final class UxSuperDesignerPreviewService {
   /// Clé `SharedPreferences` dédiée au chemin actif des previews UX.
   static const String previewActivePathKey =
@@ -90,13 +64,13 @@ abstract final class UxSuperDesignerPreviewService {
         maxRecentCount: 10,
       );
 
-  /// Résout le dossier sandboxé persistant pour [project], [screen] et [scope]
-  /// sous `<workspaceRoot>/exports/ux_preview/<projectSlug>/<featureOrWholeSlug>/`.
+  /// Résout le dossier sandboxé persistant pour [project] sous
+  /// `<workspaceRoot>/exports/ux_preview/<projectSlug>` (ou
+  /// `<workspaceRoot>/exports/ux_preview/<projectSlug>/<featureSlug>` lorsque
+  /// [wholeProject] vaut `false`).
   static Directory resolveSandboxDirectory({
     required Directory workspaceRoot,
     required SpecForgeProject project,
-    required UxScreenSpec screen,
-    required UxSuperDesignerPreviewScope scope,
     bool wholeProject = true,
   }) {
     final sep = Platform.pathSeparator;
@@ -105,40 +79,24 @@ abstract final class UxSuperDesignerPreviewService {
       fallback: 'project',
       maxLength: 48,
     );
-    final featureSeg = wholeProject
-        ? '_whole_project'
-        : SpecStorageSlug.slugify(
-            project.activeFeatureId,
-            fallback: 'default',
-            maxLength: 48,
-          );
-    final basePath =
-        '${SandboxedApplicationStore.normalizePath(workspaceRoot.path)}'
-        '${sep}exports${sep}ux_preview$sep$projectSeg$sep$featureSeg';
-    if (scope == UxSuperDesignerPreviewScope.fullApp) {
-      return Directory('$basePath${sep}full_app');
-    }
-    final screenSeg = SpecStorageSlug.slugify(
-      '${screen.code}_${screen.id}',
-      fallback: 'screen',
-      maxLength: 56,
+    final featurePart = wholeProject
+        ? ''
+        : '$sep${SpecStorageSlug.slugify(project.activeFeatureId, fallback: 'default', maxLength: 48)}';
+    return Directory(
+      '${SandboxedApplicationStore.normalizePath(workspaceRoot.path)}'
+      '${sep}exports${sep}ux_preview$sep$projectSeg$featurePart',
     );
-    return Directory('$basePath${sep}isolated$sep$screenSeg');
   }
 
-  /// Indique si le dossier sandboxé de [scope] existe déjà sur disque avec une apparence persistée.
+  /// Indique si le dossier sandboxé existe déjà sur disque avec une apparence persistée.
   static Future<bool> hasExistingSandbox({
     required Directory workspaceRoot,
     required SpecForgeProject project,
-    required UxScreenSpec screen,
-    required UxSuperDesignerPreviewScope scope,
     bool wholeProject = true,
   }) async {
     final dir = resolveSandboxDirectory(
       workspaceRoot: workspaceRoot,
       project: project,
-      screen: screen,
-      scope: scope,
       wholeProject: wholeProject,
     );
     return SandboxedApplicationStore.appearanceFileFor(dir).exists();
@@ -150,7 +108,6 @@ abstract final class UxSuperDesignerPreviewService {
     required Directory workspaceRoot,
     required SpecForgeProject project,
     required UxScreenSpec screen,
-    required UxSuperDesignerPreviewScope scope,
     bool wholeProject = true,
     bool regenerate = false,
     BusinessObjectModelPreferences? modelPreferencesOverride,
@@ -169,14 +126,8 @@ abstract final class UxSuperDesignerPreviewService {
     final targetDir = resolveSandboxDirectory(
       workspaceRoot: workspaceRoot,
       project: effectiveBaseProject,
-      screen: targetScreen,
-      scope: scope,
       wholeProject: wholeProject,
     );
-
-    final scopedProject = scope == UxSuperDesignerPreviewScope.fullApp
-        ? effectiveBaseProject
-        : projectSingleScreenScope(effectiveBaseProject, targetScreen);
 
     final appearanceFile = SandboxedApplicationStore.appearanceFileFor(
       targetDir,
@@ -187,9 +138,7 @@ abstract final class UxSuperDesignerPreviewService {
       await _resetSandboxDirectoryContents(targetDir);
     }
 
-    final appName = scope == UxSuperDesignerPreviewScope.fullApp
-        ? '${project.name} — Aperçu UX'
-        : '${targetScreen.code} — ${targetScreen.name}';
+    final appName = '${project.name} — Aperçu UX';
 
     final inspection = await appStore.inspectDirectory(targetDir);
     if (!inspection.exists) {
@@ -200,7 +149,7 @@ abstract final class UxSuperDesignerPreviewService {
 
     // 1. Synchronise / provisionne les repositories fichier (<alias>.json + <alias>.id + schemas/)
     final bundle = SpecSuperDesignerExporter.toBundle(
-      scopedProject,
+      effectiveBaseProject,
       modelPreferencesOverride: modelPreferencesOverride,
     );
     final registry = createSuperDesignerRegistry();
@@ -218,11 +167,11 @@ abstract final class UxSuperDesignerPreviewService {
       );
 
       // Sauvegarde également le DESIGN.md du projet dans le store de design systems du sandbox
-      if (scopedProject.uxSpec.hasContent) {
+      if (effectiveBaseProject.uxSpec.hasContent) {
         try {
           final designMd =
               bundle.designMarkdown ??
-              SpecSuperDesignerExporter.toDesignMarkdown(scopedProject);
+              SpecSuperDesignerExporter.toDesignMarkdown(effectiveBaseProject);
           final preset = DesignMdParser.parseExternal(designMd);
           await CustomDesignSystemStore.forRepositoryStore(
             repoStore,
@@ -235,7 +184,7 @@ abstract final class UxSuperDesignerPreviewService {
       // 2. Génère l'apparence de référence (et la table screenId -> EditorPageConfig)
       final builtBlueprint =
           SpecSuperDesignerExporter.buildInitialAppearanceWithScreenMap(
-            scopedProject,
+            effectiveBaseProject,
           );
       final rewrittenFreshAppearance = _rewriteAppearanceAliases(
         builtBlueprint.appearance,
@@ -250,46 +199,82 @@ abstract final class UxSuperDesignerPreviewService {
         await appearanceStore.save(rewrittenFreshAppearance);
         initialLocation = _resolveLocationForScreen(
           screen: targetScreen,
-          scope: scope,
           pageByScreenId: builtBlueprint.pageByScreenId,
           activeCatalog: rewrittenFreshAppearance.pageCatalog,
         );
       } else {
         // Sandbox déjà existant : préserve toutes les retouches utilisateur sur toutes les FEATs !
-        // En mode fullApp, toute nouvelle page UX ajoutée (sur la FEAT active ou une autre FEAT)
-        // et absente du catalogue persisté est injectée sans écraser les pages existantes.
+        // Toute nouvelle page UX ou cadre ajouté (sur la FEAT active ou une autre FEAT)
+        // et absent du catalogue persisté est injecté sans écraser les pages existantes.
         var persistedAppearance = await appearanceStore.load();
-        if (scope == UxSuperDesignerPreviewScope.fullApp) {
-          var catalogChanged = false;
-          for (final freshPage in rewrittenFreshAppearance.pageCatalog.pages) {
-            if (!_catalogContainsPageOrPath(
-              persistedAppearance.pageCatalog,
-              freshPage,
-            )) {
-              persistedAppearance = _mergeMissingPageIntoPersistedAppearance(
-                persisted: persistedAppearance,
-                freshAppearance: rewrittenFreshAppearance,
-                missingPage: freshPage,
-                registry: registry,
+        var catalogChanged = false;
+        final freshShells = rewrittenFreshAppearance.pageCatalog.shells;
+        if (freshShells.isNotEmpty) {
+          final existingShellIds = <String>{
+            for (final s in persistedAppearance.pageCatalog.shells) s.id,
+          };
+          final missingShells = <EditorShellConfig>[
+            for (final s in freshShells)
+              if (!existingShellIds.contains(s.id)) s,
+          ];
+          if (missingShells.isNotEmpty) {
+            final freshPartition = EditorPageGraph.partitionForPages(
+              appearance: rewrittenFreshAppearance,
+              registry: registry,
+              loadedPageIds: const <String>{},
+            );
+            final globalSlice = EditorPageAppearanceSlice(
+              styles: freshPartition.global.styles,
+              components: freshPartition.global.components,
+              behaviors: freshPartition.global.behaviors,
+              usages: freshPartition.global.usages,
+            );
+            if (!globalSlice.isEmpty) {
+              persistedAppearance = globalSlice.mergeInto(
+                persistedAppearance,
+                overwriteExisting: false,
               );
-              catalogChanged = true;
             }
+            persistedAppearance = persistedAppearance.copyWith(
+              pageCatalog: persistedAppearance.pageCatalog.copyWith(
+                shells: <EditorShellConfig>[
+                  ...persistedAppearance.pageCatalog.shells,
+                  ...missingShells,
+                ],
+                rootShellId:
+                    persistedAppearance.pageCatalog.rootShellId ??
+                    rewrittenFreshAppearance.pageCatalog.rootShellId,
+              ),
+            );
+            catalogChanged = true;
           }
-          if (catalogChanged) {
-            await appearanceStore.save(persistedAppearance);
+        }
+        for (final freshPage in rewrittenFreshAppearance.pageCatalog.pages) {
+          if (!_catalogContainsPageOrPath(
+            persistedAppearance.pageCatalog,
+            freshPage,
+          )) {
+            persistedAppearance = _mergeMissingPageIntoPersistedAppearance(
+              persisted: persistedAppearance,
+              freshAppearance: rewrittenFreshAppearance,
+              missingPage: freshPage,
+              registry: registry,
+            );
+            catalogChanged = true;
           }
+        }
+        if (catalogChanged) {
+          await appearanceStore.save(persistedAppearance);
         }
 
         initialLocation = _resolveLocationForScreen(
           screen: targetScreen,
-          scope: scope,
           pageByScreenId: builtBlueprint.pageByScreenId,
           activeCatalog: persistedAppearance.pageCatalog,
         );
       }
 
       return UxSuperDesignerPreviewSession(
-        scope: scope,
         applicationDirectory: targetDir,
         initialLocation: initialLocation,
         wasExistingSandbox: alreadyExists && !regenerate,
@@ -299,6 +284,67 @@ abstract final class UxSuperDesignerPreviewService {
       repoStore.dispose();
       registry.dispose();
     }
+  }
+
+  /// Prépare (ou régénère si [regenerate] vaut `true`) le sandbox d'aperçu `fullApp`
+  /// centré sur un cadre applicatif [shell] (ou sur le cadre principal du projet).
+  static Future<UxSuperDesignerPreviewSession> prepareShellSession({
+    required Directory workspaceRoot,
+    required SpecForgeProject project,
+    UxShellSpec? shell,
+    bool wholeProject = true,
+    bool regenerate = false,
+    BusinessObjectModelPreferences? modelPreferencesOverride,
+    SandboxedApplicationStore? applicationStore,
+  }) async {
+    final projection = wholeProject
+        ? UxProjectAggregator.buildWholeProjectProjectionWithOwnership(project)
+        : null;
+    final effectiveProject = projection?.projectedProject ?? project;
+    final nav = effectiveProject.uxSpec.navigation;
+
+    UxScreenSpec? targetScreen;
+    if (shell != null) {
+      final shellRoutes = nav.routes
+          .where((r) => !r.pageType.isModal && r.shellId == shell.id)
+          .toList();
+      for (final route in shellRoutes) {
+        final matched = effectiveProject.uxSpec.screens
+            .where((s) => s.routeId == route.id)
+            .firstOrNull;
+        if (matched != null) {
+          targetScreen = matched;
+          break;
+        }
+      }
+      if (targetScreen == null && shellRoutes.isNotEmpty) {
+        final r = shellRoutes.first;
+        targetScreen = UxScreenSpec(
+          id: 'scr_shell_preview_${r.id}',
+          code: 'SHELL',
+          name: r.title,
+          routeId: r.id,
+        );
+      }
+    }
+    targetScreen ??=
+        effectiveProject.uxSpec.screens.firstOrNull ??
+        UxScreenSpec(
+          id: 'scr_shell_preview',
+          code: 'SHELL',
+          name: shell?.name ?? 'Cadre applicatif',
+          routeId: nav.homeRouteId,
+        );
+
+    return prepareSession(
+      workspaceRoot: workspaceRoot,
+      project: project,
+      screen: targetScreen,
+      wholeProject: wholeProject,
+      regenerate: regenerate,
+      modelPreferencesOverride: modelPreferencesOverride,
+      applicationStore: applicationStore,
+    );
   }
 
   /// Prépare (ou régénère si [regenerate] vaut `true`) le sandbox d'aperçu pour un
@@ -307,303 +353,30 @@ abstract final class UxSuperDesignerPreviewService {
     required Directory workspaceRoot,
     required SpecForgeProject project,
     required UxDocumentSpec document,
-    required UxSuperDesignerPreviewScope scope,
     bool wholeProject = true,
     bool regenerate = false,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     SandboxedApplicationStore? applicationStore,
-  }) async {
-    final equivalentScreen = document.toEquivalentScreenSpec();
-    if (scope == UxSuperDesignerPreviewScope.fullApp) {
-      return prepareSession(
-        workspaceRoot: workspaceRoot,
-        project: project,
-        screen: equivalentScreen,
-        scope: UxSuperDesignerPreviewScope.fullApp,
-        wholeProject: wholeProject,
-        regenerate: regenerate,
-        modelPreferencesOverride: modelPreferencesOverride,
-        applicationStore: applicationStore,
-      );
-    }
+  }) => prepareSession(
+    workspaceRoot: workspaceRoot,
+    project: project,
+    screen: document.toEquivalentScreenSpec(),
+    wholeProject: wholeProject,
+    regenerate: regenerate,
+    modelPreferencesOverride: modelPreferencesOverride,
+    applicationStore: applicationStore,
+  );
 
-    final appStore = applicationStore ?? createIsolatedApplicationStore();
-    final projection = wholeProject
-        ? UxProjectAggregator.buildWholeProjectProjectionWithOwnership(project)
-        : null;
-    final effectiveBaseProject = projection?.projectedProject ?? project;
-    final targetDocument = _resolveProjectedDocument(
-      document: document,
-      activeFeatureId: project.activeFeatureId,
-      projection: projection,
-    );
-    final targetDir = resolveDocumentSandboxDirectory(
-      workspaceRoot: workspaceRoot,
-      project: effectiveBaseProject,
-      document: targetDocument,
-      scope: UxSuperDesignerPreviewScope.isolatedScreen,
-      wholeProject: wholeProject,
-    );
-    final scopedProject = projectSingleDocumentScope(
-      effectiveBaseProject,
-      targetDocument,
-    );
-    final appearanceFile = SandboxedApplicationStore.appearanceFileFor(
-      targetDir,
-    );
-    final alreadyExists = await appearanceFile.exists();
-
-    if (regenerate && await targetDir.exists()) {
-      await _resetSandboxDirectoryContents(targetDir);
-    }
-
-    final appName = '${document.code} — ${document.name}';
-    final inspection = await appStore.inspectDirectory(targetDir);
-    if (!inspection.exists) {
-      await appStore.createApplication(targetDir, name: appName);
-    } else {
-      await appStore.openApplication(targetDir, initializeNonEmpty: true);
-    }
-
-    final bundle = SpecSuperDesignerExporter.toBundle(
-      scopedProject,
-      modelPreferencesOverride: modelPreferencesOverride,
-    );
-    final registry = createSuperDesignerRegistry();
-    final repoStore = SandboxedApplicationStore.repositoryStoreFor(targetDir);
-    final appearanceStore = SandboxedApplicationStore.appearanceStoreFor(
-      targetDir,
-      registry: registry,
-    );
-
-    try {
-      final aliasToRepoId = await _ensureFileRepositories(
-        repoStore: repoStore,
-        bundle: bundle,
-        overwriteExisting: regenerate || !alreadyExists,
-      );
-
-      final builtBlueprint =
-          SpecSuperDesignerExporter.buildInitialAppearanceWithScreenMap(
-            scopedProject,
-          );
-      final rewrittenFreshAppearance = _rewriteAppearanceAliases(
-        builtBlueprint.appearance,
-        aliasToRepoId,
-        codec: appearanceStore.codec,
-      );
-
-      final EditorPageCatalog activeCatalog;
-      if (!alreadyExists || regenerate) {
-        await appearanceStore.save(rewrittenFreshAppearance);
-        activeCatalog = rewrittenFreshAppearance.pageCatalog;
-      } else {
-        final persisted = await appearanceStore.load();
-        activeCatalog = persisted.pageCatalog;
-      }
-
-      final initialLocation = _resolveLocationForScreen(
-        screen: targetDocument.toEquivalentScreenSpec(),
-        scope: UxSuperDesignerPreviewScope.isolatedScreen,
-        pageByScreenId: builtBlueprint.pageByScreenId,
-        activeCatalog: activeCatalog,
-      );
-
-      return UxSuperDesignerPreviewSession(
-        scope: UxSuperDesignerPreviewScope.isolatedScreen,
-        applicationDirectory: targetDir,
-        initialLocation: initialLocation,
-        wasExistingSandbox: alreadyExists && !regenerate,
-        applicationStore: appStore,
-      );
-    } finally {
-      repoStore.dispose();
-      registry.dispose();
-    }
-  }
-
-  /// Résout le dossier sandboxé persistant pour un [UxDocumentSpec].
+  /// Résout le dossier sandboxé persistant pour un document A4 (partagé avec le projet).
   static Directory resolveDocumentSandboxDirectory({
     required Directory workspaceRoot,
     required SpecForgeProject project,
-    required UxDocumentSpec document,
-    required UxSuperDesignerPreviewScope scope,
     bool wholeProject = true,
-  }) {
-    if (scope == UxSuperDesignerPreviewScope.fullApp) {
-      return resolveSandboxDirectory(
-        workspaceRoot: workspaceRoot,
-        project: project,
-        screen: document.toEquivalentScreenSpec(),
-        scope: UxSuperDesignerPreviewScope.fullApp,
-        wholeProject: wholeProject,
-      );
-    }
-    final sep = Platform.pathSeparator;
-    final projectSeg = SpecStorageSlug.slugify(
-      project.id,
-      fallback: 'project',
-      maxLength: 48,
-    );
-    final featureSeg = wholeProject
-        ? '_whole_project'
-        : SpecStorageSlug.slugify(
-            project.activeFeatureId,
-            fallback: 'default',
-            maxLength: 48,
-          );
-    final docSeg = SpecStorageSlug.slugify(
-      'doc_${document.code}_${document.id}',
-      fallback: 'document',
-      maxLength: 56,
-    );
-    return Directory(
-      '${SandboxedApplicationStore.normalizePath(workspaceRoot.path)}'
-      '${sep}exports${sep}ux_preview$sep$projectSeg$sep$featureSeg${sep}isolated$sep$docSeg',
-    );
-  }
-
-  /// Projette [project] sur l'unique document A4 [document] et ses objets métiers liés.
-  static SpecForgeProject projectSingleDocumentScope(
-    SpecForgeProject project,
-    UxDocumentSpec document,
-  ) {
-    final nav = project.uxSpec.navigation;
-    final matchedRoute = document.routeId.trim().isNotEmpty
-        ? nav.findRoute(document.routeId)
-        : null;
-    final isolatedRouteId =
-        matchedRoute?.id ?? 'route_doc_isolated_${document.id}';
-    final isolatedPath =
-        (matchedRoute != null &&
-            matchedRoute.path.trim().isNotEmpty &&
-            matchedRoute.path.trim() != '/')
-        ? matchedRoute.path
-        : '/documents/${SpecStorageSlug.slugify(document.name, fallback: 'apercu-a4', separator: '-')}';
-
-    final isolatedRoute = UxRouteNode(
-      id: isolatedRouteId,
-      path: isolatedPath,
-      title: document.name,
-      pageType: EditorPageType.a4Document,
-      showInPrimaryNav: false,
-      allowedPersonaIds: document.personaIds,
-    );
-
-    final isolatedDoc = document.copyWith(routeId: isolatedRouteId);
-    final relevantObjects = _collectRelevantObjectsForScreen(
-      project,
-      document.toEquivalentScreenSpec(),
-    );
-
-    return project.copyWith(
-      businessObjects: relevantObjects,
-      uxSpec: project.uxSpec.copyWith(
-        journeys: const [],
-        screens: const [],
-        documents: <UxDocumentSpec>[isolatedDoc],
-        navigation: nav.copyWith(
-          homeRouteId: isolatedRouteId,
-          routes: <UxRouteNode>[isolatedRoute],
-        ),
-      ),
-    );
-  }
-
-  /// Projette [project] sur l'unique écran [screen] et ses objets métiers liés
-  /// (pour le mode [UxSuperDesignerPreviewScope.isolatedScreen]).
-  static SpecForgeProject projectSingleScreenScope(
-    SpecForgeProject project,
-    UxScreenSpec screen,
-  ) {
-    final nav = project.uxSpec.navigation;
-    final matchedRoute = screen.routeId.trim().isNotEmpty
-        ? nav.findRoute(screen.routeId)
-        : null;
-    final effectivePageType =
-        screen.pattern == UxScreenPattern.documentA4
-            ? EditorPageType.a4Document
-            : (matchedRoute?.pageType ?? EditorPageType.standard);
-
-    final isolatedRouteId = matchedRoute?.id ?? 'route_isolated_${screen.id}';
-    final isolatedPath = effectivePageType == EditorPageType.standard
-        ? '/'
-        : (matchedRoute != null &&
-                  matchedRoute.path.trim().isNotEmpty &&
-                  matchedRoute.path.trim() != '/'
-              ? matchedRoute.path
-              : '/apercu-ecran');
-
-    final isolatedRoute = UxRouteNode(
-      id: isolatedRouteId,
-      path: isolatedPath,
-      title: screen.name,
-      pageType: effectivePageType,
-      showInPrimaryNav: false,
-      allowedPersonaIds: screen.personaIds,
-    );
-
-    final isolatedScreen = screen.copyWith(routeId: isolatedRouteId);
-
-    // Collecte les objets métiers directement utilisés par l'écran (+ leurs cibles de relations).
-    final relevantObjects = _collectRelevantObjectsForScreen(project, screen);
-
-    final isolatedUx = project.uxSpec.copyWith(
-      journeys: const [],
-      screens: <UxScreenSpec>[isolatedScreen],
-      navigation: nav.copyWith(
-        homeRouteId: effectivePageType.isModal ? '' : isolatedRouteId,
-        routes: <UxRouteNode>[isolatedRoute],
-      ),
-    );
-
-    return project.copyWith(
-      businessObjects: relevantObjects,
-      uxSpec: isolatedUx,
-    );
-  }
-
-  static List<BusinessObjectSpec> _collectRelevantObjectsForScreen(
-    SpecForgeProject project,
-    UxScreenSpec screen,
-  ) {
-    if (project.businessObjects.isEmpty) return const <BusinessObjectSpec>[];
-    final neededIds = <String>{};
-    void addObjectAndTargets(BusinessObjectSpec? obj) {
-      if (obj == null || !neededIds.add(obj.id)) return;
-      for (final rel in obj.relations) {
-        addObjectAndTargets(project.findBusinessObject(rel.targetObjectId));
-      }
-      for (final attr in obj.attributes) {
-        if (attr.referenceObjectId.trim().isNotEmpty) {
-          addObjectAndTargets(
-            project.findBusinessObject(attr.referenceObjectId),
-          );
-        }
-      }
-    }
-
-    if (screen.primaryObjectId.trim().isNotEmpty) {
-      addObjectAndTargets(project.findBusinessObject(screen.primaryObjectId));
-    }
-    for (final zone in screen.zones) {
-      for (final slot in zone.slots) {
-        if (slot.businessObjectId.trim().isNotEmpty) {
-          addObjectAndTargets(project.findBusinessObject(slot.businessObjectId));
-        }
-      }
-    }
-
-    if (neededIds.isEmpty) {
-      // Repli sur le premier agrégat ou objet du projet si l'écran n'a pas encore de liaison explicite.
-      return project.businessObjects;
-    }
-
-    return <BusinessObjectSpec>[
-      for (final obj in project.businessObjects)
-        if (neededIds.contains(obj.id)) obj,
-    ];
-  }
+  }) => resolveSandboxDirectory(
+    workspaceRoot: workspaceRoot,
+    project: project,
+    wholeProject: wholeProject,
+  );
 
   static Future<Map<String, String>> _ensureFileRepositories({
     required JsonRepositoryStore repoStore,
@@ -765,38 +538,11 @@ abstract final class UxSuperDesignerPreviewService {
     return screens.where((s) => s.id == screen.id).firstOrNull ?? screen;
   }
 
-  static UxDocumentSpec _resolveProjectedDocument({
-    required UxDocumentSpec document,
-    required String activeFeatureId,
-    required UxWholeProjectProjectionResult? projection,
-  }) {
-    if (projection == null) return document;
-    final docs = projection.projectedProject.uxSpec.documents;
-    final ownerById = projection.ownershipMap.ownerOfDocument(document.id);
-    if (ownerById != null && ownerById.featureId == activeFeatureId) {
-      return docs.where((d) => d.id == document.id).firstOrNull ?? document;
-    }
-    for (final entry in projection.ownershipMap.documents.entries) {
-      if (entry.value.featureId == activeFeatureId &&
-          entry.value.originalItemId == document.id) {
-        return docs.where((d) => d.id == entry.key).firstOrNull ?? document;
-      }
-    }
-    return docs.where((d) => d.id == document.id).firstOrNull ?? document;
-  }
-
   static String _resolveLocationForScreen({
     required UxScreenSpec screen,
-    required UxSuperDesignerPreviewScope scope,
     required Map<String, EditorPageConfig> pageByScreenId,
     required EditorPageCatalog activeCatalog,
   }) {
-    if (scope == UxSuperDesignerPreviewScope.isolatedScreen) {
-      final onlyPage = activeCatalog.pages.firstOrNull;
-      if (onlyPage == null) return '/';
-      return _materializeLocation(onlyPage);
-    }
-
     final expected = pageByScreenId[screen.id];
     if (expected != null) {
       for (final page in activeCatalog.pages) {

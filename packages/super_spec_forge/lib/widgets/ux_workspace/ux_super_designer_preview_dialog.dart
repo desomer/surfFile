@@ -1,11 +1,9 @@
-/// Fenêtre modale d'aperçu et d'édition interactive `SuperDesigner` d'un écran
-/// du Wizard UX ([UxSuperDesignerPreviewDialog]).
+/// Fenêtre modale d'aperçu et d'édition interactive `SuperDesigner` d'un écran,
+/// document ou cadre du Wizard UX ([UxSuperDesignerPreviewDialog]).
 ///
-/// Héberge une instance complète de [SuperDesignerApp] connectée à un dossier
-/// sandboxé persistant par projet/feature, avec bascule à chaud entre les deux
-/// périmètres ([UxSuperDesignerPreviewScope.fullApp] et
-/// [UxSuperDesignerPreviewScope.isolatedScreen]) et action de régénération
-/// explicite depuis la spécification UX courante.
+/// Héberge une instance complète de [SuperDesignerApp] connectée au dossier
+/// sandboxé persistant du projet, avec action de régénération explicite depuis
+/// la spécification UX courante.
 library;
 
 import 'dart:io';
@@ -17,6 +15,7 @@ import '../../models/business_object_model_preferences.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
+import '../../models/ux/ux_shell_spec.dart';
 import '../../services/ux_super_designer_preview_service.dart';
 
 /// Affiche la modale d'aperçu `SuperDesigner` pour l'écran [screen] de [project].
@@ -25,8 +24,6 @@ Future<void> showUxSuperDesignerPreviewDialog(
   required Directory workspaceRoot,
   required SpecForgeProject project,
   required UxScreenSpec screen,
-  UxSuperDesignerPreviewScope initialScope =
-      UxSuperDesignerPreviewScope.fullApp,
   bool wholeProject = true,
   BusinessObjectModelPreferences? modelPreferences,
   DirectoryPickerCallback? pickDirectory,
@@ -37,7 +34,6 @@ Future<void> showUxSuperDesignerPreviewDialog(
     workspaceRoot: workspaceRoot,
     project: project,
     screen: screen,
-    initialScope: initialScope,
     wholeProject: wholeProject,
     modelPreferences: modelPreferences,
     pickDirectory: pickDirectory,
@@ -50,8 +46,6 @@ Future<void> showUxDocumentSuperDesignerPreviewDialog(
   required Directory workspaceRoot,
   required SpecForgeProject project,
   required UxDocumentSpec document,
-  UxSuperDesignerPreviewScope initialScope =
-      UxSuperDesignerPreviewScope.fullApp,
   bool wholeProject = true,
   BusinessObjectModelPreferences? modelPreferences,
   DirectoryPickerCallback? pickDirectory,
@@ -62,53 +56,91 @@ Future<void> showUxDocumentSuperDesignerPreviewDialog(
     workspaceRoot: workspaceRoot,
     project: project,
     document: document,
-    initialScope: initialScope,
     wholeProject: wholeProject,
     modelPreferences: modelPreferences,
     pickDirectory: pickDirectory,
   ),
 );
 
-/// Boîte de dialogue modale plein cadre embarquant [SuperDesignerApp] pour un écran ou document UX.
+/// Affiche la modale d'aperçu `SuperDesigner` pour un cadre applicatif [shell] de [project].
+Future<void> showUxShellSuperDesignerPreviewDialog(
+  BuildContext context, {
+  required Directory workspaceRoot,
+  required SpecForgeProject project,
+  UxShellSpec? shell,
+  bool wholeProject = true,
+  BusinessObjectModelPreferences? modelPreferences,
+  DirectoryPickerCallback? pickDirectory,
+}) => showDialog<void>(
+  context: context,
+  barrierDismissible: false,
+  builder: (_) => UxSuperDesignerPreviewDialog.forShell(
+    workspaceRoot: workspaceRoot,
+    project: project,
+    shell: shell,
+    wholeProject: wholeProject,
+    modelPreferences: modelPreferences,
+    pickDirectory: pickDirectory,
+  ),
+);
+
+/// Boîte de dialogue modale plein cadre embarquant [SuperDesignerApp] pour un écran, document ou cadre UX.
 class UxSuperDesignerPreviewDialog extends StatefulWidget {
   /// Crée la boîte de dialogue d'aperçu `SuperDesigner` pour un écran UX.
   const UxSuperDesignerPreviewDialog({
     required this.workspaceRoot,
     required this.project,
     required UxScreenSpec this.screen,
-    this.initialScope = UxSuperDesignerPreviewScope.fullApp,
     this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
     super.key,
-  }) : document = null;
+  }) : document = null,
+       shell = null,
+       _isShellMode = false;
 
   /// Crée la boîte de dialogue d'aperçu `SuperDesigner` pour un document A4 UX.
   const UxSuperDesignerPreviewDialog.forDocument({
     required this.workspaceRoot,
     required this.project,
     required UxDocumentSpec this.document,
-    this.initialScope = UxSuperDesignerPreviewScope.fullApp,
     this.wholeProject = true,
     this.modelPreferences,
     this.pickDirectory,
     super.key,
-  }) : screen = null;
+  }) : screen = null,
+       shell = null,
+       _isShellMode = false;
 
-  /// Dossier racine du workspace `super_spec_forge` où stocker les sandboxes.
+  /// Crée la boîte de dialogue d'aperçu `SuperDesigner` pour un cadre applicatif (Shell).
+  const UxSuperDesignerPreviewDialog.forShell({
+    required this.workspaceRoot,
+    required this.project,
+    this.shell,
+    this.wholeProject = true,
+    this.modelPreferences,
+    this.pickDirectory,
+    super.key,
+  }) : screen = null,
+       document = null,
+       _isShellMode = true;
+
+  /// Dossier racine du workspace `super_spec_forge` où stocker le sandbox.
   final Directory workspaceRoot;
 
   /// Projet de spécification courant.
   final SpecForgeProject project;
 
-  /// Écran UX ciblé par l'aperçu (exclusif avec [document]).
+  /// Écran UX ciblé par l'aperçu (exclusif avec [document] et [shell]).
   final UxScreenSpec? screen;
 
-  /// Document UX A4 ciblé par l'aperçu (exclusif avec [screen]).
+  /// Document UX A4 ciblé par l'aperçu (exclusif avec [screen] et [shell]).
   final UxDocumentSpec? document;
 
-  /// Périmètre initial à l'ouverture (`fullApp` par défaut).
-  final UxSuperDesignerPreviewScope initialScope;
+  /// Cadre applicatif ciblé par l'aperçu en mode Shell.
+  final UxShellSpec? shell;
+
+  final bool _isShellMode;
 
   /// Indique si le bac à sable consolide toutes les features du projet (`true`) ou cible la feature active (`false`).
   final bool wholeProject;
@@ -119,8 +151,11 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
   /// Sélecteur de dossier injectable (tests).
   final DirectoryPickerCallback? pickDirectory;
 
-  String get _targetCode => document?.code ?? screen?.code ?? 'UX';
-  String get _targetName => document?.name ?? screen?.name ?? 'Aperçu';
+  String get _targetCode =>
+      _isShellMode ? 'CADRE' : (document?.code ?? screen?.code ?? 'UX');
+  String get _targetName => _isShellMode
+      ? (shell?.name ?? 'Cadre applicatif')
+      : (document?.name ?? screen?.name ?? 'Aperçu');
   bool get _isDocument => document != null;
 
   @override
@@ -130,7 +165,6 @@ class UxSuperDesignerPreviewDialog extends StatefulWidget {
 
 class _UxSuperDesignerPreviewDialogState
     extends State<UxSuperDesignerPreviewDialog> {
-  late UxSuperDesignerPreviewScope _scope = widget.initialScope;
   late final SandboxedApplicationStore _isolatedAppStore =
       UxSuperDesignerPreviewService.createIsolatedApplicationStore();
   SuperDesignerSessionController _sessionController =
@@ -145,15 +179,12 @@ class _UxSuperDesignerPreviewDialogState
   @override
   void initState() {
     super.initState();
-    _loadSession(scope: _scope, regenerate: false);
+    _loadSession(regenerate: false);
   }
 
-  Future<void> _loadSession({
-    required UxSuperDesignerPreviewScope scope,
-    required bool regenerate,
-  }) async {
+  Future<void> _loadSession({required bool regenerate}) async {
     // Vide et démonte d'abord l'instance SuperDesignerApp active afin de libérer
-    // proprement les stores disque sur Windows avant tout changement ou régénération.
+    // proprement les stores disque sur Windows avant toute régénération.
     if (_session != null) {
       if (!regenerate) {
         try {
@@ -177,30 +208,37 @@ class _UxSuperDesignerPreviewDialogState
     }
 
     try {
-      final prepared = widget.document != null
-          ? await UxSuperDesignerPreviewService.prepareDocumentSession(
+      final prepared = widget._isShellMode
+          ? await UxSuperDesignerPreviewService.prepareShellSession(
               workspaceRoot: widget.workspaceRoot,
               project: widget.project,
-              document: widget.document!,
-              scope: scope,
+              shell: widget.shell,
               wholeProject: widget.wholeProject,
               regenerate: regenerate,
               modelPreferencesOverride: widget.modelPreferences,
               applicationStore: _isolatedAppStore,
             )
-          : await UxSuperDesignerPreviewService.prepareSession(
-              workspaceRoot: widget.workspaceRoot,
-              project: widget.project,
-              screen: widget.screen!,
-              scope: scope,
-              wholeProject: widget.wholeProject,
-              regenerate: regenerate,
-              modelPreferencesOverride: widget.modelPreferences,
-              applicationStore: _isolatedAppStore,
-            );
+          : (widget.document != null
+                ? await UxSuperDesignerPreviewService.prepareDocumentSession(
+                    workspaceRoot: widget.workspaceRoot,
+                    project: widget.project,
+                    document: widget.document!,
+                    wholeProject: widget.wholeProject,
+                    regenerate: regenerate,
+                    modelPreferencesOverride: widget.modelPreferences,
+                    applicationStore: _isolatedAppStore,
+                  )
+                : await UxSuperDesignerPreviewService.prepareSession(
+                    workspaceRoot: widget.workspaceRoot,
+                    project: widget.project,
+                    screen: widget.screen!,
+                    wholeProject: widget.wholeProject,
+                    regenerate: regenerate,
+                    modelPreferencesOverride: widget.modelPreferences,
+                    applicationStore: _isolatedAppStore,
+                  ));
       if (!mounted) return;
       setState(() {
-        _scope = scope;
         _sessionController = SuperDesignerSessionController();
         _session = prepared;
         _loading = false;
@@ -216,15 +254,17 @@ class _UxSuperDesignerPreviewDialogState
   }
 
   Future<void> _confirmAndRegenerate() async {
-    final kindLabel = widget._isDocument ? 'modèle de document A4' : 'schéma d’écran UX';
+    final kindLabel = widget._isShellMode
+        ? 'cadre applicatif UX'
+        : (widget._isDocument ? 'modèle de document A4' : 'schéma d’écran UX');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Régénérer depuis la spécification UX ?'),
         content: Text(
-          'Le bac à sable « ${_scope.label} » sera reconstruit à partir de l’état actuel '
+          'Le bac à sable sera reconstruit à partir de l’état actuel '
           'du $kindLabel « ${widget._targetCode} — ${widget._targetName} ».\n\n'
-          'Les retouches visuelles et données saisies dans ce mode seront remplacées.',
+          'Les retouches visuelles et données saisies dans l’aperçu seront remplacées.',
         ),
         actions: [
           TextButton(
@@ -241,7 +281,7 @@ class _UxSuperDesignerPreviewDialogState
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _loadSession(scope: _scope, regenerate: true);
+    await _loadSession(regenerate: true);
   }
 
   Future<void> _closeDialog() async {
@@ -401,39 +441,6 @@ class _UxSuperDesignerPreviewDialogState
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SegmentedButton<UxSuperDesignerPreviewScope>(
-                key: const ValueKey('ux-preview-scope-selector'),
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                ),
-                segments: <ButtonSegment<UxSuperDesignerPreviewScope>>[
-                  ButtonSegment<UxSuperDesignerPreviewScope>(
-                    value: UxSuperDesignerPreviewScope.fullApp,
-                    icon: const Icon(Icons.alt_route_rounded, size: 15),
-                    label: Text(
-                      widget._isDocument
-                          ? 'Document + Navigation UX'
-                          : 'Écran + Navigation UX',
-                    ),
-                  ),
-                  ButtonSegment<UxSuperDesignerPreviewScope>(
-                    value: UxSuperDesignerPreviewScope.isolatedScreen,
-                    icon: const Icon(Icons.crop_free_rounded, size: 15),
-                    label: Text(
-                      widget._isDocument ? 'Document isolé' : 'Écran isolé',
-                    ),
-                  ),
-                ],
-                selected: <UxSuperDesignerPreviewScope>{_scope},
-                onSelectionChanged: _loading || _closing
-                    ? null
-                    : (selection) {
-                        final next = selection.first;
-                        if (next == _scope) return;
-                        _loadSession(scope: next, regenerate: false);
-                      },
-              ),
               Tooltip(
                 message:
                     'Reconstruire ce bac à sable depuis le schéma d’écran UX actuel',
@@ -507,7 +514,7 @@ class _UxSuperDesignerPreviewDialogState
               ),
               const SizedBox(height: 14),
               FilledButton.icon(
-                onPressed: () => _loadSession(scope: _scope, regenerate: false),
+                onPressed: () => _loadSession(regenerate: false),
                 icon: const Icon(Icons.refresh_rounded, size: 16),
                 label: const Text('Réessayer'),
               ),

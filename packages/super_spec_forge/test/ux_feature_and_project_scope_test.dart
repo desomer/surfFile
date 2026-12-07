@@ -447,8 +447,8 @@ void main() {
         expect(find.textContaining('Client (Client)'), findsWidgets);
 
         // Quel que soit le réglage wholeProject/activeFeature, la preview SuperDesigner
-        // partage le même bac à sable consolidé `_whole_project`, préserve les retouches
-        // faites depuis une autre FEAT et fusionne toutes les nouvelles pages ajoutées.
+        // partage le même bac à sable consolidé par projet (sans sous-dossier `_whole_project`),
+        // préserve les retouches faites depuis une autre FEAT et fusionne toutes les nouvelles pages ajoutées.
         await tester.runAsync(() async {
           final projFeat01 = controller.project!.selectFeature('feat_01');
           final feat01Screen = projFeat01.activeFeature.uxSpec.screens.single;
@@ -458,11 +458,14 @@ void main() {
                 workspaceRoot: tempDir,
                 project: projFeat01,
                 screen: feat01Screen,
-                scope: UxSuperDesignerPreviewScope.fullApp,
               );
           expect(
             sessionFeat01.applicationDirectory.path,
-            contains('_whole_project'),
+            isNot(contains('_whole_project')),
+          );
+          expect(
+            sessionFeat01.applicationDirectory.path,
+            isNot(contains('full_app')),
           );
           final registry1 = createSuperDesignerRegistry();
           final appStore1 = SandboxedApplicationStore.appearanceStoreFor(
@@ -509,7 +512,6 @@ void main() {
                 workspaceRoot: tempDir,
                 project: projWithExtra,
                 screen: feat02Screen,
-                scope: UxSuperDesignerPreviewScope.fullApp,
               );
           expect(
             sessionFeat02.applicationDirectory.path,

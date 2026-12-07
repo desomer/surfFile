@@ -59,6 +59,7 @@ abstract final class UxMarkdownExporter {
       )
       ..writeln('- **Parcours utilisateurs** : ${ux.journeys.length}')
       ..writeln('- **Routes applicatives** : ${nav.routes.length}')
+      ..writeln('- **Cadres applicatifs partagés (Shells)** : ${nav.shells.length}')
       ..writeln('- **Schémas directeurs d’écrans** : ${ux.screens.length}')
       ..writeln('- **Modèles de documents A4 / PDF** : ${ux.documents.length}')
       ..writeln()
@@ -78,7 +79,27 @@ abstract final class UxMarkdownExporter {
       )
       ..writeln(
         '- **Route d’accueil** : ${homeRoute != null ? '`${homeRoute.path}` — ${homeRoute.title} (`${homeRoute.id}`)' : (nav.homeRouteId.isEmpty ? '`Non définie`' : '`${nav.homeRouteId}`')}',
-      )
+      );
+    if (nav.shells.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln('| ID cadre | Nom | Pattern | Racine `/` | Régions SuperScaffold | Options |')
+        ..writeln('|---|---|---|---|---|---|');
+      for (final shell in nav.shells) {
+        final regions = shell.enabledRegions.map((r) => '`${r.name}`').join(', ');
+        final opts = <String>[
+          'headerSpan: `${shell.headerSpan.name}`',
+          if (shell.hasSidebarStart && shell.sidebarStartWidth != null)
+            'sidebarStart: `${shell.sidebarStartWidth!.toInt()} px`',
+          if (shell.responsiveSidebarToDrawer) 'repli tiroir',
+          if (shell.bodyMode.name != 'standard') 'body: `${shell.bodyMode.name}`',
+        ].join(', ');
+        buf.writeln(
+          '| `${_esc(shell.id)}` | **${_esc(shell.name)}** | ${_esc(shell.pattern.label)} | ${nav.rootShellId == shell.id ? 'Oui' : 'Non'} | $regions | $opts |',
+        );
+      }
+    }
+    buf
       ..writeln()
       ..writeln('### 1.3 Identité visuelle Material 3 (`UxVisualThemeSeed`)')
       ..writeln()
@@ -220,9 +241,9 @@ abstract final class UxMarkdownExporter {
 
     buf
       ..writeln(
-        '| ID | Chemin | Titre | Type de page | Nav. primaire | Module | Parent | Personas & Habilitations |',
+        '| ID | Chemin | Titre | Type de page | Cadre (Shell) | Nav. primaire | Module | Parent | Personas & Habilitations |',
       )
-      ..writeln('|---|---|---|---|---|---|---|---|');
+      ..writeln('|---|---|---|---|---|---|---|---|---|');
     for (final route in nav.routes) {
       final accessParts = <String>[
         if (route.allowedPersonaIds.isNotEmpty)
@@ -233,8 +254,16 @@ abstract final class UxMarkdownExporter {
       final accessCell = accessParts.isEmpty
           ? 'Tous'
           : accessParts.join('<br>');
+      final shellCell = () {
+        if (route.pageType.isModal) return 'Hors cadre (modal)';
+        if (route.shellId.isEmpty) return '—';
+        final matched = nav.findShell(route.shellId);
+        return matched != null
+            ? '${_esc(matched.name)} (`${_esc(matched.id)}`)'
+            : '`${_esc(route.shellId)}`';
+      }();
       buf.writeln(
-        '| `${_esc(route.id)}` | `${_esc(route.path)}` | **${_esc(route.title)}** | `${route.pageType.name}` (${_esc(route.pageType.label)}) | ${route.showInPrimaryNav ? 'Oui' : 'Non'} | ${_esc(route.moduleId.isEmpty ? '—' : '`${route.moduleId}`')} | ${_esc(route.parentRouteId.isEmpty ? '—' : '`${route.parentRouteId}`')} | ${_esc(accessCell)} |',
+        '| `${_esc(route.id)}` | `${_esc(route.path)}` | **${_esc(route.title)}** | `${route.pageType.name}` (${_esc(route.pageType.label)}) | $shellCell | ${route.showInPrimaryNav ? 'Oui' : 'Non'} | ${_esc(route.moduleId.isEmpty ? '—' : '`${route.moduleId}`')} | ${_esc(route.parentRouteId.isEmpty ? '—' : '`${route.parentRouteId}`')} | ${_esc(accessCell)} |',
       );
     }
     buf.writeln();
@@ -295,6 +324,14 @@ abstract final class UxMarkdownExporter {
         buf.writeln(
           '- **Route associée** : `${route.path}` — ${route.title} (`${route.id}`)',
         );
+        if (route.pageType.isModal) {
+          buf.writeln('- **Cadre applicatif (Shell)** : Hors cadre (page modale)');
+        } else if (route.shellId.isNotEmpty) {
+          final shell = project.uxSpec.navigation.findShell(route.shellId);
+          buf.writeln(
+            '- **Cadre applicatif (Shell)** : ${shell != null ? '${shell.name} (`${shell.id}`)' : '`${route.shellId}`'}',
+          );
+        }
       } else if (screen.routeId.isNotEmpty) {
         buf.writeln('- **Route associée** : `${screen.routeId}`');
       }

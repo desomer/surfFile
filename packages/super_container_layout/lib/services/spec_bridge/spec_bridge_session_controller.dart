@@ -184,6 +184,33 @@ class SpecBridgeSessionController extends ChangeNotifier {
         '- Route : `${page.routePath}` · Type : `${page.pageType.name}`${page.pattern.isNotEmpty ? ' · Pattern : `${page.pattern}`' : ''}${page.shellId != null ? ' · Shell : `${page.shellId}`' : ''}',
       );
 
+    if (page.shellId != null && currentBundle != null) {
+      final shellEntry = currentBundle.manifest.shells
+          .where((s) => s.id == page.shellId)
+          .firstOrNull;
+      if (shellEntry != null) {
+        final extras = <String>[
+          if (shellEntry.pattern.isNotEmpty) 'pattern `${shellEntry.pattern}`',
+          if (shellEntry.hasAppBar != null ||
+              shellEntry.hasSidebarStart != null ||
+              shellEntry.hasBottomNavigationBar != null)
+            'régions `[${shellEntry.enabledRegionNames.join(', ')}]`',
+          if (shellEntry.sidebarStartWidth != null)
+            'sidebarStartWidth `${shellEntry.sidebarStartWidth!.toInt()}px`',
+          if (shellEntry.headerSpan.isNotEmpty)
+            'headerSpan `${shellEntry.headerSpan}`',
+          if (shellEntry.responsiveSidebarToDrawer == true)
+            'repli responsive en tiroir',
+          if (shellEntry.hasBreadcrumbs == true) 'fil d’Ariane',
+          if (shellEntry.hasGlobalSearch == true) 'recherche globale',
+        ];
+        buf.writeln(
+          '- Cadre applicatif (Shell) : **${shellEntry.name}** (`${shellEntry.id}`)${extras.isNotEmpty ? ' — ${extras.join(', ')}' : ''}. '
+          'Cette page est montée dans le slot `scaffold:outlet` du shell : ne duplique pas de `Scaffold`, d’`AppBar` ni de menu latéral dans `components["${page.pageId}"]` (utilise directement `"type": "layout"`).',
+        );
+      }
+    }
+
     if (page.linkedRepositories.isNotEmpty) {
       buf.writeln('- Repositories liés à utiliser prioritairement :');
       for (final link in page.linkedRepositories) {

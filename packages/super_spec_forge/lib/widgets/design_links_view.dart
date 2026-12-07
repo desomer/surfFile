@@ -169,12 +169,17 @@ class DesignLinksView extends StatefulWidget {
           roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
         ),
         DesignLinkItem(
-          id: 'system_flow_maps',
-          label: 'Cartes des flux système',
-          icon: Icons.account_tree_outlined,
-          subtitle: 'Flux inter-systèmes & dépendances',
-          isComingSoon: true,
-          roles: <SpecForgeRole>{SpecForgeRole.architect},
+          id: 'context_map',
+          label: 'Context Map, Capabilities & C4',
+          icon: Icons.account_tree_rounded,
+          subtitle: 'Capability Map, Bounded Contexts, Relations DDD & C4',
+          tooltip:
+              'Cartographier Capability Map → Bounded Contexts (Owner Team, Core/Supporting/Generic, APIs, Events) → Context Map (Relations DDD & Dépendances) → Modèle C4',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.architect,
+            SpecForgeRole.product,
+            SpecForgeRole.dev,
+          },
         ),
       ],
     ),
@@ -605,6 +610,15 @@ class DesignLinksView extends StatefulWidget {
                     : '$totalAdrs ADR enregistré(s)'))
         : 'Registre MADR · Transverse & domaines applicatifs';
 
+    final bcCount = catalog?.boundedContexts.length ?? 0;
+    final dddRelCount = catalog?.contextMapRelations.length ?? 0;
+    final entCapCount = catalog?.enterpriseCapabilities.length ?? 0;
+    final c4Count = catalog?.c4Architecture.containers.length ?? 0;
+    final contextMapSubtitle =
+        (bcCount + dddRelCount + entCapCount + c4Count) > 0
+        ? '$bcCount BC · $dddRelCount rel. DDD · $entCapCount cap. · $c4Count C4'
+        : 'Capability Map, Bounded Contexts, Relations DDD & C4';
+
     final contractsSubtitle = contractsCount > 0
         ? (domainsWithContracts > 1
               ? '$contractsCount contrat(s) · $domainsWithContracts domaines applicatifs'
@@ -777,13 +791,18 @@ class DesignLinksView extends StatefulWidget {
               SpecForgeRole.dev,
             },
           ),
-          const DesignLinkItem(
-            id: 'system_flow_maps',
-            label: 'Cartes des flux système',
-            icon: Icons.account_tree_outlined,
-            subtitle: 'Flux inter-systèmes & dépendances',
-            isComingSoon: true,
-            roles: <SpecForgeRole>{SpecForgeRole.architect},
+          DesignLinkItem(
+            id: 'context_map',
+            label: 'Context Map, Capabilities & C4',
+            icon: Icons.account_tree_rounded,
+            subtitle: contextMapSubtitle,
+            tooltip:
+                'Cartographier Capability Map → Bounded Contexts (Owner Team, Core/Supporting/Generic, APIs, Events) → Context Map (Relations DDD & Dépendances) → Modèle C4',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.product,
+              SpecForgeRole.dev,
+            },
           ),
         ],
       ),

@@ -4,6 +4,8 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import 'ux_shell_spec.dart';
+
 /// Pattern de navigation primaire du shell applicatif.
 enum UxShellPattern {
   /// Rail de navigation vertical compact (recommandé sur Desktop).
@@ -325,10 +327,12 @@ class UxRouteNode {
     this.pageType = EditorPageType.standard,
     this.moduleId = '',
     this.parentRouteId = '',
+    String shellId = '',
     List<String> allowedPersonaIds = const <String>[],
     List<String> permissionRuleIds = const <String>[],
     this.showInPrimaryNav = true,
   }) : path = normalizePath(path),
+       shellId = pageType.isModal ? '' : shellId.trim(),
        allowedPersonaIds = List<String>.unmodifiable(allowedPersonaIds),
        permissionRuleIds = List<String>.unmodifiable(permissionRuleIds);
 
@@ -352,6 +356,10 @@ class UxRouteNode {
 
   /// Identifiant de la route parente (pour sous-routes ou modales contextuelles).
   final String parentRouteId;
+
+  /// Identifiant optionnel du cadre applicatif ([UxShellSpec.id] / `EditorPageConfig.shellId`)
+  /// enveloppant cette page (toujours vide pour les pages modales).
+  final String shellId;
 
   /// Identifiants des personas autorisés à accéder à cette route (vide = tous).
   final List<String> allowedPersonaIds;
@@ -398,6 +406,7 @@ class UxRouteNode {
     EditorPageType? pageType,
     String? moduleId,
     String? parentRouteId,
+    String? shellId,
     List<String>? allowedPersonaIds,
     List<String>? permissionRuleIds,
     bool? showInPrimaryNav,
@@ -409,6 +418,7 @@ class UxRouteNode {
     pageType: pageType ?? this.pageType,
     moduleId: moduleId ?? this.moduleId,
     parentRouteId: parentRouteId ?? this.parentRouteId,
+    shellId: shellId ?? this.shellId,
     allowedPersonaIds: allowedPersonaIds ?? this.allowedPersonaIds,
     permissionRuleIds: permissionRuleIds ?? this.permissionRuleIds,
     showInPrimaryNav: showInPrimaryNav ?? this.showInPrimaryNav,
@@ -423,6 +433,7 @@ class UxRouteNode {
     'pageType': pageType.name,
     'moduleId': moduleId,
     'parentRouteId': parentRouteId,
+    if (shellId.isNotEmpty) 'shellId': shellId,
     'allowedPersonaIds': allowedPersonaIds,
     'permissionRuleIds': permissionRuleIds,
     'showInPrimaryNav': showInPrimaryNav,
@@ -452,6 +463,7 @@ class UxRouteNode {
       pageType: pageType,
       moduleId: (raw['moduleId'] as String?)?.trim() ?? '',
       parentRouteId: (raw['parentRouteId'] as String?)?.trim() ?? '',
+      shellId: (raw['shellId'] as String?)?.trim() ?? '',
       allowedPersonaIds: _stringList(raw['allowedPersonaIds']),
       permissionRuleIds: _stringList(raw['permissionRuleIds']),
       showInPrimaryNav: raw['showInPrimaryNav'] is bool
@@ -473,6 +485,7 @@ class UxRouteNode {
           other.pageType == pageType &&
           other.moduleId == moduleId &&
           other.parentRouteId == parentRouteId &&
+          other.shellId == shellId &&
           listEquals(other.allowedPersonaIds, allowedPersonaIds) &&
           listEquals(other.permissionRuleIds, permissionRuleIds) &&
           other.showInPrimaryNav == showInPrimaryNav;
@@ -486,13 +499,15 @@ class UxRouteNode {
     pageType,
     moduleId,
     parentRouteId,
+    shellId,
     Object.hashAll(allowedPersonaIds),
     Object.hashAll(permissionRuleIds),
     showInPrimaryNav,
   );
 }
 
-/// Spécification globale de navigation, de shell applicatif et d'identité visuelle (étape UX 2).
+/// Spécification globale de navigation, de cadres applicatifs partagés (Shells)
+/// et d'identité visuelle (étapes UX 2 & 3).
 @immutable
 class UxNavigationSpec {
   /// Construit une spécification de navigation immuable.
@@ -503,13 +518,17 @@ class UxNavigationSpec {
     this.hasGlobalSearch = false,
     this.homeRouteId = '',
     List<UxRouteNode> routes = const <UxRouteNode>[],
+    List<UxShellSpec> shells = const <UxShellSpec>[],
+    String rootShellId = '',
     this.visualTheme = UxVisualThemeSeed.defaults,
-  }) : routes = List<UxRouteNode>.unmodifiable(routes);
+  }) : routes = List<UxRouteNode>.unmodifiable(routes),
+       shells = List<UxShellSpec>.unmodifiable(shells),
+       rootShellId = rootShellId.trim();
 
   /// Spécification de navigation vide initiale.
   static final UxNavigationSpec empty = UxNavigationSpec();
 
-  /// Pattern structurel du shell applicatif.
+  /// Pattern structurel par défaut du cadre applicatif.
   final UxShellPattern shellPattern;
 
   /// Indique si une barre d'application supérieure (`ApplicationBar`) est affichée.
@@ -527,18 +546,44 @@ class UxNavigationSpec {
   /// Catalogue ordonné des routes applicatives et modales.
   final List<UxRouteNode> routes;
 
+  /// Catalogue ordonné des cadres applicatifs partagés (`EditorPageCatalog.shells`).
+  final List<UxShellSpec> shells;
+
+  /// Identifiant optionnel du cadre enveloppant la route racine `'/'` (`EditorPageCatalog.rootShellId`).
+  final String rootShellId;
+
   /// Graine de thème visuel Material 3 et charte d'expression UX.
   final UxVisualThemeSeed visualTheme;
 
-  /// Vrai si des routes ont été définies ou si la configuration diffère des valeurs initiales.
-  bool get hasContent =>
-      routes.isNotEmpty ||
-      homeRouteId.trim().isNotEmpty ||
+  /// Vrai si au moins une route ou la route d'accueil a été définie.
+  bool get hasNavigationContent =>
+      routes.isNotEmpty || homeRouteId.trim().isNotEmpty;
+
+  /// Vrai si au moins un cadre applicatif, le thème visuel ou les réglages shell ont été personnalisés.
+  bool get hasShellContent =>
+      shells.isNotEmpty ||
+      rootShellId.trim().isNotEmpty ||
       !visualTheme.isDefault ||
       shellPattern != UxShellPattern.navigationRail ||
       !hasAppBar ||
       !hasBreadcrumbs ||
       hasGlobalSearch;
+
+  /// Vrai si des routes, cadres ou paramètres visuels ont été définis.
+  bool get hasContent => hasNavigationContent || hasShellContent;
+
+  /// Recherche un cadre applicatif par identifiant ou nom (insensible à la casse).
+  UxShellSpec? findShell(String idOrName) {
+    final needle = idOrName.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    for (final shell in shells) {
+      if (shell.id.toLowerCase() == needle) return shell;
+    }
+    for (final shell in shells) {
+      if (shell.name.toLowerCase() == needle) return shell;
+    }
+    return null;
+  }
 
   /// Recherche une route par identifiant ou chemin normalisé (insensible à la casse).
   UxRouteNode? findRoute(String idOrPath) {
@@ -558,9 +603,18 @@ class UxNavigationSpec {
     return null;
   }
 
-  /// Vérifie les invariants du thème visuel, des routes et l'unicité des IDs/chemins non modaux.
+  /// Vérifie les invariants du thème visuel, des cadres, des routes et l'unicité des IDs/chemins non modaux.
   void validate() {
     visualTheme.validate();
+    final shellIds = <String>{};
+    for (final shell in shells) {
+      shell.validate();
+      if (!shellIds.add(shell.id)) {
+        throw FormatException(
+          'Identifiant de cadre applicatif UX dupliqué : ${shell.id}',
+        );
+      }
+    }
     final routeIds = <String>{};
     final nonModalPaths = <String>{};
     for (final route in routes) {
@@ -584,6 +638,8 @@ class UxNavigationSpec {
     bool? hasGlobalSearch,
     String? homeRouteId,
     List<UxRouteNode>? routes,
+    List<UxShellSpec>? shells,
+    String? rootShellId,
     UxVisualThemeSeed? visualTheme,
   }) => UxNavigationSpec(
     shellPattern: shellPattern ?? this.shellPattern,
@@ -592,6 +648,8 @@ class UxNavigationSpec {
     hasGlobalSearch: hasGlobalSearch ?? this.hasGlobalSearch,
     homeRouteId: homeRouteId ?? this.homeRouteId,
     routes: routes ?? this.routes,
+    shells: shells ?? this.shells,
+    rootShellId: rootShellId ?? this.rootShellId,
     visualTheme: visualTheme ?? this.visualTheme,
   );
 
@@ -603,6 +661,8 @@ class UxNavigationSpec {
     'hasGlobalSearch': hasGlobalSearch,
     'homeRouteId': homeRouteId,
     'routes': [for (final r in routes) r.toJson()],
+    if (shells.isNotEmpty) 'shells': [for (final s in shells) s.toJson()],
+    if (rootShellId.isNotEmpty) 'rootShellId': rootShellId,
     'visualTheme': visualTheme.toJson(),
   };
 
@@ -614,6 +674,22 @@ class UxNavigationSpec {
         'UxNavigationSpec doit être un objet JSON.',
       );
     }
+    final parsedShells = <UxShellSpec>[];
+    final seenShellIds = <String>{};
+    if (raw['shells'] is List) {
+      for (final item in raw['shells'] as List) {
+        var shell = UxShellSpec.fromJson(item);
+        if (!seenShellIds.add(shell.id)) {
+          var suffix = 2;
+          while (!seenShellIds.add('${shell.id}_$suffix')) {
+            suffix++;
+          }
+          shell = shell.copyWith(id: '${shell.id}_$suffix');
+        }
+        parsedShells.add(shell);
+      }
+    }
+
     final parsedRoutes = <UxRouteNode>[];
     final seenIds = <String>{};
     final seenNonModalPaths = <String>{};
@@ -648,6 +724,8 @@ class UxNavigationSpec {
       hasGlobalSearch: raw['hasGlobalSearch'] == true,
       homeRouteId: (raw['homeRouteId'] as String?)?.trim() ?? '',
       routes: parsedRoutes,
+      shells: parsedShells,
+      rootShellId: (raw['rootShellId'] as String?)?.trim() ?? '',
       visualTheme: UxVisualThemeSeed.fromJson(raw['visualTheme']),
     );
     nav.validate();
@@ -664,6 +742,8 @@ class UxNavigationSpec {
           other.hasGlobalSearch == hasGlobalSearch &&
           other.homeRouteId == homeRouteId &&
           listEquals(other.routes, routes) &&
+          listEquals(other.shells, shells) &&
+          other.rootShellId == rootShellId &&
           other.visualTheme == visualTheme;
 
   @override
@@ -674,6 +754,8 @@ class UxNavigationSpec {
     hasGlobalSearch,
     homeRouteId,
     Object.hashAll(routes),
+    Object.hashAll(shells),
+    rootShellId,
     visualTheme,
   );
 }

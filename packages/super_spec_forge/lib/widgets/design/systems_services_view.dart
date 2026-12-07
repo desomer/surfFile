@@ -377,11 +377,12 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       _goTo(0);
     }
     await _saveCatalog(
-      catalog.copyWith(
-        microservices: catalog.microservicesWithout(service.id),
-        auditLog: [...catalog.auditLog, audit],
-        updatedAt: audit.recordedAt,
-      ),
+      catalog
+          .withoutService(service.id)
+          .copyWith(
+            auditLog: [...catalog.auditLog, audit],
+            updatedAt: audit.recordedAt,
+          ),
     );
   }
 

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'build_tech_stack_profile.dart';
 import 'business_rule_spec.dart';
+import 'c4_architecture_spec.dart';
+import 'context_map_spec.dart';
 import 'domain_contracts.dart';
 import 'domain_inbound_endpoints.dart';
 import 'domain_iteration_snapshot.dart';
@@ -1281,6 +1283,13 @@ class DomainCatalog {
     List<BuildTechStackProfile>? techStacks,
     List<ValueObjectSpec> sharedValueObjects = const <ValueObjectSpec>[],
     List<SpecChatMessage> sharedValueObjectsChat = const <SpecChatMessage>[],
+    List<BoundedContext> boundedContexts = const <BoundedContext>[],
+    List<ContextMapRelation> contextMapRelations = const <ContextMapRelation>[],
+    List<ContextDependency> contextDependencies = const <ContextDependency>[],
+    List<EnterpriseCapability> enterpriseCapabilities =
+        const <EnterpriseCapability>[],
+    C4ArchitectureSpec? c4Architecture,
+    List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
     DateTime? updatedAt,
   }) : domains = List<FunctionalDomain>.unmodifiable(domains),
        environments = List<LogicalEnvironment>.unmodifiable(environments),
@@ -1298,6 +1307,18 @@ class DomainCatalog {
        sharedValueObjectsChat = List<SpecChatMessage>.unmodifiable(
          sharedValueObjectsChat,
        ),
+       boundedContexts = List<BoundedContext>.unmodifiable(boundedContexts),
+       contextMapRelations = List<ContextMapRelation>.unmodifiable(
+         contextMapRelations,
+       ),
+       contextDependencies = List<ContextDependency>.unmodifiable(
+         contextDependencies,
+       ),
+       enterpriseCapabilities = List<EnterpriseCapability>.unmodifiable(
+         enterpriseCapabilities,
+       ),
+       c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
+       architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
        updatedAt = updatedAt?.toUtc();
 
   /// Catalogue vide.
@@ -1326,6 +1347,24 @@ class DomainCatalog {
 
   /// Historique de conversation IA du Shared Kernel de Value Objects.
   final List<SpecChatMessage> sharedValueObjectsChat;
+
+  /// Bounded Contexts DDD rattachés aux domaines applicatifs du workspace.
+  final List<BoundedContext> boundedContexts;
+
+  /// Relations stratégiques DDD du Context Map entre Bounded Contexts.
+  final List<ContextMapRelation> contextMapRelations;
+
+  /// Dépendances techniques/opérationnelles entre Bounded Contexts et systèmes externes.
+  final List<ContextDependency> contextDependencies;
+
+  /// Capability Map d'entreprise (capabilities métier L1/L2 reliées aux Bounded Contexts).
+  final List<EnterpriseCapability> enterpriseCapabilities;
+
+  /// Modèle C4 du workspace (acteurs, conteneurs et flux C4 Context/Container).
+  final C4ArchitectureSpec c4Architecture;
+
+  /// Historique de conversation IA de l'atelier d'urbanisme (Capability Map / Context Map / C4).
+  final List<SpecChatMessage> architectureChat;
 
   /// Horodatage UTC de la dernière modification.
   final DateTime? updatedAt;
@@ -1446,6 +1485,107 @@ class DomainCatalog {
       if (service.id != removedServiceId)
         service.withoutLinkedSystemReference(removedServiceId),
   ];
+
+  /// Retourne les Bounded Contexts rattachés au domaine [domainId].
+  List<BoundedContext> boundedContextsForDomain(String domainId) =>
+      List<BoundedContext>.unmodifiable(
+        boundedContexts.where((bc) => bc.domainId == domainId),
+      );
+
+  /// Recherche un Bounded Context par son identifiant [boundedContextId].
+  BoundedContext? boundedContextById(String? boundedContextId) {
+    final trimmed = boundedContextId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return boundedContexts.where((bc) => bc.id == trimmed).firstOrNull;
+  }
+
+  /// Retourne les Bounded Contexts qui référencent l'applicatif [serviceId].
+  List<BoundedContext> boundedContextsForService(String serviceId) =>
+      List<BoundedContext>.unmodifiable(
+        boundedContexts.where((bc) => bc.systemIds.contains(serviceId)),
+      );
+
+  /// Retourne une copie du catalogue après suppression d'un applicatif
+  /// ([removedServiceId]) et nettoyage en cascade de ses références dans les
+  /// capabilities, Bounded Contexts, dépendances et modèle C4.
+  DomainCatalog withoutService(String removedServiceId) => copyWith(
+    microservices: microservicesWithout(removedServiceId),
+    boundedContexts: [
+      for (final bc in boundedContexts)
+        bc.withoutSystemReference(removedServiceId),
+    ],
+    contextDependencies: [
+      for (final dep in contextDependencies)
+        if (dep.targetSystemId == removedServiceId &&
+            (dep.targetContextId == null ||
+                dep.targetContextId!.trim().isEmpty))
+          // La dépendance pointait uniquement vers le système supprimé : on la retire.
+          ...const <ContextDependency>[]
+        else
+          dep.copyWith(
+            clearSourceServiceId: dep.sourceServiceId == removedServiceId,
+            clearTargetSystemId: dep.targetSystemId == removedServiceId,
+          ),
+    ],
+    c4Architecture: c4Architecture.withoutMicroserviceReference(
+      removedServiceId,
+    ),
+  );
+
+  /// Retourne une copie du catalogue après suppression d'un Bounded Context
+  /// ([removedBcId]) et nettoyage en cascade des relations, dépendances,
+  /// capabilities d'entreprise et modèle C4.
+  DomainCatalog withoutBoundedContext(String removedBcId) => copyWith(
+    boundedContexts: [
+      for (final bc in boundedContexts)
+        if (bc.id != removedBcId) bc,
+    ],
+    contextMapRelations: [
+      for (final rel in contextMapRelations)
+        if (rel.upstreamContextId != removedBcId &&
+            rel.downstreamContextId != removedBcId)
+          rel,
+    ],
+    contextDependencies: [
+      for (final dep in contextDependencies)
+        if (dep.sourceContextId != removedBcId &&
+            dep.targetContextId != removedBcId)
+          dep,
+    ],
+    enterpriseCapabilities: [
+      for (final cap in enterpriseCapabilities)
+        cap.linkedBoundedContextIds.contains(removedBcId)
+            ? cap.copyWith(
+                linkedBoundedContextIds: cap.linkedBoundedContextIds
+                    .where((id) => id != removedBcId)
+                    .toList(),
+              )
+            : cap,
+    ],
+    c4Architecture: c4Architecture.withoutBoundedContextReference(removedBcId),
+  );
+
+  /// Retourne une copie du catalogue après nettoyage des références d'urbanisme
+  /// liées au domaine supprimé [removedDomainId] (Bounded Contexts, relations,
+  /// dépendances, capabilities d'entreprise et modèle C4).
+  DomainCatalog withoutDomainArchitectureReferences(String removedDomainId) {
+    var next = this;
+    for (final bc in boundedContextsForDomain(removedDomainId)) {
+      next = next.withoutBoundedContext(bc.id);
+    }
+    return next.copyWith(
+      enterpriseCapabilities: [
+        for (final cap in next.enterpriseCapabilities)
+          cap.linkedDomainIds.contains(removedDomainId)
+              ? cap.copyWith(
+                  linkedDomainIds: cap.linkedDomainIds
+                      .where((id) => id != removedDomainId)
+                      .toList(),
+                )
+              : cap,
+      ],
+    );
+  }
 
   /// Valide l'intégrité référentielle et l'unicité de toutes les entités.
   void validate() {
@@ -1579,6 +1719,130 @@ class DomainCatalog {
     for (final event in auditLog) {
       event.validate();
     }
+
+    _validateUniqueIds(
+      boundedContexts.map((bc) => bc.id),
+      'Bounded Context',
+    );
+    final bcById = <String, BoundedContext>{
+      for (final bc in boundedContexts) bc.id: bc,
+    };
+    final bcCodes = <String>{};
+    for (final bc in boundedContexts) {
+      bc.validate();
+      if (!domainIds.contains(bc.domainId)) {
+        throw FormatException(
+          'Domaine introuvable pour le Bounded Context ${bc.code} : ${bc.domainId}',
+        );
+      }
+      if (!bcCodes.add('${bc.domainId}\u0000${bc.code.toLowerCase()}')) {
+        throw FormatException(
+          'Code de Bounded Context dupliqué dans le domaine : ${bc.code}',
+        );
+      }
+      for (final sysId in bc.systemIds) {
+        if (!serviceById.containsKey(sysId)) {
+          throw FormatException(
+            'Applicatif introuvable pour le Bounded Context ${bc.code} : $sysId',
+          );
+        }
+      }
+      for (final api in bc.exposedApis) {
+        if (api.ownerServiceId != null &&
+            !serviceById.containsKey(api.ownerServiceId)) {
+          throw FormatException(
+            'Applicatif propriétaire introuvable pour l’API ${api.name} : ${api.ownerServiceId}',
+          );
+        }
+      }
+      for (final ev in bc.publishedEvents) {
+        if (ev.ownerServiceId != null &&
+            !serviceById.containsKey(ev.ownerServiceId)) {
+          throw FormatException(
+            'Applicatif émetteur introuvable pour l’événement ${ev.name} : ${ev.ownerServiceId}',
+          );
+        }
+      }
+    }
+
+    _validateUniqueIds(
+      contextMapRelations.map((r) => r.id),
+      'relation Context Map',
+    );
+    for (final rel in contextMapRelations) {
+      rel.validate();
+      if (!bcById.containsKey(rel.upstreamContextId)) {
+        throw FormatException(
+          'Bounded Context Upstream introuvable pour la relation ${rel.id} : ${rel.upstreamContextId}',
+        );
+      }
+      if (!bcById.containsKey(rel.downstreamContextId)) {
+        throw FormatException(
+          'Bounded Context Downstream introuvable pour la relation ${rel.id} : ${rel.downstreamContextId}',
+        );
+      }
+    }
+
+    _validateUniqueIds(
+      contextDependencies.map((d) => d.id),
+      'dépendance Context Map',
+    );
+    for (final dep in contextDependencies) {
+      dep.validate();
+      if (!bcById.containsKey(dep.sourceContextId)) {
+        throw FormatException(
+          'Bounded Context source introuvable pour la dépendance ${dep.id} : ${dep.sourceContextId}',
+        );
+      }
+      if (dep.sourceServiceId != null &&
+          !serviceById.containsKey(dep.sourceServiceId)) {
+        throw FormatException(
+          'Applicatif source introuvable pour la dépendance ${dep.id} : ${dep.sourceServiceId}',
+        );
+      }
+      if (dep.targetContextId != null &&
+          !bcById.containsKey(dep.targetContextId)) {
+        throw FormatException(
+          'Bounded Context cible introuvable pour la dépendance ${dep.id} : ${dep.targetContextId}',
+        );
+      }
+      if (dep.targetSystemId != null &&
+          !serviceById.containsKey(dep.targetSystemId)) {
+        throw FormatException(
+          'Applicatif cible introuvable pour la dépendance ${dep.id} : ${dep.targetSystemId}',
+        );
+      }
+    }
+
+    _validateUniqueIds(
+      enterpriseCapabilities.map((c) => c.id),
+      'capability d’entreprise',
+    );
+    _validateUniqueBy(
+      enterpriseCapabilities,
+      (c) => c.code.toLowerCase(),
+      'Code de capability d’entreprise dupliqué',
+    );
+    for (final cap in enterpriseCapabilities) {
+      cap.validate();
+      for (final dId in cap.linkedDomainIds) {
+        if (!domainIds.contains(dId)) {
+          throw FormatException(
+            'Domaine introuvable pour la capability ${cap.code} : $dId',
+          );
+        }
+      }
+      for (final bcId in cap.linkedBoundedContextIds) {
+        if (!bcById.containsKey(bcId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour la capability ${cap.code} : $bcId',
+          );
+        }
+      }
+    }
+    EnterpriseCapability.validateNoCycles(enterpriseCapabilities);
+
+    c4Architecture.validate(validBoundedContextIds: bcById.keys.toSet());
   }
 
   static void _validateUniqueIds(Iterable<String> ids, String entity) {
@@ -1611,6 +1875,12 @@ class DomainCatalog {
     List<BuildTechStackProfile>? techStacks,
     List<ValueObjectSpec>? sharedValueObjects,
     List<SpecChatMessage>? sharedValueObjectsChat,
+    List<BoundedContext>? boundedContexts,
+    List<ContextMapRelation>? contextMapRelations,
+    List<ContextDependency>? contextDependencies,
+    List<EnterpriseCapability>? enterpriseCapabilities,
+    C4ArchitectureSpec? c4Architecture,
+    List<SpecChatMessage>? architectureChat,
     DateTime? updatedAt,
   }) => DomainCatalog(
     domains: domains ?? this.domains,
@@ -1622,6 +1892,13 @@ class DomainCatalog {
     sharedValueObjects: sharedValueObjects ?? this.sharedValueObjects,
     sharedValueObjectsChat:
         sharedValueObjectsChat ?? this.sharedValueObjectsChat,
+    boundedContexts: boundedContexts ?? this.boundedContexts,
+    contextMapRelations: contextMapRelations ?? this.contextMapRelations,
+    contextDependencies: contextDependencies ?? this.contextDependencies,
+    enterpriseCapabilities:
+        enterpriseCapabilities ?? this.enterpriseCapabilities,
+    c4Architecture: c4Architecture ?? this.c4Architecture,
+    architectureChat: architectureChat ?? this.architectureChat,
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
@@ -1643,6 +1920,23 @@ class DomainCatalog {
       'sharedValueObjectsChat': [
         for (final msg in sharedValueObjectsChat) msg.toJson(),
       ],
+    if (boundedContexts.isNotEmpty)
+      'boundedContexts': [for (final item in boundedContexts) item.toJson()],
+    if (contextMapRelations.isNotEmpty)
+      'contextMapRelations': [
+        for (final item in contextMapRelations) item.toJson(),
+      ],
+    if (contextDependencies.isNotEmpty)
+      'contextDependencies': [
+        for (final item in contextDependencies) item.toJson(),
+      ],
+    if (enterpriseCapabilities.isNotEmpty)
+      'enterpriseCapabilities': [
+        for (final item in enterpriseCapabilities) item.toJson(),
+      ],
+    if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
+    if (architectureChat.isNotEmpty)
+      'architectureChat': [for (final msg in architectureChat) msg.toJson()],
     if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
   };
 
@@ -1660,6 +1954,12 @@ class DomainCatalog {
         : null;
     final rawSharedVos = raw['sharedValueObjects'];
     final rawSharedVoChat = raw['sharedValueObjectsChat'];
+    final rawBoundedContexts = raw['boundedContexts'];
+    final rawRelations = raw['contextMapRelations'];
+    final rawDependencies = raw['contextDependencies'];
+    final rawEnterpriseCapabilities = raw['enterpriseCapabilities'];
+    final rawC4 = raw['c4Architecture'];
+    final rawArchChat = raw['architectureChat'];
     final catalog = DomainCatalog(
       domains: [
         if (raw['domains'] is List)
@@ -1694,6 +1994,40 @@ class DomainCatalog {
       sharedValueObjectsChat: rawSharedVoChat is List
           ? <SpecChatMessage>[
               for (final msg in rawSharedVoChat)
+                if (msg is Map)
+                  SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
+            ]
+          : const <SpecChatMessage>[],
+      boundedContexts: rawBoundedContexts is List
+          ? <BoundedContext>[
+              for (final item in rawBoundedContexts)
+                BoundedContext.fromJson(item),
+            ]
+          : const <BoundedContext>[],
+      contextMapRelations: rawRelations is List
+          ? <ContextMapRelation>[
+              for (final item in rawRelations)
+                ContextMapRelation.fromJson(item),
+            ]
+          : const <ContextMapRelation>[],
+      contextDependencies: rawDependencies is List
+          ? <ContextDependency>[
+              for (final item in rawDependencies)
+                ContextDependency.fromJson(item),
+            ]
+          : const <ContextDependency>[],
+      enterpriseCapabilities: rawEnterpriseCapabilities is List
+          ? <EnterpriseCapability>[
+              for (final item in rawEnterpriseCapabilities)
+                EnterpriseCapability.fromJson(item),
+            ]
+          : const <EnterpriseCapability>[],
+      c4Architecture: rawC4 == null
+          ? C4ArchitectureSpec.empty
+          : C4ArchitectureSpec.fromJson(rawC4),
+      architectureChat: rawArchChat is List
+          ? <SpecChatMessage>[
+              for (final msg in rawArchChat)
                 if (msg is Map)
                   SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
             ]

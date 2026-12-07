@@ -29,6 +29,7 @@ import 'cost_stage_ai_chat_pane.dart';
 import 'cost_wizard_stepper.dart';
 import 'design/adr_management_view.dart';
 import 'design/company_glossary_view.dart';
+import 'design/context_map/architecture_context_map_view.dart';
 import 'design/domain_management_view.dart';
 import 'design/enterprise_rate_card_view.dart';
 import 'design/frontend/design_system_components_view.dart';
@@ -74,6 +75,7 @@ import 'ux_workspace/ux_journeys_editor_view.dart';
 import 'ux_workspace/ux_navigation_editor_view.dart';
 import 'ux_workspace/ux_review_export_view.dart';
 import 'ux_workspace/ux_screens_editor_view.dart';
+import 'ux_workspace/ux_shell_editor_view.dart';
 import 'workspace/business_objects_editor_view.dart';
 import 'workspace/business_rules_editor_view.dart';
 import 'workspace/cost_assumptions_editor_view.dart';
@@ -1302,6 +1304,21 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
+    if (_activeDesignLinkId == 'context_map') {
+      return ArchitectureContextMapView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
+        onBack: () => _selectDesignPage(null),
+        onManageDomains: () => _selectDesignPage('domain_management'),
+        onOpenSystemsServices: (domainId) =>
+            _selectDesignPage('systems_services', initialDomainId: domainId),
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
     if (_activeDesignLinkId == 'front_design_system') {
       return DesignSystemComponentsView(
         key: ObjectKey(widget.controller.store),
@@ -1355,6 +1372,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
         onOpenSystemsServices: (domainId) =>
             _selectDesignPage('systems_services', initialDomainId: domainId),
+        onOpenContextMap: (domainId) =>
+            _selectDesignPage('context_map', initialDomainId: domainId),
       );
     }
     final activeProject = widget.controller.project;
@@ -1372,6 +1391,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         if (item.id == 'domain_management' ||
             item.id == 'systems_services' ||
             item.id == 'architecture_decisions' ||
+            item.id == 'context_map' ||
             item.id == 'models_contracts' ||
             item.id == 'value_objects' ||
             item.id == 'outbound_mapping' ||
@@ -2371,6 +2391,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       ),
       UxForgeStage.iaNavigation => UxNavigationEditorView(
         key: ValueKey('ux-ws-nav-$activeFeatKey'),
+        controller: widget.controller,
+      ),
+      UxForgeStage.appShell => UxShellEditorView(
+        key: ValueKey('ux-ws-shell-$activeFeatKey'),
         controller: widget.controller,
       ),
       UxForgeStage.screenBlueprints => UxScreensEditorView(

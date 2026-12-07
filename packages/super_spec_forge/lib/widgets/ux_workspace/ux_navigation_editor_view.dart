@@ -454,6 +454,10 @@ class UxNavigationEditorView extends StatelessWidget {
                       depth: entry.depth,
                       isSelected: selectedRouteId == entry.route.id,
                       isHome: nav.homeRouteId == entry.route.id,
+                      shellName: entry.route.shellId.isEmpty
+                          ? null
+                          : (nav.findShell(entry.route.shellId)?.name ??
+                                entry.route.shellId),
                       moduleName: _findModule(
                         project,
                         entry.route.moduleId,
@@ -503,6 +507,7 @@ class _RouteTreeTile extends StatelessWidget {
     required this.depth,
     required this.isSelected,
     required this.isHome,
+    this.shellName,
     required this.moduleName,
     required this.personas,
     this.owner,
@@ -518,6 +523,7 @@ class _RouteTreeTile extends StatelessWidget {
   final int depth;
   final bool isSelected;
   final bool isHome;
+  final String? shellName;
   final String? moduleName;
   final List<SpecPersona> personas;
   final UxFeatureOwnerInfo? owner;
@@ -659,6 +665,13 @@ class _RouteTreeTile extends StatelessWidget {
                             ? colors.onPrimaryContainer
                             : colors.onSurfaceVariant,
                       ),
+                      if (shellName != null && shellName!.isNotEmpty)
+                        _RouteChip(
+                          icon: Icons.web_outlined,
+                          label: shellName!,
+                          bg: colors.secondaryContainer,
+                          fg: colors.onSecondaryContainer,
+                        ),
                       if (moduleName != null || route.moduleId.isNotEmpty)
                         _RouteChip(
                           icon: Icons.widgets_outlined,
@@ -803,6 +816,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
   late EditorPageType _pageType;
   late String _moduleId;
   late String _parentRouteId;
+  late String _shellId;
   late bool _showInPrimaryNav;
   late Set<String> _allowedPersonaIds;
   late Set<String> _permissionRuleIds;
@@ -828,6 +842,14 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
     final candidateParents = _availableParentRoutes();
     _parentRouteId = candidateParents.any((r) => r.id == existing?.parentRouteId)
         ? (existing?.parentRouteId ?? '')
+        : '';
+    final availableShells = widget.project.uxSpec.navigation.shells;
+    _shellId =
+        !_pageType.isModal &&
+            existing != null &&
+            existing.shellId.isNotEmpty &&
+            availableShells.any((s) => s.id == existing.shellId)
+        ? existing.shellId
         : '';
     _showInPrimaryNav = existing?.showInPrimaryNav ?? !_pageType.isModal;
     _allowedPersonaIds = Set<String>.from(
@@ -908,6 +930,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
       pageType: _pageType,
       moduleId: _moduleId,
       parentRouteId: _parentRouteId,
+      shellId: _pageType.isModal ? '' : _shellId,
       showInPrimaryNav: _showInPrimaryNav,
       allowedPersonaIds: _allowedPersonaIds.toList(),
       permissionRuleIds: _permissionRuleIds.toList(),
@@ -1025,6 +1048,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                           _pageType = val;
                           if (val.isModal && !wasModal) {
                             _showInPrimaryNav = false;
+                            _shellId = '';
                           } else if (!val.isModal && wasModal) {
                             _showInPrimaryNav = true;
                           }
@@ -1123,6 +1147,37 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
                   ),
                 ],
               ),
+              if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
+                  !_pageType.isModal) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('ux-route-shell-dropdown-$_shellId'),
+                  initialValue: _shellId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cadre applicatif (Shell SuperDesigner)',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: '',
+                      child: Text(
+                        'Aucun cadre (page autonome)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    for (final shell in widget.project.uxSpec.navigation.shells)
+                      DropdownMenuItem(
+                        value: shell.id,
+                        child: Text(
+                          '${shell.name} (${shell.pattern.label})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) => setState(() => _shellId = val ?? ''),
+                ),
+              ],
               const SizedBox(height: 8),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

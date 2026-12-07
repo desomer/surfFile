@@ -106,6 +106,31 @@ Configure les repositories et l’interface afin que les valeurs dérivées rest
 - Garde le joker `[?]` uniquement dans `binding` (ex. `lignes[?].ventes`) ; `labelPath`, `valuePath` et `secondaryValuePath` sont relatifs à la ligne et ne doivent pas contenir `[?]`. Depuis une branche sœur de la liste, indique explicitement le repository dans `binding`.
 - Le graphique doit lire les données et calculs réactifs du repository, jamais des valeurs recopiées ou simulées dans `data`. Un KPI calculé scalaire à la racine reste affiché dans un `SuperValue` ; ne le lie pas directement comme tableau au graphique.''';
 
+  /// Variante chirurgicale de [reactiveValuesDirective] utilisée lors d'un
+  /// « Audit & correction » : corrige les `@calculs` et liaisons existantes
+  /// sans jamais ajouter de nouveaux graphiques (`SuperChart`).
+  static const String reactiveValuesAuditDirective = '''
+MODE « VALEURS RÉACTIVES » (CORRECTION D’AUDIT UNIQUEMENT) :
+Vérifie et corrige les calculs JavaScript réactifs et les liaisons des composants DÉJÀ PRÉSENTS sur la page, sans ajouter de nouveaux blocs UI.
+
+1. CALCULS JAVASCRIPT RÉACTIFS (`calculatedAttributes`) :
+- Déclare les attributs calculés JS manquants dans le repository concerné, avec la syntaxe QuickJS `(row, ctx, doc)` et le format `calculatedAttributes` documenté dans le Guide IA.
+- Par ligne de tableau : utilise `scope: "monTableau[?]"` pour les calculs unitaires (ex. `lignes[?].@totalHt = (row.quantite ?? 0) * (row.prixUnitaire ?? 0)`).
+- Par entité parente : utilise le scope de l’entité pour les soldes ou taux dérivés (ex. `enveloppes[?].@disponible = (row.initial ?? 0) - (row.engage ?? 0)`).
+- Globaux / racine : déclare sans scope les KPI agrégés du document racine (ex. `@kpisGlobal`, somme des montants du tableau).
+- Respecte le format réel des définitions (`name`, `scope`, `code`, `description`) et n’enregistre jamais de clé `@...` ni dans les données `data` ni dans le `jsonSchema` du repository.
+
+2. FRONTIÈRE IHM SAISIE VS CONSULTATION :
+- Vérifie que les champs de saisie existants sont en `mode: "input"` et que tous les champs calculés sont en `mode: "display"` (strictement en lecture seule), liés directement à leur chemin calculé `@...`.
+
+3. ERGONOMIE ET ATOMICITÉ :
+- Respecte l’atomicité stricte : un attribut métier = un seul `SuperValue`, avec ses propriétés natives `label`, `binding` et `suffix`.
+- Ne stocke aucun attribut préfixé par `@` dans les données du repository ; les `@calcul` restent en lecture seule.
+
+4. GRAPHIQUES EXISTANTS UNIQUEMENT (INTERDICTION D’EN AJOUTER) :
+- N’ajoute JAMAIS de nouveau graphique (`SuperChart` / `registry:Chart`) ni aucune nouvelle carte ou section lors d’un « Audit & correction ».
+- Si un `SuperChart` existe DÉJÀ dans la page, vérifie uniquement que son `binding`, `labelPath` et `series[].valuePath` pointent vers les vraies données ou `@calculs` du repository (sans `[?]` dans `labelPath`/`valuePath`).''';
+
   /// Conserve la fenêtre récente de conversation et l'erreur précédente utile.
   static String buildConversationHistory(
     List<VibeChatMessage> messages, {
@@ -274,10 +299,8 @@ L'utilisateur a ouvert l'assistant IA sur un scope restreint : "${scope.displayL
     final visibleCtxSection = visibleOnlyMode && trimmedVisibleCtx.isNotEmpty
         ? trimmedVisibleCtx
         : null;
-    final isAuditPlan =
-        sourcePrompt.trimLeft().startsWith('AUDIT & CORRECTION') ||
-        plan.title.toLowerCase().contains('audit');
-    final auditLotSection = isAuditPlan ? auditLotExecutionDirective : null;
+    final auditPlan = isAuditPlan(plan, sourcePrompt: sourcePrompt);
+    final auditLotSection = auditPlan ? auditLotExecutionDirective : null;
     final lotDirective =
         '''
 PHASE 2 — EXÉCUTION DU LOT ${lotIndex + 1}/${plan.lots.length} :
@@ -460,6 +483,14 @@ Périmètre modifiable autorisé : ${scope.isMultiTarget ? targetIdsList : '"${s
         'Note : ${omittedComponentIds.length} composants internes d’autres routes secondaires déjà construites sont omis de cet aperçu mais intégralement préservés par fusion ("merge") ; ne réutilise pas leurs identifiants : ${jsonEncode(omittedComponentIds.take(120).toList())}.';
   }
 
+  /// Indique si [plan] (et son éventuel [sourcePrompt]) provient d'un « Audit & correction ».
+  static bool isAuditPlan(
+    VibeExecutionPlan plan, {
+    String? sourcePrompt,
+  }) =>
+      (sourcePrompt ?? '').trimLeft().startsWith('AUDIT & CORRECTION') ||
+      plan.title.toLowerCase().contains('audit');
+
   /// Directive de phase 1 pour l'audit complet et la planification de corrections.
   static const String auditPlanDirective = '''
 MODE « AUDIT & CORRECTION » — PHASE 1 (ANALYSE + PLAN DE CORRECTION PAR LOTS) :
@@ -485,7 +516,8 @@ RÈGLES OBLIGATOIRES :
    - **Audit visuel obligatoire par capture isolée (`capture_element_screenshot`)** & **Inspection visuelle par élément** : Ordonne et exécute une capture visuelle de contrôle avec `capture_element_screenshot` sur chaque en-tête de carte maître avant de clore un lot d'audit (ainsi qu'en cas de modification d'en-tête ou de barre d'outils), ainsi que sur la première occurrence (`occurrenceIndex: 0`) de toute `SuperListView` ou `SuperTable` créée ou auditée, pour valider l'alignement et l'absence de coupure, de texte tronqué ou de superposition en fin de ligne ;
    - Les calculs manquants (`@calculs` non déclarés sur les repositories, KPIs/totaux statiques ou placeholders sans binding calculé, bindings cassés) ;
    - La cohérence de navigation multi-pages (`missing_page_navigation` : pages standard sans `shellId` ni barre de navigation propre ; `missing_shell_outlet` : shell sans `scaffold:outlet` dans `body`) ;
-   - Les erreurs runtime, problèmes de schémas/liaisons et défauts de contraste WCAG AA.
+   - Les erreurs runtime, problèmes de schémas/liaisons et défauts de contraste WCAG AA ;
+   - **Correction chirurgicale uniquement (zéro ajout créatif non demandé)** : Un audit corrige exclusivement les anomalies détectées sur les composants existants. N’ajoute JAMAIS de nouveaux graphiques (`SuperChart` / `registry:Chart`), KPIs, cartes ou sections fonctionnelles qui ne figurent pas déjà à l’écran et n’ont pas été demandés par l’utilisateur.
 3. Si des anomalies sont confirmées, renvoie UNIQUEMENT un plan de correction structuré en lots cohérents :
    {"message":"Résumé clair des anomalies trouvées en français","plan":{"title":"Plan d’audit et correction","lots":[{"id":"lot-1","title":"...","description":"Liste précise des IDs de composants/styles/repositories et corrections exactes à appliquer"}]},"vibe":null}
    - Regroupe logiquement : par ex. Lot 1 = Mise en page, marges, paddings, volets latéraux étroits (≤ 480 dp), contraintes et coupures ; Lot 2 = Repositories, attributs `@calculs` et liaisons manquantes ; Lot 3 = Contrastes WCAG AA et finitions (ou 1 seul lot s’il y a peu de corrections).
@@ -499,7 +531,8 @@ RÈGLES IMPÉRATIVES D’AUDIT & CORRECTION SUR CE LOT :
 - Exploitation directe des mesures : réutilise directement les dimensions, constats de liaisons et erreurs du `RAPPORT DE PRÉ-AUDIT DÉTERMINISTE` inclus dans la demande de référence sans refaire une série d’appels `get_viewport_and_route` / `get_component_geometry` / `get_debug_entries` avant de générer le patch ; regroupe tout éventuel appel d’outil restant en un seul tour parallèle.
 1. **Conservation du budget spatial bidirectionnel (`row_width_budget_exceeded` & `vertical_budget_overflow`)** : Corrige toute configuration où `somme(tailleNaturelle) + espacements + paddingsBords > D_utile` en largeur comme en hauteur bornée (`itemExtent`, `rowHeight`, `headerRowHeight`, `toolbarHeight`, contraintes fixes). Dès qu’une zone héberge ≥ 2 éléments dans une hauteur < 68 dp (ou un contrôle interactif 36–48 dp empilé sous 64 dp), bascule obligatoirement en `zoneAxes: "row"` avec `crossAxisAlignment: "center"` et applique un calibrage compact (`preferredHeight: "32px"`, `preferredWidth: "32px"`, `iconSize: 18`–`20`, `padding: 0`). Vérifie aussi sur tout `SuperLayout` que `[somme(tailles fixes des côtés actifs) + paddings + marges] < largeur totale disponible` avec un `center` viable, remplace tout `autoSides: ["east"]` / `["west"]` portant données dynamiques, badges ou actions (y compris dans un `template` de liste) par un `eastSize`/`westSize` fixe (`180`–`320` dp), et structure les lignes riches (titre + métadonnées) soit avec `eastSize` fixe soit avec `slotSizeConstraints` (`maxWidth` sur le texte long + `fitContent: true` sur les contrôles).
 2. **Règle d'or sur les volets latéraux étroits (largeur ≤ 480 dp)** : Interdis sur une même ligne la cohabitation d'un titre long (> 30 caractères) et d'un bouton d'action complet texte + icône ; applique obligatoirement soit un bouton d'action à icône seule (`kind: 'icon'`, avec `tooltip`), soit un titre compacté.
-3. **Audit visuel obligatoire par capture isolée (`capture_element_screenshot`)** : Active `"verifyRender": true` et effectue une capture visuelle de contrôle avec `capture_element_screenshot` sur chaque en-tête de carte maître ainsi que sur la première occurrence (`occurrenceIndex: 0`) de chaque `SuperListView` ou `SuperTable` concernée avant de clore ce lot d'audit.''';
+3. **Audit visuel obligatoire par capture isolée (`capture_element_screenshot`)** : Active `"verifyRender": true` et effectue une capture visuelle de contrôle avec `capture_element_screenshot` sur chaque en-tête de carte maître ainsi que sur la première occurrence (`occurrenceIndex: 0`) de chaque `SuperListView` ou `SuperTable` concernée avant de clore ce lot d'audit.
+4. **Correction chirurgicale uniquement (zéro ajout créatif)** : Corrige uniquement les anomalies listées dans ce lot ; n’ajoute JAMAIS de graphique (`SuperChart` / `registry:Chart`) ni de nouvelle section fonctionnelle absente de la page et non demandée par l’utilisateur.''';
 
   /// Consigne de balayage systématique des onglets (`SuperTab`) injectée uniquement hors scope.
   static const String auditTabSweepDirective = '''
@@ -595,6 +628,10 @@ Ne propose aucune modification en dehors de ce scope ni sur les paramètres glob
 
   /// Assemble le prompt de la phase finale « Valeurs réactives » exécutée
   /// automatiquement après la génération (et avant la vérification post-rendu).
+  ///
+  /// Lorsque [isAuditMode] vaut `true`, emploie [reactiveValuesAuditDirective]
+  /// afin de corriger uniquement les `@calculs` et liaisons existantes sans
+  /// jamais ajouter de nouveaux graphiques (`SuperChart`).
   static String buildPostReactiveValuesPrompt({
     required Appearance appearance,
     required AppearanceCodec codec,
@@ -603,6 +640,7 @@ Ne propose aucune modification en dehors de ce scope ni sur les paramètres glob
     String? repositoriesContext,
     bool visibleOnlyMode = false,
     String? visibleViewportContext,
+    bool isAuditMode = false,
   }) {
     final trimmedRepositories = repositoriesContext?.trim() ?? '';
     final repositoriesSection = trimmedRepositories.isEmpty
@@ -643,7 +681,13 @@ Ne modifie aucun composant hors de ce scope ni les paramètres globaux de thème
       stateSection = 'ÉTAT ACTUEL APRÈS GÉNÉRATION (JSON) :\n$current';
     }
 
-    const closingRules = '''SORTIE ATTENDUE (PHASE FINALE VALEURS RÉACTIVES) :
+    final closingRules = isAuditMode
+        ? '''SORTIE ATTENDUE (PHASE FINALE VALEURS RÉACTIVES — MODE AUDIT) :
+- Ne renvoie JAMAIS `"plan"` ni `"askUser"` durant cette phase finale.
+- N’ajoute AUCUN nouveau graphique (`SuperChart` / `registry:Chart`) ni nouveau composant absent de la page.
+- Si toutes les valeurs dérivées, liaisons `@...` et modes saisie/consultation existants sont déjà corrects (ou qu’aucune valeur calculée réactive n’est pertinente), renvoie simplement {"message":"Valeurs réactives vérifiées.","vibe":null}.
+- Sinon, renvoie uniquement un patch delta ciblé dans `"repositories"` (ex. `calculatedAttributes`) et/ou `"vibe"` sur les composants déjà présents (ex. `SuperValue` en `mode: "input"`/`"display"` lié à `@...`), avec `"verifyRender": false`.'''
+        : '''SORTIE ATTENDUE (PHASE FINALE VALEURS RÉACTIVES) :
 - Ne renvoie JAMAIS `"plan"` ni `"askUser"` durant cette phase finale.
 - Si toutes les valeurs dérivées, liaisons `@...`, modes saisie/consultation et graphiques sont déjà corrects (ou qu’aucune valeur calculée réactive n’est pertinente sur cette génération), renvoie simplement {"message":"Valeurs réactives vérifiées.","vibe":null}.
 - Sinon, renvoie uniquement un patch delta ciblé dans `"repositories"` (ex. `calculatedAttributes`) et/ou `"vibe"` (ex. `SuperValue` en `mode: "input"`/`"display"` lié à `@...`, ou `SuperChart`), avec `"verifyRender": false`.''';
@@ -651,7 +695,7 @@ Ne modifie aucun composant hors de ce scope ni les paramètres globaux de thème
     return [
       'PHASE FINALE — VALEURS RÉACTIVES (APERÇU APPLIQUÉ) :\n'
           'La génération principale vient d’être appliquée en aperçu. Vérifie et complète maintenant la réactivité des données calculées et de leur affichage.',
-      reactiveValuesDirective,
+      isAuditMode ? reactiveValuesAuditDirective : reactiveValuesDirective,
       ?visibleOnlySection,
       ?scopeDirective,
       ?visibleCtxSection,

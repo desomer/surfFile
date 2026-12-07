@@ -16,9 +16,9 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
+import '../../models/ux/ux_shell_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
-import '../../services/ux_super_designer_preview_service.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
@@ -140,18 +140,31 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     );
   }
 
+  Future<void> _updateRouteShell(
+    SpecForgeProject project,
+    UxRouteNode route,
+    String nextShellId,
+  ) async {
+    if (route.pageType.isModal) return;
+    final nav = project.uxSpec.navigation;
+    final nextRoutes = <UxRouteNode>[
+      for (final r in nav.routes)
+        r.id == route.id ? r.copyWith(shellId: nextShellId) : r,
+    ];
+    await widget.controller.updateConsolidatedUxSpec(
+      project.uxSpec.copyWith(navigation: nav.copyWith(routes: nextRoutes)),
+    );
+  }
+
   Future<void> _openSuperDesignerPreview(
     BuildContext context,
     SpecForgeProject project,
-    UxScreenSpec screen, {
-    UxSuperDesignerPreviewScope initialScope =
-        UxSuperDesignerPreviewScope.fullApp,
-  }) => showUxSuperDesignerPreviewDialog(
+    UxScreenSpec screen,
+  ) => showUxSuperDesignerPreviewDialog(
     context,
     workspaceRoot: widget.controller.store.rootDirectory,
     project: widget.controller.project ?? project,
     screen: screen,
-    initialScope: initialScope,
     wholeProject: true,
     modelPreferences: widget.controller.modelPreferences,
   );
@@ -306,7 +319,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     SpecForgeProject project,
   ) async {
     final raw = widget.controller.project ?? project;
-    final created = await showDialog<UxScreenSpec>(
+    final result = await showDialog<_ScreenMetaDialogResult>(
       context: context,
       builder: (ctx) => _ScreenMetaDialog(
         project: project,
@@ -315,16 +328,30 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
             : null,
       ),
     );
-    if (created == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final created = result.screen;
 
     final currentProject = widget.controller.consolidatedUxProject ?? project;
     final nextScreens = <UxScreenSpec>[
       ...currentProject.uxSpec.screens,
       created,
     ];
-    await widget.controller.updateConsolidatedUxSpec(
-      currentProject.uxSpec.copyWith(screens: nextScreens),
-    );
+    var nextUx = currentProject.uxSpec.copyWith(screens: nextScreens);
+    if (result.routeShellId != null && created.routeId.isNotEmpty) {
+      final nav = nextUx.navigation;
+      nextUx = nextUx.copyWith(
+        navigation: nav.copyWith(
+          routes: <UxRouteNode>[
+            for (final r in nav.routes)
+              if (r.id == created.routeId && !r.pageType.isModal)
+                r.copyWith(shellId: result.routeShellId!)
+              else
+                r,
+          ],
+        ),
+      );
+    }
+    await widget.controller.updateConsolidatedUxSpec(nextUx);
     if (!mounted) return;
     widget.controller.focusUxItem(
       journeyId: widget.controller.focusedJourneyId,
@@ -341,14 +368,35 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     SpecForgeProject project,
     UxScreenSpec screen,
   ) async {
-    final updated = await showDialog<UxScreenSpec>(
+    final result = await showDialog<_ScreenMetaDialogResult>(
       context: context,
       builder: (ctx) => _ScreenMetaDialog(project: project, existing: screen),
     );
-    if (updated == null || !mounted) return;
+    if (result == null || !mounted) return;
+    final updated = result.screen;
 
     final currentProject = widget.controller.consolidatedUxProject ?? project;
-    await _replaceScreen(currentProject, updated);
+    var nextUx = currentProject.uxSpec.copyWith(
+      screens: <UxScreenSpec>[
+        for (final s in currentProject.uxSpec.screens)
+          if (s.id == updated.id) updated else s,
+      ],
+    );
+    if (result.routeShellId != null && updated.routeId.isNotEmpty) {
+      final nav = nextUx.navigation;
+      nextUx = nextUx.copyWith(
+        navigation: nav.copyWith(
+          routes: <UxRouteNode>[
+            for (final r in nav.routes)
+              if (r.id == updated.routeId && !r.pageType.isModal)
+                r.copyWith(shellId: result.routeShellId!)
+              else
+                r,
+          ],
+        ),
+      );
+    }
+    await widget.controller.updateConsolidatedUxSpec(nextUx);
     if (!mounted) return;
     widget.controller.focusUxItem(
       journeyId: widget.controller.focusedJourneyId,
@@ -823,6 +871,21 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                         backgroundColor: colors.surfaceContainerHighest,
                         foregroundColor: colors.onSurfaceVariant,
                       ),
+                      if (route != null &&
+                          !route.pageType.isModal &&
+                          route.shellId.isNotEmpty)
+                        _CompactBadge(
+                          icon: Icons.web_outlined,
+                          label:
+                              project.uxSpec.navigation
+                                  .findShell(route.shellId)
+                                  ?.name ??
+                              route.shellId,
+                          backgroundColor: colors.secondaryContainer.withValues(
+                            alpha: 0.75,
+                          ),
+                          foregroundColor: colors.onSecondaryContainer,
+                        ),
                       if (primaryObjLabel != null)
                         _CompactBadge(
                           icon: Icons.hub_outlined,
@@ -973,14 +1036,41 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               backgroundColor: colors.secondaryContainer,
                               foregroundColor: colors.onSecondaryContainer,
                             ),
-                            if (route != null)
+                            if (route != null) ...[
                               _CompactBadge(
                                 icon: Icons.route_outlined,
                                 label: '${route.path} · ${route.title}',
                                 backgroundColor: colors.surfaceContainerHighest,
                                 foregroundColor: colors.onSurfaceVariant,
-                              )
-                            else if (screen.routeId.trim().isNotEmpty)
+                              ),
+                              if (route.pageType.isModal)
+                                _CompactBadge(
+                                  icon: Icons.web_asset_off_outlined,
+                                  label: 'Hors cadre (modal)',
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest,
+                                  foregroundColor: colors.onSurfaceVariant,
+                                )
+                              else if (project
+                                  .uxSpec
+                                  .navigation
+                                  .shells
+                                  .isNotEmpty)
+                                _ScreenShellSelectorChip(
+                                  key: ValueKey(
+                                    'ux-screen-shell-selector-${screen.id}',
+                                  ),
+                                  shells: project.uxSpec.navigation.shells,
+                                  currentShellId: route.shellId,
+                                  onSelected: (nextShellId) => unawaited(
+                                    _updateRouteShell(
+                                      project,
+                                      route,
+                                      nextShellId,
+                                    ),
+                                  ),
+                                ),
+                            ] else if (screen.routeId.trim().isNotEmpty)
                               _CompactBadge(
                                 key: ValueKey(
                                   'ux-screen-broken-route-badge-${screen.id}',
@@ -1104,7 +1194,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                       children: [
                         Tooltip(
                           message:
-                              'Prévisualiser et éditer cet écran dans SuperDesigner (navigation UX complète ou écran isolé)',
+                              'Prévisualiser et éditer cet écran dans SuperDesigner (navigation UX complète)',
                           child: FilledButton.tonalIcon(
                             key: const ValueKey('ux-preview-super-designer-btn'),
                             onPressed: () => _openSuperDesignerPreview(
@@ -2743,6 +2833,136 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
 // DIALOGUES — CRÉATION / ÉDITION D'ÉCRAN, SLOT, ACTION & ENRICHISSEMENT MÉTIER
 // =============================================================================
 
+class _ScreenShellSelectorChip extends StatelessWidget {
+  const _ScreenShellSelectorChip({
+    required this.shells,
+    required this.currentShellId,
+    required this.onSelected,
+    super.key,
+  });
+
+  final List<UxShellSpec> shells;
+  final String currentShellId;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final matched = currentShellId.isEmpty
+        ? null
+        : shells.where((s) => s.id == currentShellId).firstOrNull;
+    final hasShell = matched != null;
+    final label = hasShell
+        ? 'Cadre : ${matched.name}'
+        : (currentShellId.isNotEmpty
+              ? 'Cadre inconnu : $currentShellId'
+              : 'Sans cadre (autonome)');
+
+    return Tooltip(
+      message: 'Choisir le cadre applicatif (Shell SuperDesigner) de cette route',
+      child: PopupMenuButton<String>(
+        onSelected: onSelected,
+        itemBuilder: (_) => <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            value: '',
+            child: Row(
+              children: [
+                Icon(
+                  currentShellId.isEmpty
+                      ? Icons.check_rounded
+                      : Icons.web_asset_off_outlined,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                const Flexible(
+                  child: Text(
+                    'Sans cadre (page autonome)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(),
+          for (final shell in shells)
+            PopupMenuItem<String>(
+              value: shell.id,
+              child: Row(
+                children: [
+                  Icon(
+                    shell.id == currentShellId
+                        ? Icons.check_rounded
+                        : Icons.web_outlined,
+                    size: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      '${shell.name} (${shell.pattern.label})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: hasShell
+                ? colors.secondaryContainer
+                : colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: hasShell
+                  ? colors.secondary.withValues(alpha: 0.45)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.web_outlined,
+                size: 13,
+                color: hasShell
+                    ? colors.onSecondaryContainer
+                    : colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: hasShell
+                      ? colors.onSecondaryContainer
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: 16,
+                color: hasShell
+                    ? colors.onSecondaryContainer
+                    : colors.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScreenMetaDialogResult {
+  const _ScreenMetaDialogResult({required this.screen, this.routeShellId});
+
+  final UxScreenSpec screen;
+  final String? routeShellId;
+}
+
 class _ScreenMetaDialog extends StatefulWidget {
   const _ScreenMetaDialog({
     required this.project,
@@ -2763,6 +2983,8 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _purposeCtrl;
   late String _routeId;
+  late String _routeShellId;
+  bool _routeShellEdited = false;
   late UxScreenPattern _pattern;
   late String _primaryObjectId;
   late List<String> _personaIds;
@@ -2790,6 +3012,15 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
     _routeId = rawRouteId.isEmpty
         ? ''
         : (ux.navigation.findRoute(rawRouteId)?.id ?? rawRouteId);
+    final initialRoute = _routeId.isEmpty
+        ? null
+        : ux.navigation.findRoute(_routeId);
+    _routeShellId =
+        initialRoute != null &&
+            !initialRoute.pageType.isModal &&
+            ux.navigation.shells.any((s) => s.id == initialRoute.shellId)
+        ? initialRoute.shellId
+        : '';
 
     _pattern = existing?.pattern ?? UxScreenPattern.masterDetail;
 
@@ -2875,7 +3106,12 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
           ),
     );
 
-    Navigator.of(context).pop(result);
+    Navigator.of(context).pop(
+      _ScreenMetaDialogResult(
+        screen: result,
+        routeShellId: _routeShellEdited ? _routeShellId : null,
+      ),
+    );
   }
 
   @override
@@ -2991,17 +3227,85 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
                   if (val == null) return;
                   setState(() {
                     _routeId = val;
-                    if (_nameCtrl.text.trim().isEmpty && val.isNotEmpty) {
-                      final matched = routes
-                          .where((r) => r.id == val)
-                          .firstOrNull;
-                      if (matched != null) {
+                    final matched = val.isEmpty
+                        ? null
+                        : routes.where((r) => r.id == val).firstOrNull;
+                    if (matched != null) {
+                      if (_nameCtrl.text.trim().isEmpty) {
                         _nameCtrl.text = matched.title;
                       }
+                      _routeShellId =
+                          !matched.pageType.isModal &&
+                              widget.project.uxSpec.navigation.shells.any(
+                                (s) => s.id == matched.shellId,
+                              )
+                          ? matched.shellId
+                          : '';
+                      _routeShellEdited = false;
+                    } else {
+                      _routeShellId = '';
+                      _routeShellEdited = false;
                     }
                   });
                 },
               ),
+              if (widget.project.uxSpec.navigation.shells.isNotEmpty &&
+                  _routeId.isNotEmpty) ...[
+                () {
+                  final selectedRoute = routes
+                      .where((r) => r.id == _routeId)
+                      .firstOrNull;
+                  if (selectedRoute == null) return const SizedBox.shrink();
+                  if (selectedRoute.pageType.isModal) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Route modale (${selectedRoute.pageType.label}) : aucun cadre applicatif attaché dans SuperDesigner.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    );
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: DropdownButtonFormField<String>(
+                      key: ValueKey('ux-screen-shell-dropdown-$_routeShellId'),
+                      initialValue: _routeShellId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cadre applicatif de la route (Shell)',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        const DropdownMenuItem<String>(
+                          value: '',
+                          child: Text(
+                            'Sans cadre (page autonome)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        for (final shell
+                            in widget.project.uxSpec.navigation.shells)
+                          DropdownMenuItem<String>(
+                            value: shell.id,
+                            child: Text(
+                              '${shell.name} (${shell.pattern.label})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() {
+                          _routeShellId = val;
+                          _routeShellEdited = true;
+                        });
+                      },
+                    ),
+                  );
+                }(),
+              ],
               const SizedBox(height: 12),
               DropdownButtonFormField<UxScreenPattern>(
                 key: const ValueKey('ux-screen-pattern-dropdown'),

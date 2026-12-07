@@ -356,4 +356,136 @@ void main() {
       expect(validation.isValid, isTrue);
     },
   );
+
+  test(
+    'buildDefaultArrayItem et appendSchemaRow respectent pattern, x-mask, examples et incrémentent les identifiants existants',
+    () async {
+      final schema = <String, Object?>{
+        'type': 'object',
+        'required': ['demande_engagements'],
+        'properties': <String, Object?>{
+          'demande_engagements': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{
+              'type': 'object',
+              'required': [
+                'requestNumber',
+                'ticketMask',
+                'budgetCode',
+                'ibanLike',
+                'hexColor',
+                'emailPattern',
+                'minExpanded',
+              ],
+              'properties': <String, Object?>{
+                'requestNumber': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^DE-[0-9]{4}-[0-9]{6}$',
+                  'minLength': 14,
+                  'maxLength': 14,
+                },
+                'ticketMask': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^TCK-[0-9]{4}-[0-9]{5}$',
+                  'x-mask': 'TCK-####-#####',
+                },
+                'budgetCode': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^(CAPEX|OPEX)-[0-9]{4}$',
+                },
+                'ibanLike': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$',
+                },
+                'hexColor': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$',
+                },
+                'emailPattern': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                },
+                'minExpanded': <String, Object?>{
+                  'type': 'string',
+                  'pattern': r'^[A-Z]{2,3}-[0-9]{3,6}$',
+                  'minLength': 9,
+                },
+              },
+            },
+          },
+        },
+      };
+
+      // 1. Tableau vide : génération synthétique valide pour chaque champ contraint.
+      final emptyRow =
+          JsonSchemaFieldResolver.buildDefaultArrayItem(
+                schema,
+                'demande_engagements',
+              )
+              as Map<String, Object?>;
+      expect(
+        RegExp(r'^DE-[0-9]{4}-[0-9]{6}$').hasMatch(
+          emptyRow['requestNumber']! as String,
+        ),
+        isTrue,
+      );
+      expect(
+        RegExp(r'^TCK-[0-9]{4}-[0-9]{5}$').hasMatch(
+          emptyRow['ticketMask']! as String,
+        ),
+        isTrue,
+      );
+      expect(
+        RegExp(r'^(CAPEX|OPEX)-[0-9]{4}$').hasMatch(
+          emptyRow['budgetCode']! as String,
+        ),
+        isTrue,
+      );
+      expect((emptyRow['minExpanded']! as String).length, greaterThanOrEqualTo(9));
+      expect(
+        JsonSchemaValidator.validate({
+          'demande_engagements': [emptyRow],
+        }, schema).isValid,
+        isTrue,
+      );
+
+      // 2. Tableau existant : incrémente proprement DE-2026-000142 -> DE-2026-000143 -> DE-2026-000144.
+      final tx = VibeRepositoryTurnTransaction(store);
+      final aliases = await tx.applyRepositoriesPatch({
+        'engagements': {
+          'name': 'Engagements',
+          'mode': 'replace',
+          'jsonSchema': schema,
+          'data': {
+            'demande_engagements': [
+              {
+                ...emptyRow,
+                'requestNumber': 'DE-2026-000142',
+              },
+            ],
+          },
+        },
+      });
+      final repoId = aliases['engagements']!;
+
+      await RepositoryArrayCreationService.appendSchemaRow(
+        store: store,
+        repositoryId: repoId,
+        concreteArrayPath: 'demande_engagements',
+        arrayTemplatePath: 'demande_engagements',
+      );
+      await RepositoryArrayCreationService.appendSchemaRow(
+        store: store,
+        repositoryId: repoId,
+        concreteArrayPath: 'demande_engagements',
+        arrayTemplatePath: 'demande_engagements',
+      );
+
+      final rows = await store.readArray(repoId, 'demande_engagements');
+      expect(rows.length, 3);
+      expect((rows[1] as Map)['requestNumber'], 'DE-2026-000143');
+      expect((rows[2] as Map)['requestNumber'], 'DE-2026-000144');
+      expect((await store.validateRepository(repoId)).isValid, isTrue);
+    },
+  );
 }

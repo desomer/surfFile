@@ -27,6 +27,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
+import '../../models/ux/ux_shell_spec.dart';
 import '../../models/value_object_spec.dart';
 import 'ux_design_md_exporter.dart';
 import 'ux_markdown_exporter.dart';
@@ -284,6 +285,7 @@ abstract final class SpecSuperDesignerExporter {
     );
 
     if (nav.routes.isEmpty &&
+        nav.shells.isEmpty &&
         project.uxSpec.screens.isEmpty &&
         project.uxSpec.documents.isEmpty) {
       return (
@@ -1364,12 +1366,17 @@ class _UxAppearanceBlueprintBuilder {
       <String, EditorPageConfig>{};
   final Map<String, EditorPageConfig> resolvedPageByScreenId =
       <String, EditorPageConfig>{};
+  final Map<String, EditorShellConfig> _shellByUxIdLower =
+      <String, EditorShellConfig>{};
+  final List<({UxShellSpec spec, EditorShellConfig config})> _resolvedShells =
+      <({UxShellSpec spec, EditorShellConfig config})>[];
 
   int _seq = 0;
 
   DefaultAppearance build() {
+    _resolveShells();
     final entries = _resolvePages();
-    if (entries.isEmpty) {
+    if (entries.isEmpty && _resolvedShells.isEmpty) {
       return baseAppearance;
     }
 
@@ -1377,28 +1384,58 @@ class _UxAppearanceBlueprintBuilder {
       resolvedPageByScreenId[e.screen.id] = e.pageConfig;
     }
 
-    final homeEntry = _resolveHomeEntry(entries);
+    final homeEntry = entries.isNotEmpty ? _resolveHomeEntry(entries) : null;
+    final resolvedRootShellId = _resolveRootShellId(homeEntry);
+
     final catalog = EditorPageCatalog(
       pages: [for (final e in entries) e.pageConfig],
-      homePageId: homeEntry.pageConfig.id,
+      shells: [for (final s in _resolvedShells) s.config],
+      homePageId: homeEntry?.pageConfig.id,
+      rootShellId: resolvedRootShellId,
     );
 
     final primaryNavPages = [
       for (final e in entries)
         if (e.route.showInPrimaryNav && !e.pageConfig.pageType.isModal)
-          e.pageConfig,
+          e,
     ];
 
-    // Configure également la page racine '/' (root + mainLayout) sur l'écran d'accueil.
-    _buildRootHomeScaffold(
-      homeScreen: homeEntry.screen,
-      title: homeEntry.pageConfig.name,
-      primaryNavPages: primaryNavPages,
-    );
+    // Construit chaque cadre applicatif partagé (ScaffoldPageConfig avec scaffold:outlet).
+    for (var i = 0; i < _resolvedShells.length; i++) {
+      final shellItem = _resolvedShells[i];
+      final attachedNavPages = [
+        for (final e in primaryNavPages)
+          if (e.pageConfig.shellId == shellItem.config.id) e,
+      ];
+      final effectiveNavPages = attachedNavPages.isNotEmpty
+          ? attachedNavPages
+          : primaryNavPages;
+      _buildShellScaffold(
+        shellSpec: shellItem.spec,
+        shellConfig: shellItem.config,
+        prefix: 'sh${i + 1}',
+        navPages: effectiveNavPages,
+      );
+    }
+
+    // Configure également la page racine '/' (root + mainLayout).
+    if (homeEntry != null) {
+      _buildRootHomeScaffold(
+        homeScreen: homeEntry.screen,
+        title: homeEntry.pageConfig.name,
+        primaryNavPages: [for (final e in primaryNavPages) e.pageConfig],
+        wrappedByRootShell: resolvedRootShellId != null,
+      );
+    } else if (resolvedRootShellId != null) {
+      _buildEmptyRootLayout();
+    }
 
     // Génère le graphe complet de chaque page déclarée dans EditorPageCatalog.
     for (final entry in entries) {
-      _buildCatalogPage(entry: entry, primaryNavPages: primaryNavPages);
+      _buildCatalogPage(
+        entry: entry,
+        primaryNavPages: [for (final e in primaryNavPages) e.pageConfig],
+      );
     }
 
     return baseAppearance.copyWith(
@@ -1408,6 +1445,62 @@ class _UxAppearanceBlueprintBuilder {
       usages: _usages,
       pageCatalog: catalog,
     );
+  }
+
+  void _resolveShells() {
+    for (var i = 0; i < nav.shells.length; i++) {
+      final spec = nav.shells[i];
+      final rawId = spec.id.trim();
+      var candidate = rawId.isNotEmpty
+          ? rawId
+          : 'shell_${_slugToken(spec.name, fallback: '${i + 1}')}';
+      if (!_usedIds.add(candidate)) {
+        var suffix = 2;
+        while (!_usedIds.add('${candidate}_$suffix')) {
+          suffix++;
+        }
+        candidate = '${candidate}_$suffix';
+      }
+      final config = EditorShellConfig(
+        id: candidate,
+        name: _nonEmpty(spec.name, 'Cadre ${i + 1}'),
+      );
+      _shellByUxIdLower[spec.id.trim().toLowerCase()] = config;
+      _shellByUxIdLower[spec.name.trim().toLowerCase()] = config;
+      _shellByUxIdLower[candidate.toLowerCase()] = config;
+      _resolvedShells.add((spec: spec, config: config));
+    }
+  }
+
+  String? _resolveRootShellId(_ResolvedPageEntry? homeEntry) {
+    if (_resolvedShells.isEmpty) return null;
+    final explicit = nav.rootShellId.trim().toLowerCase();
+    if (explicit.isNotEmpty) {
+      final matched = _shellByUxIdLower[explicit];
+      if (matched != null) return matched.id;
+    }
+    if (homeEntry != null && homeEntry.pageConfig.shellId != null) {
+      return homeEntry.pageConfig.shellId;
+    }
+    return _resolvedShells.first.config.id;
+  }
+
+  String? _resolvePageShellId(
+    UxRouteNode route,
+    EditorPageType pageType, {
+    required bool anyExplicitRouteShell,
+  }) {
+    if (_resolvedShells.isEmpty || pageType.isModal) return null;
+    final explicit = route.shellId.trim().toLowerCase();
+    if (explicit.isNotEmpty) {
+      return _shellByUxIdLower[explicit]?.id;
+    }
+    if (!anyExplicitRouteShell && pageType == EditorPageType.standard) {
+      final explicitRoot = nav.rootShellId.trim().toLowerCase();
+      return _shellByUxIdLower[explicitRoot]?.id ??
+          _resolvedShells.first.config.id;
+    }
+    return null;
   }
 
   List<_ResolvedPageEntry> _resolvePages() {
@@ -1516,6 +1609,9 @@ class _UxAppearanceBlueprintBuilder {
     final result = <_ResolvedPageEntry>[];
     final seenCatalogPaths = <String>{};
     final seenDynamicPrefixes = <String>{};
+    final anyExplicitRouteShell = pairs.any(
+      (p) => !p.route.pageType.isModal && p.route.shellId.trim().isNotEmpty,
+    );
 
     for (var i = 0; i < pairs.length; i++) {
       final pair = pairs[i];
@@ -1543,6 +1639,11 @@ class _UxAppearanceBlueprintBuilder {
         EditorPageType.bottomSheet => 420,
         _ => null,
       };
+      final pageShellId = _resolvePageShellId(
+        pair.route,
+        pageType,
+        anyExplicitRouteShell: anyExplicitRouteShell,
+      );
 
       final pageConfig = EditorPageConfig(
         id: pageId,
@@ -1551,6 +1652,7 @@ class _UxAppearanceBlueprintBuilder {
             : pair.screen.name,
         path: path,
         pageType: pageType,
+        shellId: pageShellId,
         modalWidth: modalWidth,
         modalHeight: modalHeight,
         defaultParameters: defaultParams,
@@ -1635,10 +1737,518 @@ class _UxAppearanceBlueprintBuilder {
     );
   }
 
+  void _buildEmptyRootLayout() {
+    final hintId = _nextId('root', 'placeholder');
+    _components[hintId] = SuperValueConfig(
+      initialText: 'Espace de contenu du cadre applicatif (${project.name})',
+      fontFamily: fontFamily,
+      fontSize: 14,
+      color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+    );
+    _usages[hintId] = ComponentUsage.explanation(
+      _nextTranslationKey('root_shell_placeholder'),
+    );
+    _components['mainLayout'] = SuperLayoutConfig(
+      placements: <SuperLayoutZone, List<String>>{
+        SuperLayoutZone.center: <String>[hintId],
+      },
+      slotTypes: <String, String>{hintId: 'registry:Value'},
+      slotLabels: <String, String>{hintId: 'Contenu principal'},
+      zoneFlows: <SuperLayoutZone, ZoneFlowConfig>{
+        SuperLayoutZone.center: ZoneFlowConfig(
+          padding: zonePadding,
+          spacing: innerSpacing,
+          expandSlots: false,
+        ),
+      },
+    );
+    _components['root'] = ScaffoldPageConfig.fromNative(
+      NativeComponentConfig(
+        regions: const <String, bool>{'body': true},
+        placements: const <String, List<String>>{
+          'body': <String>['scaffold:body'],
+        },
+        slotTypes: const <String, String>{'scaffold:body': 'scaffold:body'},
+        slotLabels: const <String, String>{'scaffold:body': 'Espace principal'},
+      ),
+    );
+  }
+
+  String _resolveActionIcon(String rawIcon, {String fallback = 'dashboard'}) {
+    final cleaned = rawIcon.trim();
+    if (cleaned.isNotEmpty) {
+      final canonical = MaterialIconCatalog.resolveCanonicalId(cleaned);
+      if (canonical != null && SuperActionIcons.isKnown(canonical)) {
+        return canonical;
+      }
+      final withoutOutlined = cleaned.endsWith('_outlined')
+          ? cleaned.substring(0, cleaned.length - '_outlined'.length)
+          : (cleaned.endsWith('_outline')
+                ? cleaned.substring(0, cleaned.length - '_outline'.length)
+                : cleaned);
+      final canonicalBase =
+          MaterialIconCatalog.resolveCanonicalId(withoutOutlined);
+      if (canonicalBase != null && SuperActionIcons.isKnown(canonicalBase)) {
+        return canonicalBase;
+      }
+    }
+    return MaterialIconCatalog.resolveCanonicalId(fallback) ?? 'touch_app';
+  }
+
+  void _buildShellScaffold({
+    required UxShellSpec shellSpec,
+    required EditorShellConfig shellConfig,
+    required String prefix,
+    required List<_ResolvedPageEntry> navPages,
+  }) {
+    final regions = <String, bool>{'body': true};
+    final placements = <String, List<String>>{
+      'body': const <String>[EditorPageGraph.outletSlotId],
+    };
+    final slotTypes = <String, String>{
+      EditorPageGraph.outletSlotId: EditorPageGraph.outletSlotId,
+    };
+    final slotLabels = <String, String>{
+      EditorPageGraph.outletSlotId: 'Contenu de la page',
+    };
+
+    if (shellSpec.hasAppBar) {
+      final includeTopNavActions =
+          shellSpec.pattern == UxShellPattern.topBar ||
+          (!shellSpec.hasSidebarStart && !shellSpec.hasBottomNavigationBar);
+      final appBarId = _buildShellAppBar(
+        prefix: prefix,
+        title: _nonEmpty(project.name, shellConfig.name),
+        hasGlobalSearch: shellSpec.hasGlobalSearch,
+        navPages: includeTopNavActions ? navPages : const <_ResolvedPageEntry>[],
+      );
+      regions['appBar'] = true;
+      placements['appBar'] = <String>[appBarId];
+      slotTypes[appBarId] = 'registry:ApplicationBar';
+      slotLabels[appBarId] = 'Barre supérieure';
+    }
+
+    if (shellSpec.hasSidebarStart) {
+      if (shellSpec.pattern == UxShellPattern.navigationRail) {
+        final railId = _buildShellNavigationRail(
+          prefix: prefix,
+          navPages: navPages,
+        );
+        regions['sidebarStart'] = true;
+        placements['sidebarStart'] = <String>[railId];
+        slotTypes[railId] = 'registry:NavigationRail';
+        slotLabels[railId] = 'Rail de navigation';
+      } else {
+        final sidebarId = _buildShellSidebarLayout(
+          prefix: prefix,
+          title: shellConfig.name,
+          navPages: navPages,
+        );
+        regions['sidebarStart'] = true;
+        placements['sidebarStart'] = <String>[sidebarId];
+        slotTypes[sidebarId] = 'registry:Layout';
+        slotLabels[sidebarId] = 'Menu latéral';
+      }
+    }
+
+    if (shellSpec.hasSidebarEnd) {
+      final sideEndId = _buildShellRegionPlaceholder(
+        prefix: '${prefix}_end',
+        label: 'Panneau latéral droit',
+      );
+      regions['sidebarEnd'] = true;
+      placements['sidebarEnd'] = <String>[sideEndId];
+      slotTypes[sideEndId] = 'registry:Layout';
+      slotLabels[sideEndId] = 'Panneau droit';
+    }
+
+    if (shellSpec.hasDrawer) {
+      final drawerId = _buildShellSidebarLayout(
+        prefix: '${prefix}_drw',
+        title: shellConfig.name,
+        navPages: navPages,
+      );
+      regions['drawer'] = true;
+      placements['drawer'] = <String>[drawerId];
+      slotTypes[drawerId] = 'registry:Layout';
+      slotLabels[drawerId] = 'Tiroir de navigation';
+    }
+
+    if (shellSpec.hasEndDrawer) {
+      final endDrawerId = _buildShellRegionPlaceholder(
+        prefix: '${prefix}_edrw',
+        label: 'Tiroir droit',
+      );
+      regions['endDrawer'] = true;
+      placements['endDrawer'] = <String>[endDrawerId];
+      slotTypes[endDrawerId] = 'registry:Layout';
+      slotLabels[endDrawerId] = 'Tiroir droit';
+    }
+
+    if (shellSpec.hasBottomNavigationBar) {
+      final bottomBarId = _buildShellBottomNavigationBar(
+        prefix: prefix,
+        navPages: navPages,
+      );
+      regions['bottomNavigationBar'] = true;
+      placements['bottomNavigationBar'] = <String>[bottomBarId];
+      slotTypes[bottomBarId] = 'registry:BottomNavigationBar';
+      slotLabels[bottomBarId] = 'Barre de navigation basse';
+    }
+
+    if (shellSpec.hasFloatingActionButton) {
+      final fabId = _nextId(prefix, 'fab');
+      _components[fabId] = SuperActionConfig(
+        kind: SuperActionKind.icon,
+        variant: SuperActionVariant.filled,
+        icon: _resolveActionIcon('add'),
+        label: 'Action rapide',
+      );
+      _usages[fabId] = const ComponentUsage(kind: ComponentUsageKind.action);
+      regions['floatingActionButton'] = true;
+      placements['floatingActionButton'] = <String>[fabId];
+      slotTypes[fabId] = 'registry:Action';
+      slotLabels[fabId] = 'Action flottante';
+    }
+
+    if (shellSpec.hasBottomSheet) {
+      final sheetId = _buildShellRegionPlaceholder(
+        prefix: '${prefix}_bs',
+        label: 'Panneau inférieur persistant',
+      );
+      regions['bottomSheet'] = true;
+      placements['bottomSheet'] = <String>[sheetId];
+      slotTypes[sheetId] = 'registry:Layout';
+      slotLabels[sheetId] = 'Panneau bas';
+    }
+
+    final properties = <String, Object>{
+      if (shellSpec.headerSpan != ScaffoldHeaderSpan.fullWidth)
+        'headerSpan': shellSpec.headerSpan.name,
+      if (shellSpec.hasSidebarStart && shellSpec.sidebarStartWidth != null)
+        'sidebarStartWidth': shellSpec.sidebarStartWidth!,
+      if (shellSpec.hasSidebarEnd && shellSpec.sidebarEndWidth != null)
+        'sidebarEndWidth': shellSpec.sidebarEndWidth!,
+      if (shellSpec.responsiveSidebarToDrawer)
+        'responsiveSidebarToDrawer': true,
+      if (shellSpec.bodyMode != ScaffoldBodyMode.standard)
+        'bodyMode': shellSpec.bodyMode.name,
+      if (shellSpec.extendBody) 'extendBody': true,
+      if (shellSpec.extendBodyBehindAppBar) 'extendBodyBehindAppBar': true,
+    };
+
+    _components[shellConfig.id] = ScaffoldPageConfig.fromNative(
+      NativeComponentConfig(
+        properties: properties,
+        regions: regions,
+        placements: placements,
+        slotTypes: slotTypes,
+        slotLabels: slotLabels,
+      ),
+    );
+  }
+
+  String _buildShellAppBar({
+    required String prefix,
+    required String title,
+    required bool hasGlobalSearch,
+    required List<_ResolvedPageEntry> navPages,
+  }) {
+    final appBarId = _nextId(prefix, 'appbar');
+    final titleId = _nextId(prefix, 'appbar_title');
+    _components[titleId] = SuperValueConfig(
+      initialText: _nonEmpty(title, project.name),
+      fontFamily: fontFamily,
+      fontSize: 18,
+      fontWeight: FontWeight.w600,
+      color: const ThemeColor(ThemeColorRole.onSurface),
+    );
+    _usages[titleId] = ComponentUsage.explanation(
+      _nextTranslationKey('${title}_shellAppBarTitle'),
+    );
+
+    final actionIds = <String>[];
+    final slotTypes = <String, String>{titleId: 'registry:Value'};
+    final slotLabels = <String, String>{titleId: 'Titre applicatif'};
+
+    for (final entry in navPages.take(5)) {
+      final target = entry.pageConfig;
+      final btnId = _nextId(prefix, 'topnav');
+      _components[btnId] = SuperActionConfig(
+        kind: SuperActionKind.text,
+        variant: SuperActionVariant.text,
+        label: target.name,
+        fontFamily: fontFamily,
+        fontSize: 13,
+        color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+      );
+      _usages[btnId] = const ComponentUsage(kind: ComponentUsageKind.action);
+      _behaviors[btnId] = <ComponentBehavior>[
+        ComponentBehavior(
+          id: _nextId(prefix, 'beh_topnav'),
+          event: BehaviorEvent.onTap,
+          action: GoToPageAction(
+            pagePath: target.path,
+            pageId: target.id,
+            pageName: target.name,
+            navigationMode: GoToPageNavigationMode.go,
+          ),
+        ),
+      ];
+      actionIds.add(btnId);
+      slotTypes[btnId] = 'registry:Action';
+      slotLabels[btnId] = 'Aller vers ${target.name}';
+    }
+
+    if (hasGlobalSearch) {
+      final searchBtnId = _nextId(prefix, 'search');
+      _components[searchBtnId] = SuperActionConfig(
+        kind: SuperActionKind.icon,
+        variant: SuperActionVariant.icon,
+        icon: _resolveActionIcon('search'),
+        label: 'Recherche globale',
+        color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+      );
+      _usages[searchBtnId] = const ComponentUsage(
+        kind: ComponentUsageKind.action,
+      );
+      actionIds.add(searchBtnId);
+      slotTypes[searchBtnId] = 'registry:Action';
+      slotLabels[searchBtnId] = 'Recherche globale';
+    }
+
+    _components[appBarId] = NativeComponentConfig(
+      regions: <String, bool>{
+        'title': true,
+        if (actionIds.isNotEmpty) 'actions': true,
+      },
+      placements: <String, List<String>>{
+        'title': <String>[titleId],
+        if (actionIds.isNotEmpty) 'actions': actionIds,
+      },
+      slotTypes: slotTypes,
+      slotLabels: slotLabels,
+    );
+    _usages[appBarId] = const ComponentUsage(kind: ComponentUsageKind.layout);
+    return appBarId;
+  }
+
+  String _buildShellNavigationRail({
+    required String prefix,
+    required List<_ResolvedPageEntry> navPages,
+  }) {
+    final railId = _nextId(prefix, 'rail');
+    final destIds = <String>[];
+    final slotTypes = <String, String>{};
+    final slotLabels = <String, String>{};
+
+    // Flutter NavigationRail exige >= 2 destinations lorsqu'il n'est pas vide.
+    if (navPages.length >= 2) {
+      for (final entry in navPages.take(7)) {
+        final target = entry.pageConfig;
+        final destId = _nextId(prefix, 'dest');
+        _components[destId] = SuperActionConfig(
+          kind: SuperActionKind.textAndIcon,
+          variant: SuperActionVariant.text,
+          icon: _resolveActionIcon(entry.route.iconName),
+          label: target.name,
+          fontFamily: fontFamily,
+          fontSize: 12,
+          color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+        );
+        _usages[destId] = const ComponentUsage(kind: ComponentUsageKind.action);
+        _behaviors[destId] = <ComponentBehavior>[
+          ComponentBehavior(
+            id: _nextId(prefix, 'beh_rail'),
+            event: BehaviorEvent.onTap,
+            action: GoToPageAction(
+              pagePath: target.path,
+              pageId: target.id,
+              pageName: target.name,
+              navigationMode: GoToPageNavigationMode.go,
+            ),
+          ),
+        ];
+        destIds.add(destId);
+        slotTypes[destId] = 'registry:Action';
+        slotLabels[destId] = target.name;
+      }
+    }
+
+    _components[railId] = NativeComponentConfig(
+      regions: const <String, bool>{'destinations': true},
+      placements: <String, List<String>>{
+        if (destIds.isNotEmpty) 'destinations': destIds,
+      },
+      slotTypes: slotTypes,
+      slotLabels: slotLabels,
+    );
+    _usages[railId] = const ComponentUsage(kind: ComponentUsageKind.layout);
+    return railId;
+  }
+
+  String _buildShellBottomNavigationBar({
+    required String prefix,
+    required List<_ResolvedPageEntry> navPages,
+  }) {
+    final barId = _nextId(prefix, 'bottom_nav');
+    final destIds = <String>[];
+    final slotTypes = <String, String>{};
+    final slotLabels = <String, String>{};
+
+    if (navPages.length >= 2) {
+      for (final entry in navPages.take(5)) {
+        final target = entry.pageConfig;
+        final destId = _nextId(prefix, 'bdest');
+        _components[destId] = SuperActionConfig(
+          kind: SuperActionKind.textAndIcon,
+          variant: SuperActionVariant.text,
+          icon: _resolveActionIcon(entry.route.iconName),
+          label: target.name,
+          fontFamily: fontFamily,
+          fontSize: 12,
+          color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+        );
+        _usages[destId] = const ComponentUsage(kind: ComponentUsageKind.action);
+        _behaviors[destId] = <ComponentBehavior>[
+          ComponentBehavior(
+            id: _nextId(prefix, 'beh_bnav'),
+            event: BehaviorEvent.onTap,
+            action: GoToPageAction(
+              pagePath: target.path,
+              pageId: target.id,
+              pageName: target.name,
+              navigationMode: GoToPageNavigationMode.go,
+            ),
+          ),
+        ];
+        destIds.add(destId);
+        slotTypes[destId] = 'registry:Action';
+        slotLabels[destId] = target.name;
+      }
+    }
+
+    _components[barId] = NativeComponentConfig(
+      regions: const <String, bool>{'destinations': true},
+      placements: <String, List<String>>{
+        if (destIds.isNotEmpty) 'destinations': destIds,
+      },
+      slotTypes: slotTypes,
+      slotLabels: slotLabels,
+    );
+    _usages[barId] = const ComponentUsage(kind: ComponentUsageKind.layout);
+    return barId;
+  }
+
+  String _buildShellSidebarLayout({
+    required String prefix,
+    required String title,
+    required List<_ResolvedPageEntry> navPages,
+  }) {
+    final sidebarId = _nextId(prefix, 'sidebar');
+    final headerId = _nextId(prefix, 'sidebar_title');
+    _components[headerId] = SuperValueConfig(
+      initialText: _nonEmpty(title, project.name),
+      fontFamily: fontFamily,
+      fontSize: 15,
+      fontWeight: FontWeight.w700,
+      color: const ThemeColor(ThemeColorRole.onSurface),
+    );
+    _usages[headerId] = ComponentUsage.explanation(
+      _nextTranslationKey('${title}_sidebarTitle'),
+    );
+
+    final slotIds = <String>[headerId];
+    final slotTypes = <String, String>{headerId: 'registry:Value'};
+    final slotLabels = <String, String>{headerId: 'En-tête menu'};
+
+    for (final entry in navPages.take(10)) {
+      final target = entry.pageConfig;
+      final btnId = _nextId(prefix, 'snav');
+      _components[btnId] = SuperActionConfig(
+        kind: SuperActionKind.textAndIcon,
+        variant: SuperActionVariant.text,
+        icon: _resolveActionIcon(entry.route.iconName),
+        label: target.name,
+        fontFamily: fontFamily,
+        fontSize: 13,
+        color: const ThemeColor(ThemeColorRole.onSurface),
+      );
+      _usages[btnId] = const ComponentUsage(kind: ComponentUsageKind.action);
+      _behaviors[btnId] = <ComponentBehavior>[
+        ComponentBehavior(
+          id: _nextId(prefix, 'beh_snav'),
+          event: BehaviorEvent.onTap,
+          action: GoToPageAction(
+            pagePath: target.path,
+            pageId: target.id,
+            pageName: target.name,
+            navigationMode: GoToPageNavigationMode.go,
+          ),
+        ),
+      ];
+      slotIds.add(btnId);
+      slotTypes[btnId] = 'registry:Action';
+      slotLabels[btnId] = target.name;
+    }
+
+    _components[sidebarId] = SuperLayoutConfig(
+      placements: <SuperLayoutZone, List<String>>{
+        SuperLayoutZone.center: slotIds,
+      },
+      slotTypes: slotTypes,
+      slotLabels: slotLabels,
+      zoneFlows: <SuperLayoutZone, ZoneFlowConfig>{
+        SuperLayoutZone.center: ZoneFlowConfig(
+          padding: cardPadding,
+          spacing: innerSpacing,
+          expandSlots: false,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+        ),
+      },
+    );
+    _usages[sidebarId] = const ComponentUsage(kind: ComponentUsageKind.layout);
+    return sidebarId;
+  }
+
+  String _buildShellRegionPlaceholder({
+    required String prefix,
+    required String label,
+  }) {
+    final layoutId = _nextId(prefix, 'region');
+    final textId = _nextId(prefix, 'label');
+    _components[textId] = SuperValueConfig(
+      initialText: label,
+      fontFamily: fontFamily,
+      fontSize: 13,
+      color: const ThemeColor(ThemeColorRole.onSurfaceVariant),
+    );
+    _usages[textId] = ComponentUsage.explanation(
+      _nextTranslationKey('${prefix}_region_placeholder'),
+    );
+    _components[layoutId] = SuperLayoutConfig(
+      placements: <SuperLayoutZone, List<String>>{
+        SuperLayoutZone.center: <String>[textId],
+      },
+      slotTypes: <String, String>{textId: 'registry:Value'},
+      slotLabels: <String, String>{textId: label},
+      zoneFlows: <SuperLayoutZone, ZoneFlowConfig>{
+        SuperLayoutZone.center: ZoneFlowConfig(
+          padding: cardPadding,
+          spacing: innerSpacing,
+          expandSlots: false,
+        ),
+      },
+    );
+    _usages[layoutId] = const ComponentUsage(kind: ComponentUsageKind.layout);
+    return layoutId;
+  }
+
   void _buildRootHomeScaffold({
     required UxScreenSpec homeScreen,
     required String title,
     required List<EditorPageConfig> primaryNavPages,
+    bool wrappedByRootShell = false,
   }) {
     _buildScreenLayout(
       layoutId: 'mainLayout',
@@ -1648,7 +2258,7 @@ class _UxAppearanceBlueprintBuilder {
     );
 
     String? appBarId;
-    if (nav.hasAppBar) {
+    if (nav.hasAppBar && !wrappedByRootShell) {
       appBarId = _buildApplicationBar(
         prefix: 'root',
         title: title,
@@ -1711,6 +2321,18 @@ class _UxAppearanceBlueprintBuilder {
         defaultFileName:
             doc?.effectiveFileName ??
             '${DesignMdParser.slugify(page.name)}.pdf',
+      );
+      return;
+    }
+
+    // Lorsqu'une page standard est rattachée à un shell SuperDesigner (`page.shellId != null`),
+    // son composant racine est directement un `SuperLayoutConfig` (sans dupliquer Scaffold/AppBar).
+    if (page.shellId != null && !page.pageType.isModal) {
+      _buildScreenLayout(
+        layoutId: page.id,
+        prefix: prefix,
+        screen: entry.screen,
+        registerLayoutUsage: true,
       );
       return;
     }

@@ -3,10 +3,14 @@
 /// Coordonne le rendu du [ContainerStyle], du survol et de la sélection sur toute la ligne.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show kPrimaryButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/theme/container_style.dart';
+import 'package:super_container_layout/theme/style_extras.dart';
 import 'package:super_container_layout/widgets/components/internal_widget/array/cw_table_layout.dart';
+import 'package:super_container_layout/widgets/surfaces/surface_painters.dart';
 
 /// Métadonnées d'une ligne de tableau (indice, hauteur, état de sélection et de survol).
 class CwRowInfo {
@@ -142,7 +146,7 @@ class CwTableRowState extends State<CwTableRow> {
     final animateIndicators = tableState.widget.animateSelectionAndHover;
     final isHovered = tableState.hoveredRowNotifier.value == row;
     final isSelected = tableState.selectedRowNotifier.value == row;
-    final resolvedStyle =
+    final rawResolvedStyle =
         baseStyle?.states?.resolve(
           baseStyle,
           isHovered: !animateIndicators && isHovered,
@@ -150,18 +154,49 @@ class CwTableRowState extends State<CwTableRow> {
         ) ??
         baseStyle;
 
-    final bRadius = resolvedStyle?.radius ?? _readDouble(dataRow, 'bRadius', 0);
-    final rawBSize =
-        resolvedStyle?.borderWidth ?? _readDouble(dataRow, 'bSize', 0);
-    final bSize = rawBSize <= 0 ? 0.0 : rawBSize;
-    final bColor = bSize == 0
-        ? Colors.transparent
-        : (resolvedStyle?.borderColor ??
-              _readColor(dataRow, 'bColor') ??
-              Colors.transparent);
-    final effectiveRadius = bSize == 0 && resolvedStyle == null ? 0.0 : bRadius;
-
     final scheme = Theme.of(context).colorScheme;
+    final resolvedStyle = rawResolvedStyle?.resolveThemeColors(scheme);
+
+    final Quad rawRadii = resolvedStyle != null
+        ? (resolvedStyle.radii ?? Quad.all(resolvedStyle.radius))
+        : Quad.all(_readDouble(dataRow, 'bRadius', 0));
+    final borderRadius = BorderRadius.only(
+      topLeft: hasLeftEdge
+          ? Radius.circular(math.max(0.0, rawRadii.top))
+          : Radius.zero,
+      topRight: hasRightEdge
+          ? Radius.circular(math.max(0.0, rawRadii.right))
+          : Radius.zero,
+      bottomRight: hasRightEdge
+          ? Radius.circular(math.max(0.0, rawRadii.bottom))
+          : Radius.zero,
+      bottomLeft: hasLeftEdge
+          ? Radius.circular(math.max(0.0, rawRadii.left))
+          : Radius.zero,
+    );
+    final hasRadius = borderRadius != BorderRadius.zero;
+
+    final Quad rawSideWidths;
+    if (resolvedStyle != null) {
+      rawSideWidths = resolvedStyle.sideWidths;
+    } else {
+      final rawBSize = _readDouble(dataRow, 'bSize', 0);
+      rawSideWidths = Quad.all(rawBSize <= 0 ? 0.0 : rawBSize);
+    }
+    final adaptedSideWidths = Quad(
+      math.max(0.0, rawSideWidths.top),
+      hasRightEdge ? math.max(0.0, rawSideWidths.right) : 0.0,
+      math.max(0.0, rawSideWidths.bottom),
+      hasLeftEdge ? math.max(0.0, rawSideWidths.left) : 0.0,
+    );
+    final hasBorder = adaptedSideWidths.max > 0;
+    final bColor = !hasBorder
+        ? Colors.transparent
+        : (resolvedStyle != null
+              ? (resolvedStyle.borderColor ?? scheme.outlineVariant)
+              : (_readColor(dataRow, 'bColor') ?? scheme.outlineVariant));
+    final borderLine = resolvedStyle?.borderLine ?? BorderLine.solid;
+
     final selColor =
         _readColor(dataRow, 'selColor') ??
         (baseStyle?.states?.hasSelected == true
@@ -193,33 +228,16 @@ class CwTableRowState extends State<CwTableRow> {
             : 0.0);
     final elevation = rawElevation > 0 ? rawElevation : null;
 
-    final borderRadius = BorderRadius.only(
-      topLeft: hasLeftEdge ? Radius.circular(effectiveRadius) : Radius.zero,
-      topRight: hasRightEdge ? Radius.circular(effectiveRadius) : Radius.zero,
-      bottomLeft: hasLeftEdge ? Radius.circular(effectiveRadius) : Radius.zero,
-      bottomRight: hasRightEdge
-          ? Radius.circular(effectiveRadius)
-          : Radius.zero,
-    );
-
-    final border = bSize > 0
-        ? Border(
-            top: BorderSide(color: bColor, width: bSize),
-            bottom: BorderSide(color: bColor, width: bSize),
-            left: hasLeftEdge
-                ? BorderSide(color: bColor, width: bSize)
-                : BorderSide.none,
-            right: hasRightEdge
-                ? BorderSide(color: bColor, width: bSize)
-                : BorderSide.none,
-          )
-        : null;
-
     final effectiveColor = animateIndicators
         ? baseColor
         : ((isSelected ? selColor : null) ??
               (isHovered ? hoverColor : null) ??
               baseColor);
+    final useFallbackTint =
+        !animateIndicators &&
+        ((isSelected && baseStyle?.states?.hasSelected != true) ||
+            (!isSelected && isHovered && baseStyle?.states?.hover == null));
+    final gradient = useFallbackTint ? null : resolvedStyle?.fill.gradient();
 
     final margin = EdgeInsets.fromLTRB(
       hasLeftEdge ? mleft : 0,
@@ -234,35 +252,54 @@ class CwTableRowState extends State<CwTableRow> {
       pbottom,
     );
 
-    final boxDecoration = BoxDecoration(
-      borderRadius: effectiveRadius > 0 ? borderRadius : null,
-      color: elevation == null ? effectiveColor : null,
-      border: border,
-    );
-
-    final Widget styledRow;
+    final Widget surface;
     if (elevation != null) {
-      styledRow = Container(
-        margin: margin,
-        child: Material(
-          color: effectiveColor ?? Colors.transparent,
-          elevation: elevation,
-          borderRadius: borderRadius,
-          child: Container(
-            decoration: boxDecoration,
-            padding: padding,
-            child: child,
-          ),
+      surface = Material(
+        color: effectiveColor ?? Colors.transparent,
+        elevation: elevation,
+        borderRadius: hasRadius ? borderRadius : null,
+        clipBehavior: hasRadius ? Clip.antiAlias : Clip.none,
+        child: Container(
+          decoration: gradient != null
+              ? BoxDecoration(
+                  borderRadius: hasRadius ? borderRadius : null,
+                  gradient: gradient,
+                )
+              : null,
+          padding: padding,
+          child: child,
         ),
       );
     } else {
-      styledRow = Container(
-        margin: margin,
-        decoration: boxDecoration,
+      surface = Container(
+        decoration: BoxDecoration(
+          borderRadius: hasRadius ? borderRadius : null,
+          color: gradient == null ? effectiveColor : null,
+          gradient: gradient,
+        ),
         padding: padding,
         child: child,
       );
     }
+
+    // La bordure est peinte en avant-plan (comme dans StyledSurface) pour ne pas
+    // amputer la largeur/hauteur des colonnes et supporter les bordures par côté
+    // ou les colonnes figées avec coins arrondis.
+    final Widget borderedSurface = hasBorder && bColor.a > 0
+        ? CustomPaint(
+            foregroundPainter: StyleBorderPainter(
+              widths: adaptedSideWidths,
+              color: bColor,
+              radii: borderRadius,
+              line: borderLine,
+            ),
+            child: surface,
+          )
+        : surface;
+
+    final Widget styledRow = margin == EdgeInsets.zero
+        ? borderedSurface
+        : Padding(padding: margin, child: borderedSurface);
 
     return MouseRegion(
       onEnter: (_) => tableState.setHoveredRow(row),

@@ -86,6 +86,20 @@ void main() {
     expect(content['format'], 'super_spec_forge.reverse_engineering.context');
     expect(content['boundedContexts'], hasLength(1));
     expect(content['eventStormings'], hasLength(1));
+
+    // Vérification des champs Context Map DDD et Modèle C4
+    final bcs = example['boundedContexts'] as List<dynamic>;
+    final bc = bcs.single as Map<String, dynamic>;
+    expect(bc.containsKey('ownerTeam'), isTrue);
+    expect(bc['strategicType'], 'core');
+    expect(bc['exposedApis'], hasLength(1));
+    expect(bc['publishedEventIds'], ['evt-order-submitted']);
+    expect(example['contextMapRelations'], isA<List<dynamic>>());
+    expect(example['dependencies'], isA<List<dynamic>>());
+    final c4 = example['c4Model'] as Map<String, dynamic>;
+    expect(c4['actors'], hasLength(1));
+    expect(c4['containers'], hasLength(1));
+    expect(c4['relations'], hasLength(1));
   });
 
   testWidgets('previews and copies the configured audit prompt', (

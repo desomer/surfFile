@@ -55,6 +55,7 @@ class UxWizardStepper extends StatelessWidget {
     return switch (stage) {
       UxForgeStage.userJourneys => ux.journeys.length,
       UxForgeStage.iaNavigation => ux.navigation.routes.length,
+      UxForgeStage.appShell => ux.navigation.shells.length,
       UxForgeStage.screenBlueprints => ux.screens.length,
       UxForgeStage.documentBlueprints => ux.documents.length,
       UxForgeStage.uxReviewExport => ux.coherenceIssues.length,

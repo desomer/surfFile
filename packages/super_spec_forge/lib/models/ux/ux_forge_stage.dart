@@ -20,20 +20,31 @@ enum UxForgeStage {
     icon: Icons.route_outlined,
   ),
 
-  /// Étape 2 : Architecture de l'information, shell applicatif, thème visuel et routes.
+  /// Étape 2 : Architecture de l'information, arborescence des routes et matrice d'accès.
   iaNavigation(
     stepNumber: 2,
     shortLabel: 'Navigation',
     title: 'Architecture & Navigation',
     agentTitle: 'Information Architect',
     agentSubtitle:
-        'Shell applicatif, identité visuelle, routes et matrice d’accès',
+        'Routes applicatives, types de pages et matrice d’accès par persona',
     icon: Icons.account_tree_outlined,
   ),
 
-  /// Étape 3 : Schémas directeurs d'écrans, zones spatiales, liaisons métiers et actions RG.
-  screenBlueprints(
+  /// Étape 3 : Cadres applicatifs partagés (Shells SuperDesigner) et thème visuel.
+  appShell(
     stepNumber: 3,
+    shortLabel: 'Cadre applicatif',
+    title: 'Cadre applicatif & Thème',
+    agentTitle: 'Architecte Cadre applicatif',
+    agentSubtitle:
+        'Cadres partagés SuperDesigner (Scaffold), régions de navigation et thème visuel',
+    icon: Icons.web_outlined,
+  ),
+
+  /// Étape 4 : Schémas directeurs d'écrans, zones spatiales, liaisons métiers et actions RG.
+  screenBlueprints(
+    stepNumber: 4,
     shortLabel: 'Écrans',
     title: 'Écrans, Zones & Interactions',
     agentTitle: 'Interaction & Screen Designer',
@@ -42,9 +53,9 @@ enum UxForgeStage {
     icon: Icons.dashboard_customize_outlined,
   ),
 
-  /// Étape 4 : Modèles de documents éditables A4 / PDF, sections, liaisons métiers et mentions RG.
+  /// Étape 5 : Modèles de documents éditables A4 / PDF, sections, liaisons métiers et mentions RG.
   documentBlueprints(
-    stepNumber: 4,
+    stepNumber: 5,
     shortLabel: 'Documents',
     title: 'Documents & Éditions A4',
     agentTitle: 'Document & Print Designer',
@@ -53,9 +64,9 @@ enum UxForgeStage {
     icon: Icons.description_outlined,
   ),
 
-  /// Étape 5 : Audit de cohérence Métier↔UX, génération DESIGN.md et export vers SuperDesigner.
+  /// Étape 6 : Audit de cohérence Métier↔UX, génération DESIGN.md et export vers SuperDesigner.
   uxReviewExport(
-    stepNumber: 5,
+    stepNumber: 6,
     shortLabel: 'Revue & Export',
     title: 'Audit UX & Export SuperDesigner',
     agentTitle: 'UX Auditor & Handoff Lead',
@@ -74,7 +85,7 @@ enum UxForgeStage {
     required this.icon,
   });
 
-  /// Numéro d'ordre affiché (`1..4`).
+  /// Numéro d'ordre affiché (`1..6`).
   final int stepNumber;
 
   /// Libellé compact affiché dans le stepper horizontal.
@@ -139,6 +150,18 @@ enum UxForgeStage {
         case 'routes':
           return UxForgeStage.iaNavigation;
         case '3':
+        case 'app_shell':
+        case 'app-shell':
+        case 'shell':
+        case 'shells':
+        case 'cadre':
+        case 'cadre_applicatif':
+        case 'cadre-applicatif':
+        case 'cadre applicatif':
+        case 'coquille':
+        case 'squelette':
+          return UxForgeStage.appShell;
+        case '4':
         case 'screen_blueprints':
         case 'screen-blueprints':
         case 'screens':
@@ -146,7 +169,7 @@ enum UxForgeStage {
         case 'blueprints':
         case 'ecrans':
           return UxForgeStage.screenBlueprints;
-        case '4':
+        case '5':
         case 'document_blueprints':
         case 'document-blueprints':
         case 'documents':
@@ -157,7 +180,7 @@ enum UxForgeStage {
         case 'a4':
         case 'print':
           return UxForgeStage.documentBlueprints;
-        case '5':
+        case '6':
         case 'ux_review_export':
         case 'ux-review-export':
         case 'review_export':

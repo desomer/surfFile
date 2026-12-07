@@ -562,10 +562,29 @@ void main() {
       expect(capturedPrompts[1], contains('occurrenceIndex: 0'));
       expect(capturedPrompts[1], contains('autoSides: ["east"]'));
       expect(
+        capturedPrompts[0],
+        contains('Correction chirurgicale uniquement'),
+      );
+      expect(
+        capturedPrompts[1],
+        contains('Correction chirurgicale uniquement'),
+      );
+      expect(
         capturedPrompts[2],
         contains('PHASE FINALE — VALEURS RÉACTIVES'),
       );
-      expect(capturedPrompts[2], contains('MODE « VALEURS RÉACTIVES »'));
+      expect(
+        capturedPrompts[2],
+        contains('MODE « VALEURS RÉACTIVES » (CORRECTION D’AUDIT UNIQUEMENT)'),
+      );
+      expect(
+        capturedPrompts[2],
+        contains('N’ajoute JAMAIS de nouveau graphique'),
+      );
+      expect(
+        capturedPrompts[2],
+        isNot(contains('N’oublie pas les graphiques pertinents')),
+      );
       expect(capturedPrompts[2], contains('calculatedAttributes'));
       expect(capturedPrompts[2], contains('(row, ctx, doc)'));
       expect(capturedPrompts[2], contains('SuperValue'));

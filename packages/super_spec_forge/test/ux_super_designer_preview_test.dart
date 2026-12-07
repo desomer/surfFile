@@ -124,20 +124,23 @@ void main() {
   });
 
   test(
-    'UxSuperDesignerPreviewService provisions fullApp & isolatedScreen sandboxes, preserves edits, and regenerates on demand',
+    'UxSuperDesignerPreviewService provisions flat project sandbox, preserves edits, and regenerates on demand',
     () async {
       final project = _buildSampleUxProject();
       final ordersScreen = project.uxSpec.screens.last;
 
-      // 1. First prepare in fullApp mode -> opens on /commandes, creates file repos & rewrites aliases
+      // 1. First prepare -> opens on /commandes, creates flat sandbox exports/ux_preview/<project>
       final session1 = await UxSuperDesignerPreviewService.prepareSession(
         workspaceRoot: tempDir,
         project: project,
         screen: ordersScreen,
-        scope: UxSuperDesignerPreviewScope.fullApp,
       );
       expect(session1.wasExistingSandbox, isFalse);
       expect(session1.initialLocation, '/commandes');
+      expect(
+        session1.applicationDirectory.path,
+        endsWith('${Platform.pathSeparator}proj-b2b'),
+      );
 
       // Standalone SuperDesigner active app preference was untouched!
       final prefs = await SharedPreferences.getInstance();
@@ -173,7 +176,6 @@ void main() {
         workspaceRoot: tempDir,
         project: project,
         screen: ordersScreen,
-        scope: UxSuperDesignerPreviewScope.fullApp,
       );
       expect(session2.wasExistingSandbox, isTrue);
       final reloadedStore = SandboxedApplicationStore.appearanceStoreFor(
@@ -186,7 +188,6 @@ void main() {
         workspaceRoot: tempDir,
         project: project,
         screen: ordersScreen,
-        scope: UxSuperDesignerPreviewScope.fullApp,
         regenerate: true,
       );
       expect(session3.wasExistingSandbox, isFalse);
@@ -194,26 +195,11 @@ void main() {
         session3.applicationDirectory,
       );
       expect((await regeneratedStore.load()).mode, ThemeMode.system);
-
-      // 4. Isolated screen mode -> isolates only Order repository & single screen
-      final isolatedSession = await UxSuperDesignerPreviewService.prepareSession(
-        workspaceRoot: tempDir,
-        project: project,
-        screen: ordersScreen,
-        scope: UxSuperDesignerPreviewScope.isolatedScreen,
-      );
-      expect(isolatedSession.wasExistingSandbox, isFalse);
-      final isolatedRepoStore = SandboxedApplicationStore.repositoryStoreFor(
-        isolatedSession.applicationDirectory,
-      );
-      addTearDown(isolatedRepoStore.dispose);
-      final isolatedRepos = await isolatedRepoStore.catalog();
-      expect(isolatedRepos.map((e) => e.name).toList(), ['order']);
     },
   );
 
   testWidgets(
-    'UxScreensEditorView preview button opens SuperDesignerApp modal, switches scope and closes cleanly',
+    'UxScreensEditorView preview button opens SuperDesignerApp modal and closes cleanly',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -271,12 +257,10 @@ void main() {
         find.byKey(const ValueKey('appearance-applications')),
         findsNothing,
       );
-
-      // Switch to "Écran isolé" scope inside the modal header
-      await pumpReal(() async {
-        await tester.tap(find.text('Écran isolé'));
-      });
-      expect(find.byType(SuperDesignerApp), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-preview-scope-selector')),
+        findsNothing,
+      );
 
       // Close modal cleanly (flushes session)
       await pumpReal(() async {
@@ -391,18 +375,15 @@ void main() {
         find.byKey(const ValueKey('ux-super-designer-preview-dialog')),
         findsOneWidget,
       );
-      expect(find.text('Document + Navigation UX'), findsOneWidget);
-      expect(find.text('Document isolé'), findsOneWidget);
       expect(find.byType(SuperDesignerApp), findsOneWidget);
 
       // Verify generated A4PageConfig inside the sandbox preserves Landscape & filename
-      final fullAppDir = UxSuperDesignerPreviewService.resolveDocumentSandboxDirectory(
-        workspaceRoot: wsDir,
-        project: controller.project!,
-        document: invoiceDoc,
-        scope: UxSuperDesignerPreviewScope.fullApp,
-      );
-      final appStore = SandboxedApplicationStore.appearanceStoreFor(fullAppDir);
+      final previewDir =
+          UxSuperDesignerPreviewService.resolveDocumentSandboxDirectory(
+            workspaceRoot: wsDir,
+            project: controller.project!,
+          );
+      final appStore = SandboxedApplicationStore.appearanceStoreFor(previewDir);
       final loadedAppearance = await tester.runAsync(() => appStore.load());
       final a4PageEntry = loadedAppearance!.pageCatalog.pages.firstWhere(
         (p) => p.pageType == EditorPageType.a4Document,

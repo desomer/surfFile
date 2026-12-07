@@ -202,9 +202,11 @@ class _ReverseEngineeringPromptHostState
         children: [
           const Text(
             'Audit du dépôt entier, potentiellement multi-domaines : '
-            'initiatives et features, personas et rôles, capacités macro, '
-            'Bounded Contexts, RG macro/micro, objets métier et parcours '
-            'Event Storming légers (commande → événement(s)), avec preuves source. '
+            'initiatives et features, personas et rôles, Capability Map, '
+            'Bounded Contexts, Context Map DDD (Owner Team, Core/Supporting/Generic, '
+            'API exposées, Events publiés, relations DDD, dépendances), Modèle C4, '
+            'RG macro/micro, objets métier et parcours Event Storming légers '
+            '(commande → événement(s)), avec preuves source. '
             'Le résultat inclut aussi un JSON détaillé par Bounded Context. '
             'L’IA est invitée à travailler avec des sous-agents spécialisés '
             'par Bounded Context et par tâche, puis à consolider.\n'

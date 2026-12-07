@@ -25,6 +25,7 @@ import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_journey_spec.dart';
 import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
+import '../models/ux/ux_shell_spec.dart';
 import 'spec_storage_slug.dart';
 
 /// Portée d'affichage et d'exploitation sélectionnée dans le Wizard UX.
@@ -501,15 +502,46 @@ abstract final class UxProjectAggregator {
     ];
 
     // Sélection de la configuration shell & thème visuel :
-    // priorité à la feature active si elle a personnalisé sa navigation, sinon première feature configurée.
+    // priorité à la feature active si elle a personnalisé sa navigation/shells, sinon première feature configurée.
     UxNavigationSpec baseNav = activeFeat.uxSpec.navigation;
-    if (!baseNav.hasContent) {
+    if (!baseNav.hasShellContent) {
       for (final (_, feat) in entries) {
-        if (feat.uxSpec.navigation.hasContent) {
+        if (feat.uxSpec.navigation.hasShellContent) {
           baseNav = feat.uxSpec.navigation;
           break;
         }
       }
+    }
+
+    // Consolidation des cadres applicatifs partagés (shells) sur le projet (dédupliqués par id).
+    final consolidatedShells = <UxShellSpec>[];
+    final seenShellIds = <String>{};
+    for (final shell in baseNav.shells) {
+      if (seenShellIds.add(shell.id.toLowerCase())) {
+        consolidatedShells.add(shell);
+      }
+    }
+    for (final (_, feat) in entries) {
+      for (final shell in feat.uxSpec.navigation.shells) {
+        if (seenShellIds.add(shell.id.toLowerCase())) {
+          consolidatedShells.add(shell);
+        }
+      }
+    }
+    var resolvedRootShellId = baseNav.rootShellId;
+    if (resolvedRootShellId.isEmpty) {
+      for (final (_, feat) in entries) {
+        if (feat.uxSpec.navigation.rootShellId.isNotEmpty) {
+          resolvedRootShellId = feat.uxSpec.navigation.rootShellId;
+          break;
+        }
+      }
+    }
+    if (resolvedRootShellId.isNotEmpty &&
+        !consolidatedShells.any(
+          (s) => s.id.toLowerCase() == resolvedRootShellId.toLowerCase(),
+        )) {
+      resolvedRootShellId = '';
     }
 
     String resolvedHomeRouteId = '';
@@ -633,6 +665,8 @@ abstract final class UxProjectAggregator {
         hasGlobalSearch: baseNav.hasGlobalSearch,
         homeRouteId: resolvedHomeRouteId,
         routes: normalizedRoutes,
+        shells: consolidatedShells,
+        rootShellId: resolvedRootShellId,
         visualTheme: baseNav.visualTheme,
       ),
       screens: consolidatedScreens,
@@ -715,6 +749,8 @@ abstract final class UxProjectAggregator {
         updatedNav.hasAppBar != baselineNav.hasAppBar ||
         updatedNav.hasBreadcrumbs != baselineNav.hasBreadcrumbs ||
         updatedNav.hasGlobalSearch != baselineNav.hasGlobalSearch ||
+        updatedNav.rootShellId != baselineNav.rootShellId ||
+        !listEquals(updatedNav.shells, baselineNav.shells) ||
         updatedNav.visualTheme != baselineNav.visualTheme;
 
     final activeFeatureId = originalProject.activeFeatureId;
@@ -929,6 +965,10 @@ abstract final class UxProjectAggregator {
           : prevNav.hasGlobalSearch,
       homeRouteId: nextHomeId,
       routes: mergedRoutes,
+      shells: applyGlobalNav ? updatedNav.shells : prevNav.shells,
+      rootShellId: applyGlobalNav
+          ? updatedNav.rootShellId
+          : prevNav.rootShellId,
       visualTheme: applyGlobalNav
           ? updatedNav.visualTheme
           : prevNav.visualTheme,

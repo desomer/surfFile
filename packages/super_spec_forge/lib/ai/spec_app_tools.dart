@@ -795,26 +795,26 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'run_ux_coherence_audit',
-      description: 'Exécute le contrôle de cohérence et de traçabilité Métier↔UX (parcours, routes, écrans, attributs métiers et règles RG-xxx).',
+      description: 'Exécute le contrôle de cohérence et de traçabilité Métier↔UX (parcours, routes, cadres applicatifs, écrans, attributs métiers et règles RG-xxx).',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'stage': <String, Object?>{
             'type': 'string',
-            'description': 'Filtre optionnel par étape UX (userJourneys, iaNavigation, screenBlueprints, uxReviewExport).',
+            'description': 'Filtre optionnel par étape UX (userJourneys, iaNavigation, appShell, screenBlueprints, documentBlueprints, uxReviewExport).',
           },
         },
       },
     ),
     VibeToolDeclaration(
       name: 'focus_ux_item',
-      description: 'Bascule l’atelier UX sur une étape donnée et sélectionne éventuellement un parcours (journeyId), une route (routeId), un écran (screenId) et/ou une zone cardinale (zone).',
+      description: 'Bascule l’atelier UX sur une étape donnée et sélectionne éventuellement un parcours (journeyId), une route (routeId), un cadre applicatif (shellId), un écran (screenId) et/ou une zone cardinale (zone).',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'stage': <String, Object?>{
             'type': 'string',
-            'description': 'Étape UX cible (userJourneys, iaNavigation, screenBlueprints, uxReviewExport).',
+            'description': 'Étape UX cible (userJourneys, iaNavigation, appShell, screenBlueprints, documentBlueprints, uxReviewExport).',
           },
           'journeyId': <String, Object?>{
             'type': 'string',
@@ -823,6 +823,10 @@ abstract final class SpecForgeToolRegistry {
           'routeId': <String, Object?>{
             'type': 'string',
             'description': 'Identifiant ou chemin "/..." de la route à sélectionner (optionnel).',
+          },
+          'shellId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant ou nom du cadre applicatif (UxShellSpec) à sélectionner (optionnel).',
           },
           'screenId': <String, Object?>{
             'type': 'string',
@@ -2465,7 +2469,11 @@ abstract final class SpecForgeToolRegistry {
               'hasBreadcrumbs': ux.navigation.hasBreadcrumbs,
               'hasGlobalSearch': ux.navigation.hasGlobalSearch,
               'homeRouteId': ux.navigation.homeRouteId,
+              if (ux.navigation.rootShellId.isNotEmpty)
+                'rootShellId': ux.navigation.rootShellId,
             },
+            'shellCount': ux.navigation.shells.length,
+            'shells': [for (final s in ux.navigation.shells) s.toJson()],
             'visualTheme': ux.navigation.visualTheme.toJson(),
             'routeCount': routes.length,
             'routes': [for (final r in routes) r.toJson()],
@@ -2700,6 +2708,7 @@ abstract final class SpecForgeToolRegistry {
         final journeyRaw =
             (call.arguments['journeyId'] as String?)?.trim() ?? '';
         final routeRaw = (call.arguments['routeId'] as String?)?.trim() ?? '';
+        final shellRaw = (call.arguments['shellId'] as String?)?.trim() ?? '';
         final screenRaw = (call.arguments['screenId'] as String?)?.trim() ?? '';
         final docRaw = (call.arguments['documentId'] as String?)?.trim() ?? '';
         final zoneRaw = (call.arguments['zone'] as String?)?.trim() ?? '';
@@ -2713,6 +2722,9 @@ abstract final class SpecForgeToolRegistry {
         final resolvedRouteId = routeRaw.isEmpty
             ? null
             : (ux.navigation.findRoute(routeRaw)?.id ?? routeRaw);
+        final resolvedShellId = shellRaw.isEmpty
+            ? null
+            : (ux.navigation.findShell(shellRaw)?.id ?? shellRaw);
         final resolvedScreenId = screenRaw.isEmpty
             ? null
             : (ux.findScreen(screenRaw)?.id ?? screenRaw);
@@ -2728,6 +2740,8 @@ abstract final class SpecForgeToolRegistry {
             resolvedStage = UxForgeStage.documentBlueprints;
           } else if (resolvedScreenId != null || resolvedZone != null) {
             resolvedStage = UxForgeStage.screenBlueprints;
+          } else if (resolvedShellId != null) {
+            resolvedStage = UxForgeStage.appShell;
           } else if (resolvedRouteId != null) {
             resolvedStage = UxForgeStage.iaNavigation;
           } else if (resolvedJourneyId != null) {
@@ -2751,6 +2765,7 @@ abstract final class SpecForgeToolRegistry {
             if (resolvedStage != null) 'stage': resolvedStage.name,
             'focusedJourneyId': ?resolvedJourneyId,
             'focusedRouteId': ?resolvedRouteId,
+            'focusedShellId': ?resolvedShellId,
             'focusedDocumentId': ?resolvedDocId,
             'focusedScreenId': ?resolvedScreenId,
             if (resolvedZone != null) 'focusedZone': resolvedZone.name,

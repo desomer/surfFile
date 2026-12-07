@@ -1093,24 +1093,78 @@ abstract final class FrontendDesignPromoter {
         ? ''
         : '${SpecStorageSlug.slugify(targetApplicationId, fallback: 'app', separator: '_', maxLength: 24)}_';
 
-    // 1. Shell principal.
+    // 1. Cadres applicatifs (Shells).
     final nextShells = <FrontendShellSpec>[...baseNav.shells];
     var addedShellsCount = 0;
+    final usedShellIds = <String>{for (final s in nextShells) s.id};
+    final usedShellTech = <String>{
+      for (final s in nextShells)
+        if (s.applicationId == targetApplicationId)
+          s.technicalName.toLowerCase(),
+    };
+    final uxShellIdToFeShellId = <String, String>{};
     FrontendShellSpec? primaryShell = nextShells
         .where((s) => s.applicationId == targetApplicationId)
         .firstOrNull;
-    if (primaryShell == null &&
+
+    if (uxNav.shells.isNotEmpty) {
+      for (final uxShell in uxNav.shells) {
+        final existing = nextShells
+            .where(
+              (s) =>
+                  s.applicationId == targetApplicationId &&
+                  (s.id == uxShell.id ||
+                      s.name.toLowerCase() == uxShell.name.toLowerCase()),
+            )
+            .firstOrNull;
+        if (existing != null) {
+          uxShellIdToFeShellId[uxShell.id] = existing.id;
+          primaryShell ??= existing;
+          continue;
+        }
+        final shellId = _allocateUniqueId(
+          'fe_$appPrefix${SpecStorageSlug.slugify(uxShell.id, fallback: 'shell', separator: '_', maxLength: 32)}',
+          usedShellIds,
+        );
+        final pascalShell = _pascal(uxShell.name);
+        final shellTech = _allocateUniqueAsciiName(
+          pascalShell.toLowerCase().endsWith('shell')
+              ? pascalShell
+              : '${pascalShell}Shell',
+          usedShellTech,
+        );
+        final promoted = FrontendShellSpec(
+          id: shellId,
+          technicalName: shellTech,
+          name: uxShell.name,
+          applicationId: targetApplicationId,
+          desktopPattern: uxShell.pattern,
+          tabletPattern: uxShell.pattern == UxShellPattern.sidebar
+              ? UxShellPattern.navigationRail
+              : uxShell.pattern,
+          mobilePattern: uxShell.pattern == UxShellPattern.minimal
+              ? UxShellPattern.minimal
+              : (uxShell.hasBottomNavigationBar
+                    ? UxShellPattern.tabs
+                    : UxShellPattern.tabs),
+          hasAppBar: uxShell.hasAppBar,
+          hasBreadcrumbs: uxShell.hasBreadcrumbs,
+          hasGlobalSearch: uxShell.hasGlobalSearch,
+          notes: uxShell.description,
+        );
+        nextShells.add(promoted);
+        addedShellsCount++;
+        uxShellIdToFeShellId[uxShell.id] = promoted.id;
+        if (uxNav.rootShellId == uxShell.id || primaryShell == null) {
+          primaryShell = promoted;
+        }
+      }
+    } else if (primaryShell == null &&
         (uxNav.routes.isNotEmpty ||
             uxNav.shellPattern != UxShellPattern.navigationRail ||
             !uxNav.hasAppBar ||
             !uxNav.hasBreadcrumbs ||
             uxNav.hasGlobalSearch)) {
-      final usedShellIds = <String>{for (final s in nextShells) s.id};
-      final usedShellTech = <String>{
-        for (final s in nextShells)
-          if (s.applicationId == targetApplicationId)
-            s.technicalName.toLowerCase(),
-      };
       final shellId = _allocateUniqueId(
         'fe_${appPrefix}shell_main',
         usedShellIds,
@@ -1364,14 +1418,17 @@ abstract final class FrontendDesignPromoter {
               ),
         ];
 
+        final resolvedShellIdForRoute = uxRoute.pageType.isModal
+            ? null
+            : (uxRoute.shellId.isNotEmpty
+                  ? (uxShellIdToFeShellId[uxRoute.shellId] ?? primaryShell?.id)
+                  : primaryShell?.id);
         mergedRoutesByExistingId[existing.id] = existing.copyWith(
           name: uxRoute.title.trim(),
           path: normPath,
           sourceUxRouteId: uxRoute.id,
           linkedScreenId: existing.linkedScreenId ?? linkedScreenId,
-          shellId:
-              existing.shellId ??
-              (uxRoute.pageType.isModal ? null : primaryShell?.id),
+          shellId: existing.shellId ?? resolvedShellIdForRoute,
           params: mergedParams,
         );
       } else {
@@ -1410,7 +1467,12 @@ abstract final class FrontendDesignPromoter {
           applicationId: targetApplicationId,
           sourceUxRouteId: uxRoute.id,
           linkedScreenId: linkedScreenId,
-          shellId: uxRoute.pageType.isModal ? null : primaryShell?.id,
+          shellId: uxRoute.pageType.isModal
+              ? null
+              : (uxRoute.shellId.isNotEmpty
+                    ? (uxShellIdToFeShellId[uxRoute.shellId] ??
+                          primaryShell?.id)
+                    : primaryShell?.id),
           presentation: mapPresentation(uxRoute),
           showInPrimaryNav: uxRoute.showInPrimaryNav,
           navOrder: i,

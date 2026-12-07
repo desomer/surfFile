@@ -486,7 +486,6 @@ void main() {
       'marque uniquement les entrées « bientôt disponible » avec isComingSoon',
       () {
         const expectedComingSoonIds = <String>{
-          'system_flow_maps',
           'infra_adapters',
           'front_state',
           'front_data',

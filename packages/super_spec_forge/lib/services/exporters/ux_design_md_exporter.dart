@@ -107,6 +107,19 @@ abstract final class UxDesignMdExporter {
       ..writeln('- **Fil d’Ariane (`Breadcrumbs`)** : ${nav.hasBreadcrumbs ? 'Oui' : 'Non'}.')
       ..writeln('- **Recherche globale** : ${nav.hasGlobalSearch ? 'Oui' : 'Non'}.');
 
+    if (nav.shells.isNotEmpty) {
+      body
+        ..writeln()
+        ..writeln('### Cadres applicatifs partagés (`pageCatalog.shells`)');
+      for (final shell in nav.shells) {
+        final isRoot = nav.rootShellId == shell.id ? ' *(cadre racine `/`)*' : '';
+        final regions = shell.enabledRegions.map((r) => '`${r.name}`').join(', ');
+        body.writeln(
+          '- **`${shell.id}`** — **${shell.name}** (${shell.pattern.label}$isRoot) : régions $regions · `headerSpan: ${shell.headerSpan.name}`.',
+        );
+      }
+    }
+
     if (nav.routes.isNotEmpty) {
       body
         ..writeln()

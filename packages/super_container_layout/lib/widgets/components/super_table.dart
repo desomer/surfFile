@@ -1078,10 +1078,50 @@ class _SuperTableState extends State<SuperTable> {
                 config.columns.length,
               );
 
-              final rowExtraExtent =
+              double rowLeftInset =
+                  currentRowStyle.outerMargin.left +
+                  currentRowStyle.contentPadding.left;
+              double rowRightInset =
+                  currentRowStyle.outerMargin.right +
+                  currentRowStyle.contentPadding.right;
+              double rowExtraExtent =
                   currentRowStyle.contentPadding.vertical +
                   currentRowStyle.outerMargin.vertical;
+              if (!config.animateSelectionAndHover &&
+                  currentRowStyle.states != null) {
+                for (final candidate in [
+                  if (currentRowStyle.states!.hover != null)
+                    currentRowStyle.states!.resolve(
+                      currentRowStyle,
+                      isHovered: true,
+                    ),
+                  if (currentRowStyle.states!.hasSelected)
+                    currentRowStyle.states!.resolve(
+                      currentRowStyle,
+                      isSelected: true,
+                    ),
+                ]) {
+                  rowLeftInset = math.max(
+                    rowLeftInset,
+                    candidate.outerMargin.left + candidate.contentPadding.left,
+                  );
+                  rowRightInset = math.max(
+                    rowRightInset,
+                    candidate.outerMargin.right +
+                        candidate.contentPadding.right,
+                  );
+                  rowExtraExtent = math.max(
+                    rowExtraExtent,
+                    candidate.contentPadding.vertical +
+                        candidate.outerMargin.vertical,
+                  );
+                }
+              }
               final effectiveDataRowHeight = config.rowHeight + rowExtraExtent;
+              final rowWidthBorderL = freezeCount > 0 ? rowLeftInset : 0.0;
+              final rowWidthBorderR = freezeCount > 0
+                  ? rowRightInset
+                  : rowLeftInset + rowRightInset;
 
               final selectedData = templateMode ? null : _selectedDataIndex;
               final selectedVisual = selectedData == null
@@ -1133,8 +1173,9 @@ class _SuperTableState extends State<SuperTable> {
                       rowCountTop: rowCountTop,
                       rowCountBottom: rowCountBottom,
                       colFreezeLeftCount: freezeCount,
-                      rowWidthBorderL: 0,
-                      rowWidthBorderR: 0,
+                      rowWidthBorderL: rowWidthBorderL,
+                      rowWidthBorderR: rowWidthBorderR,
+                      rowLeadingInset: rowLeftInset,
                       initialSelectedRow: initialSelectedTableRow,
                       animateSelectionAndHover: config.animateSelectionAndHover,
                       selectionIndicatorBuilder: (ctx, _, isStartCols) =>

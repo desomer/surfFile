@@ -84,7 +84,9 @@ class UxForgeSpec {
   /// Vrai si l'étape UX [stage] dispose d'un contenu réel.
   bool hasStageContent(UxForgeStage stage) => switch (stage) {
     UxForgeStage.userJourneys => journeys.isNotEmpty,
-    UxForgeStage.iaNavigation => navigation.hasContent,
+    UxForgeStage.iaNavigation => navigation.hasNavigationContent ||
+        (navigation.shells.isEmpty && navigation.hasContent),
+    UxForgeStage.appShell => navigation.hasShellContent,
     UxForgeStage.screenBlueprints => screens.isNotEmpty,
     UxForgeStage.documentBlueprints =>
       documents.isNotEmpty ||

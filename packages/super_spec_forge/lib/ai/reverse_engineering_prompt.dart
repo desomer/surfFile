@@ -51,7 +51,12 @@ signale-le explicitement : ne prétends jamais l'avoir inspecté.
 1. Cartographie applications, packages, points d'entrée, domaines et Bounded
    Contexts, routes et écrans, API, traitements asynchrones, persistance,
    schémas et migrations. Distingue un domaine organisationnel d'un contexte
-   délimité par son vocabulaire, ses modèles et ses responsabilités.
+   délimité par son vocabulaire, ses modèles et ses responsabilités. Positionne
+   la cartographie selon le continuum d'architecture moderne :
+   Capability Map → Bounded Contexts → Context Map (Owner Team si prouvée via
+   CODEOWNERS/docs, classification stratégique Core / Supporting / Generic,
+   API exposées, Events publiés, Relations DDD et Dépendances) → Applications /
+   Microservices → Modèle C4 (System Context & Container Diagram).
 2. Suis les parcours de bout en bout : UI/API → autorisation → cas d'usage →
    règles métier → objets/persistance → événements/intégrations. Pour chaque
    Bounded Context, reconstitue des flux métier chronologiques sous la forme
@@ -109,7 +114,10 @@ environnement le permet.
    - initiatives, features et capacités macro orientées valeur métier ;
    - RG macro transverses et rattachement justifié des RG micro ;
    - Event Storming inter-contextes (événements d'un contexte déclenchant une
-     commande ou une politique d'un autre) ;
+     commande ou une politique d'un autre) et Context Map DDD (relations
+     Upstream/Downstream : OHS, PL, ACL, Customer-Supplier, Conformist,
+     Shared Kernel, Partnership, Separate Ways, Big Ball of Mud, dépendances
+     techniques et projections C4) ;
    - vérificateur : références *Id, doublons, preuves, couverture et validité JSON.
 4. Consolidation par le coordinateur : fusionne et déduplique les résultats,
    conserve les ids réservés, résout les références inter-contextes, transforme
@@ -154,9 +162,11 @@ Règles de structure et de traçabilité :
   Les autres liens multiples inconnus sont [] ; une valeur scalaire inconnue
   est null, jamais inventée.
 - Toutes les racines suivantes sont des tableaux : domains, boundedContexts,
-  systems, initiatives, features, personas, roles, capabilities, businessObjects,
-  businessRules, domainEvents, eventStormings, evidence, openQuestions, coverage
-  et contextFiles.
+  contextMapRelations, dependencies, systems, initiatives, features, personas,
+  roles, capabilities, businessObjects, businessRules, domainEvents,
+  eventStormings, evidence, openQuestions, coverage et contextFiles ; et
+  `c4Model` est un objet contenant les tableaux `actors`, `containers` et
+  `relations`.
 - Chaque entrée de domains, boundedContexts, systems, initiatives, features,
   personas, roles, capabilities, businessObjects, businessRules, domainEvents,
   eventStormings et leurs flows/steps porte assessment et evidenceIds.
@@ -179,7 +189,24 @@ Règles de structure et de traçabilité :
 - businessRules.examples contient des objets given/when/then ; n'invente pas de
   résultat chiffré sans preuve. Les rôles techniques et acteurs non humains sont
   distingués dans leurs descriptions ; ne fabrique pas de biographies de personas.
-- boundedContexts référence ses domainIds, systemIds et capabilityIds connus.
+- boundedContexts référence ses domainIds, systemIds et capabilityIds connus,
+  ainsi que `ownerTeam` (chaîne prouvée ex. CODEOWNERS ou null, jamais inventée),
+  `strategicType` (`"core"`, `"supporting"`, `"generic"` ou null), `exposedApis`
+  (APIs synchrones exposées avec `id`, `name`, `protocol`, `endpoint`, `systemId`,
+  `assessment`, `evidenceIds`) et `publishedEventIds` (IDs de domainEvents publiés).
+  contextMapRelations décrit les relations DDD inter-contextes (`upstreamContextId`,
+  `downstreamContextId`, `relationType` parmi `partnership`, `sharedKernel`,
+  `customerSupplier`, `conformist`, `antiCorruptionLayer`, `openHostService`,
+  `publishedLanguage`, `ohsPublishedLanguage`, `separateWays`, `bigBallOfMud`,
+  `dependencyMode`, `consumedApiIds`, `consumedEventIds`, `description`,
+  `assessment`, `evidenceIds`). dependencies décrit les dépendances techniques
+  et externes (`sourceContextId`, `sourceSystemId`, `targetContextId`,
+  `targetSystemId`, `mode` parmi `syncApi`, `asyncEvent`, `sharedDatabase`,
+  `batchFile`, `librarySdk`, `protocol`, `criticality`, `contractOrEvent`,
+  `description`, `assessment`, `evidenceIds`). c4Model projette les niveaux C4
+  (`actors`, `containers` avec `kind` parmi `webApp`, `mobileApp`, `bff`,
+  `apiService`, `worker`, `database`, `messageBroker`, `cache`, `externalSystem`,
+  et `relations`).
   domainEvents référence exactement un boundedContextId et ses businessObjectIds,
   featureIds et systemIds connus ; son nom est au passé composé. `data` décrit
   uniquement les attributs métier utiles, pas un dump de payload.
@@ -263,8 +290,21 @@ const _outputExample = r'''{
     {"id":"dom-orders","name":"Commandes","description":"Périmètre métier","assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "boundedContexts": [
-    {"id":"bc-ordering","domainIds":["dom-orders"],"name":"Gestion des commandes","description":"Frontière métier établie par le vocabulaire et les responsabilités","systemIds":["sys-order-api"],"capabilityIds":["cap-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+    {"id":"bc-ordering","domainIds":["dom-orders"],"name":"Gestion des commandes","description":"Frontière métier établie par le vocabulaire et les responsabilités","ownerTeam":null,"strategicType":"core","systemIds":["sys-order-api"],"capabilityIds":["cap-ordering"],"exposedApis":[{"id":"api-orders-submit","name":"Soumission commande","protocol":"REST","endpoint":"POST /api/v1/orders","systemId":"sys-order-api","assessment":"observed","evidenceIds":["ev-order-submit"]}],"publishedEventIds":["evt-order-submitted"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
+  "contextMapRelations": [],
+  "dependencies": [],
+  "c4Model": {
+    "actors": [
+      {"id":"actor-buyer","name":"Acheteur","description":"Soumet ses commandes","isExternal":true,"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+    ],
+    "containers": [
+      {"id":"c4-order-api","name":"API Commandes","technology":"Dart / HTTP","kind":"apiService","boundedContextId":"bc-ordering","systemId":"sys-order-api","description":"Expose les endpoints de commande","assessment":"observed","evidenceIds":["ev-order-submit"]}
+    ],
+    "relations": [
+      {"id":"c4rel-buyer-order-api","sourceId":"actor-buyer","targetId":"c4-order-api","label":"Soumet une commande","technology":"HTTPS / JSON","isAsync":false,"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    ]
+  },
   "systems": [
     {"id":"sys-order-api","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
@@ -327,7 +367,7 @@ const _outputExample = r'''{
           {"id":"dom-orders","name":"Commandes","description":"Périmètre métier","assessment":"observed","evidenceIds":["ev-order-submit"]}
         ],
         "boundedContexts": [
-          {"id":"bc-ordering","domainIds":["dom-orders"],"name":"Gestion des commandes","description":"Frontière métier","systemIds":["sys-order-api"],"capabilityIds":["cap-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+          {"id":"bc-ordering","domainIds":["dom-orders"],"name":"Gestion des commandes","description":"Frontière métier","ownerTeam":null,"strategicType":"core","systemIds":["sys-order-api"],"capabilityIds":["cap-ordering"],"exposedApis":[{"id":"api-orders-submit","name":"Soumission commande","protocol":"REST","endpoint":"POST /api/v1/orders","systemId":"sys-order-api","assessment":"observed","evidenceIds":["ev-order-submit"]}],"publishedEventIds":["evt-order-submitted"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
         ],
         "systems": [
           {"id":"sys-order-api","domainIds":["dom-orders"],"name":"API Commandes","kind":"microservice","description":"Responsabilité vérifiée","assessment":"observed","evidenceIds":["ev-order-submit"]}

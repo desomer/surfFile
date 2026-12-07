@@ -1002,4 +1002,288 @@ void main() {
       expect(cardSize.height, closeTo(64.0, 0.5));
     },
   );
+
+  testWidgets(
+    'SuperTable row borderWidth with fill columns does not overflow RenderFlex',
+    (tester) async {
+      await mount(
+        tester,
+        SuperTable(
+          id: 'bordered-table',
+          templateStyle: const ContainerStyle(
+            borderWidth: 1,
+            borderColor: Colors.blueGrey,
+          ),
+          config: SuperTableConfig(
+            binding: JsonTextBinding(repositoryId: repository, path: 'clients'),
+            rowHeight: 44,
+            columns: const [
+              SuperTableColumnConfig(id: 'col_0', title: 'Nom', width: 200),
+              SuperTableColumnConfig(
+                id: 'col_1',
+                title: 'Ville',
+                width: 150,
+                fillPercent: 100,
+              ),
+            ],
+            placements: const {
+              'cell:col_0': ['cell:col_0'],
+              'cell:col_1': ['cell:col_1'],
+            },
+          ),
+          cells: const {
+            'col_0': SuperValue(
+              id: 'val-nom',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'nom'),
+              ),
+            ),
+            'col_1': SuperValue(
+              id: 'val-ville',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'ville'),
+              ),
+            ),
+          },
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Alice'), findsOneWidget);
+      expect(find.text('Paris'), findsOneWidget);
+
+      final painters = tester
+          .widgetList<CustomPaint>(
+            find.descendant(
+              of: find.byType(CwTableRow),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .map((cp) => cp.foregroundPainter)
+          .whereType<StyleBorderPainter>()
+          .toList();
+      expect(painters, isNotEmpty);
+      expect(painters.first.widths, const Quad.all(1));
+      expect(painters.first.color, Colors.blueGrey);
+    },
+  );
+
+  testWidgets(
+    'SuperTable row supports per-side borders, radius with frozen columns, ThemeColor, and horizontal margin/padding alignment',
+    (tester) async {
+      await mount(
+        tester,
+        SuperTable(
+          id: 'styled-frozen-table',
+          templateStyle: const ContainerStyle(
+            radius: 8,
+            borderWidths: Quad(1, 1, 2, 1),
+            borderColor: ThemeColor(ThemeColorRole.outlineVariant),
+            marginInsets: Quad(2, 6, 2, 10),
+            paddingInsets: Quad(0, 4, 0, 8),
+          ),
+          config: SuperTableConfig(
+            binding: JsonTextBinding(repositoryId: repository, path: 'clients'),
+            colFreezeLeftCount: 1,
+            showHeaderRow: true,
+            showBottomRow: true,
+            rowHeight: 42,
+            columns: const [
+              SuperTableColumnConfig(id: 'col_0', title: 'Nom', width: 200),
+              SuperTableColumnConfig(
+                id: 'col_1',
+                title: 'Ville',
+                width: 150,
+                fillPercent: 100,
+              ),
+            ],
+            placements: const {
+              'cell:col_0': ['cell:col_0'],
+              'cell:col_1': ['cell:col_1'],
+              'bottom:col_0': ['bottom:col_0'],
+            },
+          ),
+          cells: const {
+            'col_0': SuperValue(
+              id: 'val-nom',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'nom'),
+              ),
+            ),
+            'col_1': SuperValue(
+              id: 'val-ville',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'ville'),
+              ),
+            ),
+          },
+          bottoms: const {'col_0': Text('Total')},
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Alice'), findsOneWidget);
+      expect(find.text('Paris'), findsOneWidget);
+
+      final header0Left = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey(
+                'super-table-header-cell-styled-frozen-table-col_0',
+              ),
+            ),
+          )
+          .dx;
+      final header1Left = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey(
+                'super-table-header-cell-styled-frozen-table-col_1',
+              ),
+            ),
+          )
+          .dx;
+      final body0Left = tester
+          .getTopLeft(find.byType(SuperValue).first)
+          .dx;
+      final body1Left = tester
+          .getTopLeft(find.byType(SuperValue).at(2))
+          .dx;
+
+      expect(header0Left, closeTo(body0Left, 0.5));
+      expect(header1Left, closeTo(body1Left, 0.5));
+
+      final painters = tester
+          .widgetList<CustomPaint>(
+            find.descendant(
+              of: find.byType(CwTableRow),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .map((cp) => cp.foregroundPainter)
+          .whereType<StyleBorderPainter>()
+          .toList();
+      final expectedOutlineVariant = Theme.of(
+        tester.element(find.byType(SuperTable)),
+      ).colorScheme.outlineVariant;
+      expect(
+        painters.any(
+          (p) =>
+              p.widths == const Quad(1, 0, 2, 1) &&
+              p.color == expectedOutlineVariant,
+        ),
+        isTrue,
+      );
+      expect(
+        painters.any(
+          (p) =>
+              p.widths == const Quad(1, 1, 2, 0) &&
+              p.color == expectedOutlineVariant,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'SuperTable Add button creates a valid row matching required JSON Schema pattern and minLength',
+    (tester) async {
+      final engRepo = (await tester.runAsync(() async {
+        await store.create('Engagements');
+        final id = await store.idOf('Engagements');
+        await store.save(
+          'Engagements',
+          jsonEncode({
+            'demande_engagements': [
+              {
+                'requestNumber': 'DE-2026-000142',
+                'title': 'Souscription Cloud',
+              },
+            ],
+          }),
+          expectedText: await store.read('Engagements'),
+        );
+        await store.saveJsonSchema(id, const {
+          'type': 'object',
+          'required': ['demande_engagements'],
+          'properties': {
+            'demande_engagements': {
+              'type': 'array',
+              'items': {
+                'type': 'object',
+                'required': ['requestNumber', 'title'],
+                'properties': {
+                  'requestNumber': {
+                    'type': 'string',
+                    'pattern': r'^DE-[0-9]{4}-[0-9]{6}$',
+                    'minLength': 14,
+                    'maxLength': 14,
+                  },
+                  'title': {'type': 'string'},
+                },
+              },
+            },
+          },
+        });
+        return id;
+      }))!;
+
+      await mount(
+        tester,
+        SuperTable(
+          id: 'engagements-table',
+          config: SuperTableConfig(
+            binding: JsonTextBinding(
+              repositoryId: engRepo,
+              path: 'demande_engagements',
+            ),
+            allowAdd: true,
+            columns: const [
+              SuperTableColumnConfig(
+                id: 'col_0',
+                title: 'Request number',
+                width: 220,
+              ),
+              SuperTableColumnConfig(id: 'col_1', title: 'Title', width: 220),
+            ],
+            placements: const {
+              'cell:col_0': ['cell:col_0'],
+              'cell:col_1': ['cell:col_1'],
+            },
+          ),
+          cells: const {
+            'col_0': SuperValue(
+              id: 'val-req',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'requestNumber'),
+              ),
+            ),
+            'col_1': SuperValue(
+              id: 'val-title',
+              config: SuperValueConfig(
+                mode: SuperValueMode.display,
+                binding: JsonTextBinding(path: 'title'),
+              ),
+            ),
+          },
+        ),
+      );
+
+      final addButton = find.byKey(
+        const ValueKey('super-table-add-engagements-table'),
+      );
+      await real(tester, () => tester.tap(addButton), save: true);
+
+      expect(
+        find.byKey(const ValueKey('super-table-message-engagements-table')),
+        findsNothing,
+      );
+      expect(find.text('DE-2026-000143'), findsOneWidget);
+    },
+  );
 }
