@@ -83,7 +83,8 @@ enum VibeQuestioningLevel {
       return 'NIVEAU DE QUESTIONNEMENT : + de questions demandé '
           '(2 à $followUpMaxQuestions questions complémentaires OBLIGATOIRES) — '
           'Pose impérativement 2 à $followUpMaxQuestions nouvelles questions ciblées et non redondantes '
-          'avec "default" via "askUser" (sans répéter les questions déjà posées dans la conversation) '
+          'avec "default" via "askUser" (sans répéter les questions déjà posées dans la conversation), '
+          'en activant toujours "allowOther": true sur les questions à choix ("single", "multi", "boolean"), '
           'pour approfondir la demande ou affiner l’écran actuel, et renvoie "vibe": null sur ce tour.';
     }
     if (afterAskUserReply) {
@@ -112,23 +113,23 @@ enum VibeQuestioningLevel {
       VibeQuestioningLevel.light =>
         'NIVEAU DE QUESTIONNEMENT : 1/4 (Léger, max 2 questions) — '
             'Quelle que soit l’étape (création initiale, ajout ou modification), utilise ce niveau du slider : '
-            'pose 1 à 2 questions courtes avec "default" via "askUser" pour clarifier la demande '
+            'pose 1 à 2 questions courtes avec "default" via "askUser" (et "allowOther": true sur chaque question à choix) pour clarifier la demande '
             'avant $targetAction (ou réponds par "message" si c’est une pure question d’information).',
       VibeQuestioningLevel.balanced =>
         'NIVEAU DE QUESTIONNEMENT : 2/4 (Équilibré, max 4 questions) — '
             'Quelle que soit l’étape (création initiale, ajout ou modification), utilise ce niveau du slider : '
-            'pose 2 à 4 questions courtes avec "default" via "askUser" pour clarifier les choix '
+            'pose 2 à 4 questions courtes avec "default" via "askUser" (et "allowOther": true sur chaque question à choix) pour clarifier les choix '
             'fonctionnels, de disposition ou de style avant $targetAction (ou réponds par "message" si c’est une pure question d’information).',
       VibeQuestioningLevel.thorough =>
         'NIVEAU DE QUESTIONNEMENT : 3/4 (Approfondi, 4 à 6 questions) — '
             'Quelle que soit l’étape (création initiale, ajout ou modification), utilise ce niveau du slider : '
-            'pose 4 à 6 questions structurées avec "default" via "askUser" (couvrant disposition, '
+            'pose 4 à 6 questions structurées avec "default" via "askUser" (et "allowOther": true sur chaque question à choix, couvrant disposition, '
             'données/champs, style visuel et interactions) pour cadrer le besoin avant $targetAction '
             '(ou réponds par "message" si c’est une pure question d’information).',
       VibeQuestioningLevel.exhaustive =>
         'NIVEAU DE QUESTIONNEMENT : 4/4 (Exhaustif, 6 à 10 questions) — '
             'Quelle que soit l’étape (création initiale, ajout ou modification), utilise ce niveau du slider : '
-            'pose 6 à 10 questions complètes et structurées avec "default" via "askUser" (couvrant architecture, '
+            'pose 6 à 10 questions complètes et structurées avec "default" via "askUser" (et "allowOther": true sur chaque question à choix, couvrant architecture, '
             'données/liaisons, hiérarchie visuelle, états de surface, actions et cas limites) avant $targetAction '
             '(ou réponds par "message" si c’est une pure question d’information).',
     };
@@ -213,12 +214,16 @@ class VibeAskUserQuestion {
     List<String> options = const <String>[],
     Object? defaultValue,
     bool? allowOther,
-  }) : options = List<String>.unmodifiable(_cleanUniqueStrings(options)),
+  }) : options = List<String>.unmodifiable(
+         _cleanOptionsForType(
+           options,
+           type: type,
+           stripRedundantOther:
+               allowOther ?? (type != VibeAskUserFieldType.text),
+         ),
+       ),
        defaultValue = _normalizeDefaultForType(type, defaultValue),
-       allowOther =
-           allowOther ??
-           (type == VibeAskUserFieldType.single ||
-               type == VibeAskUserFieldType.multi);
+       allowOther = allowOther ?? (type != VibeAskUserFieldType.text);
 
   /// Identifiant stable de la question dans la carte de réponses.
   final String id;
@@ -342,8 +347,8 @@ class VibeAskUserQuestion {
     ]);
 
     final valueToLabel = <String, String>{};
-    final parsedOptions = _extractOptions(raw, valueToLabel: valueToLabel);
-    final hasOptions = parsedOptions.isNotEmpty;
+    var parsedOptions = _extractOptions(raw, valueToLabel: valueToLabel);
+    var hasOptions = parsedOptions.isNotEmpty;
 
     final rawType =
         raw['type'] ?? raw['kind'] ?? raw['fieldType'] ?? raw['inputType'];
@@ -354,6 +359,14 @@ class VibeAskUserQuestion {
         ? VibeAskUserFieldType.single
         : VibeAskUserFieldType.fromJson(rawType, hasOptions: hasOptions);
 
+    if (resolvedType == VibeAskUserFieldType.single ||
+        resolvedType == VibeAskUserFieldType.multi) {
+      parsedOptions = parsedOptions
+          .where((opt) => !_isRedundantOtherOption(opt))
+          .toList(growable: false);
+      hasOptions = parsedOptions.isNotEmpty;
+    }
+
     if (!hasOptions &&
         (resolvedType == VibeAskUserFieldType.single ||
             resolvedType == VibeAskUserFieldType.multi)) {
@@ -361,15 +374,25 @@ class VibeAskUserQuestion {
     }
 
     final rawDefault = _extractRawDefault(raw);
-    final parsedDefault = _parseJsonDefault(
+    var parsedDefault = _parseJsonDefault(
       resolvedType,
       rawDefault,
       valueToLabel: valueToLabel,
     );
+    if (resolvedType == VibeAskUserFieldType.single &&
+        parsedDefault is String &&
+        _isRedundantOtherOption(parsedDefault)) {
+      parsedDefault = null;
+    } else if (resolvedType == VibeAskUserFieldType.multi &&
+        parsedDefault is List<String>) {
+      parsedDefault = List<String>.unmodifiable(
+        parsedDefault.where((item) => !_isRedundantOtherOption(item)),
+      );
+    }
 
-    final parsedAllowOther = _parseBool(
-      raw['allowOther'] ?? raw['allow_other'],
-    );
+    // L'option personnalisée « Autre… » reste systématiquement proposée sur
+    // toutes les questions fermées ou à choix des chats IA.
+    final resolvedAllowOther = resolvedType != VibeAskUserFieldType.text;
 
     return VibeAskUserQuestion(
       id: id,
@@ -382,7 +405,7 @@ class VibeAskUserQuestion {
           ? parsedOptions
           : const <String>[],
       defaultValue: parsedDefault,
-      allowOther: parsedAllowOther,
+      allowOther: resolvedAllowOther,
     );
   }
 
@@ -415,6 +438,32 @@ class VibeAskUserQuestion {
   @override
   String toString() =>
       'VibeAskUserQuestion(id: $id, type: ${type.name}, title: $title)';
+
+  static List<String> _cleanOptionsForType(
+    Iterable<String> source, {
+    required VibeAskUserFieldType type,
+    required bool stripRedundantOther,
+  }) {
+    final cleaned = _cleanUniqueStrings(source);
+    if (!stripRedundantOther ||
+        (type != VibeAskUserFieldType.single &&
+            type != VibeAskUserFieldType.multi)) {
+      return cleaned;
+    }
+    return cleaned
+        .where((item) => !_isRedundantOtherOption(item))
+        .toList(growable: false);
+  }
+
+  static bool _isRedundantOtherOption(String value) {
+    final normalized = value.trim().toLowerCase();
+    return normalized == 'autre' ||
+        normalized == 'autre...' ||
+        normalized == 'autre…' ||
+        normalized == 'other' ||
+        normalized == 'other...' ||
+        normalized == 'other…';
+  }
 
   static List<String> _cleanUniqueStrings(Iterable<String> source) {
     final seen = <String>{};

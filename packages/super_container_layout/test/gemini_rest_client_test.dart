@@ -106,6 +106,7 @@ void main() {
   });
 
   tearDown(() {
+    GeminiRestClient.setConfiguredModel(null);
     if (dotenv.isInitialized) {
       if (previousGeminiModel != null) {
         dotenv.env['GEMINI_MODEL'] = previousGeminiModel!;
@@ -1129,6 +1130,94 @@ void main() {
         expect(transport.postSseCalls, hasLength(1));
         expect(events.last.usedContextCache, isTrue);
         expect(events.last.accumulatedText, '{"message":"Cache repli OK"}');
+      },
+    );
+
+    test(
+      'setConfiguredModel prioritaire et support Gemini 4 (thinkingLevel LOW/MEDIUM/HIGH sans cache explicite)',
+      () async {
+        dotenv.loadFromString(
+          envString: 'GEMINI_MODEL=gemini-3.5-flash',
+          isOptional: true,
+        );
+        GeminiRestClient.setConfiguredModel('models/gemini-4-hydrogen');
+
+        final transport = _FakeGeminiHttpTransport(
+          onPostSseStream: (call) async {
+            expect(
+              call.uri.toString(),
+              'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse',
+            );
+            expect(call.body.containsKey('cachedContent'), isFalse);
+            return _sseJsonChunks([
+              {
+                'candidates': [
+                  {
+                    'content': {
+                      'parts': [
+                        {'text': '{"message":"Hydrogen OK"}'},
+                      ],
+                    },
+                  },
+                ],
+              },
+            ]);
+          },
+        );
+
+        final client = GeminiRestClient(
+          transport: transport,
+          apiKeyResolver: () async => 'test-key',
+        );
+
+        expect(
+          client.resolveModel(VibeAiSpeedMode.fast),
+          'gemini-4-hydrogen',
+        );
+
+        await client
+            .streamGenerate(
+              'Test ultraFast',
+              systemInstruction: 'Règles',
+              staticGuide: largeGuide,
+              speedMode: VibeAiSpeedMode.ultraFast,
+            )
+            .toList();
+        await client
+            .streamGenerate(
+              'Test fast',
+              systemInstruction: 'Règles',
+              staticGuide: largeGuide,
+              speedMode: VibeAiSpeedMode.fast,
+            )
+            .toList();
+        await client
+            .streamGenerate(
+              'Test reasoning',
+              systemInstruction: 'Règles',
+              staticGuide: largeGuide,
+              speedMode: VibeAiSpeedMode.reasoning,
+            )
+            .toList();
+
+        // Gemini 4 n'utilise pas cachedContents (cache implicite uniquement).
+        expect(transport.postJsonCalls, isEmpty);
+        expect(transport.postSseCalls, hasLength(3));
+        expect(
+          (transport.postSseCalls[0].body['generationConfig']
+              as Map)['thinkingConfig'],
+          {'thinkingLevel': 'LOW'},
+        );
+        expect(
+          (transport.postSseCalls[1].body['generationConfig']
+              as Map)['thinkingConfig'],
+          {'thinkingLevel': 'MEDIUM'},
+        );
+        expect(
+          (transport.postSseCalls[2].body['generationConfig']
+              as Map)['thinkingConfig'],
+          {'thinkingLevel': 'HIGH'},
+        );
       },
     );
   });

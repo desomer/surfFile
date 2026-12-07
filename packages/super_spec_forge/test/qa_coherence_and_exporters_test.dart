@@ -450,7 +450,7 @@ void main() {
         features: [
           GherkinFeatureSpec(
             id: 'feat_validation_cmd',
-            code: 'FEAT-001',
+            code: 'BDD-001',
             title: 'Validation et contrôle plafond des commandes B2B',
             moduleId: 'mod_cmd',
             personaId: 'p_acheteur',
@@ -766,7 +766,7 @@ void main() {
             ...base.qaSpec.features,
             GherkinFeatureSpec(
               id: 'feat_empty',
-              code: 'FEAT-090',
+              code: 'BDD-090',
               title: 'Fonctionnalité coquille vide',
               moduleId: 'mod_fantome',
               personaId: 'p_inconnu',
@@ -774,7 +774,7 @@ void main() {
             ),
             GherkinFeatureSpec(
               id: 'feat_broken_ghk',
-              code: 'FEAT-091',
+              code: 'BDD-091',
               title: 'Fonctionnalité avec scénarios défectueux',
               scenarios: [
                 GherkinScenarioSpec(
@@ -867,7 +867,7 @@ void main() {
         ]),
       );
 
-      // 8 erreurs COH-QA-GHK-002 : moduleId & personaId sur FEAT-090 +
+      // 8 erreurs COH-QA-GHK-002 : moduleId & personaId sur BDD-090 +
       // EXF, UC, RG, JRN, SCR, FIX introuvables sur SCN-091.
       expect(ghkRefIssues, hasLength(8));
       expect(
@@ -1117,7 +1117,7 @@ void main() {
       expect(
         lexIssues.map((i) => i.targetRef).toSet(),
         equals(<String>{
-          'FEAT-001',
+          'BDD-001',
           'feat_validation_cmd.bg_1',
           'SCN-001',
           'scn_val_nominale.st_1',
@@ -1139,7 +1139,7 @@ void main() {
       );
 
       expect(frText, startsWith('# language: fr\n\n'));
-      expect(frText, contains('@feat-001 @commandes @smoke'));
+      expect(frText, contains('@bdd-001 @commandes @smoke'));
       expect(
         frText,
         contains(
@@ -1312,6 +1312,7 @@ void main() {
         withFixtures,
       );
       expect(seededFeatures, isNotEmpty);
+      expect(seededFeatures.first.code, startsWith('BDD-'));
       for (final feature in seededFeatures) {
         expect(feature.scenarios, isNotEmpty);
         for (final sc in feature.scenarios) {
@@ -1383,7 +1384,7 @@ void main() {
       expect(qaMd, contains('## 4. Suites de Tests Unitaires & Contrats TDD'));
       expect(qaMd, contains('Progression Red → Green → Refactor (3 cas)'));
       expect(qaMd, contains('## 5. Matrice de Traçabilité 360°'));
-      expect(qaMd, contains('`FEAT-001/SCN-001`'));
+      expect(qaMd, contains('`BDD-001/SCN-001`'));
       expect(qaMd, contains('`TDD-001/TC-002`'));
 
       final tddPrompt = QaTddPromptExporter.export(project);

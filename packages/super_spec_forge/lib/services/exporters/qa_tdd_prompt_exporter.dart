@@ -76,7 +76,7 @@ abstract final class QaTddPromptExporter {
         '3. **Assainissement continu (`Refactor`)** : factorise les duplications, renforce l’immuabilité et vérifie les invariants du domaine en gardant 100 % des tests au vert.',
       )
       ..writeln(
-        '4. **Validation d’acceptation BDD (`.feature`)** : une fois les suites unitaires `TDD-xxx` au vert, branche et exécute les scénarios d’acceptation `features/*.feature` (`FEAT-xxx` / `SCN-xxx`) en utilisant les jeux de données `fixtures/*.json` (`FIX-xxx`).',
+        '4. **Validation d’acceptation BDD (`.feature`)** : une fois les suites unitaires `TDD-xxx` au vert, branche et exécute les scénarios d’acceptation `features/*.feature` (`BDD-xxx` / `SCN-xxx`) en utilisant les jeux de données `fixtures/*.json` (`FIX-xxx`).',
       )
       ..writeln(
         '5. **Fidélité absolue au contrat** : respecte à la lettre le langage omniprésent (`SpecLexicon`), les préférences techniques (`BusinessObjectModelPreferences`), les contraintes JSON Schema et les messages d’erreur des règles `RG-xxx`.',
@@ -750,7 +750,7 @@ abstract final class QaAutoSeeder {
     return List<QaFixtureSpec>.unmodifiable(seeded);
   }
 
-  /// Génère des fonctionnalités Gherkin initiales (`FEAT-...` avec étapes `Given / When / Then`)
+  /// Génère des fonctionnalités Gherkin initiales (`BDD-...` avec étapes `Given / When / Then`)
   /// pour les parcours UX, capacités fonctionnelles et exigences fonctionnelles non encore couverts.
   static List<GherkinFeatureSpec> seedFeaturesFromSpecAndUx(
     SpecForgeProject project,
@@ -761,10 +761,16 @@ abstract final class QaAutoSeeder {
     final usedFeatureIds = <String>{
       for (final f in qa.features) f.id.toLowerCase(),
     };
-    var nextFeatNum = _nextSequentialNumber(
+    final nextBddNum = _nextSequentialNumber(
+      qa.features.map((f) => f.code),
+      prefix: 'BDD',
+    );
+    final nextLegacyFeatNum = _nextSequentialNumber(
       qa.features.map((f) => f.code),
       prefix: 'FEAT',
     );
+    var nextFeatNum =
+        nextBddNum > nextLegacyFeatNum ? nextBddNum : nextLegacyFeatNum;
     var nextScnNum = _nextSequentialNumber([
       for (final f in qa.features)
         for (final sc in f.scenarios) sc.code,
@@ -873,7 +879,7 @@ abstract final class QaAutoSeeder {
       );
       final steps = _buildStepsFromJourney(jrn, personaLabel: personaLabel);
 
-      final featCode = 'FEAT-${(nextFeatNum++).toString().padLeft(3, '0')}';
+      final featCode = 'BDD-${(nextFeatNum++).toString().padLeft(3, '0')}';
       final featId = _allocateUniqueId('feat_jrn_$slug', usedFeatureIds);
       seeded.add(
         GherkinFeatureSpec(
@@ -978,7 +984,7 @@ abstract final class QaAutoSeeder {
           ),
       ];
 
-      final featCode = 'FEAT-${(nextFeatNum++).toString().padLeft(3, '0')}';
+      final featCode = 'BDD-${(nextFeatNum++).toString().padLeft(3, '0')}';
       final featId = _allocateUniqueId('feat_uc_$slug', usedFeatureIds);
       seeded.add(
         GherkinFeatureSpec(
@@ -1112,7 +1118,7 @@ abstract final class QaAutoSeeder {
           );
         }
 
-        final featCode = 'FEAT-${(nextFeatNum++).toString().padLeft(3, '0')}';
+        final featCode = 'BDD-${(nextFeatNum++).toString().padLeft(3, '0')}';
         final featId = _allocateUniqueId('feat_mod_$groupSlug', usedFeatureIds);
         seeded.add(
           GherkinFeatureSpec(
@@ -1180,7 +1186,7 @@ abstract final class QaAutoSeeder {
           ),
         );
       }
-      final featCode = 'FEAT-${(nextFeatNum++).toString().padLeft(3, '0')}';
+      final featCode = 'BDD-${(nextFeatNum++).toString().padLeft(3, '0')}';
       final featId = _allocateUniqueId('feat_ux_screens', usedFeatureIds);
       seeded.add(
         GherkinFeatureSpec(
@@ -1367,7 +1373,7 @@ abstract final class QaAutoSeeder {
         seeded.add(
           GherkinFeatureSpec(
             id: featId,
-            code: 'FEAT-${(nextFeatNum++).toString().padLeft(3, '0')}',
+            code: 'BDD-${(nextFeatNum++).toString().padLeft(3, '0')}',
             title: '${story.code} — ${story.title}',
             narrative:
                 'En tant qu’utilisateur métier\n'

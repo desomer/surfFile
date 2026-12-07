@@ -1660,6 +1660,130 @@ void main() {
   );
 
   testWidgets(
+    'askUser card always displays Autre… on single, multi (even with allowOther: false) and boolean questions',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final registry = Registry()..bootstrap();
+      final appearance = ValueNotifier(Appearance());
+      registry.bindAppearance(appearance);
+      registry.layoutController('mainLayout');
+      addTearDown(appearance.dispose);
+      addTearDown(registry.unbindAppearance);
+
+      final prompts = <String>[];
+      await pumpChat(tester, appearance, registry, (prompt) async {
+        prompts.add(prompt);
+        if (prompts.length == 1) {
+          return jsonEncode({
+            'message': 'Précisions :',
+            'askUser': {
+              'questions': [
+                {
+                  'id': 'theme_mode',
+                  'title': 'Thème',
+                  'type': 'single',
+                  'options': ['Clair', 'Sombre'],
+                  'default': 'Clair',
+                  'allowOther': false,
+                },
+                {
+                  'id': 'exports',
+                  'title': 'Exports',
+                  'type': 'multi',
+                  'options': ['PDF', 'CSV'],
+                  'allowOther': false,
+                },
+                {
+                  'id': 'notif',
+                  'title': 'Activer les alertes ?',
+                  'type': 'boolean',
+                  'default': false,
+                },
+              ],
+            },
+            'vibe': null,
+          });
+        }
+        return jsonEncode({
+          'message': 'Écran généré.',
+          'askUser': null,
+          'vibe': {
+            'components': {
+              'mainLayout': {
+                'type': 'layout',
+                'placements': {
+                  'center': [
+                    {'id': 'ok-lbl', 'type': 'registry:Value'},
+                  ],
+                },
+              },
+              'ok-lbl': {'type': 'value', 'text': 'OK'},
+            },
+          },
+        });
+      });
+
+      await tester.enterText(
+        find.byKey(const ValueKey('vibe-chat-input')),
+        'Crée un écran.',
+      );
+      await tester.tap(find.byKey(const ValueKey('vibe-chat-send')));
+      await tester.pumpAndSettle();
+
+      // « Autre… » est présent sur single, multi (malgré allowOther: false) et boolean.
+      expect(
+        find.byKey(const ValueKey('vibe-ask-other-chip-theme_mode')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('vibe-ask-other-chip-exports')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('vibe-ask-other-chip-notif')),
+        findsOneWidget,
+      );
+
+      // Sur boolean : activer « Autre… » affiche la saisie libre ; basculer le Switch désactive « Autre… ».
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-other-chip-notif')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-other-input-notif')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-switch-notif')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('vibe-ask-other-input-notif')),
+        findsNothing,
+      );
+
+      // Re-sélectionne « Autre… » sur boolean et saisit une réponse nuancée.
+      await tester.tap(find.byKey(const ValueKey('vibe-ask-other-chip-notif')));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('vibe-ask-other-input-notif')),
+        'Uniquement par e-mail',
+      );
+      await tester.pump();
+
+      final submitButton = find.byKey(const ValueKey('vibe-ask-user-submit'));
+      await tester.ensureVisible(submitButton);
+      await tester.tap(submitButton);
+      await tester.pumpAndSettle();
+
+      expect(prompts, hasLength(2));
+      expect(
+        prompts[1],
+        contains('• Activer les alertes ? : Uniquement par e-mail'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'askUser card in VibeChatDialog allows rejecting and restoring individual questions before generating',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 900));

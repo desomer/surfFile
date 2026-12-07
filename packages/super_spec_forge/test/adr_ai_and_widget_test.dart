@@ -596,7 +596,16 @@ void main() {
       final inspection = controller.inspectAdrAiContext();
       expect(
         inspection.preview.tools.map((t) => t.name).toSet(),
-        equals({'inspect_adr', 'focus_adr'}),
+        equals(AdrArchitectAiAgent.adrWorkspaceToolNames),
+      );
+      expect(
+        inspection.preview.tools.map((t) => t.name).toSet(),
+        containsAll(<String>{
+          'inspect_adr',
+          'focus_adr',
+          'list_business_capabilities',
+          'get_context_map_overview',
+        }),
       );
       expect(inspection.preview.prompt, contains('ADR-0002'));
       expect(
@@ -1244,7 +1253,7 @@ void main() {
         );
         expect(
           ai.lastTools.map((t) => t.name).toSet(),
-          equals({'inspect_adr', 'focus_adr'}),
+          equals(AdrArchitectAiAgent.adrWorkspaceToolNames),
         );
         expect(find.byKey(const ValueKey('adr-detail-adr_1')), findsOneWidget);
       },

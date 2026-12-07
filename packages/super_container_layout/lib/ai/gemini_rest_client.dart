@@ -692,6 +692,7 @@ class GeminiRestClient {
   GeminiRestClient({
     GeminiHttpTransport? transport,
     this.minGuideCharsForExplicitCache = defaultMinGuideCharsForExplicitCache,
+    this.modelOverride,
     DateTime Function()? clock,
     Future<String> Function()? apiKeyResolver,
     Future<String> Function()? fallbackApiKeyResolver,
@@ -703,6 +704,28 @@ class GeminiRestClient {
 
   /// Instance singleton partagée par défaut dans l'application.
   static final GeminiRestClient instance = GeminiRestClient();
+
+  static String? _configuredModel;
+
+  /// Identifiant de modèle Gemini actuellement configuré globalement (vide ou `null` = auto).
+  static String? get configuredModel => _configuredModel;
+
+  /// Définit globalement l'identifiant de modèle Gemini à utiliser en priorité
+  /// avant `GEMINI_MODEL` et les modèles par défaut de [VibeAiSpeedMode].
+  static void setConfiguredModel(String? rawModel) {
+    final trimmed = rawModel?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      _configuredModel = null;
+      return;
+    }
+    final normalized = trimmed.startsWith('models/')
+        ? trimmed.substring('models/'.length).trim()
+        : trimmed;
+    _configuredModel = normalized.isEmpty ? null : normalized;
+  }
+
+  /// Modèle fixe optionnel propre à cette instance.
+  final String? modelOverride;
 
   /// Taille minimale (en caractères) du guide statique pour tenter `cachedContents` (~2 000+ jetons).
   static const int defaultMinGuideCharsForExplicitCache = 8192;
@@ -747,17 +770,60 @@ class GeminiRestClient {
   final Map<String, String> _suggestedReplacementModels = <String, String>{};
   final Set<String> _failedApiKeys = <String>{};
 
+  /// Normalise un identifiant de modèle Gemini en retirant un éventuel préfixe `models/`.
+  static String normalizeModelId(String rawModel) {
+    final trimmed = rawModel.trim();
+    return trimmed.startsWith('models/')
+        ? trimmed.substring('models/'.length).trim()
+        : trimmed;
+  }
+
+  /// Indique si [model] supporte le cache de contexte explicite (`cachedContents`).
+  ///
+  /// Les modèles Gemini 4 (`gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`,
+  /// `gemini-4-argon`) n'utilisent que le cache implicite côté serveur.
+  static bool supportsExplicitContextCache(String model) {
+    final normalized = normalizeModelId(model).toLowerCase();
+    return !normalized.startsWith('gemini-4');
+  }
+
+  /// Retourne le bloc `thinkingConfig` adapté à [model] et [speedMode].
+  ///
+  /// Les modèles Gemini 4 et `gemini-3.8-*` n'acceptent pas `MINIMAL` et
+  /// utilisent `thinkingLevel` (`LOW`, `MEDIUM`, `HIGH`).
+  static Map<String, Object?> thinkingConfigForModel(
+    String model,
+    VibeAiSpeedMode speedMode,
+  ) {
+    final normalized = normalizeModelId(model).toLowerCase();
+    if (normalized.startsWith('gemini-4') ||
+        normalized.startsWith('gemini-3.8')) {
+      return switch (speedMode) {
+        VibeAiSpeedMode.ultraFast => const <String, Object?>{
+          'thinkingLevel': 'LOW',
+        },
+        VibeAiSpeedMode.fast => const <String, Object?>{
+          'thinkingLevel': 'MEDIUM',
+        },
+        VibeAiSpeedMode.reasoning => const <String, Object?>{
+          'thinkingLevel': 'HIGH',
+        },
+      };
+    }
+    return speedMode.thinkingConfig;
+  }
+
   /// Retourne la liste ordonnée et dédupliquée des modèles candidats actifs pour [speedMode].
-  List<String> resolveModelCandidates(VibeAiSpeedMode speedMode) {
+  List<String> resolveModelCandidates(
+    VibeAiSpeedMode speedMode, {
+    String? modelOverride,
+  }) {
     final candidates = <String>[];
     void addCandidate(String? raw) {
       if (raw == null) return;
-      final trimmed = raw.trim();
-      if (trimmed.isEmpty) return;
-      final normalized = trimmed.startsWith('models/')
-          ? trimmed.substring('models/'.length)
-          : trimmed;
-      if (normalized.isNotEmpty && !candidates.contains(normalized)) {
+      final normalized = normalizeModelId(raw);
+      if (normalized.isEmpty) return;
+      if (!candidates.contains(normalized)) {
         candidates.add(normalized);
       }
       final replacement = _suggestedReplacementModels[normalized];
@@ -766,6 +832,9 @@ class GeminiRestClient {
       }
     }
 
+    addCandidate(modelOverride);
+    addCandidate(this.modelOverride);
+    addCandidate(_configuredModel);
     if (dotenv.isInitialized) {
       addCandidate(dotenv.env['GEMINI_MODEL']);
     }
@@ -780,9 +849,10 @@ class GeminiRestClient {
     return available.isNotEmpty ? available : <String>[candidates.last];
   }
 
-  /// Résout l'identifiant du modèle Gemini actif pour [speedMode] en tenant compte de `GEMINI_MODEL` et des replis 404.
-  String resolveModel(VibeAiSpeedMode speedMode) =>
-      resolveModelCandidates(speedMode).first;
+  /// Résout l'identifiant du modèle Gemini actif pour [speedMode] en tenant compte
+  /// du modèle configuré, de `GEMINI_MODEL` et des replis 404.
+  String resolveModel(VibeAiSpeedMode speedMode, {String? modelOverride}) =>
+      resolveModelCandidates(speedMode, modelOverride: modelOverride).first;
 
   void _markModelUnavailable(String model, String errorBody) {
     _unavailableModels.add(model);
@@ -916,7 +986,8 @@ class GeminiRestClient {
         return;
       }
       var model = resolveModel(speedMode);
-      if (staticGuide != null &&
+      if (supportsExplicitContextCache(model) &&
+          staticGuide != null &&
           staticGuide.trim().isNotEmpty &&
           staticGuide.length >= minGuideCharsForExplicitCache) {
         final cacheKey = _buildCacheKey(
@@ -993,6 +1064,9 @@ class GeminiRestClient {
     VibeCancellationToken? cancellationToken,
   }) async {
     cancellationToken?.throwIfCancelled();
+    if (!supportsExplicitContextCache(model)) {
+      return null;
+    }
     if (staticGuide == null ||
         staticGuide.trim().isEmpty ||
         staticGuide.length < minGuideCharsForExplicitCache) {
@@ -1388,6 +1462,7 @@ class GeminiRestClient {
               !(tools.isNotEmpty &&
                   _unsupportedJsonWithToolsModels.contains(model));
           final requestBody = _buildGenerateRequestBody(
+            model: model,
             contents: effectiveContents,
             cachedContentName: cachedContentName,
             systemInstruction: systemInstruction,
@@ -2002,6 +2077,7 @@ class GeminiRestClient {
   }
 
   static Map<String, Object?> _buildGenerateRequestBody({
+    required String model,
     required List<Map<String, Object?>> contents,
     required String? cachedContentName,
     required String? systemInstruction,
@@ -2048,7 +2124,8 @@ class GeminiRestClient {
     body['generationConfig'] = <String, Object?>{
       'temperature': 0.15,
       if (includeResponseMimeType) 'responseMimeType': 'application/json',
-      if (includeThinkingConfig) 'thinkingConfig': speedMode.thinkingConfig,
+      if (includeThinkingConfig)
+        'thinkingConfig': thinkingConfigForModel(model, speedMode),
     };
 
     return body;

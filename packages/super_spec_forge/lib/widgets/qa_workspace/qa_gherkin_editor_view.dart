@@ -44,7 +44,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
   }
 
   String _nextFeatureCode(List<GherkinFeatureSpec> existing) {
-    final pattern = RegExp(r'^FEAT-(\d+)$', caseSensitive: false);
+    final pattern = RegExp(r'^(?:BDD|FEAT)-(\d+)$', caseSensitive: false);
     var maxIndex = existing.length;
     for (final feature in existing) {
       final match = pattern.firstMatch(feature.code.trim());
@@ -53,7 +53,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         if (parsed > maxIndex) maxIndex = parsed;
       }
     }
-    return 'FEAT-${(maxIndex + 1).toString().padLeft(3, '0')}';
+    return 'BDD-${(maxIndex + 1).toString().padLeft(3, '0')}';
   }
 
   String _nextScenarioCode(List<GherkinFeatureSpec> features) {
@@ -2524,7 +2524,7 @@ class _FeatureFormDialogState extends State<_FeatureFormDialog> {
                 key: const ValueKey('qa-feature-code-input'),
                 controller: _codeCtrl,
                 decoration: const InputDecoration(
-                  labelText: 'Code (ex. FEAT-001)',
+                  labelText: 'Code (ex. BDD-001)',
                   border: OutlineInputBorder(),
                 ),
               ),

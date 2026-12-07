@@ -183,6 +183,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   late final TextEditingController _keyController;
+  late final TextEditingController _geminiModelController;
   late final TextEditingController _claudeKeyController;
   late final TextEditingController _claudeCliPathController;
   late final TextEditingController _openAiBaseUrlController;
@@ -200,6 +201,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   String _claudeEnvApiKey = '';
   String _openAiEnvApiKey = '';
   String? _feedbackMessage;
+  String? _geminiModelFeedback;
   String? _claudeFeedback;
   String? _cliPathFeedback;
   String? _openAiFeedback;
@@ -258,6 +260,9 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
       });
     _keyController = TextEditingController(
       text: widget.geminiApiKeyController.value,
+    );
+    _geminiModelController = TextEditingController(
+      text: _effectiveAiProviderController.value.geminiModel,
     );
     _claudeKeyController = TextEditingController(
       text: _effectiveClaudeKeyController.value,
@@ -403,6 +408,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     _ownedOpenAiKeyController?.dispose();
     _tabController.dispose();
     _keyController.dispose();
+    _geminiModelController.dispose();
     _claudeKeyController.dispose();
     _claudeCliPathController.dispose();
     _openAiBaseUrlController.dispose();
@@ -427,6 +433,28 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     setState(() {
       _keyController.clear();
       _feedbackMessage = 'Clé de repli supprimée.';
+    });
+  }
+
+  void _saveGeminiModel() {
+    final next = _geminiModelController.text.trim();
+    _effectiveAiProviderController.setGeminiModel(next);
+    setState(() {
+      _geminiModelController.text = next;
+      _geminiModelFeedback = next.isEmpty
+          ? 'Sélection automatique restaurée.'
+          : 'Modèle « $next » enregistré.';
+    });
+  }
+
+  void _applyGeminiModelPreset({required String model, required String label}) {
+    final trimmed = model.trim();
+    _effectiveAiProviderController.setGeminiModel(trimmed);
+    setState(() {
+      _geminiModelController.text = trimmed;
+      _geminiModelFeedback = trimmed.isEmpty
+          ? 'Sélection automatique restaurée.'
+          : 'Modèle « $label » sélectionné.';
     });
   }
 
@@ -490,11 +518,27 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   void _applyOpenAiPreset({
     required String baseUrl,
     required String label,
+    String? model,
   }) {
     final trimmed = baseUrl.trim();
-    _effectiveAiProviderController.setOpenAiConfig(baseUrl: trimmed);
+    final currentModel = _openAiModelController.text.trim();
+    final String? nextModel;
+    if (model != null) {
+      nextModel = model.trim();
+    } else if (currentModel == 'strata') {
+      nextModel = '';
+    } else {
+      nextModel = null;
+    }
+    _effectiveAiProviderController.setOpenAiConfig(
+      baseUrl: trimmed,
+      model: nextModel,
+    );
     setState(() {
       _openAiBaseUrlController.text = trimmed;
+      if (nextModel != null) {
+        _openAiModelController.text = nextModel;
+      }
       _openAiStatus = null;
       _openAiFeedback = 'Préset $label appliqué.';
     });
@@ -707,8 +751,12 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
             ),
             const SizedBox(height: 16),
             switch (aiSettings.provider) {
-              SpecAiProvider.gemini =>
-                _buildGeminiApiKeyTab(context, theme, scheme),
+              SpecAiProvider.gemini => _buildGeminiApiKeyTab(
+                context,
+                theme,
+                scheme,
+                aiSettings,
+              ),
               SpecAiProvider.claudeApi => _buildClaudeApiSection(theme, scheme),
               SpecAiProvider.claudeCli => _buildClaudeCliSection(theme, scheme),
               SpecAiProvider.openAi =>
@@ -1202,24 +1250,34 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
           );
         }
 
-        const presets = <({String id, String label, String baseUrl})>[
-          (id: 'openai', label: 'OpenAI', baseUrl: ''),
-          (
-            id: 'llamacpp',
-            label: 'llama.cpp',
-            baseUrl: OpenAiRestClient.defaultLlamaCppBaseUrl,
-          ),
-          (
-            id: 'ollama',
-            label: 'Ollama',
-            baseUrl: OpenAiRestClient.defaultOllamaBaseUrl,
-          ),
-          (
-            id: 'lmstudio',
-            label: 'LM Studio',
-            baseUrl: OpenAiRestClient.defaultLmStudioBaseUrl,
-          ),
-        ];
+        const presets =
+            <({String id, String label, String baseUrl, String? model})>[
+              (id: 'openai', label: 'OpenAI', baseUrl: '', model: null),
+              (
+                id: 'llamacpp',
+                label: 'llama.cpp',
+                baseUrl: OpenAiRestClient.defaultLlamaCppBaseUrl,
+                model: null,
+              ),
+              (
+                id: 'strata',
+                label: 'Strata',
+                baseUrl: OpenAiRestClient.defaultLlamaCppBaseUrl,
+                model: 'strata',
+              ),
+              (
+                id: 'ollama',
+                label: 'Ollama',
+                baseUrl: OpenAiRestClient.defaultOllamaBaseUrl,
+                model: null,
+              ),
+              (
+                id: 'lmstudio',
+                label: 'LM Studio',
+                baseUrl: OpenAiRestClient.defaultLmStudioBaseUrl,
+                model: null,
+              ),
+            ];
 
         final discoveredModels = connStatus?.models ?? const <String>[];
 
@@ -1252,15 +1310,23 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                       preset.label,
                       style: const TextStyle(fontSize: 12),
                     ),
-                    selected: preset.baseUrl.isEmpty
-                        ? currentBaseUrl.isEmpty || isOfficial
-                        : OpenAiRestClient.normalizeBaseUrl(currentBaseUrl) ==
-                              preset.baseUrl,
+                    selected: preset.model != null
+                        ? OpenAiRestClient.normalizeBaseUrl(currentBaseUrl) ==
+                                  preset.baseUrl &&
+                              currentModel == preset.model
+                        : (preset.baseUrl.isEmpty
+                              ? currentBaseUrl.isEmpty || isOfficial
+                              : OpenAiRestClient.normalizeBaseUrl(
+                                          currentBaseUrl,
+                                        ) ==
+                                        preset.baseUrl &&
+                                    currentModel != 'strata'),
                     onSelected: (selected) {
                       if (!selected) return;
                       _applyOpenAiPreset(
                         baseUrl: preset.baseUrl,
                         label: preset.label,
+                        model: preset.model,
                       );
                     },
                   ),
@@ -1427,6 +1493,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     BuildContext context,
     ThemeData theme,
     ColorScheme scheme,
+    SpecAiProviderSettings aiSettings,
   ) {
     return ValueListenableBuilder<String>(
       valueListenable: widget.geminiApiKeyController,
@@ -1437,6 +1504,41 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
         final hasStoredFallback = storedFallbackKey.trim().isNotEmpty;
         final currentInput = _keyController.text.trim();
         final isDirty = currentInput != storedFallbackKey.trim();
+        final currentModelInput = _geminiModelController.text.trim();
+        final isModelDirty = currentModelInput != aiSettings.geminiModel.trim();
+
+        const geminiPresets = <({String model, String label, String tooltip})>[
+          (
+            model: '',
+            label: 'Auto',
+            tooltip:
+                'Sélection automatique selon le Niveau IA (ou GEMINI_MODEL)',
+          ),
+          (
+            model: 'gemini-4-hydrogen',
+            label: 'Gemini 4 Hydrogen',
+            tooltip:
+                'gemini-4-hydrogen — rapide et agentique (thinkingLevel : low/medium/high/xhigh)',
+          ),
+          (
+            model: 'gemini-4-neon',
+            label: 'Gemini 4 Neon',
+            tooltip:
+                'gemini-4-neon — frontière rapide (thinkingLevel : low/medium/high/xhigh)',
+          ),
+          (
+            model: 'gemini-4-carbon',
+            label: 'Gemini 4 Carbon',
+            tooltip:
+                'gemini-4-carbon — raisonnement maximal (thinkingLevel : low/medium/high)',
+          ),
+          (
+            model: 'gemini-3.8-flash',
+            label: 'Gemini 3.8 Flash',
+            tooltip:
+                'gemini-3.8-flash — génération précédente (thinkingLevel : low/medium/high)',
+          ),
+        ];
 
         final ({
           IconData icon,
@@ -1559,6 +1661,90 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                   Text(
                     _feedbackMessage!,
                     key: const ValueKey('gemini-fallback-api-key-feedback'),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            Text('Modèle Gemini', style: theme.textTheme.labelMedium),
+            const SizedBox(height: 6),
+            Wrap(
+              key: const ValueKey('gemini-model-presets'),
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in geminiPresets)
+                  Tooltip(
+                    message: preset.tooltip,
+                    child: ChoiceChip(
+                      key: ValueKey(
+                        'gemini-model-chip-${preset.model.isEmpty ? 'auto' : preset.model}',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      label: Text(
+                        preset.label,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      selected: currentModelInput == preset.model,
+                      onSelected: (selected) {
+                        if (!selected) return;
+                        _applyGeminiModelPreset(
+                          model: preset.model,
+                          label: preset.label,
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('gemini-model-field'),
+              controller: _geminiModelController,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'Modèle Gemini (optionnel)',
+                hintText: 'Auto (gemini-flash-latest) ou ex. gemini-4-hydrogen',
+                helperText:
+                    'Laissez vide pour la sélection automatique selon le Niveau IA (ou GEMINI_MODEL).',
+                helperMaxLines: 2,
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.memory_rounded),
+              ),
+              onChanged: (_) => setState(() => _geminiModelFeedback = null),
+              onSubmitted: (_) => _saveGeminiModel(),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  key: const ValueKey('gemini-model-save-btn'),
+                  onPressed: isModelDirty ? _saveGeminiModel : null,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('Appliquer modèle'),
+                ),
+                if (currentModelInput.isNotEmpty ||
+                    aiSettings.geminiModel.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('gemini-model-reset-btn'),
+                    onPressed: () =>
+                        _applyGeminiModelPreset(model: '', label: 'Auto'),
+                    child: const Text('Réinitialiser (Auto)'),
+                  ),
+                if (_geminiModelFeedback != null)
+                  Text(
+                    _geminiModelFeedback!,
+                    key: const ValueKey('gemini-model-feedback'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.primary,
                       fontWeight: FontWeight.w600,

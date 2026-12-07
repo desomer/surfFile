@@ -137,6 +137,10 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
           }
         case VibeAskUserFieldType.boolean:
           _boolValues[q.id] = q.effectiveInitialAnswer() as bool;
+          _otherSelected[q.id] = false;
+          if (q.allowOther) {
+            _otherControllers[q.id] = TextEditingController();
+          }
         case VibeAskUserFieldType.text:
           _textControllers[q.id] = TextEditingController(
             text: q.effectiveInitialAnswer() as String,
@@ -342,8 +346,15 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
           }
           answers[q.id] = List<String>.unmodifiable(items);
         case VibeAskUserFieldType.boolean:
-          answers[q.id] =
-              _boolValues[q.id] ?? (q.effectiveInitialAnswer() as bool);
+          if (_otherSelected[q.id] ?? false) {
+            final custom = _otherControllers[q.id]?.text.trim() ?? '';
+            answers[q.id] = custom.isNotEmpty
+                ? custom
+                : (_boolValues[q.id] ?? (q.effectiveInitialAnswer() as bool));
+          } else {
+            answers[q.id] =
+                _boolValues[q.id] ?? (q.effectiveInitialAnswer() as bool);
+          }
         case VibeAskUserFieldType.text:
           answers[q.id] = (_textControllers[q.id]?.text ?? '').trim();
       }
@@ -541,21 +552,70 @@ class _VibeAskUserCardState extends State<VibeAskUserCard> {
         );
       case VibeAskUserFieldType.boolean:
         final value = _boolValues[q.id] ?? (q.effectiveInitialAnswer() as bool);
-        return Row(
+        final isOther = _otherSelected[q.id] ?? false;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: Text(
-                value ? 'Oui' : 'Non',
-                style: TextStyle(fontSize: 12.5, color: scheme.onSurface),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isOther ? 'Autre' : (value ? 'Oui' : 'Non'),
+                    style: TextStyle(fontSize: 12.5, color: scheme.onSurface),
+                  ),
+                ),
+                Switch(
+                  key: ValueKey('vibe-ask-switch-${q.id}'),
+                  value: value,
+                  onChanged: widget.sending
+                      ? null
+                      : (next) => setState(() {
+                          _otherSelected[q.id] = false;
+                          _boolValues[q.id] = next;
+                        }),
+                ),
+                if (q.allowOther) ...[
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    key: ValueKey('vibe-ask-other-chip-${q.id}'),
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    label: const Text('Autre…', style: TextStyle(fontSize: 12)),
+                    selected: isOther,
+                    onSelected: widget.sending
+                        ? null
+                        : (selected) => setState(() {
+                            _otherSelected[q.id] = selected;
+                          }),
+                  ),
+                ],
+              ],
+            ),
+            if (q.allowOther && isOther) ...[
+              const SizedBox(height: 6),
+              TextField(
+                key: ValueKey('vibe-ask-other-input-${q.id}'),
+                controller: _otherControllers[q.id],
+                enabled: !widget.sending,
+                style: const TextStyle(fontSize: 12.5),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: 'Préciser…',
+                  border: const OutlineInputBorder(),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  suffixIcon: _buildFieldMicSuffix(
+                    context: context,
+                    buttonKey: ValueKey('vibe-ask-other-mic-${q.id}'),
+                    fieldKey: 'other:${q.id}',
+                    controller: _otherControllers[q.id],
+                  ),
+                ),
               ),
-            ),
-            Switch(
-              key: ValueKey('vibe-ask-switch-${q.id}'),
-              value: value,
-              onChanged: widget.sending
-                  ? null
-                  : (next) => setState(() => _boolValues[q.id] = next),
-            ),
+            ],
           ],
         );
       case VibeAskUserFieldType.text:

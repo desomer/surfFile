@@ -54,14 +54,14 @@ void main() {
       expect(q1.type, VibeAskUserFieldType.multi);
       expect(q1.options, <String>['SIRET', 'TVA', 'IBAN']);
       expect(q1.defaultValue, <String>['SIRET', 'TVA']);
-      expect(q1.allowOther, isFalse);
+      expect(q1.allowOther, isTrue);
 
       final q2 = canonical.questions[2];
       expect(q2.id, 'rgpd');
       expect(q2.type, VibeAskUserFieldType.boolean);
       expect(q2.options, isEmpty);
       expect(q2.defaultValue, isTrue);
-      expect(q2.allowOther, isFalse);
+      expect(q2.allowOther, isTrue);
 
       final q3 = canonical.questions[3];
       expect(q3.id, 'cta');
@@ -120,10 +120,11 @@ void main() {
       expect(aliased.questions[1].id, 'exports');
       expect(aliased.questions[1].type, VibeAskUserFieldType.multi);
       expect(aliased.questions[1].defaultValue, <String>['PDF']);
-      expect(aliased.questions[1].allowOther, isFalse);
+      expect(aliased.questions[1].allowOther, isTrue);
 
       expect(aliased.questions[2].type, VibeAskUserFieldType.boolean);
       expect(aliased.questions[2].defaultValue, isTrue);
+      expect(aliased.questions[2].allowOther, isTrue);
 
       expect(aliased.questions[3].type, VibeAskUserFieldType.text);
       expect(aliased.questions[3].defaultValue, 'Portail entreprise');
@@ -237,6 +238,40 @@ void main() {
       expect(request.questions[1].type, VibeAskUserFieldType.text);
       expect(request.questions[1].options, isEmpty);
       expect(request.questions[1].effectiveInitialAnswer(), '');
+    });
+
+    test('supprime une option statique "Autre" redondante tout en conservant allowOther: true et rétrograde si aucune autre option ne subsiste', () {
+      final request = VibeAskUserRequest.tryFromJson(<String, Object?>{
+        'questions': <Map<String, Object?>>[
+          <String, Object?>{
+            'id': 'stack',
+            'title': 'Stack souhaitée ?',
+            'type': 'single',
+            'options': <String>['Flutter', 'Autre environnement', 'Autre…'],
+            'default': 'Autre…',
+            'allowOther': false,
+          },
+          <String, Object?>{
+            'id': 'only_other',
+            'title': 'Précision libre',
+            'type': 'single',
+            'options': <String>['Autre'],
+          },
+        ],
+      });
+
+      expect(request, isNotNull);
+      expect(request!.questions[0].type, VibeAskUserFieldType.single);
+      expect(
+        request.questions[0].options,
+        <String>['Flutter', 'Autre environnement'],
+      );
+      expect(request.questions[0].defaultValue, isNull);
+      expect(request.questions[0].allowOther, isTrue);
+
+      expect(request.questions[1].type, VibeAskUserFieldType.text);
+      expect(request.questions[1].options, isEmpty);
+      expect(request.questions[1].allowOther, isFalse);
     });
 
     test('retourne null pour null, booléens, objets vides ou entrées sans intitulé valide', () {

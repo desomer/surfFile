@@ -34,6 +34,9 @@ abstract final class DomainModelAiAgent {
   static const Set<String> toolNames = {
     'get_lexicon_and_synonyms',
     'inspect_business_object',
+    'list_design_domain_models',
+    'list_value_objects',
+    'inspect_adr',
     'get_debug_entries',
     'run_coherence_audit',
     'validate_yaml_light_schema',

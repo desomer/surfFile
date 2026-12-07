@@ -24,7 +24,6 @@ import '../models/ux/ux_screen_spec.dart';
 import '../services/spec_storage_slug.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
-import 'value_objects_ai.dart';
 
 final RegExp _semVerPattern = RegExp(
   r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$',
@@ -184,7 +183,31 @@ class FrontendDesignPatchResult {
 /// la fusion défensive des patches JSON pour la conception Frontend d'un domaine.
 abstract final class FrontendDesignAiAgent {
   /// Outils d'inspection en lecture seule du projet Spec actif.
-  static const Set<String> toolNames = ValueObjectsAiAgent.toolNames;
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames = <String>{
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    'get_frontend_design_overview',
+    'run_frontend_navigation_audit',
+    'list_design_endpoints',
+    'list_design_use_cases',
+    'list_value_objects',
+    'list_tech_stacks_and_environments',
+    'inspect_adr',
+  };
+
+  /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
+  static const Set<String> toolNames = <String>{
+    ...workspaceToolNames,
+    'list_design_domain_models',
+    'get_lexicon_and_synonyms',
+    'get_requirements_summary',
+    'inspect_business_object',
+    'get_business_rules',
+    'get_event_storming',
+    'get_debug_entries',
+    'get_ux_overview',
+    'inspect_ux_screen',
+  };
 
   /// Retourne l'instruction système de l'Architecte Frontend Clean Architecture adaptée à [mode].
   static String systemInstructionFor(FrontendDesignWorkspaceMode mode) {

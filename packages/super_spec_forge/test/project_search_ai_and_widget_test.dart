@@ -287,7 +287,7 @@ _buildFixtureWorkspace() {
       features: [
         GherkinFeatureSpec(
           id: 'gf_1',
-          code: 'FEAT-001',
+          code: 'BDD-001',
           title: 'Qualification d’un prospect',
         ),
       ],

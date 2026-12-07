@@ -66,8 +66,14 @@ class ContextMapPatchResult {
 abstract final class ContextMapAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
   static const Set<String> workspaceToolNames = <String>{
-    'list_domain_systems_and_capabilities',
-    'inspect_system_capabilities',
+    ...SpecForgeToolRegistry.contextMapWorkshopToolNames,
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    'inspect_adr',
+    'list_design_domain_models',
+    'list_design_use_cases',
+    'list_design_endpoints',
+    'list_design_outbound_mappings',
+    'list_tech_stacks_and_environments',
   };
 
   /// Outils en lecture seule sur le projet Spec actif.
@@ -75,6 +81,7 @@ abstract final class ContextMapAiAgent {
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
+    'get_impact_analysis',
     'inspect_business_object',
     'get_business_rules',
   };
@@ -112,7 +119,7 @@ Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
 RÈGLES STRICTES :
 - N'invente jamais un `domainId` ou un `systemId` qui n'existe pas dans le catalogue fourni : utilise uniquement les IDs présents dans le contexte. Si aucun domaine n'existe encore, signale-le clairement dans `message` sans fabriquer de `domainId` fictif.
 - Lors d'une mise à jour, conserve les `id` existants des éléments modifiés afin d'éviter les doublons.
-- Réponds STRICTEMENT au format JSON enveloppé attendu (`{"message": "...", "askUser": null, "specPatch": {...}}`).
+- Réponds STRICTEMENT au format JSON enveloppé attendu (`{"message": "...", "askUser": null, "specPatch": {...}}`). Si tu poses des questions via `"askUser"`, inclus toujours `"default"` et `"allowOther": true` sur chaque question à choix (`"single"`, `"multi"`, `"boolean"`).
 ''';
 
   /// Schéma de patch JSON `"specPatch"` pour l'atelier Context Map & C4.

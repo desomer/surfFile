@@ -27,10 +27,22 @@ import 'spec_prompt_builder.dart';
 /// Services, Modèles/VO, Ports sortants & Événements émis des Use Cases) et
 /// l'application des patches JSON pour le « Mapping sortant ».
 abstract final class OutboundMappingsAiAgent {
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames = <String>{
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    'get_context_map_overview',
+    'inspect_bounded_context',
+    'list_design_domain_models',
+    'list_value_objects',
+    'list_design_use_cases',
+    'list_design_outbound_mappings',
+    'list_tech_stacks_and_environments',
+    'inspect_adr',
+  };
+
   /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
-    'list_domain_systems_and_capabilities',
-    'inspect_system_capabilities',
+    ...workspaceToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -80,6 +92,7 @@ Renvoie UNIQUEMENT un objet JSON valide (aucun Markdown hors JSON) avec `"messag
   "askUser": null,
   "specPatch": { ... }
 }
+Si tu poses des questions via `"askUser"`, fournis toujours `"default"` et `"allowOther": true` sur chaque question à choix (`"single"`, `"multi"`, `"boolean"`).
 ''';
 
   /// Guide statique décrivant le schéma JSON attendu dans `"specPatch"`.

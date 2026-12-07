@@ -52,8 +52,12 @@ class SystemsServicesPatchResult {
 /// et la fusion déterministe des patches JSON pour « Systèmes & Services ».
 abstract final class SystemsServicesAiAgent {
   /// Outils workspace toujours disponibles (même sans projet Spec actif).
-  static const Set<String> workspaceToolNames =
-      SpecForgeToolRegistry.systemsCapabilitiesToolNames;
+  static const Set<String> workspaceToolNames = <String>{
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    'inspect_adr',
+    'list_tech_stacks_and_environments',
+  };
 
   /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{

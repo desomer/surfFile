@@ -82,7 +82,7 @@ abstract final class QaMarkdownExporter {
         '- **Jeux de données (`FIX-xxx`)** : ${qa.fixtures.length} _(nominaux : $nominalFixtures, bornes : $boundaryFixtures, cas d’erreur/invalides : $invalidFixtures)_',
       )
       ..writeln(
-        '- **Spécifications Gherkin (`FEAT-xxx`)** : ${qa.features.length} fonctionnalité(s) · ${qa.totalScenarioCount} scénario(s) _(dont $outlineCount Plan(s) de Scénario)_',
+        '- **Spécifications Gherkin (`BDD-xxx`)** : ${qa.features.length} fonctionnalité(s) · ${qa.totalScenarioCount} scénario(s) _(dont $outlineCount Plan(s) de Scénario)_',
       )
       ..writeln(
         '- **Suites unitaires TDD (`TDD-xxx`)** : ${qa.tddSuites.length} suite(s) · ${qa.totalTddCaseCount} cas de test `Arrange / Act / Assert`',
@@ -293,7 +293,7 @@ abstract final class QaMarkdownExporter {
 
     if (features.isEmpty) {
       buf
-        ..writeln('_Aucune fonctionnalité Gherkin (`FEAT-xxx`) formalisée._')
+        ..writeln('_Aucune fonctionnalité Gherkin (`BDD-xxx`) formalisée._')
         ..writeln();
       return;
     }
@@ -497,7 +497,7 @@ abstract final class QaMarkdownExporter {
     } else {
       buf
         ..writeln(
-          '| Élément métier | Type / Priorité | Scénarios Gherkin (`FEAT` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
+          '| Élément métier | Type / Priorité | Scénarios Gherkin (`BDD` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
         )
         ..writeln('|---|---|---|---|');
 
@@ -528,7 +528,7 @@ abstract final class QaMarkdownExporter {
     } else {
       buf
         ..writeln(
-          '| Règle | Catégorie & Statut | Fixtures (`FIX`) | Scénarios Gherkin (`FEAT` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
+          '| Règle | Catégorie & Statut | Fixtures (`FIX`) | Scénarios Gherkin (`BDD` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
         )
         ..writeln('|---|---|---|---|---|');
       for (final rule in project.businessRules) {
@@ -559,7 +559,7 @@ abstract final class QaMarkdownExporter {
     } else {
       buf
         ..writeln(
-          '| Élément UX | Type | Scénarios Gherkin (`FEAT` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
+          '| Élément UX | Type | Scénarios Gherkin (`BDD` / `SCN`) | Cas TDD (`TDD` / `TC`) |',
         )
         ..writeln('|---|---|---|---|');
 

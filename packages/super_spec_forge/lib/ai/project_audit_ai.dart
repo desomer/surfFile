@@ -11,10 +11,46 @@ import '../models/project_audit_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../services/project_audit_analyzer.dart';
+import 'spec_app_tools.dart';
 
 /// Orchestre les instructions système, prompts et application de patches IA
 /// pour l'étape transversale « Revue & Audit projet ».
 abstract final class ProjectAuditAiAgent {
+  /// Outils d'inspection et d'audit en lecture seule exposés à l'Auditeur Projet.
+  static const Set<String> toolNames = <String>{
+    'get_lexicon_and_synonyms',
+    'get_requirements_summary',
+    'get_event_storming',
+    'get_impact_analysis',
+    'inspect_business_object',
+    'list_sibling_features_business_objects',
+    'get_example_mapping',
+    'get_business_rules',
+    'run_coherence_audit',
+    'get_ux_overview',
+    'inspect_ux_screen',
+    'run_ux_coherence_audit',
+    'get_qa_overview',
+    'inspect_qa_artifact',
+    'run_qa_coherence_audit',
+    'list_design_domain_models',
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    'list_value_objects',
+    'inspect_domain_layer',
+    'list_design_use_cases',
+    'list_design_endpoints',
+    'list_design_outbound_mappings',
+    'get_frontend_design_overview',
+    'run_frontend_navigation_audit',
+    'inspect_adr',
+    'get_debug_entries',
+  };
+
+  /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
+  static String get staticGuide =>
+      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
+
   /// Instruction système de l'agent IA Auditeur Projet.
   static const String systemInstruction = '''
 Tu es l’« Auditeur Qualité & Architecte Spécification Projet » de SuperSpecForge.

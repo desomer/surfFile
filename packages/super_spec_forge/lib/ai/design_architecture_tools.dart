@@ -1,0 +1,2061 @@
+/// Implémentations des outils IA pour :
+/// - Lot 1 : Business Capabilities, Context Map DDD, Bounded Contexts & Modèle C4,
+/// - Lot 2 : Tâches récurrentes Run & diagrammes d'Ishikawa IT,
+/// - Lot 3 : Introspection Design fine (Value Objects, Couche Domain, Use Cases
+///   & Sagas, Endpoints entrants, Mappings sortants ACL, Design Frontend,
+///   audit de navigation Frontend, Stacks techniques & Environnements)
+/// ([ContextMapFocusSnapshot], [DesignArchitectureToolExecutor]).
+library;
+
+import 'package:flutter/foundation.dart';
+import 'package:super_container_layout/super_container_layout.dart';
+import 'package:super_schema_dsl/super_schema_dsl.dart';
+
+import '../models/build_tech_stack_profile.dart';
+import '../models/c4_architecture_spec.dart';
+import '../models/context_map_spec.dart';
+import '../models/domain_catalog.dart';
+import '../models/domain_contracts.dart';
+import '../models/domain_inbound_endpoints.dart';
+import '../models/domain_layer_spec.dart';
+import '../models/domain_outbound_mappings.dart';
+import '../models/run/run_recurring_task.dart';
+import '../models/spec_forge_project.dart';
+import '../models/system_capability.dart';
+import '../models/value_object_spec.dart';
+import '../services/context_map_coherence_analyzer.dart';
+import '../services/context_map_sync_service.dart';
+import '../services/frontend_navigation_diagnostics.dart';
+
+/// Instantané immuable de l'état de navigation et de filtres actifs dans
+/// l'atelier « Context Map, Capabilities & C4 ».
+@immutable
+class ContextMapFocusSnapshot {
+  /// Construit un instantané de focus Context Map.
+  const ContextMapFocusSnapshot({
+    this.stageName = 'contextMap',
+    this.focusedDomainId,
+    this.selectedBoundedContextId,
+    this.strategicTypeFilter,
+    this.searchQuery = '',
+  });
+
+  /// Nom de l'étape active (`capabilityMap`, `boundedContexts`, `contextMap`,
+  /// `applications`, `c4Model`).
+  final String stageName;
+
+  /// Identifiant du domaine filtré (`null` = tous les domaines).
+  final String? focusedDomainId;
+
+  /// Identifiant du Bounded Context sélectionné, le cas échéant.
+  final String? selectedBoundedContextId;
+
+  /// Filtre de classification stratégique actif (`null` = tous).
+  final CapabilityStrategicType? strategicTypeFilter;
+
+  /// Requête de recherche texte active dans l'atelier.
+  final String searchQuery;
+
+  /// Sérialise l'instantané pour le retour d'outil IA.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stage': stageName,
+    'domainId': focusedDomainId,
+    'boundedContextId': selectedBoundedContextId,
+    'strategicType': strategicTypeFilter?.name,
+    'searchQuery': searchQuery,
+  };
+}
+
+/// Exécute les outils IA de cartographie d'architecture (Business Capabilities,
+/// Context Map, C4), d'exploitation Run et d'introspection Design fine.
+abstract final class DesignArchitectureToolExecutor {
+  // ---------------------------------------------------------------------------
+  // LOT 1 : Business Capabilities, Context Map DDD & Modèle C4
+  // ---------------------------------------------------------------------------
+
+  /// Exécute `list_business_capabilities`.
+  static VibeToolResult executeListBusinessCapabilities({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainId'] ??
+            call.arguments['domainCodeOrId'])
+        ?.toString()
+        .trim();
+    final bcFilter = (call.arguments['boundedContextId'] ??
+            call.arguments['boundedContextIdOrCode'])
+        ?.toString()
+        .trim();
+    final parentFilter = (call.arguments['parentCapabilityId'] as String?)
+        ?.trim();
+    final strategicFilter = (call.arguments['strategicType'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final maturityFilter = (call.arguments['maturity'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final ownerFilter = _fold((call.arguments['ownerTeam'] as String?) ?? '');
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeInactive = call.arguments['includeInactive'] == true;
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedBc = _resolveBoundedContext(catalog, bcFilter);
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+    final bcById = <String, BoundedContext>{
+      for (final bc in catalog.boundedContexts) bc.id: bc,
+    };
+    final capById = <String, EnterpriseCapability>{
+      for (final c in catalog.enterpriseCapabilities) c.id: c,
+    };
+    final resolvedParent = (parentFilter == null || parentFilter.isEmpty)
+        ? null
+        : catalog.enterpriseCapabilities
+              .where(
+                (c) =>
+                    c.id == parentFilter ||
+                    c.code.toLowerCase() == parentFilter.toLowerCase() ||
+                    _fold(c.name) == _fold(parentFilter),
+              )
+              .firstOrNull;
+
+    final matched = <EnterpriseCapability>[];
+    for (final cap in catalog.enterpriseCapabilities) {
+      if (!includeInactive && !cap.isActive) continue;
+      if (strategicFilter != null &&
+          strategicFilter.isNotEmpty &&
+          cap.strategicType.name.toLowerCase() != strategicFilter) {
+        continue;
+      }
+      if (maturityFilter != null &&
+          maturityFilter.isNotEmpty &&
+          cap.maturity.name.toLowerCase() != maturityFilter) {
+        continue;
+      }
+      if (ownerFilter.isNotEmpty && !_fold(cap.ownerTeam).contains(ownerFilter)) {
+        continue;
+      }
+      if (resolvedParent != null && cap.parentCapabilityId != resolvedParent.id) {
+        continue;
+      }
+      if (domainFilter != null && domainFilter.isNotEmpty) {
+        if (resolvedDomain == null) continue;
+        final matchesDom =
+            cap.linkedDomainIds.contains(resolvedDomain.id) ||
+            cap.linkedBoundedContextIds.any(
+              (id) => bcById[id]?.domainId == resolvedDomain.id,
+            );
+        if (!matchesDom) continue;
+      }
+      if (bcFilter != null && bcFilter.isNotEmpty) {
+        if (resolvedBc == null) continue;
+        final matchesBc =
+            cap.linkedBoundedContextIds.contains(resolvedBc.id) ||
+            resolvedBc.capabilityIds.contains(cap.id);
+        if (!matchesBc) continue;
+      }
+      if (query.isNotEmpty) {
+        final hay = _fold(
+          '${cap.id} ${cap.code} ${cap.name} ${cap.description} ${cap.ownerTeam}',
+        );
+        if (!hay.contains(query)) continue;
+      }
+      matched.add(cap);
+    }
+
+    Map<String, Object?> serializeCap(EnterpriseCapability cap) {
+      final parent = cap.parentCapabilityId != null
+          ? capById[cap.parentCapabilityId!]
+          : null;
+      final children = catalog.enterpriseCapabilities
+          .where((c) => c.parentCapabilityId == cap.id)
+          .toList();
+      final linkedBcIds = <String>{
+        ...cap.linkedBoundedContextIds,
+        for (final bc in catalog.boundedContexts)
+          if (bc.capabilityIds.contains(cap.id)) bc.id,
+      };
+      return <String, Object?>{
+        'id': cap.id,
+        'code': cap.code,
+        'name': cap.name,
+        'level': cap.isRoot ? 'L1' : 'L2',
+        if (parent != null)
+          'parent': <String, Object?>{
+            'id': parent.id,
+            'code': parent.code,
+            'name': parent.name,
+          },
+        'strategicType': cap.strategicType.name,
+        'maturity': cap.maturity.name,
+        'ownerTeam': cap.ownerTeam,
+        'description': cap.description,
+        'isActive': cap.isActive,
+        'linkedDomains': [
+          for (final id in cap.linkedDomainIds)
+            if (domainById[id] != null)
+              <String, Object?>{
+                'id': id,
+                'code': domainById[id]!.domainCode,
+                'name': domainById[id]!.name,
+              },
+        ],
+        'linkedBoundedContexts': [
+          for (final id in linkedBcIds)
+            if (bcById[id] != null)
+              <String, Object?>{
+                'id': id,
+                'code': bcById[id]!.code,
+                'name': bcById[id]!.name,
+                'ownerTeam': bcById[id]!.ownerTeam,
+                'strategicType': bcById[id]!.strategicType.name,
+              },
+        ],
+        'linkedSystemCapabilityIds': cap.linkedSystemCapabilityIds,
+        'childCount': children.length,
+        if (children.isNotEmpty)
+          'childCodes': [for (final c in children) c.code],
+      };
+    }
+
+    final l1Count = matched.where((c) => c.isRoot).length;
+    final l2Count = matched.length - l1Count;
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalInCatalog': catalog.enterpriseCapabilities.length,
+        'matchedCount': matched.length,
+        'l1Count': l1Count,
+        'l2Count': l2Count,
+        'byStrategicType': <String, int>{
+          for (final t in CapabilityStrategicType.values)
+            t.name: matched.where((c) => c.strategicType == t).length,
+        },
+        'capabilities': [for (final c in matched) serializeCap(c)],
+      },
+    );
+  }
+
+  /// Exécute `get_context_map_overview`.
+  static VibeToolResult executeGetContextMapOverview({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    ContextMapFocusSnapshot? focus,
+  }) {
+    final domainFilter = (call.arguments['domainId'] ??
+            call.arguments['domainCodeOrId'])
+        ?.toString()
+        .trim();
+    final strategicFilter = (call.arguments['strategicType'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final relationTypeFilter = (call.arguments['relationType'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final modeFilter = (call.arguments['dependencyMode'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final criticalityFilter = (call.arguments['criticality'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeInactive = call.arguments['includeInactive'] == true;
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+    final bcById = <String, BoundedContext>{
+      for (final bc in catalog.boundedContexts) bc.id: bc,
+    };
+    final svcById = <String, Microservice>{
+      for (final s in catalog.microservices) s.id: s,
+    };
+
+    final bcs = <BoundedContext>[
+      for (final bc in catalog.boundedContexts)
+        if ((includeInactive || bc.isActive) &&
+            (domainFilter == null ||
+                domainFilter.isEmpty ||
+                (resolvedDomain != null && bc.domainId == resolvedDomain.id)) &&
+            (strategicFilter == null ||
+                strategicFilter.isEmpty ||
+                bc.strategicType.name.toLowerCase() == strategicFilter) &&
+            (query.isEmpty ||
+                _fold(
+                  '${bc.id} ${bc.code} ${bc.name} ${bc.ownerTeam} ${bc.description} ${bc.ubiquitousLanguageSummary}',
+                ).contains(query)))
+          bc,
+    ];
+    final bcIds = <String>{for (final bc in bcs) bc.id};
+
+    final relations = <ContextMapRelation>[
+      for (final rel in catalog.contextMapRelations)
+        if ((domainFilter == null ||
+                domainFilter.isEmpty ||
+                bcIds.contains(rel.upstreamContextId) ||
+                bcIds.contains(rel.downstreamContextId)) &&
+            (relationTypeFilter == null ||
+                relationTypeFilter.isEmpty ||
+                rel.relationType.name.toLowerCase() == relationTypeFilter ||
+                rel.relationType.shortCode.toLowerCase().contains(
+                  relationTypeFilter,
+                )) &&
+            (modeFilter == null ||
+                modeFilter.isEmpty ||
+                rel.dependencyMode.name.toLowerCase() == modeFilter) &&
+            (criticalityFilter == null ||
+                criticalityFilter.isEmpty ||
+                rel.criticality.name.toLowerCase() == criticalityFilter) &&
+            (query.isEmpty ||
+                _fold(
+                  '${rel.id} ${rel.description} ${rel.protocol} ${rel.relationType.label} ${bcById[rel.upstreamContextId]?.name ?? ''} ${bcById[rel.downstreamContextId]?.name ?? ''}',
+                ).contains(query)))
+          rel,
+    ];
+
+    final dependencies = <ContextDependency>[
+      for (final dep in catalog.contextDependencies)
+        if ((domainFilter == null ||
+                domainFilter.isEmpty ||
+                bcIds.contains(dep.sourceContextId) ||
+                (dep.targetContextId != null &&
+                    bcIds.contains(dep.targetContextId))) &&
+            (modeFilter == null ||
+                modeFilter.isEmpty ||
+                dep.mode.name.toLowerCase() == modeFilter) &&
+            (criticalityFilter == null ||
+                criticalityFilter.isEmpty ||
+                dep.criticality.name.toLowerCase() == criticalityFilter) &&
+            (query.isEmpty ||
+                _fold(
+                  '${dep.id} ${dep.protocol} ${dep.contractOrEvent} ${dep.description} ${bcById[dep.sourceContextId]?.name ?? ''} ${bcById[dep.targetContextId]?.name ?? ''} ${svcById[dep.targetSystemId]?.name ?? ''}',
+                ).contains(query)))
+          dep,
+    ];
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        if (focus != null) 'activeFocus': focus.toJson(),
+        'counts': <String, int>{
+          'domains': catalog.domains.length,
+          'enterpriseCapabilities': catalog.enterpriseCapabilities.length,
+          'boundedContexts': bcs.length,
+          'relations': relations.length,
+          'dependencies': dependencies.length,
+          'c4Actors': catalog.c4Architecture.actors.length,
+          'c4Containers': catalog.c4Architecture.containers.length,
+          'c4Relations': catalog.c4Architecture.relations.length,
+        },
+        'boundedContexts': [
+          for (final bc in bcs)
+            <String, Object?>{
+              'id': bc.id,
+              'code': bc.code,
+              'name': bc.name,
+              'domainId': bc.domainId,
+              'domainName': domainById[bc.domainId]?.name ?? '',
+              'ownerTeam': bc.ownerTeam,
+              'strategicType': bc.strategicType.name,
+              'systemsCount': bc.systemIds.length,
+              'capabilitiesCount': bc.capabilityIds.length,
+              'exposedApisCount': bc.exposedApis.length,
+              'publishedEventsCount': bc.publishedEvents.length,
+              'isActive': bc.isActive,
+            },
+        ],
+        'relations': [
+          for (final r in relations)
+            <String, Object?>{
+              'id': r.id,
+              'upstreamContextId': r.upstreamContextId,
+              'upstreamName': bcById[r.upstreamContextId]?.name ?? r.upstreamContextId,
+              'downstreamContextId': r.downstreamContextId,
+              'downstreamName':
+                  bcById[r.downstreamContextId]?.name ?? r.downstreamContextId,
+              'relationType': r.relationType.name,
+              'shortCode': r.relationType.shortCode,
+              'dependencyMode': r.dependencyMode.name,
+              'criticality': r.criticality.name,
+              if (r.protocol.isNotEmpty) 'protocol': r.protocol,
+              if (r.description.isNotEmpty) 'description': r.description,
+              if (r.consumedApis.isNotEmpty) 'consumedApis': r.consumedApis,
+              if (r.consumedEvents.isNotEmpty)
+                'consumedEvents': r.consumedEvents,
+            },
+        ],
+        'dependencies': [
+          for (final d in dependencies)
+            <String, Object?>{
+              'id': d.id,
+              'sourceContextId': d.sourceContextId,
+              'sourceContextName':
+                  bcById[d.sourceContextId]?.name ?? d.sourceContextId,
+              if (d.targetContextId != null)
+                'targetContextId': d.targetContextId,
+              if (d.targetContextId != null)
+                'targetContextName':
+                    bcById[d.targetContextId!]?.name ?? d.targetContextId!,
+              if (d.targetSystemId != null) 'targetSystemId': d.targetSystemId,
+              if (d.targetSystemId != null)
+                'targetSystemName':
+                    svcById[d.targetSystemId!]?.name ?? d.targetSystemId!,
+              'mode': d.mode.name,
+              'criticality': d.criticality.name,
+              if (d.protocol.isNotEmpty) 'protocol': d.protocol,
+              if (d.contractOrEvent.isNotEmpty)
+                'contractOrEvent': d.contractOrEvent,
+              if (d.description.isNotEmpty) 'description': d.description,
+            },
+        ],
+      },
+    );
+  }
+
+  /// Exécute `inspect_bounded_context`.
+  static VibeToolResult executeInspectBoundedContext({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final key = (call.arguments['idOrCode'] ??
+            call.arguments['boundedContextId'] ??
+            call.arguments['code'])
+        ?.toString()
+        .trim();
+    if (key == null || key.isEmpty) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Paramètre "idOrCode" requis pour inspecter un Bounded Context.',
+      );
+    }
+    final bc = _resolveBoundedContext(catalog, key);
+    if (bc == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Bounded Context introuvable : "$key".',
+      );
+    }
+
+    final domain = catalog.domains.where((d) => d.id == bc.domainId).firstOrNull;
+    final svcById = <String, Microservice>{
+      for (final s in catalog.microservices) s.id: s,
+    };
+    final bcById = <String, BoundedContext>{
+      for (final other in catalog.boundedContexts) other.id: other,
+    };
+    final capById = <String, EnterpriseCapability>{
+      for (final c in catalog.enterpriseCapabilities) c.id: c,
+    };
+
+    final linkedCapIds = <String>{
+      ...bc.capabilityIds,
+      for (final c in catalog.enterpriseCapabilities)
+        if (c.linkedBoundedContextIds.contains(bc.id)) c.id,
+    };
+
+    final upstreamRelations = catalog.contextMapRelations
+        .where((r) => r.downstreamContextId == bc.id)
+        .toList();
+    final downstreamRelations = catalog.contextMapRelations
+        .where((r) => r.upstreamContextId == bc.id)
+        .toList();
+    final outboundDeps = catalog.contextDependencies
+        .where((d) => d.sourceContextId == bc.id)
+        .toList();
+    final inboundDeps = catalog.contextDependencies
+        .where((d) => d.targetContextId == bc.id)
+        .toList();
+    final c4Containers = catalog.c4Architecture.containers
+        .where(
+          (c) =>
+              c.boundedContextId == bc.id ||
+              (c.linkedMicroserviceId != null &&
+                  bc.systemIds.contains(c.linkedMicroserviceId)),
+        )
+        .toList();
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'boundedContext': bc.toJson(),
+        if (domain != null)
+          'domain': <String, Object?>{
+            'id': domain.id,
+            'code': domain.domainCode,
+            'name': domain.name,
+          },
+        'resolvedSystems': [
+          for (final id in bc.systemIds)
+            if (svcById[id] != null)
+              <String, Object?>{
+                'id': id,
+                'code': svcById[id]!.serviceCode,
+                'name': svcById[id]!.name,
+                'kind': svcById[id]!.kind.name,
+                if (svcById[id]!.vendor.isNotEmpty)
+                  'vendor': svcById[id]!.vendor,
+                'capabilitiesCount': svcById[id]!.capabilities.length,
+              },
+        ],
+        'resolvedBusinessCapabilities': [
+          for (final id in linkedCapIds)
+            if (capById[id] != null)
+              <String, Object?>{
+                'id': id,
+                'code': capById[id]!.code,
+                'name': capById[id]!.name,
+                'strategicType': capById[id]!.strategicType.name,
+                'maturity': capById[id]!.maturity.name,
+                'ownerTeam': capById[id]!.ownerTeam,
+              },
+        ],
+        'upstreamRelations': [
+          for (final r in upstreamRelations)
+            <String, Object?>{
+              ...r.toJson(),
+              'upstreamName':
+                  bcById[r.upstreamContextId]?.name ?? r.upstreamContextId,
+            },
+        ],
+        'downstreamRelations': [
+          for (final r in downstreamRelations)
+            <String, Object?>{
+              ...r.toJson(),
+              'downstreamName':
+                  bcById[r.downstreamContextId]?.name ?? r.downstreamContextId,
+            },
+        ],
+        'outboundDependencies': [
+          for (final d in outboundDeps)
+            <String, Object?>{
+              ...d.toJson(),
+              if (d.targetContextId != null)
+                'targetContextName':
+                    bcById[d.targetContextId!]?.name ?? d.targetContextId!,
+              if (d.targetSystemId != null)
+                'targetSystemName':
+                    svcById[d.targetSystemId!]?.name ?? d.targetSystemId!,
+            },
+        ],
+        'inboundDependencies': [
+          for (final d in inboundDeps)
+            <String, Object?>{
+              ...d.toJson(),
+              'sourceContextName':
+                  bcById[d.sourceContextId]?.name ?? d.sourceContextId,
+            },
+        ],
+        'c4Containers': [for (final c in c4Containers) c.toJson()],
+      },
+    );
+  }
+
+  /// Exécute `get_c4_architecture`.
+  static VibeToolResult executeGetC4Architecture({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainId'] ??
+            call.arguments['domainCodeOrId'])
+        ?.toString()
+        .trim();
+    final bcFilter = (call.arguments['boundedContextId'] ??
+            call.arguments['boundedContextIdOrCode'])
+        ?.toString()
+        .trim();
+    final kindFilter = (call.arguments['containerKind'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedBc = _resolveBoundedContext(catalog, bcFilter);
+    final bcById = <String, BoundedContext>{
+      for (final bc in catalog.boundedContexts) bc.id: bc,
+    };
+    final svcById = <String, Microservice>{
+      for (final s in catalog.microservices) s.id: s,
+    };
+
+    final c4 = catalog.c4Architecture;
+    final containers = <C4ContainerNode>[
+      for (final c in c4.containers)
+        if ((kindFilter == null ||
+                kindFilter.isEmpty ||
+                c.kind.name.toLowerCase() == kindFilter) &&
+            (bcFilter == null ||
+                bcFilter.isEmpty ||
+                (resolvedBc != null && c.boundedContextId == resolvedBc.id)) &&
+            (domainFilter == null ||
+                domainFilter.isEmpty ||
+                (resolvedDomain != null &&
+                    (bcById[c.boundedContextId]?.domainId == resolvedDomain.id ||
+                        svcById[c.linkedMicroserviceId]?.domainId ==
+                            resolvedDomain.id))) &&
+            (query.isEmpty ||
+                _fold(
+                  '${c.id} ${c.name} ${c.technology} ${c.description}',
+                ).contains(query)))
+          c,
+    ];
+    final containerIds = <String>{for (final c in containers) c.id};
+    final actors = <C4Actor>[
+      for (final a in c4.actors)
+        if (query.isEmpty ||
+            _fold('${a.id} ${a.name} ${a.description} ${a.linkedPersonaName}')
+                .contains(query))
+          a,
+    ];
+    final filteredScope = (domainFilter != null && domainFilter.isNotEmpty) ||
+        (bcFilter != null && bcFilter.isNotEmpty) ||
+        (kindFilter != null && kindFilter.isNotEmpty);
+
+    final relations = <C4Relation>[
+      for (final r in c4.relations)
+        if (!filteredScope ||
+            containerIds.contains(r.sourceId) ||
+            containerIds.contains(r.targetId) ||
+            (resolvedBc != null &&
+                (r.sourceId == resolvedBc.id || r.targetId == resolvedBc.id)))
+          r,
+    ];
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'actorsCount': actors.length,
+        'containersCount': containers.length,
+        'relationsCount': relations.length,
+        'actors': [for (final a in actors) a.toJson()],
+        'containers': [
+          for (final c in containers)
+            <String, Object?>{
+              ...c.toJson(),
+              if (c.boundedContextId != null &&
+                  bcById[c.boundedContextId!] != null)
+                'boundedContextName': bcById[c.boundedContextId!]!.name,
+              if (c.linkedMicroserviceId != null &&
+                  svcById[c.linkedMicroserviceId!] != null)
+                'linkedServiceCode': svcById[c.linkedMicroserviceId!]!.serviceCode,
+            },
+        ],
+        'relations': [for (final r in relations) r.toJson()],
+      },
+    );
+  }
+
+  /// Exécute `sync_context_map_from_catalog`.
+  static Future<VibeToolResult> executeSyncContextMapFromCatalog({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    required SpecForgeProject? activeProject,
+    Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
+  }) async {
+    final dryRun = call.arguments['dryRun'] == true;
+    final result = ContextMapSyncService.syncFromCatalog(
+      catalog,
+      activeProject: activeProject,
+    );
+    var persisted = false;
+    if (!dryRun && result.summary.hasChanges && onUpdateDomainCatalog != null) {
+      await onUpdateDomainCatalog(result.catalog);
+      persisted = true;
+    }
+    final s = result.summary;
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'dryRun': dryRun,
+        'persisted': persisted,
+        'hasChanges': s.hasChanges,
+        'summary': s.describe(),
+        'added': <String, int>{
+          'boundedContexts': s.addedBoundedContexts,
+          'capabilities': s.addedCapabilities,
+          'apis': s.addedApis,
+          'events': s.addedEvents,
+          'dependencies': s.addedDependencies,
+          'c4Actors': s.addedC4Actors,
+          'c4Containers': s.addedC4Containers,
+          'c4Relations': s.addedC4Relations,
+          'total': s.totalAdded,
+        },
+        'resultingCounts': <String, int>{
+          'enterpriseCapabilities':
+              result.catalog.enterpriseCapabilities.length,
+          'boundedContexts': result.catalog.boundedContexts.length,
+          'relations': result.catalog.contextMapRelations.length,
+          'dependencies': result.catalog.contextDependencies.length,
+          'c4Actors': result.catalog.c4Architecture.actors.length,
+          'c4Containers': result.catalog.c4Architecture.containers.length,
+          'c4Relations': result.catalog.c4Architecture.relations.length,
+        },
+      },
+    );
+  }
+
+  /// Exécute `run_context_map_coherence_audit`.
+  static VibeToolResult executeRunContextMapCoherenceAudit({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final scopeFilter = (call.arguments['scope'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final severityFilter = (call.arguments['severity'] as String?)
+        ?.trim()
+        .toLowerCase();
+
+    final allIssues = ContextMapCoherenceAnalyzer.analyze(catalog);
+    final filtered = <ContextMapCoherenceIssue>[
+      for (final issue in allIssues)
+        if ((scopeFilter == null ||
+                scopeFilter.isEmpty ||
+                issue.scope.name.toLowerCase() == scopeFilter) &&
+            (severityFilter == null ||
+                severityFilter.isEmpty ||
+                issue.severity.name.toLowerCase() == severityFilter))
+          issue,
+    ];
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalIssues': filtered.length,
+        'errorCount': filtered
+            .where((i) => i.severity == ContextMapIssueSeverity.error)
+            .length,
+        'warningCount': filtered
+            .where((i) => i.severity == ContextMapIssueSeverity.warning)
+            .length,
+        'infoCount': filtered
+            .where((i) => i.severity == ContextMapIssueSeverity.info)
+            .length,
+        'issues': [for (final i in filtered) i.toJson()],
+      },
+    );
+  }
+
+  /// Exécute `focus_context_map_item`.
+  static VibeToolResult executeFocusContextMapItem({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    void Function({
+      String? stageName,
+      String? domainId,
+      bool updateDomainId,
+      String? boundedContextId,
+      bool updateBoundedContextId,
+      CapabilityStrategicType? strategicType,
+      bool updateStrategicType,
+      String? searchQuery,
+      bool updateSearchQuery,
+    })?
+    onFocusContextMap,
+  }) {
+    if (onFocusContextMap == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Pilotage de l’atelier Context Map non disponible dans ce contexte.',
+      );
+    }
+
+    const validStages = <String>{
+      'capabilityMap',
+      'boundedContexts',
+      'contextMap',
+      'applications',
+      'c4Model',
+    };
+    final rawStage = (call.arguments['stage'] as String?)?.trim();
+    String? stageName;
+    if (rawStage != null && rawStage.isNotEmpty) {
+      final matched = validStages
+          .where((s) => s.toLowerCase() == rawStage.toLowerCase())
+          .firstOrNull;
+      if (matched == null) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              'Étape Context Map inconnue : "$rawStage". Valeurs autorisées : ${validStages.join(', ')}.',
+        );
+      }
+      stageName = matched;
+    }
+
+    final hasDomainArg = call.arguments.containsKey('domainId');
+    String? resolvedDomainId;
+    if (hasDomainArg) {
+      final rawDom = (call.arguments['domainId'] as String?)?.trim() ?? '';
+      if (rawDom.isNotEmpty && rawDom.toLowerCase() != 'all') {
+        final dom = _resolveDomain(catalog, rawDom);
+        if (dom == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message: 'Domaine applicatif introuvable : "$rawDom".',
+          );
+        }
+        resolvedDomainId = dom.id;
+      }
+    }
+
+    final hasBcArg = call.arguments.containsKey('boundedContextId');
+    String? resolvedBcId;
+    if (hasBcArg) {
+      final rawBc =
+          (call.arguments['boundedContextId'] as String?)?.trim() ?? '';
+      if (rawBc.isNotEmpty) {
+        final bc = _resolveBoundedContext(catalog, rawBc);
+        if (bc == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message: 'Bounded Context introuvable : "$rawBc".',
+          );
+        }
+        resolvedBcId = bc.id;
+      }
+    }
+
+    final hasStrategicArg = call.arguments.containsKey('strategicType');
+    CapabilityStrategicType? resolvedStrategic;
+    if (hasStrategicArg) {
+      final rawType =
+          (call.arguments['strategicType'] as String?)?.trim().toLowerCase() ??
+          '';
+      if (rawType.isNotEmpty && rawType != 'all') {
+        resolvedStrategic = CapabilityStrategicType.values
+            .where((t) => t.name.toLowerCase() == rawType)
+            .firstOrNull;
+        if (resolvedStrategic == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'Classification stratégique inconnue : "$rawType" (core, supporting, generic ou all).',
+          );
+        }
+      }
+    }
+
+    final hasQueryArg = call.arguments.containsKey('searchQuery');
+    final searchQuery = hasQueryArg
+        ? ((call.arguments['searchQuery'] as String?) ?? '')
+        : null;
+
+    onFocusContextMap(
+      stageName: stageName,
+      domainId: resolvedDomainId,
+      updateDomainId: hasDomainArg,
+      boundedContextId: resolvedBcId,
+      updateBoundedContextId: hasBcArg,
+      strategicType: resolvedStrategic,
+      updateStrategicType: hasStrategicArg,
+      searchQuery: searchQuery,
+      updateSearchQuery: hasQueryArg,
+    );
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'applied': true,
+        'stage': ?stageName,
+        if (hasDomainArg) 'domainId': resolvedDomainId,
+        if (hasBcArg) 'boundedContextId': resolvedBcId,
+        if (hasStrategicArg) 'strategicType': resolvedStrategic?.name,
+        if (hasQueryArg) 'searchQuery': searchQuery,
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // LOT 2 : Exploitation Run (tâches récurrentes & Ishikawa IT)
+  // ---------------------------------------------------------------------------
+
+  /// Exécute `list_run_tasks`.
+  static VibeToolResult executeListRunTasks({
+    required VibeToolCall call,
+    required RunCatalog runCatalog,
+    required DomainCatalog domainCatalog,
+  }) {
+    final cadenceFilter = (call.arguments['cadence'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final priorityFilter = (call.arguments['priority'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final usageFilter = (call.arguments['usageKind'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final scopeLevelFilter = (call.arguments['scopeLevel'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final domainFilter = (call.arguments['domainId'] as String?)?.trim();
+    final serviceFilter = (call.arguments['serviceId'] as String?)?.trim();
+    final itLayerFilter = (call.arguments['itLayer'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final enabledOnly = call.arguments['enabled'] as bool?;
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+
+    final resolvedDomain = _resolveDomain(domainCatalog, domainFilter);
+    final resolvedService = _resolveService(domainCatalog, serviceFilter);
+
+    final matched = <RunRecurringTask>[];
+    for (final task in runCatalog.tasks) {
+      if (enabledOnly != null && task.enabled != enabledOnly) continue;
+      if (cadenceFilter != null &&
+          cadenceFilter.isNotEmpty &&
+          task.cadence.name.toLowerCase() != cadenceFilter) {
+        continue;
+      }
+      if (priorityFilter != null &&
+          priorityFilter.isNotEmpty &&
+          task.priority.name.toLowerCase() != priorityFilter) {
+        continue;
+      }
+      if (usageFilter != null &&
+          usageFilter.isNotEmpty &&
+          task.usage.kind.name.toLowerCase() != usageFilter) {
+        continue;
+      }
+      if (scopeLevelFilter != null &&
+          scopeLevelFilter.isNotEmpty &&
+          task.scope.level.name.toLowerCase() != scopeLevelFilter) {
+        continue;
+      }
+      if (domainFilter != null && domainFilter.isNotEmpty) {
+        if (resolvedDomain == null ||
+            !task.scope.domainIds.contains(resolvedDomain.id)) {
+          continue;
+        }
+      }
+      if (serviceFilter != null && serviceFilter.isNotEmpty) {
+        if (resolvedService == null ||
+            !task.scope.serviceIds.contains(resolvedService.id)) {
+          continue;
+        }
+      }
+      if (itLayerFilter != null &&
+          itLayerFilter.isNotEmpty &&
+          !task.scope.itLayers.any(
+            (l) => l.name.toLowerCase() == itLayerFilter,
+          )) {
+        continue;
+      }
+      if (query.isNotEmpty) {
+        final hay = _fold(
+          '${task.id} ${task.code} ${task.title} ${task.description} ${task.usage.purposeSummary} ${task.ishikawa.problemEffect}',
+        );
+        if (!hay.contains(query)) continue;
+      }
+      matched.add(task);
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalCount': runCatalog.tasks.length,
+        'matchedCount': matched.length,
+        'tasks': [
+          for (final t in matched)
+            <String, Object?>{
+              'id': t.id,
+              'code': t.code,
+              'title': t.title,
+              'cadence': t.cadence.name,
+              'scheduleExpression': t.scheduleExpression,
+              'priority': t.priority.name,
+              'enabled': t.enabled,
+              'usageKind': t.usage.kind.name,
+              'executionMode': t.usage.executionMode.name,
+              'ownerRole': t.usage.ownerRole,
+              'scopeLevel': t.scope.level.name,
+              'itLayers': [for (final l in t.scope.itLayers) l.name],
+              'ishikawaProblemEffect': t.ishikawa.problemEffect,
+              'ishikawaActionsCount': t.ishikawa.nodes.length,
+            },
+        ],
+      },
+    );
+  }
+
+  /// Exécute `inspect_run_task`.
+  static VibeToolResult executeInspectRunTask({
+    required VibeToolCall call,
+    required RunCatalog runCatalog,
+    required DomainCatalog domainCatalog,
+  }) {
+    final key = (call.arguments['idOrCode'] ?? call.arguments['taskId'])
+        ?.toString()
+        .trim();
+    if (key == null || key.isEmpty) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Paramètre "idOrCode" requis pour inspecter une tâche Run.',
+      );
+    }
+    final folded = _fold(key);
+    final task = runCatalog.tasks
+        .where(
+          (t) =>
+              t.id == key ||
+              t.code.toLowerCase() == key.toLowerCase() ||
+              _fold(t.title) == folded,
+        )
+        .firstOrNull ??
+        runCatalog.tasks
+            .where((t) => _fold(t.title).contains(folded))
+            .firstOrNull;
+    if (task == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Tâche Run introuvable : "$key".',
+      );
+    }
+
+    final domainById = <String, FunctionalDomain>{
+      for (final d in domainCatalog.domains) d.id: d,
+    };
+    final envById = <String, LogicalEnvironment>{
+      for (final e in domainCatalog.environments) e.id: e,
+    };
+    final svcById = <String, Microservice>{
+      for (final s in domainCatalog.microservices) s.id: s,
+    };
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'task': task.toJson(),
+        'resolvedScope': <String, Object?>{
+          'domains': [
+            for (final id in task.scope.domainIds)
+              if (domainById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': domainById[id]!.domainCode,
+                  'name': domainById[id]!.name,
+                },
+          ],
+          'environments': [
+            for (final id in task.scope.environmentIds)
+              if (envById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': envById[id]!.environmentCode,
+                  'name': envById[id]!.name,
+                  'status': envById[id]!.status.name,
+                },
+          ],
+          'services': [
+            for (final id in task.scope.serviceIds)
+              if (svcById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': svcById[id]!.serviceCode,
+                  'name': svcById[id]!.name,
+                  'kind': svcById[id]!.kind.name,
+                },
+          ],
+        },
+        'ishikawaByCategory': <String, Object?>{
+          for (final cat in ItIshikawaCategory.values)
+            if (task.ishikawa.nodesFor(cat).isNotEmpty)
+              cat.name: [
+                for (final n in task.ishikawa.nodesFor(cat)) n.toJson(),
+              ],
+        },
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // LOT 3 : Introspection Design fine
+  // ---------------------------------------------------------------------------
+
+  /// Exécute `list_value_objects`.
+  static VibeToolResult executeListValueObjects({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final scopeFilter =
+        (call.arguments['scope'] as String?)?.trim().toLowerCase() ?? 'all';
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final kindFilter = (call.arguments['kind'] as String?)?.trim().toLowerCase();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeDetails =
+        call.arguments['includeDetails'] as bool? ?? query.isNotEmpty;
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final results = <Map<String, Object?>>[];
+
+    void collect(
+      List<ValueObjectSpec> items, {
+      required String scope,
+      FunctionalDomain? domain,
+    }) {
+      for (final vo in items) {
+        if (kindFilter != null &&
+            kindFilter.isNotEmpty &&
+            vo.kind.name.toLowerCase() != kindFilter) {
+          continue;
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${vo.id} ${vo.technicalName} ${vo.name} ${vo.category} ${vo.description} ${vo.constraints}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        results.add(<String, Object?>{
+          'scope': scope,
+          if (domain != null) 'domainId': domain.id,
+          if (domain != null) 'domainCode': domain.domainCode,
+          if (domain != null) 'domainName': domain.name,
+          if (includeDetails) ...vo.toJson() else ...<String, Object?>{
+            'id': vo.id,
+            'technicalName': vo.technicalName,
+            'name': vo.name,
+            'kind': vo.kind.name,
+            'category': vo.category,
+            'version': vo.version,
+            if (vo.description.isNotEmpty) 'description': vo.description,
+          },
+        });
+      }
+    }
+
+    if (scopeFilter == 'all' || scopeFilter == 'shared') {
+      if (domainFilter == null || domainFilter.isEmpty) {
+        collect(catalog.sharedValueObjects, scope: 'shared');
+      }
+    }
+    if (scopeFilter == 'all' || scopeFilter == 'domain') {
+      for (final domain in catalog.domains) {
+        if (domainFilter != null &&
+            domainFilter.isNotEmpty &&
+            domain.id != resolvedDomain?.id) {
+          continue;
+        }
+        collect(domain.valueObjects, scope: 'domain', domain: domain);
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'sharedCount': catalog.sharedValueObjects.length,
+        'matchedCount': results.length,
+        'valueObjects': results,
+      },
+    );
+  }
+
+  /// Exécute `inspect_domain_layer`.
+  static VibeToolResult executeInspectDomainLayer({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final modelKey = (call.arguments['modelIdOrName'] ??
+            call.arguments['objectIdOrName'])
+        ?.toString()
+        .trim();
+    final tabFilter = (call.arguments['tab'] as String?)?.trim().toLowerCase();
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final candidateDomains = <FunctionalDomain>[
+      for (final d in catalog.domains)
+        if (domainFilter == null ||
+            domainFilter.isEmpty ||
+            d.id == resolvedDomain?.id)
+          d,
+    ];
+
+    if (modelKey != null && modelKey.isNotEmpty) {
+      final folded = _fold(modelKey);
+      for (final domain in candidateDomains) {
+        final contracts = domain.contracts;
+        if (contracts == null) continue;
+        for (final group in contracts.groups) {
+          for (final entry in group.children) {
+            final detail = contracts.details[entry.id];
+            final tech = DomainContracts.technicalNameOf(entry);
+            final title = detail?.title ?? '';
+            final match =
+                entry.id == modelKey ||
+                _fold(entry.name) == folded ||
+                _fold(tech) == folded ||
+                (title.isNotEmpty && _fold(title) == folded);
+            if (!match) continue;
+            final layer =
+                contracts.domainLayers[entry.id] ?? HexagonalDomainLayerSpec.empty;
+            final fullJson = layer.toJson();
+            return VibeToolResult(
+              callId: call.id,
+              name: call.name,
+              data: <String, Object?>{
+                'domainId': domain.id,
+                'domainCode': domain.domainCode,
+                'domainName': domain.name,
+                'entryId': entry.id,
+                'technicalName': tech,
+                'title': title.isNotEmpty ? title : entry.name,
+                'type': entry.type,
+                'counts': <String, int>{
+                  'invariants': layer.invariants.length,
+                  'stateChanges': layer.stateChanges.length,
+                  'queries': layer.queries.length,
+                  'policyServices': layer.policyServices.length,
+                  'factories': layer.factories.length,
+                  'domainEvents': layer.domainEvents.length,
+                  'persistenceMethods': layer.persistencePolicy.portMethods.length,
+                },
+                'domainLayer': (tabFilter != null && tabFilter.isNotEmpty)
+                    ? _filterDomainLayerTab(fullJson, tabFilter)
+                    : fullJson,
+              },
+            );
+          }
+        }
+      }
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Modèle Design introuvable : "$modelKey".',
+      );
+    }
+
+    // Synthèse de tous les modèles disposant d'une couche Domain renseignée.
+    final summaries = <Map<String, Object?>>[];
+    for (final domain in candidateDomains) {
+      final contracts = domain.contracts;
+      if (contracts == null) continue;
+      for (final group in contracts.groups) {
+        for (final entry in group.children) {
+          final layer = contracts.domainLayers[entry.id];
+          if (layer == null || layer.isEmpty) continue;
+          final detail = contracts.details[entry.id];
+          summaries.add(<String, Object?>{
+            'domainId': domain.id,
+            'domainCode': domain.domainCode,
+            'domainName': domain.name,
+            'entryId': entry.id,
+            'technicalName': DomainContracts.technicalNameOf(entry),
+            'title': (detail?.title.isNotEmpty ?? false)
+                ? detail!.title
+                : entry.name,
+            'type': entry.type,
+            'invariants': layer.invariants.length,
+            'stateChanges': layer.stateChanges.length,
+            'queries': layer.queries.length,
+            'policyServices': layer.policyServices.length,
+            'factories': layer.factories.length,
+            'domainEvents': layer.domainEvents.length,
+            'persistenceMethods': layer.persistencePolicy.portMethods.length,
+            'repositoryPortName': layer.persistencePolicy.repositoryPortName,
+          });
+        }
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'count': summaries.length,
+        'domainLayers': summaries,
+      },
+    );
+  }
+
+  /// Exécute `list_design_use_cases`.
+  static VibeToolResult executeListDesignUseCases({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final idOrCode = (call.arguments['idOrCode'] as String?)?.trim();
+    final cqrsFilter = (call.arguments['cqrsType'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeDetails =
+        call.arguments['includeDetails'] as bool? ??
+        (idOrCode != null && idOrCode.isNotEmpty);
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final useCases = <Map<String, Object?>>[];
+    final sagas = <Map<String, Object?>>[];
+
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final spec = domain.useCaseOrchestration;
+      if (spec == null) continue;
+
+      for (final uc in spec.useCases) {
+        if (idOrCode != null && idOrCode.isNotEmpty) {
+          final k = _fold(idOrCode);
+          if (uc.id != idOrCode &&
+              _fold(uc.code) != k &&
+              _fold(uc.name) != k &&
+              _fold(uc.title) != k) {
+            continue;
+          }
+        }
+        if (cqrsFilter != null &&
+            cqrsFilter.isNotEmpty &&
+            uc.cqrsType.name.toLowerCase() != cqrsFilter) {
+          continue;
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${uc.id} ${uc.code} ${uc.name} ${uc.title} ${uc.boundedContext} ${uc.targetAggregate} ${uc.businessGoal} ${uc.inboundPort} ${uc.outboundPorts.join(' ')} ${uc.emittedEvents.join(' ')}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+        useCases.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          if (includeDetails) ...uc.toJson() else ...<String, Object?>{
+            'id': uc.id,
+            'code': uc.code,
+            'name': uc.name,
+            'title': uc.title,
+            'cqrsType': uc.cqrsType.name,
+            'boundedContext': uc.boundedContext,
+            'targetAggregate': uc.targetAggregate,
+            'inboundPort': uc.inboundPort,
+            'outboundPorts': uc.outboundPorts,
+            'emittedEvents': uc.emittedEvents,
+            'linkedSpecRefs': uc.linkedSpecRefs,
+          },
+        });
+      }
+
+      if (cqrsFilter == null || cqrsFilter.isEmpty) {
+        for (final saga in spec.sagas) {
+          if (idOrCode != null && idOrCode.isNotEmpty) {
+            final k = _fold(idOrCode);
+            if (saga.id != idOrCode &&
+                _fold(saga.code) != k &&
+                _fold(saga.name) != k &&
+                _fold(saga.title) != k) {
+              continue;
+            }
+          }
+          if (query.isNotEmpty) {
+            final hay = _fold(
+              '${saga.id} ${saga.code} ${saga.name} ${saga.title} ${saga.boundedContexts.join(' ')} ${saga.triggerEventOrCommand}',
+            );
+            if (!hay.contains(query)) continue;
+          }
+          sagas.add(<String, Object?>{
+            'domainId': domain.id,
+            'domainCode': domain.domainCode,
+            'domainName': domain.name,
+            if (includeDetails) ...saga.toJson() else ...<String, Object?>{
+              'id': saga.id,
+              'code': saga.code,
+              'name': saga.name,
+              'title': saga.title,
+              'coordinationMode': saga.coordinationMode.name,
+              'boundedContexts': saga.boundedContexts,
+              'triggerEventOrCommand': saga.triggerEventOrCommand,
+              'compensationStepsCount': saga.compensationMatrix.length,
+            },
+          });
+        }
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'useCasesCount': useCases.length,
+        'sagasCount': sagas.length,
+        'useCases': useCases,
+        'sagas': sagas,
+      },
+    );
+  }
+
+  /// Exécute `list_design_endpoints`.
+  static VibeToolResult executeListDesignEndpoints({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final methodFilter = (call.arguments['method'] as String?)
+        ?.trim()
+        .toUpperCase();
+    final groupFilter = _fold((call.arguments['group'] as String?) ?? '');
+    final serviceFilter = (call.arguments['serviceIdOrCode'] as String?)?.trim();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeSchemas = call.arguments['includeSchemas'] == true;
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedService = _resolveService(catalog, serviceFilter);
+    final svcById = <String, Microservice>{
+      for (final s in catalog.microservices) s.id: s,
+    };
+
+    final items = <Map<String, Object?>>[];
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final inbound = domain.inboundEndpoints;
+      if (inbound == null) continue;
+
+      void visit(JsonNode node, String groupName) {
+        final method = DomainInboundEndpoints.methodOf(node);
+        final path = DomainInboundEndpoints.pathOf(node);
+        final details = inbound.detailsFor(node.id);
+        final isAsync = DomainInboundEndpoints.isAsyncEndpoint(node);
+
+        if (methodFilter != null &&
+            methodFilter.isNotEmpty &&
+            method.toUpperCase() != methodFilter) {
+          return;
+        }
+        if (groupFilter.isNotEmpty && !_fold(groupName).contains(groupFilter)) {
+          return;
+        }
+        if (serviceFilter != null && serviceFilter.isNotEmpty) {
+          if (resolvedService == null ||
+              details.serviceId != resolvedService.id) {
+            return;
+          }
+        }
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '$groupName $method $path ${details.title} ${details.operationId} ${details.description} ${details.messageName}',
+          );
+          if (!hay.contains(query)) return;
+        }
+        items.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'id': node.id,
+          'group': groupName,
+          'kind': isAsync ? 'asyncapi' : 'rest',
+          'method': method,
+          'path': path,
+          'title': details.title,
+          'operationId': details.operationId,
+          'version': details.version,
+          'security': details.security,
+          'deprecated': details.deprecated,
+          if (details.serviceId != null) 'serviceId': details.serviceId,
+          if (details.serviceId != null && svcById[details.serviceId!] != null)
+            'serviceCode': svcById[details.serviceId!]!.serviceCode,
+          if (isAsync) 'asyncProtocol': details.asyncProtocol,
+          if (isAsync && details.messageName.isNotEmpty)
+            'messageName': details.messageName,
+          if (details.description.isNotEmpty) 'description': details.description,
+          if (includeSchemas) 'requestSource': details.requestSource,
+          if (includeSchemas) 'responsesSource': details.responsesSource,
+        });
+      }
+
+      for (final root in inbound.roots) {
+        if (DomainInboundEndpoints.isEndpoint(root)) {
+          visit(root, '');
+        } else {
+          for (final child in root.children) {
+            if (DomainInboundEndpoints.isEndpoint(child)) {
+              visit(child, root.name);
+            }
+          }
+        }
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'count': items.length,
+        'endpoints': items,
+      },
+    );
+  }
+
+  /// Exécute `list_design_outbound_mappings`.
+  static VibeToolResult executeListDesignOutboundMappings({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final targetServiceFilter = (call.arguments['targetService'] as String?)
+        ?.trim();
+    final methodFilter = (call.arguments['method'] as String?)
+        ?.trim()
+        .toUpperCase();
+    final groupFilter = _fold((call.arguments['group'] as String?) ?? '');
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+    final includeMappings = call.arguments['includeMappings'] == true;
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedTarget = _resolveService(catalog, targetServiceFilter);
+    final svcById = <String, Microservice>{
+      for (final s in catalog.microservices) s.id: s,
+    };
+
+    final items = <Map<String, Object?>>[];
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final outbound = domain.outboundMappings;
+      if (outbound == null) continue;
+
+      void visit(JsonNode node, String groupName) {
+        final method = DomainOutboundMappings.methodOf(node);
+        final path = DomainOutboundMappings.pathOf(node);
+        final details = outbound.detailsFor(node.id);
+        final isAsync = DomainOutboundMappings.isAsyncCall(node);
+
+        if (methodFilter != null &&
+            methodFilter.isNotEmpty &&
+            method.toUpperCase() != methodFilter) {
+          return;
+        }
+        if (groupFilter.isNotEmpty && !_fold(groupName).contains(groupFilter)) {
+          return;
+        }
+        if (targetServiceFilter != null && targetServiceFilter.isNotEmpty) {
+          if (resolvedTarget == null ||
+              details.targetServiceId != resolvedTarget.id) {
+            return;
+          }
+        }
+        if (query.isNotEmpty) {
+          final targetName = svcById[details.targetServiceId]?.name ?? '';
+          final hay = _fold(
+            '$groupName $method $path ${details.title} ${details.operationId} ${details.outboundPortName} ${details.outboundPortMethod} $targetName ${details.description}',
+          );
+          if (!hay.contains(query)) return;
+        }
+        items.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'id': node.id,
+          'group': groupName,
+          'kind': isAsync ? 'asyncapi' : 'rest',
+          'method': method,
+          'path': path,
+          'title': details.title,
+          'operationId': details.operationId,
+          'outboundPortName': details.outboundPortName,
+          'outboundPortMethod': details.outboundPortMethod,
+          if (details.targetServiceId != null)
+            'targetServiceId': details.targetServiceId,
+          if (details.targetServiceId != null &&
+              svcById[details.targetServiceId!] != null)
+            'targetServiceName': svcById[details.targetServiceId!]!.name,
+          if (isAsync) 'asyncProtocol': details.asyncProtocol,
+          'requestMappingsCount': details.requestMappings.length,
+          'responseMappingsCount': details.responseMappings.length,
+          'errorMappingsCount': details.errorMappings.length,
+          'resilience': details.resilience.toJson(),
+          if (includeMappings)
+            'requestMappings': [
+              for (final m in details.requestMappings) m.toJson(),
+            ],
+          if (includeMappings)
+            'responseMappings': [
+              for (final m in details.responseMappings) m.toJson(),
+            ],
+          if (includeMappings)
+            'errorMappings': [
+              for (final e in details.errorMappings) e.toJson(),
+            ],
+        });
+      }
+
+      for (final root in outbound.roots) {
+        if (DomainOutboundMappings.isCall(root)) {
+          visit(root, '');
+        } else {
+          for (final child in root.children) {
+            if (DomainOutboundMappings.isCall(child)) {
+              visit(child, root.name);
+            }
+          }
+        }
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'count': items.length,
+        'outboundCalls': items,
+      },
+    );
+  }
+
+  /// Exécute `get_frontend_design_overview`.
+  static VibeToolResult executeGetFrontendDesignOverview({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final section =
+        (call.arguments['section'] as String?)?.trim().toLowerCase() ?? 'all';
+    final appFilter = (call.arguments['applicationId'] as String?)?.trim();
+    final idOrName = (call.arguments['idOrName'] as String?)?.trim();
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedApp = _resolveService(catalog, appFilter);
+    final effectiveAppId = resolvedApp?.id ??
+        ((appFilter != null && appFilter.isNotEmpty) ? appFilter : null);
+
+    final domainsData = <Map<String, Object?>>[];
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final spec = domain.frontendDesign;
+      if (spec == null) continue;
+
+      final screens = spec.screensForApplication(effectiveAppId).where((s) {
+        if (idOrName != null && idOrName.isNotEmpty) {
+          final k = _fold(idOrName);
+          return s.id == idOrName ||
+              _fold(s.code) == k ||
+              _fold(s.technicalName) == k ||
+              _fold(s.name) == k;
+        }
+        if (query.isEmpty) return true;
+        return _fold('${s.code} ${s.technicalName} ${s.name} ${s.routePath}')
+            .contains(query);
+      }).toList();
+
+      final components = spec.components
+          .where((c) => effectiveAppId == null || c.applicationId == effectiveAppId)
+          .where((c) {
+            if (idOrName != null && idOrName.isNotEmpty) {
+              final k = _fold(idOrName);
+              return c.id == idOrName ||
+                  _fold(c.technicalName) == k ||
+                  _fold(c.name) == k;
+            }
+            if (query.isEmpty) return true;
+            return _fold('${c.technicalName} ${c.name} ${c.description}')
+                .contains(query);
+          })
+          .toList();
+
+      final nav = spec.navigation;
+      final shells = nav.shellsForApplication(effectiveAppId);
+      final routes = nav.routesForApplication(effectiveAppId);
+      final guards = nav.guardsForApplication(effectiveAppId);
+      final deepLinks = nav.deepLinksForApplication(effectiveAppId);
+
+      final detailed = idOrName != null && idOrName.isNotEmpty;
+      final entry = <String, Object?>{
+        'domainId': domain.id,
+        'domainCode': domain.domainCode,
+        'domainName': domain.name,
+        'counts': <String, int>{
+          'components': components.length,
+          'screens': screens.length,
+          'shells': shells.length,
+          'routes': routes.length,
+          'guards': guards.length,
+          'deepLinks': deepLinks.length,
+        },
+        if (section == 'all' || section == 'tokens')
+          'tokens': spec.tokens.toJson(),
+        if (section == 'all' || section == 'components')
+          'components': [
+            for (final c in components)
+              if (detailed)
+                c.toJson()
+              else
+                <String, Object?>{
+                  'id': c.id,
+                  'technicalName': c.technicalName,
+                  'name': c.name,
+                  'atomicLevel': c.atomicLevel.name,
+                  'version': c.version,
+                  'propsCount': c.props.length,
+                  'variants': c.variants,
+                },
+          ],
+        if (section == 'all' || section == 'screens')
+          'screens': [
+            for (final s in screens)
+              if (detailed)
+                s.toJson()
+              else
+                <String, Object?>{
+                  'id': s.id,
+                  'code': s.code,
+                  'technicalName': s.technicalName,
+                  'name': s.name,
+                  'routePath': s.routePath,
+                  'pattern': s.pattern.name,
+                  'slotsCount': s.slots.length,
+                  'formFieldsCount': s.formFields.length,
+                  if (s.sourceUxScreenId.isNotEmpty)
+                    'sourceUxScreenId': s.sourceUxScreenId,
+                },
+          ],
+        if (section == 'all' || section == 'navigation')
+          'navigation': <String, Object?>{
+            'shells': [for (final sh in shells) sh.toJson()],
+            'routes': [for (final r in routes) r.toJson()],
+            'guards': [for (final g in guards) g.toJson()],
+            'deepLinks': [for (final dl in deepLinks) dl.toJson()],
+            'errorPolicy': nav.errorPolicy.toJson(),
+          },
+      };
+      domainsData.add(entry);
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'domainsCount': domainsData.length,
+        'domains': domainsData,
+      },
+    );
+  }
+
+  /// Exécute `run_frontend_navigation_audit`.
+  static VibeToolResult executeRunFrontendNavigationAudit({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final appFilter = (call.arguments['applicationId'] as String?)?.trim();
+    final severityFilter = (call.arguments['severity'] as String?)
+        ?.trim()
+        .toLowerCase();
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final resolvedApp = _resolveService(catalog, appFilter);
+    final effectiveAppId = resolvedApp?.id ??
+        ((appFilter != null && appFilter.isNotEmpty) ? appFilter : null);
+
+    final issues = <Map<String, Object?>>[];
+    var errorCount = 0;
+    var warningCount = 0;
+    var infoCount = 0;
+
+    for (final domain in catalog.domains) {
+      if (domainFilter != null &&
+          domainFilter.isNotEmpty &&
+          domain.id != resolvedDomain?.id) {
+        continue;
+      }
+      final spec = domain.frontendDesign;
+      if (spec == null) continue;
+      final diags = FrontendNavigationDiagnostics.analyze(
+        spec,
+        targetApplicationId: effectiveAppId,
+      );
+      for (final d in diags) {
+        if (severityFilter != null &&
+            severityFilter.isNotEmpty &&
+            d.severity.name.toLowerCase() != severityFilter) {
+          continue;
+        }
+        switch (d.severity) {
+          case FrontendNavigationDiagnosticSeverity.error:
+            errorCount++;
+          case FrontendNavigationDiagnosticSeverity.warning:
+            warningCount++;
+          case FrontendNavigationDiagnosticSeverity.info:
+            infoCount++;
+        }
+        issues.add(<String, Object?>{
+          'domainId': domain.id,
+          'domainCode': domain.domainCode,
+          'domainName': domain.name,
+          'code': d.code,
+          'severity': d.severity.name,
+          'message': d.message,
+          if (d.targetId.isNotEmpty) 'targetId': d.targetId,
+          'tabIndex': d.tabIndex,
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalIssues': issues.length,
+        'errorCount': errorCount,
+        'warningCount': warningCount,
+        'infoCount': infoCount,
+        'issues': issues,
+      },
+    );
+  }
+
+  /// Exécute `list_tech_stacks_and_environments`.
+  static VibeToolResult executeListTechStacksAndEnvironments({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+  }) {
+    final domainFilter = (call.arguments['domainCodeOrId'] ??
+            call.arguments['domainId'])
+        ?.toString()
+        .trim();
+    final stackTypeFilter = (call.arguments['stackType'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final envStatusFilter = (call.arguments['environmentStatus'] as String?)
+        ?.trim()
+        .toLowerCase();
+
+    final resolvedDomain = _resolveDomain(catalog, domainFilter);
+    final domainById = <String, FunctionalDomain>{
+      for (final d in catalog.domains) d.id: d,
+    };
+
+    final stacks = <BuildTechStackProfile>[
+      for (final s in catalog.techStacks)
+        if (stackTypeFilter == null ||
+            stackTypeFilter.isEmpty ||
+            s.stackType.name.toLowerCase() == stackTypeFilter ||
+            s.stackType.slug.toLowerCase() == stackTypeFilter)
+          s,
+    ];
+
+    final envs = <LogicalEnvironment>[
+      for (final e in catalog.environments)
+        if ((domainFilter == null ||
+                domainFilter.isEmpty ||
+                (resolvedDomain != null && e.domainId == resolvedDomain.id)) &&
+            (envStatusFilter == null ||
+                envStatusFilter.isEmpty ||
+                e.status.name.toLowerCase() == envStatusFilter))
+          e,
+    ];
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'techStacksCount': stacks.length,
+        'environmentsCount': envs.length,
+        'techStacks': [
+          for (final s in stacks)
+            <String, Object?>{
+              'id': s.id,
+              'code': s.code,
+              'name': s.name,
+              'stackType': s.stackType.name,
+              'stackTypeLabel': s.stackType.label,
+              'description': s.description,
+              'technicalStack': s.technicalStack,
+              'buildLayers': [
+                for (final sec in s.stackType.sections) sec.name,
+              ],
+            },
+        ],
+        'environments': [
+          for (final e in envs)
+            <String, Object?>{
+              'id': e.id,
+              'domainId': e.domainId,
+              'domainCode': domainById[e.domainId]?.domainCode ?? '',
+              'domainName': domainById[e.domainId]?.name ?? '',
+              'code': e.environmentCode,
+              'name': e.name,
+              'status': e.status.name,
+              if (e.description.isNotEmpty) 'description': e.description,
+            },
+        ],
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Helpers privés
+  // ---------------------------------------------------------------------------
+
+  static FunctionalDomain? _resolveDomain(DomainCatalog catalog, String? key) {
+    if (key == null || key.trim().isEmpty) return null;
+    final trimmed = key.trim();
+    final folded = _fold(trimmed);
+    for (final d in catalog.domains) {
+      if (d.id == trimmed ||
+          d.domainCode.toLowerCase() == trimmed.toLowerCase() ||
+          _fold(d.name) == folded) {
+        return d;
+      }
+    }
+    return catalog.domains
+        .where((d) => _fold(d.name).contains(folded))
+        .firstOrNull;
+  }
+
+  static BoundedContext? _resolveBoundedContext(
+    DomainCatalog catalog,
+    String? key,
+  ) {
+    if (key == null || key.trim().isEmpty) return null;
+    final trimmed = key.trim();
+    final folded = _fold(trimmed);
+    for (final bc in catalog.boundedContexts) {
+      if (bc.id == trimmed ||
+          bc.code.toLowerCase() == trimmed.toLowerCase() ||
+          _fold(bc.name) == folded) {
+        return bc;
+      }
+    }
+    return catalog.boundedContexts
+        .where((bc) => _fold(bc.name).contains(folded))
+        .firstOrNull;
+  }
+
+  static Microservice? _resolveService(DomainCatalog catalog, String? key) {
+    if (key == null || key.trim().isEmpty) return null;
+    final trimmed = key.trim();
+    final folded = _fold(trimmed);
+    for (final s in catalog.microservices) {
+      if (s.id == trimmed ||
+          s.serviceCode.toLowerCase() == trimmed.toLowerCase() ||
+          _fold(s.name) == folded) {
+        return s;
+      }
+    }
+    return catalog.microservices
+        .where((s) => _fold(s.name).contains(folded))
+        .firstOrNull;
+  }
+
+  static Map<String, Object?> _filterDomainLayerTab(
+    Map<String, Object?> fullJson,
+    String tabFilter,
+  ) {
+    final keyMap = <String, String>{
+      'invariants': 'invariants',
+      'statechanging': 'stateChanges',
+      'statechanges': 'stateChanges',
+      'query': 'queries',
+      'queries': 'queries',
+      'policyservices': 'policyServices',
+      'policy': 'policyServices',
+      'factory': 'factories',
+      'factories': 'factories',
+      'domainevents': 'domainEvents',
+      'events': 'domainEvents',
+      'persistencepolicy': 'persistencePolicy',
+      'persistence': 'persistencePolicy',
+    };
+    final normalized = tabFilter.replaceAll(RegExp(r'[\s_-]+'), '');
+    final jsonKey = keyMap[normalized];
+    if (jsonKey == null || !fullJson.containsKey(jsonKey)) {
+      return fullJson;
+    }
+    return <String, Object?>{jsonKey: fullJson[jsonKey]};
+  }
+
+  static String _fold(String input) {
+    const map = <String, String>{
+      'à': 'a',
+      'á': 'a',
+      'â': 'a',
+      'ä': 'a',
+      'ã': 'a',
+      'å': 'a',
+      'ç': 'c',
+      'è': 'e',
+      'é': 'e',
+      'ê': 'e',
+      'ë': 'e',
+      'ì': 'i',
+      'í': 'i',
+      'î': 'i',
+      'ï': 'i',
+      'ñ': 'n',
+      'ò': 'o',
+      'ó': 'o',
+      'ô': 'o',
+      'ö': 'o',
+      'õ': 'o',
+      'ù': 'u',
+      'ú': 'u',
+      'û': 'u',
+      'ü': 'u',
+      'ý': 'y',
+      'ÿ': 'y',
+      'œ': 'oe',
+      'æ': 'ae',
+    };
+    final lower = input.toLowerCase();
+    final buf = StringBuffer();
+    for (var i = 0; i < lower.length; i++) {
+      final ch = lower[i];
+      buf.write(map[ch] ?? ch);
+    }
+    return buf.toString().trim();
+  }
+}

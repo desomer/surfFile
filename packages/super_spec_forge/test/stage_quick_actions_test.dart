@@ -253,7 +253,7 @@ SpecForgeProject _buildPopulatedProject() {
       features: [
         GherkinFeatureSpec(
           id: 'feat_1',
-          code: 'FEAT-001',
+          code: 'BDD-001',
           title: 'Validation commande',
         ),
       ],

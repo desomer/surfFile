@@ -68,6 +68,19 @@ void main() {
       ]);
       expect(sections[0].showSeparatorAfter, isTrue);
       expect(sections[1].showSeparatorAfter, isFalse);
+      expect(sections[1].items.map((i) => i.id).toList(), <String>[
+        'models_contracts',
+        'value_objects',
+        'outbound_mapping',
+        'usecase_orchestration',
+        'inbound_entry_points',
+        'infra_adapters',
+        'openspec',
+      ]);
+      expect(
+        sections[1].items.firstWhere((i) => i.id == 'openspec').isComingSoon,
+        isFalse,
+      );
       expect(sections[2].title, 'Pour le concepteur frontend');
       expect(sections[2].items.map((i) => i.id).toList(), <String>[
         'front_presentation',

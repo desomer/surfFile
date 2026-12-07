@@ -572,7 +572,7 @@ abstract final class QaPatchApplier {
       );
       final mergedFeatures = <GherkinFeatureSpec>[
         for (final feat in nextQa.features)
-          if (!_matchesRemove(feat.id, feat.code, 'FEAT', removeFeatures))
+          if (!_matchesRemove(feat.id, feat.code, 'BDD', removeFeatures))
             globalRemoveScenarios.isEmpty
                 ? feat
                 : feat.copyWith(
@@ -595,7 +595,7 @@ abstract final class QaPatchApplier {
           if (_matchesRemove(
             incoming.id,
             incoming.code,
-            'FEAT',
+            'BDD',
             removeFeatures,
           )) {
             continue;
@@ -611,7 +611,7 @@ abstract final class QaPatchApplier {
           var idx = mergedFeatures.indexWhere(
             (f) => f.id.toLowerCase() == incoming.id.toLowerCase(),
           );
-          if (idx < 0 && _hasSpecificCode(incoming.code, 'FEAT')) {
+          if (idx < 0 && _hasSpecificCode(incoming.code, 'BDD')) {
             idx = mergedFeatures.indexWhere(
               (f) => f.code.toLowerCase() == incoming.code.toLowerCase(),
             );

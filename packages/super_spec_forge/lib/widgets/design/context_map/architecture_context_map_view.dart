@@ -95,6 +95,7 @@ class _ArchitectureContextMapViewState
   CapabilityStrategicType? _filterStrategicType;
   String? _selectedBoundedContextId;
   String _searchQuery = '';
+  late int _lastHandledContextMapFocusRevision;
 
   @override
   void initState() {
@@ -106,6 +107,8 @@ class _ArchitectureContextMapViewState
           0,
           ContextMapWizardStage.values.length - 1,
         )];
+    _lastHandledContextMapFocusRevision =
+        widget.controller.contextMapFocusRevision;
   }
 
   @override
@@ -187,6 +190,25 @@ class _ArchitectureContextMapViewState
       key: const ValueKey('architecture-context-map-view'),
       listenable: widget.controller,
       builder: (context, _) {
+        final focusRevision = widget.controller.contextMapFocusRevision;
+        if (focusRevision != _lastHandledContextMapFocusRevision) {
+          _lastHandledContextMapFocusRevision = focusRevision;
+          final snap = widget.controller.contextMapFocusSnapshot;
+          final matchedStage = ContextMapWizardStage.values
+              .where((s) => s.name == snap.stageName)
+              .firstOrNull;
+          if (matchedStage != null) {
+            _currentStage = matchedStage;
+          }
+          _filterDomainId = snap.focusedDomainId;
+          _selectedBoundedContextId = snap.selectedBoundedContextId;
+          _filterStrategicType = snap.strategicTypeFilter;
+          _searchQuery = snap.searchQuery;
+          if (_searchCtrl.text != _searchQuery) {
+            _searchCtrl.text = _searchQuery;
+          }
+        }
+
         final catalog = widget.controller.domainCatalog;
         final colors = Theme.of(context).colorScheme;
         final focusedDomain = _filterDomainId == null
@@ -198,6 +220,19 @@ class _ArchitectureContextMapViewState
           _selectedBoundedContextId,
         );
         final nextStage = _currentStage.next;
+
+        widget.controller.focusContextMap(
+          stageName: _currentStage.name,
+          domainId: focusedDomain?.id,
+          updateDomainId: true,
+          boundedContextId: selectedBc?.id,
+          updateBoundedContextId: true,
+          strategicType: _filterStrategicType,
+          updateStrategicType: true,
+          searchQuery: _searchQuery,
+          updateSearchQuery: true,
+          notify: false,
+        );
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

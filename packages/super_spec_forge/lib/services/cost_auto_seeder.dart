@@ -93,7 +93,7 @@ class CostCoverageGaps {
   /// Écrans UX (`SCR-xxx`) non rattachés à un lot WBS.
   final List<String> uxScreens;
 
-  /// Features Gherkin (`FEAT-xxx`) non rattachées à un lot WBS.
+  /// Features Gherkin (`BDD-xxx`) non rattachées à un lot WBS.
   final List<String> qaFeatures;
 
   /// Suites TDD (`TDD-xxx`) non rattachées à un lot WBS.

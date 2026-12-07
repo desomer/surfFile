@@ -978,7 +978,7 @@ void main() {
 
       final feature = GherkinFeatureSpec(
         id: 'feat_commandes',
-        code: 'FEAT-001',
+        code: 'BDD-001',
         title: 'Validation des commandes B2B',
         moduleId: 'mod_ventes',
         personaId: 'persona_adv',
@@ -1081,7 +1081,7 @@ void main() {
       final decoded = SpecForgeProject.fromJson(withQa.toJson());
       expect(decoded, equals(withQa));
       expect(decoded.qaSpec.findFixture('FIX-001'), equals(fixtureNominal));
-      expect(decoded.qaSpec.findFeature('FEAT-001'), equals(feature));
+      expect(decoded.qaSpec.findFeature('BDD-001'), equals(feature));
       expect(decoded.qaSpec.findTddSuite('TDD-001'), equals(suite));
     });
 

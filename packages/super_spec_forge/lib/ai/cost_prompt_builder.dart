@@ -111,7 +111,7 @@ abstract final class CostPromptBuilder {
             'En t’appuyant sur la grille de profils TJM active, les modules, les exigences fonctionnelles et non fonctionnelles, '
             'l’Event Storming, les objets métiers'
             '${hasUx ? ', les écrans UX (SCR-xxx)' : ''}'
-            '${hasQa ? ' et les suites BDD/TDD (FEAT-xxx / TDD-xxx)' : ''}, '
+            '${hasQa ? ' et les suites BDD/TDD (BDD-xxx / TDD-xxx)' : ''}, '
             'pose tes questions ou structure les lots WBS traçables (WBS-001…) avec priorités MoSCoW, profils, tailles T-shirt et charges PERT 3 points en jours/homme.',
       CostForgeStage.runOpex =>
         'Nous passons à l’étape Coûts 3 (Coûts Run, Cloud & Licences OPEX) du projet « ${project.name} » '
@@ -174,7 +174,7 @@ abstract final class CostPromptBuilder {
     };
   }
 
-  /// Construit un résumé JSON compact du volet QA BDD/TDD (`FIX-xxx`, `FEAT-xxx`, `TDD-xxx`)
+  /// Construit un résumé JSON compact du volet QA BDD/TDD (`FIX-xxx`, `BDD-xxx`, `TDD-xxx`)
   /// destiné au calibrage des lots de tests et d'automatisation dans le WBS.
   static Map<String, Object?> buildCompactQaSummaryJson(
     SpecForgeProject project,
@@ -189,7 +189,7 @@ abstract final class CostPromptBuilder {
       'tddSuiteCount': qa.tddSuites.length,
       'totalTddCaseCount': qa.totalTddCaseCount,
       'qaHint':
-          'Résumé compact : appelle `inspect_qa_artifact(idOrCode: "...")` pour lire le détail complet d’une feature `FEAT-xxx`, d’une suite `TDD-xxx` ou d’une fixture `FIX-xxx`.',
+          'Résumé compact : appelle `inspect_qa_artifact(idOrCode: "...")` pour lire le détail complet d’une feature `BDD-xxx`, d’une suite `TDD-xxx` ou d’une fixture `FIX-xxx`.',
       'features': [
         for (final f in qa.features)
           <String, Object?>{

@@ -54,6 +54,17 @@ class RunTasksPatchResult {
 /// Orchestre les instructions système, la construction du contexte et la fusion
 /// déterministe des patches JSON pour les tâches récurrentes Run.
 abstract final class RunRecurringTasksAiAgent {
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames = <String>{
+    ...SpecForgeToolRegistry.runToolNames,
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    'list_design_outbound_mappings',
+    'list_design_endpoints',
+    'list_tech_stacks_and_environments',
+    'inspect_adr',
+  };
+
   /// Outils en lecture seule du projet Spec actif lorsqu'un projet est ouvert.
   static const Set<String> projectToolNames = <String>{
     'get_lexicon_and_synonyms',
@@ -62,9 +73,15 @@ abstract final class RunRecurringTasksAiAgent {
     'get_business_rules',
   };
 
+  /// Ensemble complet des outils déclarables pour l'agent Run & Ishikawa IT.
+  static const Set<String> toolNames = <String>{
+    ...workspaceToolNames,
+    ...projectToolNames,
+  };
+
   /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
   static String get staticGuide =>
-      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: projectToolNames)}';
+      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
 
   /// Instruction système de l'Architecte SRE & Exploitation Run.
   static const String systemInstruction = r'''

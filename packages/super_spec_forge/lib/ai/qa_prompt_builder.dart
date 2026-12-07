@@ -87,7 +87,7 @@ abstract final class QaPromptBuilder {
             'En t’appuyant sur le lexique canonique, les exigences fonctionnelles EXF-xxx, les capacités fonctionnelles, les règles RG-xxx, les fixtures FIX-xxx'
             '${hasUx ? ' ainsi que les parcours JRN-xxx et écrans SCR-xxx du volet UX,' : ' (le volet UX étant vide, concentre-toi sur des scénarios domaine/API purs),'
             } '
-            'pose tes questions ou structure les fonctionnalités Gherkin (FEAT-001…), contextes partagés, scénarios (SCN-001…) et plans de scénarios avec tables d’exemples.',
+            'pose tes questions ou structure les fonctionnalités Gherkin (BDD-001…), contextes partagés, scénarios (SCN-001…) et plans de scénarios avec tables d’exemples.',
       QaForgeStage.tddSuites =>
         'Nous passons à l’étape QA 3 (Suites TDD Unitaires & Contrats) du projet « ${project.name} ». '
             'En t’appuyant sur les objets métiers, formules, automates d’états, règles RG-xxx (et leurs messages d’erreur) ainsi que les fixtures FIX-xxx, '
@@ -96,7 +96,7 @@ abstract final class QaPromptBuilder {
         'Nous passons à l’étape QA 4 (Couverture 360° & Export BDD/TDD) du projet « ${project.name} ». '
             'Exécute un audit complet de couverture et de cohérence entre les spécifications métiers'
             '${hasUx ? ', le volet UX (JRN-xxx / SCR-xxx)' : ''}'
-            ' et le volet QA (FIX-xxx, FEAT-xxx/SCN-xxx, TDD-xxx/TC-xxx), '
+            ' et le volet QA (FIX-xxx, BDD-xxx/SCN-xxx, TDD-xxx/TC-xxx), '
             'remonte les trous de couverture éventuels dans `coherenceIssues` et prépare les livrables finaux (`.feature`, fixtures JSON et prompt TDD).',
     };
   }

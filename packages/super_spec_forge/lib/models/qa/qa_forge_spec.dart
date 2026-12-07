@@ -155,7 +155,7 @@ class QaForgeSpec {
     return null;
   }
 
-  /// Recherche une feature Gherkin par identifiant, code `FEAT-xxx` ou titre (insensible à la casse).
+  /// Recherche une feature Gherkin par identifiant, code `BDD-xxx` ou titre (insensible à la casse).
   GherkinFeatureSpec? findFeature(String idOrCodeOrTitle) {
     final needle = idOrCodeOrTitle.trim().toLowerCase();
     if (needle.isEmpty) return null;

@@ -722,6 +722,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.project!.qaSpec.features, isNotEmpty);
+      expect(controller.project!.qaSpec.features.first.code, 'BDD-001');
 
       // Bascule sur l'onglet Aperçu .feature et vérification de la langue FR par défaut.
       final codePreviewTab = find.byKey(
@@ -1020,7 +1021,7 @@ void main() {
           'features': <Object?>[
             <String, Object?>{
               'id': 'feat_ia_devis',
-              'code': 'FEAT-001',
+              'code': 'BDD-001',
               'title': 'Validation conforme des devis artisans',
               'moduleId': 'mod_devis',
               'personaId': 'persona_chef',
@@ -1304,7 +1305,7 @@ void main() {
           features: [
             GherkinFeatureSpec(
               id: 'feat_narrow_1',
-              code: 'FEAT-001',
+              code: 'BDD-001',
               title: 'Validation mobile et terrain étroit des devis',
               moduleId: 'mod_devis',
               personaId: 'persona_chef',

@@ -167,7 +167,7 @@ Note : `fixtures` fusionne par `id` (ou `code` `FIX-xxx`) ; `removeFixtureIds` r
         '''
 Tu es le « BDD & Gherkin Architect » (Architecte BDD & Spécifications Exécutables Gherkin) de SuperSpecForge.
 Ta mission pour l'étape QA 2 (Features Gherkin BDD `.feature`) :
-1. Conçois des fonctionnalités Gherkin exécutables (`GherkinFeatureSpec`, codes `FEAT-001`, `FEAT-002`...) structurées par module fonctionnel (`moduleId`) ou capacité métier majeure, en employant strictement les termes canoniques du `SpecLexicon` (et du glossaire d'entreprise).
+1. Conçois des fonctionnalités Gherkin exécutables (`GherkinFeatureSpec`, codes `BDD-001`, `BDD-002`...) structurées par module fonctionnel (`moduleId`) ou capacité métier majeure, en employant strictement les termes canoniques du `SpecLexicon` (et du glossaire d'entreprise).
 2. ADAPTATION TRANSPARENTE AVEC OU SANS VOLET UX :
    - Si le volet UX est renseigné (`uxSpec.hasContent == true`), combine harmonieusement des scénarios bout-en-bout traversant les parcours `JRN-xxx` et écrans/actions `SCR-xxx` (en renseignant `journeyIds` et `screenIds`) ET des scénarios métiers/contrats couvrant toutes les règles `RG-xxx` et cas limites.
    - Si le volet UX est vide (`uxSpec.hasContent == false`), conçois des scénarios BDD purs orientés domaine métier / API / règles de gestion à partir des exigences `EXF-xxx`, des `UseCaseSpec`, des `BusinessObjectSpec`, des `RG-xxx` et des fixtures `FIX-xxx` (en laissant `journeyIds: []` et `screenIds: []`).
@@ -189,7 +189,7 @@ SCHÉMA "qaPatch" POUR L'ÉTAPE QA 2 (Features Gherkin BDD) :
   "features": [
     {
       "id": "feat_validation_commandes",
-      "code": "FEAT-001",
+      "code": "BDD-001",
       "title": "Validation des commandes clients sous contrôle d'encours",
       "moduleId": "mod_commandes",
       "personaId": "persona_gestionnaire",
@@ -292,7 +292,7 @@ SCHÉMA "qaPatch" POUR L'ÉTAPE QA 2 (Features Gherkin BDD) :
   "removeScenarioIds": []
 }
 Mots-clés `keyword` autorisés : given, when, then, and, but (ne jamais inclure le mot-clé au début de `text`).
-Note : `features` fusionne par `id` ou `code` (`FEAT-xxx`), et fusionne proprement ses `scenarios` par `id` ou `code` (`SCN-xxx`).''',
+Note : `features` fusionne par `id` ou `code` (`BDD-xxx`), et fusionne proprement ses `scenarios` par `id` ou `code` (`SCN-xxx`).''',
   );
 
   static final QaStageAgent _tddSuitesAgent = QaStageAgent(

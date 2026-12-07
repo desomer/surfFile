@@ -208,7 +208,7 @@ SpecForgeProject _sampleProject({List<UseCaseSpec>? useCases}) {
       features: [
         GherkinFeatureSpec(
           id: 'feat_1',
-          code: 'FEAT-001',
+          code: 'BDD-001',
           title: 'Validation',
           scenarios: [
             GherkinScenarioSpec(

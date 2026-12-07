@@ -617,7 +617,7 @@ void main() {
 
       final feature = GherkinFeatureSpec(
         id: 'feat_validation_cmd',
-        code: 'FEAT-001',
+        code: 'BDD-001',
         title: 'Validation des commandes clients B2B',
         moduleId: 'mod_ventes',
         personaId: 'persona_adv',
@@ -722,7 +722,7 @@ void main() {
         roundTripped.findFixture('Commande dépassant le plafond client'),
         equals(fixtureInvalid),
       );
-      expect(roundTripped.findFeature('FEAT-001'), equals(feature));
+      expect(roundTripped.findFeature('BDD-001'), equals(feature));
       expect(
         roundTripped.findFeature('Validation des commandes clients B2B'),
         equals(feature),
@@ -1112,7 +1112,7 @@ void main() {
           features: [
             GherkinFeatureSpec(
               id: 'feat_1',
-              code: 'FEAT-001',
+              code: 'BDD-001',
               title: 'Order validation',
               scenarios: [
                 GherkinScenarioSpec(
@@ -1156,12 +1156,12 @@ void main() {
       final focusBlock = QaPromptBuilder.buildQaFocusScopeBlock(
         project: withQa,
         focusedFixtureId: 'FIX-001',
-        focusedFeatureId: 'FEAT-001',
+        focusedFeatureId: 'BDD-001',
         focusedScenarioId: 'SCN-001',
         focusedTddSuiteId: 'TDD-001',
       );
       expect(focusBlock, contains('FIX-001'));
-      expect(focusBlock, contains('FEAT-001'));
+      expect(focusBlock, contains('BDD-001'));
       expect(focusBlock, contains('SCN-001'));
       expect(focusBlock, contains('TDD-001'));
 
@@ -1221,7 +1221,7 @@ void main() {
           'features': [
             {
               'id': 'feat_1',
-              'code': 'FEAT-001',
+              'code': 'BDD-001',
               'title': 'Order approval',
               'backgroundSteps': [
                 {'id': 'bg_1', 'keyword': 'given', 'text': 'ADV session is active'},
@@ -1246,7 +1246,7 @@ void main() {
             },
             {
               'id': 'feat_temp',
-              'code': 'FEAT-002',
+              'code': 'BDD-002',
               'title': 'Temporary feature',
             },
           ],
@@ -1316,11 +1316,11 @@ void main() {
               'personaId': 'persona_adv',
             },
           ],
-          'removeFeatureIds': ['FEAT-002'],
+          'removeFeatureIds': ['BDD-002'],
           'removeScenarioIds': ['SCN-002'],
           'features': [
             {
-              'code': 'FEAT-001',
+              'code': 'BDD-001',
               'narrative': 'As an ADV manager, I validate compliant B2B orders.',
               'scenarios': [
                 {
@@ -1543,7 +1543,7 @@ void main() {
           'features': [
             {
               'id': 'feat_salvaged',
-              'code': 'FEAT-001',
+              'code': 'BDD-001',
               'title': 'Feature avec un scénario invalide isolé',
               'scenarios': [
                 {
@@ -1825,7 +1825,7 @@ void main() {
     test('simule un tour IA QA en streaming avec FakeSpecAiService, qaPatch + specPatch additif et Undo/Redo', () async {
       final responsePayload = <String, Object?>{
         'message':
-            'J’ai structuré la suite TDD-001, la feature FEAT-001 et ajouté l’attribut codeControleQa.',
+            'J’ai structuré la suite TDD-001, la feature BDD-001 et ajouté l’attribut codeControleQa.',
         'askUser': null,
         'qaPatch': {
           'gherkinLanguage': 'en',
@@ -1843,7 +1843,7 @@ void main() {
           'features': [
             {
               'id': 'feat_approval',
-              'code': 'FEAT-001',
+              'code': 'BDD-001',
               'title': 'B2B Order Credit Approval',
               'scenarios': [
                 {
@@ -1931,7 +1931,7 @@ void main() {
             },
           ],
         },
-        'stageSummary': 'Suite TDD-001, FEAT-001 et RG-020 alignés.',
+        'stageSummary': 'Suite TDD-001, BDD-001 et RG-020 alignés.',
         'stageReadyToAdvance': true,
       };
       final fullJson = jsonEncode(responsePayload);
@@ -2029,7 +2029,7 @@ void main() {
       expect(qaStageState.readyToAdvance, isTrue);
       expect(
         qaStageState.stageSummary,
-        'Suite TDD-001, FEAT-001 et RG-020 alignés.',
+        'Suite TDD-001, BDD-001 et RG-020 alignés.',
       );
 
       // Le tour IA QA complet s'annule et se rétablit en 1 clic via Undo / Redo

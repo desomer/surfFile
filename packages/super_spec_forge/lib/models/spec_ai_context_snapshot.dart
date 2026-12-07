@@ -135,8 +135,12 @@ class SpecAiContextSnapshot {
   /// Historique multi-rounds `contents` (appels `functionCall` / `functionResponse`) assaini.
   final List<Map<String, Object?>> conversationContents;
 
+  /// Identifiant du modèle Gemini résolu pour ce contexte.
+  String get resolvedModel => GeminiRestClient.instance.resolveModel(speedMode);
+
   /// Indique si `staticGuide` dépasse le seuil d'éligibilité au cache explicite Gemini (`cachedContents`).
   bool get usesExplicitCacheCandidate =>
+      GeminiRestClient.supportsExplicitContextCache(resolvedModel) &&
       staticGuide.trim().isNotEmpty &&
       staticGuide.length >=
           GeminiRestClient.defaultMinGuideCharsForExplicitCache;
@@ -212,7 +216,7 @@ class SpecAiContextSnapshot {
       )
       ..writeln('Scope : $scopeKey')
       ..writeln(
-        'Modèle : ${speedMode.defaultModel} (mode ${speedMode.label}) | '
+        'Modèle : $resolvedModel (mode ${speedMode.label}) | '
         'Questionnement : ${questioningLevel.label} | '
         'JSON forcé : ${enforceJsonResponse ? 'oui' : 'non'} | '
         'Cache explicite éligible : ${usesExplicitCacheCandidate ? 'oui' : 'non'}',

@@ -24,10 +24,21 @@ import 'spec_prompt_builder.dart';
 /// (notamment les Use Cases & Sagas de l'étape précédente) et la fusion des
 /// patches JSON pour les « Points d’entrée entrants ».
 abstract final class InboundEndpointsAiAgent {
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames = <String>{
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    'get_context_map_overview',
+    'inspect_bounded_context',
+    'list_design_domain_models',
+    'list_value_objects',
+    'list_design_use_cases',
+    'list_design_endpoints',
+    'inspect_adr',
+  };
+
   /// Outils d'inspection en lecture seule du projet Spec actif et du catalogue Design.
   static const Set<String> toolNames = <String>{
-    'list_domain_systems_and_capabilities',
-    'inspect_system_capabilities',
+    ...workspaceToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',

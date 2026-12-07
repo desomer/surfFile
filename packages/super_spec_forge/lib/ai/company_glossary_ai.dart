@@ -7,9 +7,36 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/company_glossary.dart';
 import '../models/spec_stage_chat.dart';
+import 'spec_app_tools.dart';
 
 /// Orchestre les instructions système, prompts et application de patches IA du glossaire d'entreprise.
 abstract final class CompanyGlossaryAiAgent {
+  /// Outils workspace toujours disponibles (même sans projet Spec actif).
+  static const Set<String> workspaceToolNames = <String>{
+    'list_workspace_projects',
+    'search_across_projects',
+    'list_business_capabilities',
+    'get_context_map_overview',
+    'list_design_domain_models',
+    'list_value_objects',
+  };
+
+  /// Outils en lecture seule supplémentaires lorsqu'un projet Spec est actif.
+  static const Set<String> projectToolNames = <String>{
+    'get_lexicon_and_synonyms',
+    'inspect_business_object',
+  };
+
+  /// Ensemble complet des outils déclarables pour le Glossaire d'entreprise.
+  static const Set<String> toolNames = <String>{
+    ...workspaceToolNames,
+    ...projectToolNames,
+  };
+
+  /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
+  static String get staticGuide =>
+      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
+
   /// Instruction système de l'agent IA de gouvernance terminologique d'entreprise.
   static const String systemInstruction = '''
 Tu es l’« Architecte Gouvernance Terminologique d’Entreprise » de SuperSpecForge.

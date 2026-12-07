@@ -35,6 +35,7 @@ import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/qa/tdd_suite_spec.dart';
+import '../models/run/run_recurring_task.dart';
 import '../models/ux/ux_coherence_issue.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
@@ -47,7 +48,10 @@ import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
 import '../services/ux_project_aggregator.dart';
+import 'design_architecture_tools.dart';
 import 'project_search_tools.dart';
+
+export 'design_architecture_tools.dart' show ContextMapFocusSnapshot;
 
 /// Instantané immuable de la sélection et des filtres actifs dans l'atelier ADR.
 @immutable
@@ -110,6 +114,44 @@ abstract final class SpecForgeToolRegistry {
     'inspect_system_capabilities',
   };
 
+  /// Ensemble des outils d'introspection en lecture/audit de la cartographie
+  /// Business Capabilities, Context Map DDD & Modèle C4 (disponibles sans projet Spec actif).
+  static const Set<String> contextMapReadToolNames = <String>{
+    'list_business_capabilities',
+    'get_context_map_overview',
+    'inspect_bounded_context',
+    'get_c4_architecture',
+    'run_context_map_coherence_audit',
+  };
+
+  /// Ensemble complet des outils de l'atelier Context Map, Capabilities & C4
+  /// (lecture/audit + synchronisation déterministe + pilotage UI).
+  static const Set<String> contextMapWorkshopToolNames = <String>{
+    ...contextMapReadToolNames,
+    'sync_context_map_from_catalog',
+    'focus_context_map_item',
+  };
+
+  /// Ensemble des outils d'introspection fine de l'espace Design
+  /// (Value Objects, Couche Domain, Use Cases/Sagas, Endpoints, Outbound ACL,
+  /// Frontend Design, audit navigation Frontend, Stacks & Environnements).
+  static const Set<String> designDeepReadToolNames = <String>{
+    'list_value_objects',
+    'inspect_domain_layer',
+    'list_design_use_cases',
+    'list_design_endpoints',
+    'list_design_outbound_mappings',
+    'get_frontend_design_overview',
+    'run_frontend_navigation_audit',
+    'list_tech_stacks_and_environments',
+  };
+
+  /// Ensemble des outils d'inspection des tâches récurrentes Run & Ishikawa IT.
+  static const Set<String> runToolNames = <String>{
+    'list_run_tasks',
+    'inspect_run_task',
+  };
+
   /// Ensemble des outils du wizard de spécification métier.
   static const Set<String> specToolNames = <String>{
     'get_lexicon_and_synonyms',
@@ -121,6 +163,11 @@ abstract final class SpecForgeToolRegistry {
     'list_design_domain_models',
     'list_domain_systems_and_capabilities',
     'inspect_system_capabilities',
+    'list_business_capabilities',
+    'get_context_map_overview',
+    'inspect_bounded_context',
+    'list_value_objects',
+    'inspect_adr',
     'get_example_mapping',
     'get_business_rules',
     'get_debug_entries',
@@ -139,12 +186,15 @@ abstract final class SpecForgeToolRegistry {
     'focus_ux_item',
   };
 
-  /// Ensemble recommandé d'outils pour les 4 agents du wizard UX (outils UX + introspection Spec en lecture/audit).
+  /// Ensemble recommandé d'outils pour les 4 agents du wizard UX (outils UX + introspection Spec/Design en lecture/audit).
   static const Set<String> uxStageToolNames = <String>{
     'get_ux_overview',
     'inspect_ux_screen',
     'run_ux_coherence_audit',
     'focus_ux_item',
+    'get_frontend_design_overview',
+    'list_business_capabilities',
+    'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'inspect_business_object',
@@ -165,7 +215,7 @@ abstract final class SpecForgeToolRegistry {
     'focus_qa_item',
   };
 
-  /// Ensemble recommandé d'outils pour les 4 agents du wizard QA (outils QA + introspection UX & Spec en lecture/audit).
+  /// Ensemble recommandé d'outils pour les 4 agents du wizard QA (outils QA + introspection UX, Design & Spec en lecture/audit).
   static const Set<String> qaStageToolNames = <String>{
     'get_qa_overview',
     'inspect_qa_artifact',
@@ -174,6 +224,9 @@ abstract final class SpecForgeToolRegistry {
     'get_ux_overview',
     'inspect_ux_screen',
     'run_ux_coherence_audit',
+    'list_design_use_cases',
+    'list_design_endpoints',
+    'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'inspect_business_object',
@@ -198,7 +251,7 @@ abstract final class SpecForgeToolRegistry {
     'focus_cost_item',
   };
 
-  /// Ensemble recommandé d'outils pour les 4 agents du wizard FinOps & Chiffrage (outils Coûts + introspection Spec/UX/QA en lecture/audit).
+  /// Ensemble recommandé d'outils pour les 4 agents du wizard FinOps & Chiffrage (outils Coûts + introspection Spec/UX/QA/Design en lecture/audit).
   static const Set<String> costStageToolNames = <String>{
     'get_cost_overview',
     'inspect_cost_item',
@@ -207,6 +260,10 @@ abstract final class SpecForgeToolRegistry {
     'simulate_cost_scenario',
     'get_enterprise_rate_card',
     'focus_cost_item',
+    'list_business_capabilities',
+    'get_context_map_overview',
+    'list_tech_stacks_and_environments',
+    'inspect_adr',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -313,11 +370,11 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'get_qa_overview',
-      'synthétise les jeux d\'essais (`FIX-xxx`), les features et scénarios Gherkin (`FEAT-xxx` / `SCN-xxx`), les suites et cas TDD (`TDD-xxx` / `TC-xxx`) et la langue Gherkin active (`fr` / `en`).',
+      'synthétise les jeux d\'essais (`FIX-xxx`), les features et scénarios Gherkin (`BDD-xxx` / `SCN-xxx`), les suites et cas TDD (`TDD-xxx` / `TC-xxx`) et la langue Gherkin active (`fr` / `en`).',
     ),
     (
       'inspect_qa_artifact',
-      'lit le détail complet d\'une fixture (`QaFixtureSpec`), d\'une feature ou d\'un scénario Gherkin (`GherkinFeatureSpec` / `GherkinScenarioSpec`) ou d\'une suite TDD (`TddTestSuiteSpec`) par identifiant, code (`FIX-001`, `FEAT-001`, `SCN-001`, `TDD-001`) ou nom/titre.',
+      'lit le détail complet d\'une fixture (`QaFixtureSpec`), d\'une feature ou d\'un scénario Gherkin (`GherkinFeatureSpec` / `GherkinScenarioSpec`) ou d\'une suite TDD (`TddTestSuiteSpec`) par identifiant, code (`FIX-001`, `BDD-001`, `SCN-001`, `TDD-001`) ou nom/titre.',
     ),
     (
       'run_qa_coherence_audit',
@@ -382,6 +439,74 @@ abstract final class SpecForgeToolRegistry {
     (
       'open_workspace_project',
       'active et ouvre un projet du workspace (`destination`: `activate`, `wizard` ou `initiatives`) lorsque l\'utilisateur demande explicitement de l\'ouvrir.',
+    ),
+    (
+      'list_business_capabilities',
+      'liste en lecture seule les Business Capabilities d\'entreprise L1/L2 de la Capability Map (classification Core/Supporting/Generic, maturité, ownerTeam, domaines et Bounded Contexts liés).',
+    ),
+    (
+      'get_context_map_overview',
+      'synthétise le Context Map DDD du workspace : Bounded Contexts, relations stratégiques (OHS/PL, ACL, CS, CF, SK, Partnership…) et dépendances techniques inter-contextes / externes.',
+    ),
+    (
+      'inspect_bounded_context',
+      'lit la fiche complète d\'un Bounded Context (Owner Team, langage ubiquitaire, Business Capabilities, applicatifs, APIs exposées, Events publiés, relations amont/aval, dépendances et conteneurs C4).',
+    ),
+    (
+      'get_c4_architecture',
+      'consulte le Modèle C4 du workspace (acteurs Person/Person_Ext, conteneurs L2 rattachés aux Bounded Contexts et flux C4Relation).',
+    ),
+    (
+      'sync_context_map_from_catalog',
+      'exécute ou prévisualise (`dryRun: true`) la synchronisation déterministe non destructive de la Capability Map, des Bounded Contexts, APIs, Events, dépendances et C4 depuis le catalogue Design et le projet actif.',
+    ),
+    (
+      'run_context_map_coherence_audit',
+      'exécute l\'audit déterministe de cohérence de la cartographie (capabilities sans BC, BC sans owner/applicatifs, couplage sharedDatabase/BBoM/Conformist sur Core, cycles de dépendances, écarts C4).',
+    ),
+    (
+      'focus_context_map_item',
+      'pilote l\'atelier « Context Map, Capabilities & C4 » (étape `capabilityMap|boundedContexts|contextMap|applications|c4Model`, filtre domaine, classification stratégique, recherche et sélection d\'un Bounded Context).',
+    ),
+    (
+      'list_run_tasks',
+      'liste et filtre les tâches récurrentes d\'exploitation Run (cadence, priorité, usage, scope, couches IT et nombre d\'actions Ishikawa IT).',
+    ),
+    (
+      'inspect_run_task',
+      'lit le détail complet d\'une tâche récurrente Run (`RUN-xxx`) avec son usage, son scope résolu (domaines, environnements, applicatifs) et son diagramme d\'Ishikawa IT par axe.',
+    ),
+    (
+      'list_value_objects',
+      'liste et inspecte les Value Objects du Shared Kernel et/ou des domaines Design (scalaires et composites, contraintes JSON Schema, normalisations et exemples).',
+    ),
+    (
+      'inspect_domain_layer',
+      'lit la couche Domain Hexagonale d\'un modèle Design (Invariants, State changing, Query, Policy Services, Factory, Domain events, Persistence policy) ou résume tous les modèles documentés.',
+    ),
+    (
+      'list_design_use_cases',
+      'liste ou inspecte en détail (`idOrCode`) les Use Cases CQRS (10 sections, ports, événements) et Sagas distribuées (diagramme Mermaid, matrice de compensations) des domaines Design.',
+    ),
+    (
+      'list_design_endpoints',
+      'liste les points d\'entrée entrants (REST OpenAPI & AsyncAPI SUBSCRIBE/RECEIVE) des domaines Design avec sécurité, opération et schémas DSL optionnels.',
+    ),
+    (
+      'list_design_outbound_mappings',
+      'liste les appels sortants externes (REST & AsyncAPI PUBLISH/SEND), ports sortants, résilience et règles de mapping Anti-Corruption Layer (ACL) des domaines Design.',
+    ),
+    (
+      'get_frontend_design_overview',
+      'consulte la conception Frontend Design d\'un ou plusieurs domaines (tokens Design System, composants UI, écrans/formulaires, shells, routes, guards, deep links et politique d\'erreur).',
+    ),
+    (
+      'run_frontend_navigation_audit',
+      'exécute l\'audit statique de navigation Frontend (`FrontendNavigationDiagnostics`) : références cassées, routes sans guard, boucles de redirection et risques d\'open-redirect.',
+    ),
+    (
+      'list_tech_stacks_and_environments',
+      'liste les profils de stacks techniques (`BuildTechStackProfile`) et les environnements logiques par domaine du catalogue Design.',
     ),
   ];
 
@@ -841,7 +966,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'get_qa_overview',
-      description: 'Retourne un aperçu synthétique du volet QA BDD/TDD : langue Gherkin active (fr / en), jeux d’essais (FIX-xxx), features et scénarios Gherkin (FEAT-xxx / SCN-xxx), et suites/cas TDD (TDD-xxx / TC-xxx).',
+      description: 'Retourne un aperçu synthétique du volet QA BDD/TDD : langue Gherkin active (fr / en), jeux d’essais (FIX-xxx), features et scénarios Gherkin (BDD-xxx / SCN-xxx), et suites/cas TDD (TDD-xxx / TC-xxx).',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -859,13 +984,13 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'inspect_qa_artifact',
-      description: 'Inspecte le détail complet d’une fixture QA (QaFixtureSpec), d’une feature ou d’un scénario Gherkin (GherkinFeatureSpec / GherkinScenarioSpec), ou d’une suite TDD (TddTestSuiteSpec) par identifiant, code (FIX-001, FEAT-001, SCN-001, TDD-001) ou nom/titre.',
+      description: 'Inspecte le détail complet d’une fixture QA (QaFixtureSpec), d’une feature ou d’un scénario Gherkin (GherkinFeatureSpec / GherkinScenarioSpec), ou d’une suite TDD (TddTestSuiteSpec) par identifiant, code (FIX-001, BDD-001, SCN-001, TDD-001) ou nom/titre.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
           'idOrCode': <String, Object?>{
             'type': 'string',
-            'description': 'Identifiant, code (FIX-001, FEAT-001, SCN-001, TDD-001, TC-001) ou nom/titre de l’artefact QA à inspecter.',
+            'description': 'Identifiant, code (FIX-001, BDD-001, SCN-001, TDD-001, TC-001) ou nom/titre de l’artefact QA à inspecter.',
           },
           'fixtureId': <String, Object?>{
             'type': 'string',
@@ -923,7 +1048,7 @@ abstract final class SpecForgeToolRegistry {
           },
           'featureId': <String, Object?>{
             'type': 'string',
-            'description': 'Identifiant ou code FEAT-xxx de la feature Gherkin à sélectionner (optionnel).',
+            'description': 'Identifiant ou code BDD-xxx de la feature Gherkin à sélectionner (optionnel).',
           },
           'scenarioId': <String, Object?>{
             'type': 'string',
@@ -1395,6 +1520,466 @@ abstract final class SpecForgeToolRegistry {
         'required': <String>['projectIdOrName'],
       },
     ),
+    // -------------------------------------------------------------------------
+    // Lot 1 : Business Capabilities, Context Map DDD & Modèle C4
+    // -------------------------------------------------------------------------
+    VibeToolDeclaration(
+      name: 'list_business_capabilities',
+      description: 'Liste en lecture seule les Business Capabilities d’entreprise L1/L2 de la Capability Map (classification stratégique Core/Supporting/Generic, maturité, équipe propriétaire, domaines et Bounded Contexts liés).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, domainCode ou nom de domaine applicatif.',
+          },
+          'boundedContextId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, code ou nom de Bounded Context.',
+          },
+          'parentCapabilityId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, code ou nom d’une capability L1 parente pour lister ses sous-capabilities L2.',
+          },
+          'strategicType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par classification stratégique DDD (core, supporting, generic).',
+          },
+          'maturity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par maturité (target, existing, evolving, decommissioning).',
+          },
+          'ownerTeam': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre texte optionnel sur l’équipe propriétaire.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche plein texte optionnelle sur le code, le nom, la description ou l’ownerTeam.',
+          },
+          'includeInactive': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les capabilities inactives (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_context_map_overview',
+      description: 'Synthétise le Context Map DDD du workspace : Bounded Contexts, relations stratégiques DDD (OHS/PL, ACL, CS, CF, SK, Partnership, Separate Ways, BBoM) et dépendances techniques inter-contextes / externes.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, domainCode ou nom de domaine applicatif.',
+          },
+          'strategicType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des Bounded Contexts par type stratégique (core, supporting, generic).',
+          },
+          'relationType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des relations par pattern DDD (partnership, sharedKernel, customerSupplier, conformist, antiCorruptionLayer, openHostService, publishedLanguage, ohsPublishedLanguage, separateWays, bigBallOfMud).',
+          },
+          'dependencyMode': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par mode technique (syncApi, asyncEvent, sharedDatabase, batchFile, librarySdk).',
+          },
+          'criticality': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par criticité (low, medium, high, critical).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+          'includeInactive': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les Bounded Contexts inactifs (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_bounded_context',
+      description: 'Lit la fiche détaillée complète d’un Bounded Context (Owner Team, langage ubiquitaire, Business Capabilities liées, applicatifs résolus, APIs exposées, Events publiés, relations DDD amont/aval, dépendances entrantes/sortantes et conteneurs C4).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'required': <String>['idOrCode'],
+        'properties': <String, Object?>{
+          'idOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code kebab-case ou nom du Bounded Context à inspecter.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_c4_architecture',
+      description: 'Consulte le Modèle C4 du workspace (acteurs Person/Person_Ext, conteneurs L2 rattachés aux Bounded Contexts / applicatifs et flux orientés C4Relation).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, code ou nom de domaine applicatif.',
+          },
+          'boundedContextId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par id, code ou nom de Bounded Context.',
+          },
+          'containerKind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par type de conteneur C4 (webApp, mobileApp, bff, apiService, worker, database, messageBroker, cache, externalSystem).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur les acteurs, conteneurs et technologies.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'sync_context_map_from_catalog',
+      description: 'Synchronise de manière déterministe, idempotente et non destructive la Capability Map, les Bounded Contexts, les APIs exposées, les Events publiés, les dépendances et le Modèle C4 depuis le DomainCatalog et le projet Spec actif.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'dryRun': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, prévisualise uniquement les ajouts sans modifier le catalogue (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'run_context_map_coherence_audit',
+      description: 'Exécute l’audit déterministe d’urbanisme et de cohérence sur la Capability Map, les Bounded Contexts, le Context Map DDD et le Modèle C4 (références cassées, capabilities/BC orphelins, couplages sharedDatabase/BBoM/Conformist sur Core, cycles de dépendances, écarts C4).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'scope': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par couche (capabilityMap, boundedContexts, contextMap, c4Model).',
+          },
+          'severity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par gravité (error, warning, info).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'focus_context_map_item',
+      description: 'Pilote l’atelier « Context Map, Capabilities & C4 » : change d’étape du wizard (capabilityMap, boundedContexts, contextMap, applications, c4Model), filtre par domaine/classification stratégique/recherche ou sélectionne un Bounded Context.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'stage': <String, Object?>{
+            'type': 'string',
+            'description': 'Étape cible (capabilityMap, boundedContexts, contextMap, applications, c4Model).',
+          },
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Domaine applicatif à filtrer (id, code ou nom ; "all" ou "" pour tout afficher).',
+          },
+          'boundedContextId': <String, Object?>{
+            'type': 'string',
+            'description': 'Bounded Context à sélectionner (id, code ou nom ; "" pour désélectionner).',
+          },
+          'strategicType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre stratégique (core, supporting, generic, ou "all" pour effacer).',
+          },
+          'searchQuery': <String, Object?>{
+            'type': 'string',
+            'description': 'Requête texte dans la barre de recherche de l’atelier ("" pour effacer).',
+          },
+        },
+      },
+    ),
+    // -------------------------------------------------------------------------
+    // Lot 2 : Tâches récurrentes Run & Ishikawa IT
+    // -------------------------------------------------------------------------
+    VibeToolDeclaration(
+      name: 'list_run_tasks',
+      description: 'Liste et filtre les tâches récurrentes d’exploitation Run du workspace (cadence, priorité, usage, scope, couches IT et diagramme d’Ishikawa IT).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'cadence': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (continuous, hourly, daily, weekly, monthly, quarterly, onIncident).',
+          },
+          'priority': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (critical, high, medium, low).',
+          },
+          'usageKind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (incidentPrevention, maintenance, monitoringAudit, securityCompliance, capacityFinOps, backupRecovery).',
+          },
+          'scopeLevel': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (global, domain, environment, service).',
+          },
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine ciblé.',
+          },
+          'serviceId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par applicatif ciblé.',
+          },
+          'itLayer': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par couche IT (infrastructure, network, database, messaging, backend, frontend, security, observability).',
+          },
+          'enabled': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Filtre optionnel sur les tâches actives (true) ou en pause (false).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_run_task',
+      description: 'Lit la fiche complète d’une tâche récurrente Run (id, code RUN-xxx ou titre) avec son usage, son scope résolu (domaines, environnements, applicatifs) et toutes les actions de son diagramme d’Ishikawa IT.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'required': <String>['idOrCode'],
+        'properties': <String, Object?>{
+          'idOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code (RUN-001) ou titre de la tâche Run à inspecter.',
+          },
+        },
+      },
+    ),
+    // -------------------------------------------------------------------------
+    // Lot 3 : Introspection Design fine
+    // -------------------------------------------------------------------------
+    VibeToolDeclaration(
+      name: 'list_value_objects',
+      description: 'Liste et inspecte les Value Objects du Shared Kernel et des domaines Design (scalaires et composites, contraintes JSON Schema, règles de normalisation et exemples valides/invalides).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'scope': <String, Object?>{
+            'type': 'string',
+            'description': 'Portée : "all" (défaut), "shared" (Shared Kernel) ou "domain".',
+          },
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur un domaine Design précis.',
+          },
+          'kind': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par forme (scalar ou composite).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur technicalName, nom, catégorie ou description.',
+          },
+          'includeDetails': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut le JSON complet (schemaConstraints, fields, examples, normalisations ; true par défaut si query est non vide).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_domain_layer',
+      description: 'Inspecte la couche Domain Hexagonale d’un modèle Design (Invariants, State changing, Query, Policy Services, Factory, Domain events, Persistence policy) ou liste la synthèse de tous les modèles documentés si modelIdOrName est omis.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'modelIdOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, nom technique ou titre du modèle Design à inspecter.',
+          },
+          'tab': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel d’un onglet précis (invariants, stateChanging, query, policyServices, factory, domainEvents, persistencePolicy).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_design_use_cases',
+      description: 'Liste ou inspecte en détail les Use Cases CQRS (10 sections, ports entrant/sortants, événements, erreurs, scénarios Given/When/Then) et Sagas distribuées (diagramme Mermaid, matrice de compensations) de l’espace Design.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'idOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code (UC-001, SAGA-001) ou nom d’un Use Case ou d’une Saga pour en lire le détail complet.',
+          },
+          'cqrsType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des Use Cases par nature CQRS (command ou query).',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+          'includeDetails': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les 10 sections complètes (true par défaut si idOrCode est renseigné).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_design_endpoints',
+      description: 'Liste les points d’entrée entrants (API REST OpenAPI et canaux AsyncAPI SUBSCRIBE/RECEIVE) conçus dans les domaines Design.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'method': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par méthode HTTP ou AsyncAPI (GET, POST, PUT, PATCH, DELETE, SUBSCRIBE, RECEIVE).',
+          },
+          'group': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par groupe / ressource.',
+          },
+          'serviceIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par applicatif porteur.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur le chemin, titre, operationId ou messageName.',
+          },
+          'includeSchemas': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut les sources YAML DSL requestSource et responsesSource (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_design_outbound_mappings',
+      description: 'Liste les appels sortants externes (REST et AsyncAPI PUBLISH/SEND), ports sortants, politiques de résilience et règles de mapping Anti-Corruption Layer (ACL) des domaines Design.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'targetService': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par applicatif/système cible (id, code ou nom).',
+          },
+          'method': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par méthode (GET, POST, PUT, PATCH, DELETE, PUBLISH, SEND).',
+          },
+          'group': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par groupe.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle sur le chemin, le port sortant ou le système cible.',
+          },
+          'includeMappings': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Inclut le détail des tables requestMappings, responseMappings et errorMappings (false par défaut).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'get_frontend_design_overview',
+      description: 'Consulte la conception Frontend Design d’un ou plusieurs domaines (tokens Design System, composants UI atomiques, écrans/formulaires, shells, routes typées, guards, deep links et politique d’erreur).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine Design.',
+          },
+          'section': <String, Object?>{
+            'type': 'string',
+            'description': 'Section ciblée : "all" (défaut), "tokens", "components", "screens" ou "navigation".',
+          },
+          'applicationId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par application frontale (id, serviceCode ou nom).',
+          },
+          'idOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code ou nom d’un écran ou composant précis pour en lire le détail complet.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'run_frontend_navigation_audit',
+      description: 'Exécute l’analyse statique de cohérence de navigation Frontend (FrontendNavigationDiagnostics) : références cassées entre shells/routes/écrans/guards, boucles de redirection, routes sans protection et risques d’open-redirect.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur un domaine Design.',
+          },
+          'applicationId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur une application frontale précise.',
+          },
+          'severity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par gravité (error, warning, info).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'list_tech_stacks_and_environments',
+      description: 'Liste les profils de stacks techniques configurés dans le workspace (Backend, Monolithe, BFF, Front Web, Front Mobile et leurs couches Build) ainsi que les environnements logiques par domaine.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des environnements sur un domaine précis.',
+          },
+          'stackType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des stacks (backendService, monolith, bff, frontWeb, frontMobile).',
+          },
+          'environmentStatus': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel des environnements (active, deprecated, archived).',
+          },
+        },
+      },
+    ),
   ];
 
   /// Crée un [VibeAppToolRegistry] complet incluant par défaut les outils Spec, UX, QA et Coûts.
@@ -1466,6 +2051,21 @@ abstract final class SpecForgeToolRegistry {
     void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
     Future<bool> Function(String projectId, {String destination})?
     onOpenWorkspaceProject,
+    Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
+    ContextMapFocusSnapshot Function()? readContextMapFocus,
+    void Function({
+      String? stageName,
+      String? domainId,
+      bool updateDomainId,
+      String? boundedContextId,
+      bool updateBoundedContextId,
+      CapabilityStrategicType? strategicType,
+      bool updateStrategicType,
+      String? searchQuery,
+      bool updateSearchQuery,
+    })?
+    onFocusContextMap,
+    RunCatalog Function()? readRunCatalog,
     DateTime Function()? readNow,
     Set<String>? toolNames,
     bool includeUxTools = true,
@@ -1473,6 +2073,9 @@ abstract final class SpecForgeToolRegistry {
     bool includeCostTools = true,
     bool includeAdrTools = false,
     bool includeProjectSearchTools = false,
+    bool includeContextMapTools = false,
+    bool includeDesignDeepTools = false,
+    bool includeRunTools = false,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) => build(
     readProject: readProject,
@@ -1501,6 +2104,10 @@ abstract final class SpecForgeToolRegistry {
     readProjectSearchFilters: readProjectSearchFilters,
     onApplyProjectSearchFilters: onApplyProjectSearchFilters,
     onOpenWorkspaceProject: onOpenWorkspaceProject,
+    onUpdateDomainCatalog: onUpdateDomainCatalog,
+    readContextMapFocus: readContextMapFocus,
+    onFocusContextMap: onFocusContextMap,
+    readRunCatalog: readRunCatalog,
     readNow: readNow,
     toolNames: toolNames,
     includeUxTools: includeUxTools,
@@ -1508,6 +2115,9 @@ abstract final class SpecForgeToolRegistry {
     includeCostTools: includeCostTools,
     includeAdrTools: includeAdrTools,
     includeProjectSearchTools: includeProjectSearchTools,
+    includeContextMapTools: includeContextMapTools,
+    includeDesignDeepTools: includeDesignDeepTools,
+    includeRunTools: includeRunTools,
     coherenceIssueFilter: coherenceIssueFilter,
   );
 
@@ -1585,6 +2195,21 @@ abstract final class SpecForgeToolRegistry {
     void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
     Future<bool> Function(String projectId, {String destination})?
     onOpenWorkspaceProject,
+    Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
+    ContextMapFocusSnapshot Function()? readContextMapFocus,
+    void Function({
+      String? stageName,
+      String? domainId,
+      bool updateDomainId,
+      String? boundedContextId,
+      bool updateBoundedContextId,
+      CapabilityStrategicType? strategicType,
+      bool updateStrategicType,
+      String? searchQuery,
+      bool updateSearchQuery,
+    })?
+    onFocusContextMap,
+    RunCatalog Function()? readRunCatalog,
     DateTime Function()? readNow,
     Set<String>? toolNames,
     bool? includeUxTools,
@@ -1592,6 +2217,9 @@ abstract final class SpecForgeToolRegistry {
     bool? includeCostTools,
     bool? includeAdrTools,
     bool? includeProjectSearchTools,
+    bool? includeContextMapTools,
+    bool? includeDesignDeepTools,
+    bool? includeRunTools,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) {
     final handlers = <String, VibeToolHandler>{
@@ -4478,6 +5106,97 @@ abstract final class SpecForgeToolRegistry {
           onOpenProject: opener,
         );
       },
+      'list_business_capabilities': (call) async =>
+          DesignArchitectureToolExecutor.executeListBusinessCapabilities(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'get_context_map_overview': (call) async =>
+          DesignArchitectureToolExecutor.executeGetContextMapOverview(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            focus: readContextMapFocus?.call(),
+          ),
+      'inspect_bounded_context': (call) async =>
+          DesignArchitectureToolExecutor.executeInspectBoundedContext(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'get_c4_architecture': (call) async =>
+          DesignArchitectureToolExecutor.executeGetC4Architecture(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'sync_context_map_from_catalog': (call) async =>
+          DesignArchitectureToolExecutor.executeSyncContextMapFromCatalog(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            activeProject: readProject(),
+            onUpdateDomainCatalog: onUpdateDomainCatalog,
+          ),
+      'run_context_map_coherence_audit': (call) async =>
+          DesignArchitectureToolExecutor.executeRunContextMapCoherenceAudit(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'focus_context_map_item': (call) async =>
+          DesignArchitectureToolExecutor.executeFocusContextMapItem(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            onFocusContextMap: onFocusContextMap,
+          ),
+      'list_run_tasks': (call) async =>
+          DesignArchitectureToolExecutor.executeListRunTasks(
+            call: call,
+            runCatalog: readRunCatalog?.call() ?? RunCatalog.empty,
+            domainCatalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'inspect_run_task': (call) async =>
+          DesignArchitectureToolExecutor.executeInspectRunTask(
+            call: call,
+            runCatalog: readRunCatalog?.call() ?? RunCatalog.empty,
+            domainCatalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_value_objects': (call) async =>
+          DesignArchitectureToolExecutor.executeListValueObjects(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'inspect_domain_layer': (call) async =>
+          DesignArchitectureToolExecutor.executeInspectDomainLayer(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_design_use_cases': (call) async =>
+          DesignArchitectureToolExecutor.executeListDesignUseCases(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_design_endpoints': (call) async =>
+          DesignArchitectureToolExecutor.executeListDesignEndpoints(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_design_outbound_mappings': (call) async =>
+          DesignArchitectureToolExecutor.executeListDesignOutboundMappings(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'get_frontend_design_overview': (call) async =>
+          DesignArchitectureToolExecutor.executeGetFrontendDesignOverview(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'run_frontend_navigation_audit': (call) async =>
+          DesignArchitectureToolExecutor.executeRunFrontendNavigationAudit(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'list_tech_stacks_and_environments': (call) async =>
+          DesignArchitectureToolExecutor.executeListTechStacksAndEnvironments(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
     };
 
     final enableUx =
@@ -4497,6 +5216,13 @@ abstract final class SpecForgeToolRegistry {
         (readWorkspaceProjects != null ||
             onApplyProjectSearchFilters != null ||
             onOpenWorkspaceProject != null);
+    final enableContextMap =
+        includeContextMapTools ??
+        (readContextMapFocus != null ||
+            onFocusContextMap != null ||
+            onUpdateDomainCatalog != null);
+    final enableDesignDeep = includeDesignDeepTools ?? false;
+    final enableRun = includeRunTools ?? (readRunCatalog != null);
     final effectiveNames =
         toolNames ??
         <String>{
@@ -4506,6 +5232,9 @@ abstract final class SpecForgeToolRegistry {
           if (enableCost) ...costToolNames,
           if (enableAdr) ...adrToolNames,
           if (enableProjectSearch) ...projectSearchToolNames,
+          if (enableContextMap) ...contextMapWorkshopToolNames,
+          if (enableDesignDeep) ...designDeepReadToolNames,
+          if (enableRun) ...runToolNames,
         };
 
     return VibeAppToolRegistry([
@@ -4727,6 +5456,56 @@ abstract final class SpecForgeToolRegistry {
         return '$resetPrefix${data['visibleCount'] ?? 0} projet(s) affiché(s)';
       case 'open_workspace_project':
         return 'Ouverture de « ${data['projectName'] ?? ''} » (${data['destinationLabel'] ?? 'Spec'})';
+      case 'list_business_capabilities':
+        return '${data['matchedCount'] ?? 0} Business Capability(s) (${data['l1Count'] ?? 0} L1, ${data['l2Count'] ?? 0} L2)';
+      case 'get_context_map_overview':
+        if (data['counts'] is Map) {
+          final c = data['counts'] as Map;
+          return '${c['boundedContexts'] ?? 0} BC, ${c['relations'] ?? 0} relation(s), ${c['dependencies'] ?? 0} dépendance(s)';
+        }
+        return 'Context Map lu';
+      case 'inspect_bounded_context':
+        if (data['boundedContext'] is Map) {
+          final bc = data['boundedContext'] as Map;
+          return '${bc['name'] ?? bc['code'] ?? 'BC'} (${bc['strategicType'] ?? ''})';
+        }
+        return 'Bounded Context inspecté';
+      case 'get_c4_architecture':
+        return '${data['actorsCount'] ?? 0} acteur(s), ${data['containersCount'] ?? 0} conteneur(s), ${data['relationsCount'] ?? 0} flux C4';
+      case 'sync_context_map_from_catalog':
+        final prefix = data['dryRun'] == true ? '[Aperçu] ' : '';
+        return '$prefix${data['summary'] ?? 'Synchronisé'}';
+      case 'run_context_map_coherence_audit':
+        return '${data['totalIssues'] ?? 0} constat(s) (${data['errorCount'] ?? 0} err., ${data['warningCount'] ?? 0} avert.)';
+      case 'focus_context_map_item':
+        return 'Focus Context Map (${data['stage'] ?? 'filtres mis à jour'})';
+      case 'list_run_tasks':
+        return '${data['matchedCount'] ?? 0} tâche(s) Run sur ${data['totalCount'] ?? 0}';
+      case 'inspect_run_task':
+        if (data['task'] is Map) {
+          final t = data['task'] as Map;
+          return '${t['code'] ?? ''} ${t['title'] ?? 'Tâche Run'}'.trim();
+        }
+        return 'Tâche Run inspectée';
+      case 'list_value_objects':
+        return '${data['matchedCount'] ?? 0} Value Object(s)';
+      case 'inspect_domain_layer':
+        if (data['technicalName'] != null) {
+          return 'Domain Layer ${data['technicalName']}';
+        }
+        return '${data['count'] ?? 0} modèle(s) avec Couche Domain';
+      case 'list_design_use_cases':
+        return '${data['useCasesCount'] ?? 0} Use Case(s), ${data['sagasCount'] ?? 0} Saga(s)';
+      case 'list_design_endpoints':
+        return '${data['count'] ?? 0} point(s) d’entrée';
+      case 'list_design_outbound_mappings':
+        return '${data['count'] ?? 0} appel(s) sortant(s)';
+      case 'get_frontend_design_overview':
+        return '${data['domainsCount'] ?? 0} domaine(s) Frontend';
+      case 'run_frontend_navigation_audit':
+        return '${data['totalIssues'] ?? 0} diagnostic(s) navigation (${data['errorCount'] ?? 0} err.)';
+      case 'list_tech_stacks_and_environments':
+        return '${data['techStacksCount'] ?? 0} stack(s), ${data['environmentsCount'] ?? 0} environnement(s)';
     }
     return 'OK';
   }

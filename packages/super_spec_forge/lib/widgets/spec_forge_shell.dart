@@ -38,6 +38,7 @@ import 'design/frontend/frontend_screens_views_view.dart';
 import 'design/inbound_entry_points_view.dart';
 import 'design/model_dictionary_view.dart';
 import 'design/models_contracts_view.dart';
+import 'design/openspec_sdd_view.dart';
 import 'design/outbound_mapping_view.dart';
 import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
@@ -47,6 +48,7 @@ import 'design_links_view.dart';
 import 'git/git_workspace_view.dart';
 import 'global_question_chat_pane.dart';
 import 'idea_launcher_view.dart';
+import 'landing/super_spec_forge_landing_view.dart';
 import 'portfolio/project_initiatives_view.dart';
 import 'project_search_view.dart';
 import 'qa_stage_ai_chat_pane.dart';
@@ -211,6 +213,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       ));
 
   SpecForgePageVisibilityDescriptor? _resolveCurrentPageVisibilityDescriptor() {
+    if (_showLandingPage) return null;
     if (_selectedRailIndex == _railSpec && widget.controller.project != null) {
       if (_activeSpecLinkId == 'wizard') {
         return SpecForgePageVisibilityCatalog.specWizard;
@@ -279,6 +282,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   double _chatPaneFraction = 0.50;
   double _chatDragOffset = SpecSplitHandle.width / 2;
   int _selectedRailIndex = _railSpec;
+  bool _showLandingPage = false;
   int _gitChangesCount = 0;
   String? _activeSpecLinkId;
   bool _wizardOpenedFromInitiatives = false;
@@ -316,6 +320,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       return;
     }
     setState(() {
+      _showLandingPage = false;
       if (index == _railSpec && _selectedRailIndex == _railSpec) {
         _activeSpecLinkId = null;
         _wizardOpenedFromInitiatives = false;
@@ -381,6 +386,52 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _activeSpecLinkId = 'project_lexicon';
   });
 
+  Future<void> _openMarketingDocument(
+    BuildContext context, {
+    required String fileName,
+    required String title,
+    required String filenameStem,
+  }) async {
+    try {
+      final markdown = await loadMarketingMarkdownDocument(fileName);
+      if (!context.mounted) return;
+      await showSpecMarkdownViewerDialog(
+        context,
+        markdown: markdown,
+        title: title,
+        filenameStem: filenameStem,
+        openInBrowser: widget.markdownBrowserLauncher,
+        surfaceBuilder: widget.markdownViewerSurfaceBuilder,
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('Impossible d’ouvrir $fileName : $error'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  VoidCallback _openExecutiveOnePagerCallback(BuildContext context) =>
+      () => _openMarketingDocument(
+        context,
+        fileName: 'EXECUTIVE_ONE_PAGER.md',
+        title: 'SpecForge · Plaquette Exécutive (One-Pager)',
+        filenameStem: 'spec_forge_executive_one_pager',
+      );
+
+  VoidCallback _openMarketingPlaybookCallback(BuildContext context) =>
+      () => _openMarketingDocument(
+        context,
+        fileName: 'MARKETING_PLAYBOOK.md',
+        title: 'SpecForge · Dossier Marketing & Sales Playbook',
+        filenameStem: 'spec_forge_marketing_playbook',
+      );
+
   ({
     String tooltip,
     VoidCallback onBack,
@@ -388,6 +439,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     VoidCallback onMainMenu,
   })?
   _resolveBackAction() {
+    if (_showLandingPage) {
+      return (
+        tooltip: 'Retour',
+        onBack: () => setState(() => _showLandingPage = false),
+        menuTooltip: 'Menu principal',
+        onMainMenu: () => setState(() => _showLandingPage = false),
+      );
+    }
     switch (_selectedRailIndex) {
       case 0:
         if (_activeSpecLinkId == null) return null;
@@ -531,6 +590,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   String _appBarTitle(SpecForgeProject? project) {
+    if (_showLandingPage) {
+      return 'SpecForge · Présentation produit';
+    }
     switch (_selectedRailIndex) {
       case 0:
         final wizardSuffix = project == null
@@ -584,6 +646,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               (id == 'domain_management' ||
                   id == 'systems_services' ||
                   id == 'value_objects' ||
+                  id == 'openspec' ||
                   id == 'front_design_system' ||
                   id == 'front_presentation' ||
                   id == 'front_navigation')
@@ -988,7 +1051,33 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               ),
               const VerticalDivider(width: 1, thickness: 1),
               Expanded(
-                child: switch (_selectedRailIndex) {
+                child: _showLandingPage
+                    ? SuperSpecForgeLandingView(
+                        key: const ValueKey('spec-forge-landing-view'),
+                        hasActiveProject: project != null,
+                        onStartProject: () => setState(() {
+                          _showLandingPage = false;
+                          _selectedRailIndex = _railSpec;
+                          _activeSpecLinkId = project != null
+                              ? 'wizard'
+                              : 'projects';
+                          _wizardOpenedFromInitiatives = false;
+                          _lexiconReturnSpecLinkId = null;
+                        }),
+                        onOpenReverseEngineering: () => setState(() {
+                          _showLandingPage = false;
+                          _selectedRailIndex = _railSpec;
+                          _activeSpecLinkId = 'reverse_spec';
+                          _wizardOpenedFromInitiatives = false;
+                          _lexiconReturnSpecLinkId = null;
+                        }),
+                        onOpenExecutiveOnePager:
+                            _openExecutiveOnePagerCallback(context),
+                        onOpenMarketingPlaybook:
+                            _openMarketingPlaybookCallback(context),
+                        onBack: () => setState(() => _showLandingPage = false),
+                      )
+                    : switch (_selectedRailIndex) {
                   _railSpec => _buildSpecContent(context, project, colors),
                   _railDesign => _buildDesignContent(context),
                   _railBuild => _buildBuildContent(context),
@@ -1043,6 +1132,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       fixturesCount: qaSpec?.fixtures.length ?? 0,
       domainsCount: catalog.domains.length,
       environmentsCount: catalog.environments.length,
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
+      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         ScaffoldMessenger.maybeOf(context)
           ?..hideCurrentSnackBar()
@@ -1075,6 +1167,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       environmentsCount: catalog.environments.length,
       servicesCount: catalog.microservices.length,
       recurringTasksCount: runCatalog.tasks.length,
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
+      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'run_recurring_tasks') {
           setState(() => _activeRunLinkId = item.id);
@@ -1158,6 +1253,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       key: const ValueKey('spec-forge-build-menu-view'),
       techStacksCount: catalog.techStacks.length,
       domainsCount: catalog.domains.length,
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
+      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'tech_stacks' ||
             item.id == 'agentic_prompts' ||
@@ -1254,6 +1352,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
         pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
+    if (_activeDesignLinkId == 'openspec') {
+      return OpenSpecSddView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
+        onBack: () => _selectDesignPage(null),
+        onManageDomains: () => _selectDesignPage('domain_management'),
+        onDomainChanged: (id) => _selectDesignDetail(id, null),
+        pickDirectory: widget.pickDirectory,
       );
     }
     if (_activeDesignLinkId == 'systems_services') {
@@ -1387,6 +1496,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         uxSpec: activeProject?.uxSpec,
         activeProjectName: activeProject?.name,
       ),
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
+      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'domain_management' ||
             item.id == 'systems_services' ||
@@ -1397,6 +1509,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'outbound_mapping' ||
             item.id == 'usecase_orchestration' ||
             item.id == 'inbound_entry_points' ||
+            item.id == 'openspec' ||
             item.id == 'front_design_system' ||
             item.id == 'front_presentation' ||
             item.id == 'front_navigation') {
@@ -1562,6 +1675,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       companyGlossaryTermsCount: widget.controller.companyGlossary.terms.length,
       enterpriseRateCardProfilesCount:
           widget.controller.enterpriseRateCard.profiles.length,
+      onOpenLandingPage: () => setState(() => _showLandingPage = true),
+      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
+      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'projects' ||
             item.id == 'project_search' ||

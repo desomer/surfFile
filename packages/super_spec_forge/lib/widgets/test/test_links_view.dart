@@ -18,6 +18,9 @@ class TestLinksView extends StatelessWidget {
     this.domainsCount = 0,
     this.environmentsCount = 0,
     this.onLinkTap,
+    this.onOpenLandingPage,
+    this.onOpenExecutiveOnePager,
+    this.onOpenMarketingPlaybook,
     super.key,
   });
 
@@ -54,6 +57,15 @@ class TestLinksView extends StatelessWidget {
 
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
+
+  /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
+  final VoidCallback? onOpenLandingPage;
+
+  /// Callback optionnelle déclenchée pour ouvrir la plaquette exécutive.
+  final VoidCallback? onOpenExecutiveOnePager;
+
+  /// Callback optionnelle déclenchée pour ouvrir le dossier marketing.
+  final VoidCallback? onOpenMarketingPlaybook;
 
   @override
   Widget build(BuildContext context) {
@@ -132,6 +144,9 @@ class TestLinksView extends StatelessWidget {
         illustrationSemanticLabel: 'Illustration de l’étape Test',
       ),
       onLinkTap: onLinkTap,
+      onOpenLandingPage: onOpenLandingPage,
+      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
+      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

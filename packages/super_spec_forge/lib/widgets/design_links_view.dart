@@ -113,6 +113,9 @@ class DesignLinksView extends StatefulWidget {
   const DesignLinksView({
     this.sections = defaultSections,
     this.onLinkTap,
+    this.onOpenLandingPage,
+    this.onOpenExecutiveOnePager,
+    this.onOpenMarketingPlaybook,
     this.keyPrefix = 'design',
     this.header,
     this.showDefaultHeader = true,
@@ -226,6 +229,14 @@ class DesignLinksView extends StatefulWidget {
           icon: Icons.speaker_notes_outlined,
           subtitle: 'Persistance, messaging & connecteurs',
           isComingSoon: true,
+        ),
+        DesignLinkItem(
+          id: 'openspec',
+          label: 'Dossier technique & OpenSpec',
+          icon: Icons.integration_instructions_outlined,
+          subtitle: 'Dossier Design complet, specs/ & Codebase',
+          tooltip:
+              'Consulter et exporter le Dossier technique complet (toutes les étapes Design), l’arborescence OpenSpec specs/ et le prompt Codebase IA',
         ),
       ],
     ),
@@ -544,6 +555,7 @@ class DesignLinksView extends StatefulWidget {
     var domainVosCount = 0;
     var useCasesCount = 0;
     var sagasCount = 0;
+    var snapshotsCount = 0;
     var designedComponentsCount = 0;
     var designedScreensCount = 0;
     var designedRoutesCount = 0;
@@ -578,6 +590,7 @@ class DesignLinksView extends StatefulWidget {
       domainVosCount += domain.valueObjects.length;
       useCasesCount += domain.useCaseOrchestration?.useCases.length ?? 0;
       sagasCount += domain.useCaseOrchestration?.sagas.length ?? 0;
+      snapshotsCount += domain.iterationSnapshots.length;
       designedComponentsCount += domain.frontendDesign?.components.length ?? 0;
       designedScreensCount += domain.frontendDesign?.screens.length ?? 0;
       designedRoutesCount +=
@@ -667,6 +680,18 @@ class DesignLinksView extends StatefulWidget {
         : (hasActiveProject
               ? '0 endpoint(s) défini(s)'
               : 'API REST, AsyncAPI & contrôleurs');
+
+    final openSpecArtifactsCount =
+        contractsCount +
+        useCasesCount +
+        sagasCount +
+        inboundEndpointsCount +
+        outboundCallsCount;
+    final openSpecSubtitle = (openSpecArtifactsCount > 0 || snapshotsCount > 0)
+        ? '$openSpecArtifactsCount artefact(s) · Dossier & specs/'
+        : (hasActiveProject
+              ? '0 artefact(s) · Dossier & specs/'
+              : 'Dossier Design complet, specs/ & Codebase');
 
     final bffContractsSubtitle = bffCount > 0
         ? (uxScreensCount > 0
@@ -854,6 +879,14 @@ class DesignLinksView extends StatefulWidget {
             subtitle: 'Persistance, messaging & connecteurs',
             isComingSoon: true,
           ),
+          DesignLinkItem(
+            id: 'openspec',
+            label: 'Dossier technique & OpenSpec',
+            icon: Icons.integration_instructions_outlined,
+            subtitle: openSpecSubtitle,
+            tooltip:
+                'Consulter et exporter le Dossier technique complet (toutes les étapes Design), l’arborescence OpenSpec specs/ et le prompt Codebase IA',
+          ),
         ],
       ),
       DesignLinkSection(
@@ -992,6 +1025,18 @@ class DesignLinksView extends StatefulWidget {
 
   /// Préfixe utilisé pour les [ValueKey] des en-têtes de section et cartes.
   final String keyPrefix;
+
+  /// Callback optionnel déclenché lors du clic sur le lien de présentation produit
+  /// affiché à côté de la bannière de citation.
+  final VoidCallback? onOpenLandingPage;
+
+  /// Callback optionnel déclenché pour ouvrir la plaquette exécutive
+  /// (`EXECUTIVE_ONE_PAGER.md`) à côté de la citation.
+  final VoidCallback? onOpenExecutiveOnePager;
+
+  /// Callback optionnel déclenché pour ouvrir le dossier marketing
+  /// (`MARKETING_PLAYBOOK.md`) à côté de la citation.
+  final VoidCallback? onOpenMarketingPlaybook;
 
   /// En-tête optionnel affiché au-dessus de la première section.
   ///
@@ -1143,7 +1188,25 @@ class _DesignLinksViewState extends State<DesignLinksView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (effectiveHeader != null) ...[
-              effectiveHeader,
+              if (widget.onOpenLandingPage != null ||
+                  widget.onOpenExecutiveOnePager != null ||
+                  widget.onOpenMarketingPlaybook != null)
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    effectiveHeader,
+                    _QuoteLandingPageLinkCard(
+                      keyPrefix: widget.keyPrefix,
+                      onOpenLandingPage: widget.onOpenLandingPage,
+                      onOpenExecutiveOnePager: widget.onOpenExecutiveOnePager,
+                      onOpenMarketingPlaybook: widget.onOpenMarketingPlaybook,
+                    ),
+                  ],
+                )
+              else
+                effectiveHeader,
               const SizedBox(height: 22),
             ],
             for (var i = 0; i < primarySections.length; i++) ...[
@@ -1839,6 +1902,255 @@ class DesignQuoteBanner extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuoteLandingPageLinkCard extends StatefulWidget {
+  const _QuoteLandingPageLinkCard({
+    required this.keyPrefix,
+    this.onOpenLandingPage,
+    this.onOpenExecutiveOnePager,
+    this.onOpenMarketingPlaybook,
+  });
+
+  final String keyPrefix;
+  final VoidCallback? onOpenLandingPage;
+  final VoidCallback? onOpenExecutiveOnePager;
+  final VoidCallback? onOpenMarketingPlaybook;
+
+  @override
+  State<_QuoteLandingPageLinkCard> createState() =>
+      _QuoteLandingPageLinkCardState();
+}
+
+class _QuoteLandingPageLinkCardState extends State<_QuoteLandingPageLinkCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final hasDocs =
+        widget.onOpenExecutiveOnePager != null ||
+        widget.onOpenMarketingPlaybook != null;
+
+    Widget buildDocLink({
+      required Key linkKey,
+      required IconData icon,
+      required String label,
+      required String tooltipTitle,
+      required String tooltipMessage,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: SpecForgeTooltip(
+          title: tooltipTitle,
+          message: tooltipMessage,
+          icon: icon,
+          tone: SpecForgeTooltipTone.accent,
+          child: InkWell(
+            key: linkKey,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 15, color: colors.primary),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return MouseRegion(
+      cursor: widget.onOpenLandingPage != null
+          ? SystemMouseCursors.click
+          : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        width: 276,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(
+                colors.surfaceContainerLow,
+                colors.primary,
+                _hovered ? (isDark ? 0.18 : 0.11) : (isDark ? 0.10 : 0.05),
+              )!,
+              colors.surfaceContainerLow,
+            ],
+          ),
+          border: Border.all(
+            color: colors.primary.withValues(
+              alpha: _hovered ? 0.65 : (isDark ? 0.34 : 0.24),
+            ),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: colors.shadow.withValues(alpha: isDark ? 0.20 : 0.05),
+              blurRadius: _hovered ? 10 : 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.onOpenLandingPage != null)
+                SpecForgeTooltip(
+                  title: 'SpecForge · Présentation produit',
+                  message:
+                      'Ouvrir la landing page Flutter présentant les atouts, le parcours 360° et l’architecture de SpecForge.',
+                  icon: Icons.auto_awesome_rounded,
+                  tone: SpecForgeTooltipTone.accent,
+                  child: InkWell(
+                    key: ValueKey('${widget.keyPrefix}-quote-landing-link'),
+                    onTap: widget.onOpenLandingPage,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        14,
+                        16,
+                        hasDocs ? 10 : 16,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: colors.primaryContainer,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  Icons.auto_awesome_rounded,
+                                  size: 16,
+                                  color: colors.onPrimaryContainer,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'PRÉSENTATION',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.7,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: 18,
+                                color: colors.primary,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Découvrir SpecForge',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Atouts, parcours 360° & architecture',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (hasDocs) ...[
+                if (widget.onOpenLandingPage != null)
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: colors.outlineVariant.withValues(alpha: 0.65),
+                  ),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.onOpenExecutiveOnePager != null)
+                        buildDocLink(
+                          linkKey: ValueKey(
+                            '${widget.keyPrefix}-quote-one-pager-link',
+                          ),
+                          icon: Icons.summarize_outlined,
+                          label: 'One-Pager',
+                          tooltipTitle: 'Plaquette Exécutive (One-Pager)',
+                          tooltipMessage:
+                              'Consulter EXECUTIVE_ONE_PAGER.md (synthèse COMEX, ROI, TCO & souveraineté)',
+                          onTap: widget.onOpenExecutiveOnePager!,
+                        ),
+                      if (widget.onOpenExecutiveOnePager != null &&
+                          widget.onOpenMarketingPlaybook != null)
+                        VerticalDivider(
+                          width: 1,
+                          thickness: 1,
+                          color: colors.outlineVariant.withValues(alpha: 0.65),
+                        ),
+                      if (widget.onOpenMarketingPlaybook != null)
+                        buildDocLink(
+                          linkKey: ValueKey(
+                            '${widget.keyPrefix}-quote-playbook-link',
+                          ),
+                          icon: Icons.menu_book_outlined,
+                          label: 'Playbook',
+                          tooltipTitle: 'Dossier Marketing & Playbook',
+                          tooltipMessage:
+                              'Consulter MARKETING_PLAYBOOK.md (pitchs, personas, matrice & objections)',
+                          onTap: widget.onOpenMarketingPlaybook!,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

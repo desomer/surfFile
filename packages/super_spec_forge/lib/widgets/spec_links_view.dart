@@ -28,6 +28,9 @@ class SpecLinksView extends StatelessWidget {
     this.companyGlossaryTermsCount = 0,
     this.enterpriseRateCardProfilesCount = 0,
     this.onLinkTap,
+    this.onOpenLandingPage,
+    this.onOpenExecutiveOnePager,
+    this.onOpenMarketingPlaybook,
     super.key,
   });
 
@@ -113,6 +116,15 @@ class SpecLinksView extends StatelessWidget {
 
   /// Callback déclenché lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
+
+  /// Callback optionnel déclenché pour ouvrir la page de présentation produit.
+  final VoidCallback? onOpenLandingPage;
+
+  /// Callback optionnel déclenché pour ouvrir la plaquette exécutive.
+  final VoidCallback? onOpenExecutiveOnePager;
+
+  /// Callback optionnel déclenché pour ouvrir le dossier marketing.
+  final VoidCallback? onOpenMarketingPlaybook;
 
   static String _buildProjectAuditSubtitle(
     SpecForgeProject? project, {
@@ -390,6 +402,9 @@ class SpecLinksView extends StatelessWidget {
         illustrationSemanticLabel: 'Illustration de l’étape Spec',
       ),
       onLinkTap: onLinkTap,
+      onOpenLandingPage: onOpenLandingPage,
+      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
+      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

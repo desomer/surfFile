@@ -136,8 +136,9 @@ abstract final class GherkinFeatureExporter {
 
     for (final feature in features) {
       final rawCode = feature.code.trim();
+      final upperCode = rawCode.toUpperCase();
       final label =
-          rawCode.isNotEmpty && rawCode.toUpperCase() != 'FEAT'
+          rawCode.isNotEmpty && upperCode != 'BDD' && upperCode != 'FEAT'
           ? '$rawCode ${feature.title.trim()}'
           : feature.title.trim();
       final base = SpecStorageSlug.slugify(label, fallback: 'feature');
@@ -169,8 +170,9 @@ abstract final class GherkinFeatureExporter {
     }
 
     final trimmedCode = feature.code.trim();
-    if (trimmedCode.isNotEmpty && trimmedCode.toUpperCase() != 'FEAT') {
-      pushTag('@${SpecStorageSlug.slugify(trimmedCode, fallback: 'feat')}');
+    final upperCode = trimmedCode.toUpperCase();
+    if (trimmedCode.isNotEmpty && upperCode != 'BDD' && upperCode != 'FEAT') {
+      pushTag('@${SpecStorageSlug.slugify(trimmedCode, fallback: 'bdd')}');
     }
     for (final tag in feature.tags) {
       pushTag(tag);

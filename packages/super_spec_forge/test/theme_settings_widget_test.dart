@@ -513,6 +513,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.aiProvider, SpecAiProvider.openAi);
 
+      // Applique le préset Strata (modèle local) et vérifie endpoint + modèle.
+      await tester.tap(find.byKey(const ValueKey('openai-preset-strata')));
+      await tester.pumpAndSettle();
+      expect(
+        OpenAiRestClient.configuredBaseUrl,
+        OpenAiRestClient.defaultLlamaCppBaseUrl,
+      );
+      expect(OpenAiRestClient.configuredModel, 'strata');
+
       // Applique le préset llama.cpp.
       await tester.tap(find.byKey(const ValueKey('openai-preset-llamacpp')));
       await tester.pumpAndSettle();
@@ -520,6 +529,7 @@ void main() {
         OpenAiRestClient.configuredBaseUrl,
         OpenAiRestClient.defaultLlamaCppBaseUrl,
       );
+      expect(OpenAiRestClient.configuredModel, isNull);
 
       // Teste la connexion et sélectionne un modèle détecté.
       await tester.tap(
@@ -551,6 +561,108 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('theme-settings-dialog')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SpecForge settings sélectionne, saisit, persiste et réinitialise le modèle Gemini (Gemini 4 Hydrogen/Neon/Carbon)',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      GeminiRestClient.setConfiguredModel(null);
+      addTearDown(() => GeminiRestClient.setConfiguredModel(null));
+
+      final controller = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
+      await tester.pumpAndSettle();
+
+      // Sélection rapide de Gemini 4 Hydrogen via la puce.
+      final hydrogenChip = find.byKey(
+        const ValueKey('gemini-model-chip-gemini-4-hydrogen'),
+      );
+      await tester.ensureVisible(hydrogenChip);
+      await tester.tap(hydrogenChip);
+      await tester.pumpAndSettle();
+
+      expect(GeminiRestClient.configuredModel, 'gemini-4-hydrogen');
+      expect(
+        GeminiRestClient.instance.resolveModel(VibeAiSpeedMode.fast),
+        'gemini-4-hydrogen',
+      );
+      expect(
+        find.byKey(const ValueKey('gemini-model-feedback')),
+        findsOneWidget,
+      );
+
+      // Saisie manuelle d'un autre modèle et application via le bouton dédié.
+      final modelField = find.byKey(const ValueKey('gemini-model-field'));
+      await tester.ensureVisible(modelField);
+      await tester.enterText(modelField, '  gemini-4-neon  ');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('gemini-model-save-btn')));
+      await tester.pumpAndSettle();
+
+      expect(GeminiRestClient.configuredModel, 'gemini-4-neon');
+
+      // Fermeture puis redémarrage simulé : le modèle choisi est restauré.
+      await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
+      await tester.pumpAndSettle();
+
+      GeminiRestClient.setConfiguredModel(null);
+      final controller2 = SpecForgeController(
+        store: SpecProjectStore(tempDir),
+      );
+      addTearDown(controller2.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          key: const ValueKey('restarted-app-gemini-model'),
+          controller: controller2,
+          restoreLastProject: false,
+          geminiApiKeyStorage: _MemoryGeminiApiKeyStorage(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(GeminiRestClient.configuredModel, 'gemini-4-neon');
+
+      // Réouverture et réinitialisation en mode Auto.
+      await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-settings-tab-gemini')),
+      );
+      await tester.pumpAndSettle();
+
+      final resetBtn = find.byKey(const ValueKey('gemini-model-reset-btn'));
+      await tester.ensureVisible(resetBtn);
+      await tester.tap(resetBtn);
+      await tester.pumpAndSettle();
+
+      expect(GeminiRestClient.configuredModel, isNull);
+      expect(
+        tester.widget<TextField>(modelField).controller?.text,
+        isEmpty,
+      );
     },
   );
 }

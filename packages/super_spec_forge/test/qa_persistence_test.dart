@@ -59,7 +59,7 @@ void main() {
 
       final feature2 = GherkinFeatureSpec(
         id: 'feat_2',
-        code: 'FEAT-002',
+        code: 'BDD-002',
         title: 'Gestion des litiges',
         moduleId: 'mod_ventes',
         tags: const ['@litiges'],
@@ -91,7 +91,7 @@ void main() {
 
       final feature1 = GherkinFeatureSpec(
         id: 'feat_1',
-        code: 'FEAT-001',
+        code: 'BDD-001',
         title: 'Validation commande',
         moduleId: 'mod_ventes',
         personaId: 'persona_adv',
@@ -319,10 +319,10 @@ void main() {
         '$projDir${sep}qa${sep}features${sep}_order.json',
       );
       final feat1File = File(
-        '$projDir${sep}qa${sep}features${sep}feat-001-validation-commande.json',
+        '$projDir${sep}qa${sep}features${sep}bdd-001-validation-commande.json',
       );
       final feat2File = File(
-        '$projDir${sep}qa${sep}features${sep}feat-002-gestion-des-litiges.json',
+        '$projDir${sep}qa${sep}features${sep}bdd-002-gestion-des-litiges.json',
       );
       final suitesOrderFile = File(
         '$projDir${sep}qa${sep}tdd_suites${sep}_order.json',
@@ -452,12 +452,12 @@ void main() {
       );
       final feat1 = GherkinFeatureSpec(
         id: 'feat_1',
-        code: 'FEAT-001',
+        code: 'BDD-001',
         title: 'Feature Initiale',
       );
       final feat2 = GherkinFeatureSpec(
         id: 'feat_2',
-        code: 'FEAT-002',
+        code: 'BDD-002',
         title: 'Feature A Supprimer',
       );
       final suite1 = TddTestSuiteSpec(
@@ -501,10 +501,10 @@ void main() {
         '$projDir${sep}qa${sep}fixtures${sep}fix-002-fixture-a-supprimer.json',
       );
       final feat1OldFile = File(
-        '$projDir${sep}qa${sep}features${sep}feat-001-feature-initiale.json',
+        '$projDir${sep}qa${sep}features${sep}bdd-001-feature-initiale.json',
       );
       final feat2OldFile = File(
-        '$projDir${sep}qa${sep}features${sep}feat-002-feature-a-supprimer.json',
+        '$projDir${sep}qa${sep}features${sep}bdd-002-feature-a-supprimer.json',
       );
       final suite1OldFile = File(
         '$projDir${sep}qa${sep}tdd_suites${sep}tdd-001-suite-initiale.json',
@@ -527,7 +527,7 @@ void main() {
             fix1.copyWith(code: 'FIX-010', name: 'Fixture Renommée Quai'),
           ],
           features: [
-            feat1.copyWith(code: 'FEAT-010', title: 'Feature Réception Quai'),
+            feat1.copyWith(code: 'BDD-010', title: 'Feature Réception Quai'),
           ],
           tddSuites: [
             suite1.copyWith(
@@ -552,7 +552,7 @@ void main() {
         '$projDir${sep}qa${sep}fixtures${sep}fix-010-fixture-renommee-quai.json',
       );
       final feat1NewFile = File(
-        '$projDir${sep}qa${sep}features${sep}feat-010-feature-reception-quai.json',
+        '$projDir${sep}qa${sep}features${sep}bdd-010-feature-reception-quai.json',
       );
       final suite1NewFile = File(
         '$projDir${sep}qa${sep}tdd_suites${sep}tdd-010-suite-controle-quai.json',
@@ -669,7 +669,7 @@ void main() {
           features: [
             GherkinFeatureSpec(
               id: 'feat_facturation',
-              code: 'FEAT-001',
+              code: 'BDD-001',
               title: 'Émission facture',
             ),
           ],
@@ -705,7 +705,7 @@ void main() {
       );
       expect(
         await File(
-          '${qaDir.path}${sep}features${sep}feat-001-emission-facture.json',
+          '${qaDir.path}${sep}features${sep}bdd-001-emission-facture.json',
         ).exists(),
         isTrue,
       );

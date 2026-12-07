@@ -84,7 +84,7 @@ class CostWbsItemSpec {
   /// Identifiants ou codes des écrans UX (`SCR-xxx`) réalisés.
   final List<String> uxScreenIds;
 
-  /// Identifiants ou codes des features Gherkin (`FEAT-xxx`) automatisées.
+  /// Identifiants ou codes des features Gherkin (`BDD-xxx`) automatisées.
   final List<String> qaFeatureIds;
 
   /// Identifiants ou codes des suites TDD (`TDD-xxx`) couvertes.

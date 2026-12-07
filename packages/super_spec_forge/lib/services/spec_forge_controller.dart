@@ -338,6 +338,13 @@ class SpecForgeController extends ChangeNotifier {
   String _focusedAdrSearchQuery = '';
   int _adrFocusRevision = 0;
 
+  String _focusedContextMapStageName = 'contextMap';
+  String? _focusedContextMapDomainId;
+  String? _focusedContextMapBoundedContextId;
+  CapabilityStrategicType? _focusedContextMapStrategicType;
+  String _focusedContextMapSearchQuery = '';
+  int _contextMapFocusRevision = 0;
+
   /// Sélection et filtre de l'arbre de chaque fiche, indexés par `domaine/entrée`.
   final Map<String, ({List<String> attributePath, String filter})>
   _domainModelFocus = {};
@@ -1314,6 +1321,67 @@ class SpecForgeController extends ChangeNotifier {
     _focusedAdrSearchQuery = nextQuery;
     if (fromAiTool) {
       _adrFocusRevision++;
+    }
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// Révision incrémentée à chaque changement de focus Context Map déclenché par un outil IA.
+  int get contextMapFocusRevision => _contextMapFocusRevision;
+
+  /// Instantané complet du focus et des filtres actifs dans l'atelier Context Map.
+  ContextMapFocusSnapshot get contextMapFocusSnapshot =>
+      ContextMapFocusSnapshot(
+        stageName: _focusedContextMapStageName,
+        focusedDomainId: _focusedContextMapDomainId,
+        selectedBoundedContextId: _focusedContextMapBoundedContextId,
+        strategicTypeFilter: _focusedContextMapStrategicType,
+        searchQuery: _focusedContextMapSearchQuery,
+      );
+
+  /// Met à jour l'étape, le Bounded Context sélectionné et/ou les filtres de l'atelier Context Map.
+  void focusContextMap({
+    String? stageName,
+    String? domainId,
+    bool updateDomainId = false,
+    String? boundedContextId,
+    bool updateBoundedContextId = false,
+    CapabilityStrategicType? strategicType,
+    bool updateStrategicType = false,
+    String? searchQuery,
+    bool updateSearchQuery = false,
+    bool fromAiTool = false,
+    bool notify = true,
+  }) {
+    final nextStage = stageName ?? _focusedContextMapStageName;
+    final nextDomainId = updateDomainId ? domainId : _focusedContextMapDomainId;
+    final nextBcId = updateBoundedContextId
+        ? boundedContextId
+        : _focusedContextMapBoundedContextId;
+    final nextStrategic = updateStrategicType
+        ? strategicType
+        : _focusedContextMapStrategicType;
+    final nextQuery = updateSearchQuery
+        ? (searchQuery ?? '')
+        : _focusedContextMapSearchQuery;
+
+    final changed =
+        _focusedContextMapStageName != nextStage ||
+        _focusedContextMapDomainId != nextDomainId ||
+        _focusedContextMapBoundedContextId != nextBcId ||
+        _focusedContextMapStrategicType != nextStrategic ||
+        _focusedContextMapSearchQuery != nextQuery ||
+        fromAiTool;
+    if (!changed) return;
+
+    _focusedContextMapStageName = nextStage;
+    _focusedContextMapDomainId = nextDomainId;
+    _focusedContextMapBoundedContextId = nextBcId;
+    _focusedContextMapStrategicType = nextStrategic;
+    _focusedContextMapSearchQuery = nextQuery;
+    if (fromAiTool) {
+      _contextMapFocusRevision++;
     }
     if (notify) {
       notifyListeners();
@@ -6094,6 +6162,34 @@ class SpecForgeController extends ChangeNotifier {
               fromAiTool: true,
             );
           },
+      onUpdateDomainCatalog: updateDomainCatalog,
+      readContextMapFocus: () => contextMapFocusSnapshot,
+      onFocusContextMap:
+          ({
+            stageName,
+            domainId,
+            updateDomainId = false,
+            boundedContextId,
+            updateBoundedContextId = false,
+            strategicType,
+            updateStrategicType = false,
+            searchQuery,
+            updateSearchQuery = false,
+          }) {
+            focusContextMap(
+              stageName: stageName,
+              domainId: domainId,
+              updateDomainId: updateDomainId,
+              boundedContextId: boundedContextId,
+              updateBoundedContextId: updateBoundedContextId,
+              strategicType: strategicType,
+              updateStrategicType: updateStrategicType,
+              searchQuery: searchQuery,
+              updateSearchQuery: updateSearchQuery,
+              fromAiTool: true,
+            );
+          },
+      readRunCatalog: () => _runCatalog,
       toolNames: toolNames,
     );
   }
@@ -6112,6 +6208,16 @@ class SpecForgeController extends ChangeNotifier {
                 !SpecForgeToolRegistry.costToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.adrToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.systemsCapabilitiesToolNames.contains(
+                  decl.name,
+                ) &&
+                !SpecForgeToolRegistry.contextMapWorkshopToolNames.contains(
+                  decl.name,
+                ) &&
+                !SpecForgeToolRegistry.designDeepReadToolNames.contains(
+                  decl.name,
+                ) &&
+                !SpecForgeToolRegistry.runToolNames.contains(decl.name) &&
+                !SpecForgeToolRegistry.projectSearchToolNames.contains(
                   decl.name,
                 )))
           decl,
@@ -6831,74 +6937,47 @@ class SpecForgeController extends ChangeNotifier {
       ...withUserMsg.briefDocuments,
       ...attachments,
     ];
+    final turnToolTraces = <VibeToolTrace>[];
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readContextMapFocus: () => contextMapFocusSnapshot,
+          readWorkspaceProjects: () => _recentProjects,
+          onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: PortfolioSlicingAiAgent.toolNames,
+        );
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         if (_stopRequested) break;
         final parser = SpecStreamParser();
         try {
-          _recordSentAiContext(
-            scopeKey: _portfolioContextKey,
-            title: 'Découpage Produit IA',
-            systemInstruction: PortfolioSlicingAiAgent.systemInstruction,
-            staticGuide: PortfolioSlicingAiAgent.patchSchemaGuide,
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.vision,
             prompt: currentPrompt,
             attachments: effectiveAttachments,
-            enforceJsonResponse: true,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Structuration des initiatives et features…',
+            systemInstructionOverride: PortfolioSlicingAiAgent.systemInstruction,
+            staticGuideOverride: PortfolioSlicingAiAgent.staticGuide,
+            allowedToolNames: PortfolioSlicingAiAgent.toolNames,
+            contextScopeKey: _portfolioContextKey,
+            contextTitle: 'Découpage Produit IA',
           );
-          final completer = Completer<void>();
-          _activeStreamCompleter = completer;
-          _beginActiveStreamRound();
-          _activeStreamSubscription = _aiService
-              .streamTurn(
-                stage: SpecForgeStage.vision,
-                prompt: currentPrompt,
-                attachments: effectiveAttachments,
-                speedMode: _speedMode,
-                systemInstructionOverride:
-                    PortfolioSlicingAiAgent.systemInstruction,
-                staticGuideOverride: PortfolioSlicingAiAgent.patchSchemaGuide,
-              )
-              .listen(
-                (event) {
-                  _recordActiveStreamEvent(event);
-                  if (_stopRequested) return;
-                  if (event.deltaText.isNotEmpty) {
-                    final snap = parser.addChunk(event.deltaText);
-                    _streamingMessage = snap.message;
-                    if (snap.hasAskUser) {
-                      _streamingStatus = 'Préparation des arbitrages produit…';
-                    } else if (snap.hasSpecPatch) {
-                      _streamingStatus =
-                          'Structuration des initiatives et features…';
-                    } else if (snap.message != null) {
-                      _streamingStatus = 'Rédaction en cours…';
-                    }
-                    notifyListeners();
-                  }
-                },
-                onError: (Object error, StackTrace stack) {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.completeError(error, stack);
-                  }
-                },
-                onDone: () {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.complete();
-                  }
-                },
-                cancelOnError: true,
-              );
-
-          await completer.future;
-          _activeStreamSubscription = null;
-          _activeStreamCompleter = null;
 
           final baseProject = _project;
           if (baseProject == null) return;
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
 
-          if (_stopRequested) {
+          if (response == null) {
             final partial = parser.snapshot().message?.trim() ?? '';
             final stoppedMsg = SpecChatMessage(
               id: 'pfmsg_${shortid.generate()}',
@@ -6907,6 +6986,7 @@ class SpecForgeController extends ChangeNotifier {
               text: partial.isNotEmpty
                   ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
+              toolTraces: traces,
             );
             final stoppedProject = baseProject.copyWith(
               portfolioChatMessages: <SpecChatMessage>[
@@ -6919,7 +6999,6 @@ class SpecForgeController extends ChangeNotifier {
             return;
           }
 
-          final response = SpecAgentResponse.parse(parser.rawText);
           var workingProject = baseProject;
           var patchSummary = '';
           var portfolioTouchedByAi = false;
@@ -6953,6 +7032,7 @@ class SpecForgeController extends ChangeNotifier {
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
+            toolTraces: traces,
           );
           final finalProject = workingProject.copyWith(
             portfolioChatMessages: <SpecChatMessage>[
@@ -7276,74 +7356,49 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: forceFollowUpQuestions,
     );
 
+    final turnToolTraces = <VibeToolTrace>[];
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readContextMapFocus: () => contextMapFocusSnapshot,
+          onRunUxCoherenceAudit: UxCoherenceAnalyzer.analyze,
+          onRunQaCoherenceAudit: QaCoherenceAnalyzer.analyze,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: ProjectAuditAiAgent.toolNames,
+        );
+
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         if (_stopRequested) break;
         final parser = SpecStreamParser();
         try {
-          _recordSentAiContext(
-            scopeKey: _projectAuditContextKey,
-            title: 'Auditeur Projet IA',
-            systemInstruction: ProjectAuditAiAgent.systemInstruction,
-            staticGuide: ProjectAuditAiAgent.patchSchemaGuide,
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.reviewExport,
             prompt: currentPrompt,
             attachments: attachments,
-            enforceJsonResponse: true,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Consolidation des constats d’audit projet…',
+            writingStatus: 'Rédaction du diagnostic…',
+            systemInstructionOverride: ProjectAuditAiAgent.systemInstruction,
+            staticGuideOverride: ProjectAuditAiAgent.staticGuide,
+            allowedToolNames: ProjectAuditAiAgent.toolNames,
+            contextScopeKey: _projectAuditContextKey,
+            contextTitle: 'Auditeur Projet IA',
           );
-          final completer = Completer<void>();
-          _activeStreamCompleter = completer;
-          _beginActiveStreamRound();
-          _activeStreamSubscription = _aiService
-              .streamTurn(
-                stage: SpecForgeStage.reviewExport,
-                prompt: currentPrompt,
-                attachments: attachments,
-                speedMode: _speedMode,
-                systemInstructionOverride:
-                    ProjectAuditAiAgent.systemInstruction,
-                staticGuideOverride: ProjectAuditAiAgent.patchSchemaGuide,
-              )
-              .listen(
-                (event) {
-                  _recordActiveStreamEvent(event);
-                  if (_stopRequested) return;
-                  if (event.deltaText.isNotEmpty) {
-                    final snap = parser.addChunk(event.deltaText);
-                    _streamingMessage = snap.message;
-                    if (snap.hasAskUser) {
-                      _streamingStatus = 'Préparation des questions d’audit…';
-                    } else if (snap.hasSpecPatch) {
-                      _streamingStatus =
-                          'Consolidation des constats d’audit projet…';
-                    } else if (snap.message != null) {
-                      _streamingStatus = 'Rédaction du diagnostic…';
-                    }
-                    notifyListeners();
-                  }
-                },
-                onError: (Object error, StackTrace stack) {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.completeError(error, stack);
-                  }
-                },
-                onDone: () {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.complete();
-                  }
-                },
-                cancelOnError: true,
-              );
-
-          await completer.future;
-          _activeStreamSubscription = null;
-          _activeStreamCompleter = null;
 
           final baseProject = _project;
           if (baseProject == null) return;
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
 
-          if (_stopRequested) {
+          if (response == null) {
             final partial = parser.snapshot().message?.trim() ?? '';
             final stoppedMsg = SpecChatMessage(
               id: 'audmsg_${shortid.generate()}',
@@ -7352,6 +7407,7 @@ class SpecForgeController extends ChangeNotifier {
               text: partial.isNotEmpty
                   ? '$partial\n\n[Audit IA interrompu par l’utilisateur.]'
                   : 'Audit IA interrompu par l’utilisateur.',
+              toolTraces: traces,
             );
             final stoppedProject = baseProject.copyWith(
               projectAudit: baseProject.projectAudit.copyWith(
@@ -7366,7 +7422,6 @@ class SpecForgeController extends ChangeNotifier {
             return;
           }
 
-          final response = SpecAgentResponse.parse(parser.rawText);
           var workingProject = baseProject;
           var patchSummary = '';
           if (response.specPatch != null && response.specPatch!.isNotEmpty) {
@@ -7388,6 +7443,7 @@ class SpecForgeController extends ChangeNotifier {
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
+            toolTraces: traces,
           );
           final finalProject = workingProject.copyWith(
             projectAudit: workingProject.projectAudit.copyWith(
@@ -7493,70 +7549,46 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: afterAskUserReply,
     );
 
+    final turnToolTraces = <VibeToolTrace>[];
+    final effectiveTools = _project != null
+        ? CompanyGlossaryAiAgent.toolNames
+        : CompanyGlossaryAiAgent.workspaceToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readWorkspaceProjects: () => _recentProjects,
+          onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: effectiveTools,
+        );
+
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
         if (_stopRequested) break;
         final parser = SpecStreamParser();
         try {
-          _recordSentAiContext(
-            scopeKey: _glossaryContextKey,
-            title: 'Assistant Glossaire IA',
-            systemInstruction: CompanyGlossaryAiAgent.systemInstruction,
-            staticGuide: CompanyGlossaryAiAgent.patchSchemaGuide,
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.lexicon,
             prompt: currentPrompt,
             attachments: attachments,
-            enforceJsonResponse: true,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour du glossaire…',
+            systemInstructionOverride: CompanyGlossaryAiAgent.systemInstruction,
+            staticGuideOverride: CompanyGlossaryAiAgent.staticGuide,
+            allowedToolNames: effectiveTools,
+            contextScopeKey: _glossaryContextKey,
+            contextTitle: 'Assistant Glossaire IA',
           );
-          final completer = Completer<void>();
-          _activeStreamCompleter = completer;
-          _beginActiveStreamRound();
-          _activeStreamSubscription = _aiService
-              .streamTurn(
-                stage: SpecForgeStage.lexicon,
-                prompt: currentPrompt,
-                attachments: attachments,
-                speedMode: _speedMode,
-                systemInstructionOverride:
-                    CompanyGlossaryAiAgent.systemInstruction,
-                staticGuideOverride: CompanyGlossaryAiAgent.patchSchemaGuide,
-              )
-              .listen(
-                (event) {
-                  _recordActiveStreamEvent(event);
-                  if (_stopRequested) return;
-                  if (event.deltaText.isNotEmpty) {
-                    final snap = parser.addChunk(event.deltaText);
-                    _streamingMessage = snap.message;
-                    if (snap.hasAskUser) {
-                      _streamingStatus = 'Préparation des arbitrages…';
-                    } else if (snap.hasSpecPatch) {
-                      _streamingStatus = 'Mise à jour du glossaire…';
-                    } else if (snap.message != null) {
-                      _streamingStatus = 'Rédaction en cours…';
-                    }
-                    notifyListeners();
-                  }
-                },
-                onError: (Object error, StackTrace stack) {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.completeError(error, stack);
-                  }
-                },
-                onDone: () {
-                  _activeStreamSubscription = null;
-                  if (!completer.isCompleted) {
-                    completer.complete();
-                  }
-                },
-                cancelOnError: true,
-              );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
 
-          await completer.future;
-          _activeStreamSubscription = null;
-          _activeStreamCompleter = null;
-
-          if (_stopRequested) {
+          if (response == null) {
             final partial = parser.snapshot().message?.trim() ?? '';
             final stoppedMsg = SpecChatMessage(
               id: 'cgmsg_${shortid.generate()}',
@@ -7565,6 +7597,7 @@ class SpecForgeController extends ChangeNotifier {
               text: partial.isNotEmpty
                   ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
                   : 'Réflexion IA interrompue par l’utilisateur.',
+              toolTraces: traces,
             );
             _glossaryChatMessages = List<SpecChatMessage>.unmodifiable([
               ..._glossaryChatMessages,
@@ -7574,7 +7607,6 @@ class SpecForgeController extends ChangeNotifier {
             return;
           }
 
-          final response = SpecAgentResponse.parse(parser.rawText);
           var patchSummary = '';
           if (response.specPatch != null && response.specPatch!.isNotEmpty) {
             final applied = CompanyGlossaryAiAgent.applyPatch(
@@ -7596,6 +7628,7 @@ class SpecForgeController extends ChangeNotifier {
             text: response.message,
             askUser: response.askUser,
             appliedPatchSummary: patchSummary,
+            toolTraces: traces,
           );
           _glossaryChatMessages = List<SpecChatMessage>.unmodifiable([
             ..._glossaryChatMessages,
@@ -7855,7 +7888,9 @@ class SpecForgeController extends ChangeNotifier {
         SpecForgeToolRegistry.build(
           readProject: readModelProject,
           readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (updated) async {
             final object = updated.businessObjects
                 .where((o) => o.id == entryId)
@@ -8261,7 +8296,9 @@ class SpecForgeController extends ChangeNotifier {
         SpecForgeToolRegistry.build(
           readProject: readModelProject,
           readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: DomainLayerAiAgent.toolNames,
@@ -8642,7 +8679,7 @@ class SpecForgeController extends ChangeNotifier {
     final activeProject = _project;
     final activeTools = activeProject != null
         ? UseCaseOrchestrationAiAgent.toolNames
-        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
+        : UseCaseOrchestrationAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
         SpecForgeToolRegistry.build(
@@ -8650,6 +8687,7 @@ class SpecForgeController extends ChangeNotifier {
           readCompanyGlossary: () => _companyGlossary,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: activeTools,
@@ -9061,7 +9099,7 @@ class SpecForgeController extends ChangeNotifier {
     final activeProject = _project;
     final activeTools = activeProject != null
         ? InboundEndpointsAiAgent.toolNames
-        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
+        : InboundEndpointsAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
         SpecForgeToolRegistry.build(
@@ -9069,6 +9107,7 @@ class SpecForgeController extends ChangeNotifier {
           readCompanyGlossary: () => _companyGlossary,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: activeTools,
@@ -9460,7 +9499,7 @@ class SpecForgeController extends ChangeNotifier {
     final activeProject = _project;
     final activeTools = activeProject != null
         ? OutboundMappingsAiAgent.toolNames
-        : SpecForgeToolRegistry.systemsCapabilitiesToolNames;
+        : OutboundMappingsAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
         SpecForgeToolRegistry.build(
@@ -9468,6 +9507,7 @@ class SpecForgeController extends ChangeNotifier {
           readCompanyGlossary: () => _companyGlossary,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: activeTools,
@@ -9862,6 +9902,7 @@ class SpecForgeController extends ChangeNotifier {
           readCompanyGlossary: () => _companyGlossary,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: activeTools,
@@ -10274,6 +10315,7 @@ class SpecForgeController extends ChangeNotifier {
           readCompanyGlossary: () => _companyGlossary,
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: activeTools,
@@ -11602,19 +11644,21 @@ class SpecForgeController extends ChangeNotifier {
         _updateValueObjectsChat(scope, domainId, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? ValueObjectsAiAgent.toolNames
+        : ValueObjectsAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readDomainCatalog: () => _domainCatalog,
-                readModelPreferences: () => _modelPreferences,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: ValueObjectsAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingValueObjectsKey = _valueObjectsScopeKey(scope, domainId);
@@ -11662,9 +11706,7 @@ class SpecForgeController extends ChangeNotifier {
             patchStatus: 'Mise à jour du catalogue des Value Objects…',
             systemInstructionOverride: ValueObjectsAiAgent.systemInstruction,
             staticGuideOverride: ValueObjectsAiAgent.staticGuide,
-            allowedToolNames: activeProject != null
-                ? ValueObjectsAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _valueObjectsContextKey(
               scope: scope,
               domainId: domainId,
@@ -12557,20 +12599,21 @@ class SpecForgeController extends ChangeNotifier {
         _updateFrontendDesignChat(domainId, mode, (chat) => [...chat, message]);
 
     final activeProject = _project;
+    final activeTools = activeProject != null
+        ? FrontendDesignAiAgent.toolNames
+        : FrontendDesignAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
-        (activeProject != null
-            ? SpecForgeToolRegistry.build(
-                readProject: () => _project,
-                readCompanyGlossary: () => _companyGlossary,
-                readDomainCatalog: () => _domainCatalog,
-                readModelPreferences: () => _modelPreferences,
-                readAdrCatalog: () => _adrCatalog,
-                onUpdateProject: (_) async {},
-                onNavigateStage: (_) async {},
-                toolNames: FrontendDesignAiAgent.toolNames,
-              )
-            : VibeAppToolRegistry(const []));
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: activeTools,
+        );
 
     _isSending = true;
     _sendingFrontendDesignKey = _frontendDesignScopeKey(domainId, mode);
@@ -12624,9 +12667,7 @@ class SpecForgeController extends ChangeNotifier {
             systemInstructionOverride:
                 FrontendDesignAiAgent.systemInstructionFor(mode),
             staticGuideOverride: FrontendDesignAiAgent.staticGuideFor(mode),
-            allowedToolNames: activeProject != null
-                ? FrontendDesignAiAgent.toolNames
-                : const <String>{},
+            allowedToolNames: activeTools,
             contextScopeKey: _frontendDesignContextKey(domainId, mode),
             contextTitle:
                 'Architecte Frontend (${mode.label}) · ${initialDomain.name}',
@@ -13111,6 +13152,9 @@ class SpecForgeController extends ChangeNotifier {
           readEnterpriseRateCard: () => _enterpriseRateCard,
           readAdrCatalog: () => _adrCatalog,
           readAdrFocus: () => adrFocusSnapshot,
+          readContextMapFocus: () => contextMapFocusSnapshot,
+          readRunCatalog: () => _runCatalog,
+          readWorkspaceProjects: () => _recentProjects,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: toolNames,
@@ -13334,13 +13378,17 @@ class SpecForgeController extends ChangeNotifier {
       forceFollowUpQuestions: false,
       prism: prism,
     );
+    final tools = _previewToolDeclarations(
+      toolNames: PortfolioSlicingAiAgent.toolNames,
+      allowedToolNames: PortfolioSlicingAiAgent.toolNames,
+    );
     return _buildInspection(
       scopeKey: _portfolioContextKey,
       title: 'Découpage Produit IA',
       systemInstruction: PortfolioSlicingAiAgent.systemInstruction,
-      staticGuide: PortfolioSlicingAiAgent.patchSchemaGuide,
+      staticGuide: PortfolioSlicingAiAgent.staticGuide,
       prompt: prompt,
-      enforceJsonResponse: true,
+      tools: tools,
     );
   }
 
@@ -13363,13 +13411,17 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: false,
       forceFollowUpQuestions: false,
     );
+    final tools = _previewToolDeclarations(
+      toolNames: ProjectAuditAiAgent.toolNames,
+      allowedToolNames: ProjectAuditAiAgent.toolNames,
+    );
     return _buildInspection(
       scopeKey: _projectAuditContextKey,
       title: 'Auditeur Projet IA',
       systemInstruction: ProjectAuditAiAgent.systemInstruction,
-      staticGuide: ProjectAuditAiAgent.patchSchemaGuide,
+      staticGuide: ProjectAuditAiAgent.staticGuide,
       prompt: prompt,
-      enforceJsonResponse: true,
+      tools: tools,
     );
   }
 
@@ -13382,13 +13434,20 @@ class SpecForgeController extends ChangeNotifier {
       questioningLevel: _questioningLevel,
       afterAskUserReply: false,
     );
+    final effectiveTools = _project != null
+        ? CompanyGlossaryAiAgent.toolNames
+        : CompanyGlossaryAiAgent.workspaceToolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: effectiveTools,
+      allowedToolNames: effectiveTools,
+    );
     return _buildInspection(
       scopeKey: _glossaryContextKey,
       title: 'Assistant Glossaire IA',
       systemInstruction: CompanyGlossaryAiAgent.systemInstruction,
-      staticGuide: CompanyGlossaryAiAgent.patchSchemaGuide,
+      staticGuide: CompanyGlossaryAiAgent.staticGuide,
       prompt: prompt,
-      enforceJsonResponse: true,
+      tools: tools,
     );
   }
 
@@ -13504,12 +13563,12 @@ class SpecForgeController extends ChangeNotifier {
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
+    final activeTools = _project != null
+        ? UseCaseOrchestrationAiAgent.toolNames
+        : UseCaseOrchestrationAiAgent.workspaceToolNames;
     final tools = _previewToolDeclarations(
-      toolNames: UseCaseOrchestrationAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? UseCaseOrchestrationAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
     );
     return _buildInspection(
       scopeKey: _useCaseContextKey(domainId),
@@ -13545,12 +13604,12 @@ class SpecForgeController extends ChangeNotifier {
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
+    final activeTools = _project != null
+        ? InboundEndpointsAiAgent.toolNames
+        : InboundEndpointsAiAgent.workspaceToolNames;
     final tools = _previewToolDeclarations(
-      toolNames: InboundEndpointsAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? InboundEndpointsAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
     );
     return _buildInspection(
       scopeKey: _inboundContextKey(domainId),
@@ -13586,12 +13645,12 @@ class SpecForgeController extends ChangeNotifier {
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
+    final activeTools = _project != null
+        ? OutboundMappingsAiAgent.toolNames
+        : OutboundMappingsAiAgent.workspaceToolNames;
     final tools = _previewToolDeclarations(
-      toolNames: OutboundMappingsAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? OutboundMappingsAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
     );
     return _buildInspection(
       scopeKey: _outboundContextKey(domainId),
@@ -13705,12 +13764,12 @@ class SpecForgeController extends ChangeNotifier {
       activeProject: _project,
       companyGlossary: _companyGlossary,
     );
+    final activeTools = _project != null
+        ? ValueObjectsAiAgent.toolNames
+        : ValueObjectsAiAgent.workspaceToolNames;
     final tools = _previewToolDeclarations(
-      toolNames: ValueObjectsAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? ValueObjectsAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
     );
     return _buildInspection(
       scopeKey: _valueObjectsContextKey(scope: scope, domainId: domainId),
@@ -13749,12 +13808,12 @@ class SpecForgeController extends ChangeNotifier {
       companyGlossary: _companyGlossary,
       adrCatalog: _adrCatalog,
     );
+    final activeTools = _project != null
+        ? FrontendDesignAiAgent.toolNames
+        : FrontendDesignAiAgent.workspaceToolNames;
     final tools = _previewToolDeclarations(
-      toolNames: FrontendDesignAiAgent.toolNames,
-      allowedToolNames: _project != null
-          ? FrontendDesignAiAgent.toolNames
-          : const <String>{},
-      requireActiveProject: true,
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
     );
     return _buildInspection(
       scopeKey: _frontendDesignContextKey(domainId, mode),
@@ -14617,6 +14676,33 @@ class SpecForgeController extends ChangeNotifier {
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
+          onUpdateDomainCatalog: updateDomainCatalog,
+          readContextMapFocus: () => contextMapFocusSnapshot,
+          onFocusContextMap:
+              ({
+                stageName,
+                domainId,
+                updateDomainId = false,
+                boundedContextId,
+                updateBoundedContextId = false,
+                strategicType,
+                updateStrategicType = false,
+                searchQuery,
+                updateSearchQuery = false,
+              }) {
+                focusContextMap(
+                  stageName: stageName,
+                  domainId: domainId,
+                  updateDomainId: updateDomainId,
+                  boundedContextId: boundedContextId,
+                  updateBoundedContextId: updateBoundedContextId,
+                  strategicType: strategicType,
+                  updateStrategicType: updateStrategicType,
+                  searchQuery: searchQuery,
+                  updateSearchQuery: updateSearchQuery,
+                  fromAiTool: true,
+                );
+              },
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: effectiveTools,
@@ -15283,8 +15369,8 @@ class SpecForgeController extends ChangeNotifier {
 
     final activeProject = _project;
     final allowedTools = activeProject != null
-        ? RunRecurringTasksAiAgent.projectToolNames
-        : const <String>{};
+        ? RunRecurringTasksAiAgent.toolNames
+        : RunRecurringTasksAiAgent.workspaceToolNames;
     final registry =
         _customToolRegistry ??
         SpecForgeToolRegistry.build(
@@ -15293,6 +15379,7 @@ class SpecForgeController extends ChangeNotifier {
           readDomainCatalog: () => _domainCatalog,
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
+          readRunCatalog: () => _runCatalog,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: allowedTools,
@@ -15456,8 +15543,8 @@ class SpecForgeController extends ChangeNotifier {
   /// Inspecte le contexte IA complet du chat « Assistant SRE & Run ».
   SpecAiContextInspection inspectRunAiContext({String? focusedTaskId}) {
     final allowedTools = _project != null
-        ? RunRecurringTasksAiAgent.projectToolNames
-        : const <String>{};
+        ? RunRecurringTasksAiAgent.toolNames
+        : RunRecurringTasksAiAgent.workspaceToolNames;
     final prompt = RunRecurringTasksAiAgent.buildTurnPrompt(
       runCatalog: _runCatalog,
       domainCatalog: _domainCatalog,

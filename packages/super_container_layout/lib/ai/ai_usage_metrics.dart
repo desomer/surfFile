@@ -96,6 +96,24 @@ abstract final class AiModelPricing {
     outputPerMillionUsd: 10.00,
   );
 
+  static const AiModelPriceTier _gemini4HydrogenTier = AiModelPriceTier(
+    inputPerMillionUsd: 1.50,
+    cachedInputPerMillionUsd: 0.075,
+    outputPerMillionUsd: 7.50,
+  );
+
+  static const AiModelPriceTier _gemini4NeonTier = AiModelPriceTier(
+    inputPerMillionUsd: 3.00,
+    cachedInputPerMillionUsd: 0.15,
+    outputPerMillionUsd: 15.00,
+  );
+
+  static const AiModelPriceTier _gemini4CarbonTier = AiModelPriceTier(
+    inputPerMillionUsd: 4.00,
+    cachedInputPerMillionUsd: 0.20,
+    outputPerMillionUsd: 20.00,
+  );
+
   static const AiModelPriceTier _claudeHaikuTier = AiModelPriceTier(
     inputPerMillionUsd: 1.00,
     cachedInputPerMillionUsd: 0.10,
@@ -193,6 +211,15 @@ abstract final class AiModelPricing {
     }
 
     if (normalized.contains('gemini')) {
+      if (normalized.contains('carbon') || normalized.contains('argon')) {
+        return _gemini4CarbonTier;
+      }
+      if (normalized.contains('neon')) {
+        return _gemini4NeonTier;
+      }
+      if (normalized.contains('hydrogen')) {
+        return _gemini4HydrogenTier;
+      }
       if (normalized.contains('flash-lite') ||
           normalized.contains('flash_lite')) {
         return _geminiFlashLiteTier;

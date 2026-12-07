@@ -620,7 +620,7 @@ class GherkinFeatureSpec {
   /// Construit une fonctionnalité Gherkin immuable en normalisant ses [tags] avec `@`.
   GherkinFeatureSpec({
     required this.id,
-    this.code = 'FEAT',
+    this.code = 'BDD',
     required this.title,
     this.moduleId = '',
     this.personaId = '',
@@ -635,7 +635,7 @@ class GherkinFeatureSpec {
   /// Identifiant technique unique de la feature (ex. `feat_validation_commandes`).
   final String id;
 
-  /// Code métier lisible de la feature (ex. `FEAT-001`).
+  /// Code métier lisible de la feature (ex. `BDD-001`).
   final String code;
 
   /// Titre fonctionnel de la feature.
@@ -770,7 +770,7 @@ class GherkinFeatureSpec {
 
     final feature = GherkinFeatureSpec(
       id: rawId.isEmpty ? 'feat_${title.hashCode.abs()}' : rawId,
-      code: rawCode.isEmpty ? 'FEAT' : rawCode,
+      code: rawCode.isEmpty ? 'BDD' : rawCode,
       title: title,
       moduleId: (raw['moduleId'] as String?)?.trim() ?? '',
       personaId: (raw['personaId'] as String?)?.trim() ?? '',

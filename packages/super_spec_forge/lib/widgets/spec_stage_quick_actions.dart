@@ -763,7 +763,7 @@ List<SpecChatQuickAction> buildQaStageQuickActions({
           icon: Icons.fact_check_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Génère ou complète les fonctionnalités Gherkin (FEAT-xxx / SCN-xxx) pour couvrir toutes les exigences Must (EXF-xxx), capacités fonctionnelles et règles de gestion (RG-xxx) non encore testés.',
+            'Génère ou complète les fonctionnalités Gherkin (BDD-xxx / SCN-xxx) pour couvrir toutes les exigences Must (EXF-xxx), capacités fonctionnelles et règles de gestion (RG-xxx) non encore testés.',
           ),
         ),
         if (hasFeatures)

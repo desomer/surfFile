@@ -40,7 +40,7 @@ class QaCoherenceIssue {
   /// Description détaillée du trou de couverture ou de l'incohérence détectée.
   final String description;
 
-  /// Référence à l'élément ciblé (identifiant ou code `FIX-xxx`, `FEAT-xxx`, `SCN-xxx`, `TDD-xxx`, `RG-xxx`).
+  /// Référence à l'élément ciblé (identifiant ou code `FIX-xxx`, `BDD-xxx`, `SCN-xxx`, `TDD-xxx`, `RG-xxx`).
   final String targetRef;
 
   /// Action corrective concrète recommandée.

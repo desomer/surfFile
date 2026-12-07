@@ -601,7 +601,7 @@ class _SpecAiContextDialogState extends State<_SpecAiContextDialog> {
                           _MetaPill(
                             icon: Icons.memory_rounded,
                             label:
-                                '${snapshot.speedMode.defaultModel} (${snapshot.speedMode.label})',
+                                '${snapshot.resolvedModel} (${snapshot.speedMode.label})',
                           ),
                           _MetaPill(
                             icon: Icons.quiz_outlined,

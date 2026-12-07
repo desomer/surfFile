@@ -13,10 +13,35 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
+import 'spec_app_tools.dart';
 
 /// Orchestre les instructions système, prompts et application de patches IA
 /// pour la page intermédiaire Initiatives & Features d'un projet.
 abstract final class PortfolioSlicingAiAgent {
+  /// Outils d'inspection en lecture seule exposés à l'agent Découpage Produit
+  /// (référentiels Design, Business Capabilities, Context Map, ADR, projets
+  /// du workspace et spécifications du projet actif).
+  static const Set<String> toolNames = <String>{
+    ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
+    ...SpecForgeToolRegistry.contextMapReadToolNames,
+    'list_design_domain_models',
+    'inspect_adr',
+    'list_workspace_projects',
+    'search_across_projects',
+    'inspect_workspace_project',
+    'get_lexicon_and_synonyms',
+    'get_requirements_summary',
+    'get_event_storming',
+    'get_impact_analysis',
+    'inspect_business_object',
+    'list_sibling_features_business_objects',
+    'get_business_rules',
+  };
+
+  /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.
+  static String get staticGuide =>
+      '$patchSchemaGuide\n\n---\n\n${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}';
+
   /// Instruction système de l'agent IA « Product Portfolio & Feature Slicing Architect ».
   static const String systemInstruction = '''
 Tu es le « Product Portfolio & Feature Slicing Architect » de SuperSpecForge.

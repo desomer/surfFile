@@ -16,6 +16,9 @@ class RunLinksView extends StatelessWidget {
     this.servicesCount = 0,
     this.recurringTasksCount = 0,
     this.onLinkTap,
+    this.onOpenLandingPage,
+    this.onOpenExecutiveOnePager,
+    this.onOpenMarketingPlaybook,
     super.key,
   });
 
@@ -47,6 +50,15 @@ class RunLinksView extends StatelessWidget {
 
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
+
+  /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
+  final VoidCallback? onOpenLandingPage;
+
+  /// Callback optionnelle déclenchée pour ouvrir la plaquette exécutive.
+  final VoidCallback? onOpenExecutiveOnePager;
+
+  /// Callback optionnelle déclenchée pour ouvrir le dossier marketing.
+  final VoidCallback? onOpenMarketingPlaybook;
 
   @override
   Widget build(BuildContext context) {
@@ -149,6 +161,9 @@ class RunLinksView extends StatelessWidget {
         illustrationSemanticLabel: 'Illustration de l’étape Run',
       ),
       onLinkTap: onLinkTap,
+      onOpenLandingPage: onOpenLandingPage,
+      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
+      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

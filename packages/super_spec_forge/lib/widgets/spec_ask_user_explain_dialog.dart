@@ -121,9 +121,7 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
       }
     }
     buffer.writeln('Valeur par défaut proposée : ${_formatDefaultValue(q)}');
-    if (q.allowOther &&
-        (q.type == VibeAskUserFieldType.single ||
-            q.type == VibeAskUserFieldType.multi)) {
+    if (q.allowOther && q.type != VibeAskUserFieldType.text) {
       buffer.writeln('Une réponse personnalisée (« Autre… ») est autorisée.');
     }
     final contextMsg = widget.assistantMessage?.trim() ?? '';
@@ -337,30 +335,52 @@ class _SpecAskUserExplainDialogState extends State<SpecAskUserExplainDialog> {
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (q.options.isNotEmpty) ...[
+                          if (q.options.isNotEmpty ||
+                              (q.allowOther &&
+                                  q.type == VibeAskUserFieldType.boolean)) ...[
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 6,
                               runSpacing: 6,
                               children: [
-                                for (final opt in q.options)
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colors.surface,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: colors.outlineVariant,
+                                if (q.type == VibeAskUserFieldType.boolean)
+                                  for (final opt in const <String>['Oui', 'Non'])
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: colors.outlineVariant,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        opt,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    )
+                                else
+                                  for (final opt in q.options)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: colors.outlineVariant,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        opt,
+                                        style: theme.textTheme.bodySmall,
                                       ),
                                     ),
-                                    child: Text(
-                                      opt,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ),
                                 if (q.allowOther)
                                   Container(
                                     padding: const EdgeInsets.symmetric(

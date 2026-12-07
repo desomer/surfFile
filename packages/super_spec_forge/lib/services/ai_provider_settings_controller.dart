@@ -268,6 +268,7 @@ class SpecAiProviderSettings {
   /// Crée une configuration immuable de paramètres IA.
   const SpecAiProviderSettings({
     this.provider = SpecAiProvider.gemini,
+    this.geminiModel = '',
     this.claudeCliPath = '',
     this.openAiBaseUrl = '',
     this.openAiModel = '',
@@ -277,6 +278,10 @@ class SpecAiProviderSettings {
 
   /// Fournisseur IA actif.
   final SpecAiProvider provider;
+
+  /// Identifiant de modèle Gemini optionnel (vide = sélection automatique selon
+  /// le niveau IA ou `GEMINI_MODEL`).
+  final String geminiModel;
 
   /// Chemin personnalisé optionnel vers le binaire `claude` (vide = `PATH`).
   final String claudeCliPath;
@@ -358,7 +363,11 @@ class SpecAiProviderSettings {
         '   - Adapte le vocabulaire, l’angle métier/technique et la profondeur '
         'de toutes les questions ("askUser") et de leurs options à ces contraintes.\n'
         '   - Formule des choix ("options") et valeurs par défaut ("default") '
-        'directement compréhensibles et arbitrables par ce profil.';
+        'directement compréhensibles et arbitrables par ce profil.\n'
+        '   - Ajoute toujours `"allowOther": true` sur toutes les questions à choix '
+        '("single", "multi", "boolean") afin que l’option « Autre… » soit '
+        'systématiquement disponible pour l’utilisateur (sans ajouter d’option '
+        '"Autre" statique dans "options").';
   }
 
   /// Retourne la directive de prompt pour cette configuration.
@@ -368,6 +377,7 @@ class SpecAiProviderSettings {
   /// Retourne une copie modifiée.
   SpecAiProviderSettings copyWith({
     SpecAiProvider? provider,
+    String? geminiModel,
     String? claudeCliPath,
     String? openAiBaseUrl,
     String? openAiModel,
@@ -375,6 +385,7 @@ class SpecAiProviderSettings {
     SpecAiChatLevel? chatLevel,
   }) => SpecAiProviderSettings(
     provider: provider ?? this.provider,
+    geminiModel: geminiModel ?? this.geminiModel,
     claudeCliPath: claudeCliPath ?? this.claudeCliPath,
     openAiBaseUrl: openAiBaseUrl ?? this.openAiBaseUrl,
     openAiModel: openAiModel ?? this.openAiModel,
@@ -387,6 +398,7 @@ class SpecAiProviderSettings {
       identical(this, other) ||
       other is SpecAiProviderSettings &&
           other.provider == provider &&
+          other.geminiModel == geminiModel &&
           other.claudeCliPath == claudeCliPath &&
           other.openAiBaseUrl == openAiBaseUrl &&
           other.openAiModel == openAiModel &&
@@ -396,6 +408,7 @@ class SpecAiProviderSettings {
   @override
   int get hashCode => Object.hash(
     provider,
+    geminiModel,
     claudeCliPath,
     openAiBaseUrl,
     openAiModel,
@@ -410,6 +423,7 @@ class SpecAiProviderSettingsController
   /// Crée le contrôleur de fournisseur IA.
   SpecAiProviderSettingsController({
     SpecAiProvider initialProvider = SpecAiProvider.gemini,
+    String initialGeminiModel = '',
     String initialClaudeCliPath = '',
     String initialOpenAiBaseUrl = '',
     String initialOpenAiModel = '',
@@ -418,6 +432,7 @@ class SpecAiProviderSettingsController
     this.storageKeyPrefix = defaultStorageKeyPrefix,
     this.persist = true,
   }) : _hasExplicitProvider = initialProvider != SpecAiProvider.gemini,
+       _hasExplicitGeminiModel = initialGeminiModel.trim().isNotEmpty,
        _hasExplicitCliPath = initialClaudeCliPath.trim().isNotEmpty,
        _hasExplicitOpenAiBaseUrl = initialOpenAiBaseUrl.trim().isNotEmpty,
        _hasExplicitOpenAiModel = initialOpenAiModel.trim().isNotEmpty,
@@ -426,6 +441,7 @@ class SpecAiProviderSettingsController
        super(
          SpecAiProviderSettings(
            provider: initialProvider,
+           geminiModel: initialGeminiModel.trim(),
            claudeCliPath: initialClaudeCliPath.trim(),
            openAiBaseUrl: initialOpenAiBaseUrl.trim(),
            openAiModel: initialOpenAiModel.trim(),
@@ -433,6 +449,7 @@ class SpecAiProviderSettingsController
            chatLevel: initialChatLevel,
          ),
        ) {
+    GeminiRestClient.setConfiguredModel(value.geminiModel);
     ClaudeCliClient.setConfiguredExecutablePath(value.claudeCliPath);
     OpenAiRestClient.setConfiguredBaseUrl(value.openAiBaseUrl);
     OpenAiRestClient.setConfiguredModel(value.openAiModel);
@@ -448,6 +465,7 @@ class SpecAiProviderSettingsController
   final bool persist;
 
   final bool _hasExplicitProvider;
+  final bool _hasExplicitGeminiModel;
   final bool _hasExplicitCliPath;
   final bool _hasExplicitOpenAiBaseUrl;
   final bool _hasExplicitOpenAiModel;
@@ -459,6 +477,7 @@ class SpecAiProviderSettingsController
   SpecAiProviderSettings? _pendingSave;
 
   String get _providerKey => '${storageKeyPrefix!}.provider';
+  String get _geminiModelKey => '${storageKeyPrefix!}.gemini_model';
   String get _cliPathKey => '${storageKeyPrefix!}.claude_cli_path';
   String get _openAiBaseUrlKey => '${storageKeyPrefix!}.openai_base_url';
   String get _openAiModelKey => '${storageKeyPrefix!}.openai_model';
@@ -476,6 +495,9 @@ class SpecAiProviderSettingsController
       final storedProvider = _hasExplicitProvider
           ? null
           : prefs.getString(_providerKey);
+      final storedGeminiModel = _hasExplicitGeminiModel
+          ? null
+          : prefs.getString(_geminiModelKey);
       final storedCliPath = _hasExplicitCliPath
           ? null
           : prefs.getString(_cliPathKey);
@@ -492,6 +514,7 @@ class SpecAiProviderSettingsController
           ? null
           : prefs.getString(_chatLevelKey);
       if (storedProvider == null &&
+          storedGeminiModel == null &&
           storedCliPath == null &&
           storedOpenAiBaseUrl == null &&
           storedOpenAiModel == null &&
@@ -503,6 +526,7 @@ class SpecAiProviderSettingsController
         provider: storedProvider == null
             ? null
             : SpecAiProvider.fromId(storedProvider),
+        geminiModel: storedGeminiModel?.trim(),
         claudeCliPath: storedCliPath?.trim(),
         openAiBaseUrl: storedOpenAiBaseUrl?.trim(),
         openAiModel: storedOpenAiModel?.trim(),
@@ -514,6 +538,7 @@ class SpecAiProviderSettingsController
             : SpecAiChatLevel.fromId(storedChatLevel),
       );
       value = next;
+      GeminiRestClient.setConfiguredModel(next.geminiModel);
       ClaudeCliClient.setConfiguredExecutablePath(next.claudeCliPath);
       OpenAiRestClient.setConfiguredBaseUrl(next.openAiBaseUrl);
       OpenAiRestClient.setConfiguredModel(next.openAiModel);
@@ -526,6 +551,13 @@ class SpecAiProviderSettingsController
   void setProvider(SpecAiProvider provider) {
     if (value.provider == provider) return;
     _update(value.copyWith(provider: provider));
+  }
+
+  /// Met à jour le modèle Gemini explicite (vide = sélection automatique) et sauvegarde.
+  void setGeminiModel(String model) {
+    final trimmed = model.trim();
+    if (value.geminiModel == trimmed) return;
+    _update(value.copyWith(geminiModel: trimmed));
   }
 
   /// Met à jour le chemin personnalisé de la CLI `claude` et sauvegarde.
@@ -577,6 +609,7 @@ class SpecAiProviderSettingsController
   void _update(SpecAiProviderSettings next) {
     _dirty = true;
     value = next;
+    GeminiRestClient.setConfiguredModel(next.geminiModel);
     ClaudeCliClient.setConfiguredExecutablePath(next.claudeCliPath);
     OpenAiRestClient.setConfiguredBaseUrl(next.openAiBaseUrl);
     OpenAiRestClient.setConfiguredModel(next.openAiModel);
@@ -600,6 +633,11 @@ class SpecAiProviderSettingsController
         final next = _pendingSave!;
         _pendingSave = null;
         await prefs.setString(_providerKey, next.provider.id);
+        if (next.geminiModel.isEmpty) {
+          await prefs.remove(_geminiModelKey);
+        } else {
+          await prefs.setString(_geminiModelKey, next.geminiModel);
+        }
         if (next.claudeCliPath.isEmpty) {
           await prefs.remove(_cliPathKey);
         } else {
