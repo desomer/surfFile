@@ -48,7 +48,7 @@ class DomainManagementView extends StatefulWidget {
   /// Ouvre la vue « Systèmes & Services » contextualisée sur [domainId].
   final ValueChanged<String>? onOpenSystemsServices;
 
-  /// Ouvre l'atelier « Context Map, Capabilities & C4 » filtré sur [domainId].
+  /// Ouvre l'atelier « Urbanisme & Cartographie SI » filtré sur [domainId].
   final ValueChanged<String>? onOpenContextMap;
 
   @override

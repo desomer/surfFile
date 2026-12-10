@@ -129,6 +129,8 @@ void main() {
     );
     final card = find.byKey(const ValueKey('design-link-value_objects'));
     expect(card, findsOneWidget);
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
     await tester.tap(card);
     await tester.pumpAndSettle();
     expect(tappedId, 'value_objects');

@@ -450,9 +450,35 @@ Chaque item des 7 sections comporte : "title" (FR), "description" (FR), "rules" 
       }
     }
 
+    final businessRules = contracts.businessRulesFor(entry);
+    if (businessRules.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(
+          'RÈGLES DE GESTION DU MODÈLE (ONGLET RG, ${businessRules.length}) :',
+        );
+      for (final rule in businessRules) {
+        final clauses = <String>[
+          if (rule.trigger.trim().isNotEmpty) 'Quand ${rule.trigger.trim()}',
+          if (rule.condition.trim().isNotEmpty) 'Si ${rule.condition.trim()}',
+          if (rule.effect.trim().isNotEmpty) 'Alors ${rule.effect.trim()}',
+          if (rule.errorMessage.trim().isNotEmpty)
+            'Erreur ${rule.errorMessage.trim()}',
+        ];
+        buf.writeln(
+          '- ${rule.code.isEmpty ? rule.id : rule.code} · ${rule.title}'
+          ' (${rule.category.label}, ${rule.priority.label}'
+          '${rule.active ? '' : ', inactive'})'
+          '${rule.targetAttributes.isEmpty ? '' : ' | attributs: ${rule.targetAttributes.join(', ')}'}'
+          '${clauses.isEmpty ? '' : ' | ${clauses.join(' ; ')}'}'
+          '${rule.description.trim().isEmpty ? '' : ' — ${rule.description.trim()}'}',
+        );
+      }
+    }
+
     buf
       ..writeln()
-      ..writeln('ÉTAT ACTUEL DE LA COUCHE DOMAIN (7 ONGLETS, JSON) :')
+      ..writeln('ÉTAT ACTUEL DE LA COUCHE DOMAIN (JSON) :')
       ..writeln(layerSnapshot);
 
     if (historyText.isNotEmpty) {

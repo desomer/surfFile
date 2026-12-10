@@ -18,7 +18,22 @@ void main() {
       );
       expect(SpecStorageSlug.slugify('CON', fallback: 'obj'), 'obj-con');
       expect(SpecStorageSlug.slugify('nul', fallback: 'item'), 'item-nul');
-      expect(SpecStorageSlug.slugify('   ', fallback: 'project'), 'project');
+      expect(
+        SpecStorageSlug.slugify('   ', fallback: 'project'),
+        'project',
+      );
+      expect(
+        SpecStorageSlug.safeTechnicalFolderName('proj_QES4tyB6fB'),
+        'proj_QES4tyB6fB',
+      );
+      expect(
+        SpecStorageSlug.safeTechnicalFolderName('CON', fallback: 'project'),
+        'project_CON',
+      );
+      expect(
+        SpecStorageSlug.safeTechnicalFolderName('proj/bad:name*1'),
+        'proj_bad_name_1',
+      );
     });
 
     test(
@@ -90,7 +105,7 @@ void main() {
 
       await store.saveProject(project);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}flotte-auto';
+      final projDir = '${tempDir.path}${sep}projects${sep}proj_flotte';
       final obj1File = File(
         '$projDir${sep}spec${sep}business_objects${sep}vehicle.json',
       );
@@ -158,6 +173,41 @@ void main() {
       final summaries = await store.listProjects();
       expect(summaries.single.objectCount, 2);
       expect(summaries.single.ruleCount, 1);
+      expect(summaries.single.folderName, 'proj_flotte');
+    });
+
+    test('SpecProjectStore nomme toujours le dossier projet par son code technique (project.id)', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_proj_id_dir_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final sep = Platform.pathSeparator;
+      final store = SpecProjectStore(tempDir);
+      final project = SpecForgeProject.fromIdea(
+        idea: 'Pilotage budgétaire IT',
+        name: 'Gestion de budget IT — Direction & CAPEX',
+        id: 'proj_QES4tyB6fB',
+      );
+      await store.saveProject(project);
+
+      final expectedDir = Directory(
+        '${tempDir.path}${sep}projects${sep}proj_QES4tyB6fB',
+      );
+      expect(await expectedDir.exists(), isTrue);
+      expect(
+        await Directory(
+          '${tempDir.path}${sep}projects${sep}gestion-de-budget-it-direction-capex',
+        ).exists(),
+        isFalse,
+      );
+      expect(
+        (await store.listProjects()).single.folderName,
+        'proj_QES4tyB6fB',
+      );
+      expect(await store.loadProject('proj_QES4tyB6fB'), equals(project));
     });
 
     test('CompanyGlossaryStore et ModelDictionaryStore découpent termes et règles', () async {

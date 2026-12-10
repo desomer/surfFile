@@ -197,7 +197,7 @@ void main() {
 
         await store.saveProject(project);
 
-        final projPath = '${tempDir.path}${sep}projects${sep}omni-shop';
+        final projPath = '${tempDir.path}${sep}projects${sep}proj_shop';
         expect(
           await File('$projPath${sep}initiatives${sep}_order.json').exists(),
           isTrue,

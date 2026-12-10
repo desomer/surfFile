@@ -837,7 +837,7 @@ void main() {
           throwsFormatException,
         );
 
-        // 1re promotion avec serviceId + RG-010 liée
+        // 1re promotion avec serviceId + RG-010 liée (syncRulesToDomainInvariants explicite)
         final promo1 = SpecDesignPromoter.promote(
           project: project,
           catalog: catalog,
@@ -850,6 +850,7 @@ void main() {
               serviceId: 'svc_crm_api',
               applyServiceId: true,
               linkedRuleIds: {'rule_email'},
+              syncRulesToDomainInvariants: true,
             ),
           ],
         );
@@ -911,6 +912,7 @@ void main() {
               serviceId: null,
               applyServiceId: true,
               linkedRuleIds: {'rule_email', 'rule_extra'},
+              syncRulesToDomainInvariants: true,
             ),
           ],
         );
@@ -944,6 +946,7 @@ void main() {
               domainId: 'dom_crm',
               contractType: 'model',
               linkedRuleIds: {'rule_extra'},
+              syncRulesToDomainInvariants: true,
             ),
           ],
         );
@@ -962,6 +965,34 @@ void main() {
         expect(
           contracts3.details[clientEntry.id]?.specOrigin?.ruleFingerprints,
           contains('RG-011'),
+        );
+
+        // 4e promotion avec le comportement par défaut (syncRulesToDomainInvariants: false) :
+        // les RG promues vivent dans businessRulesFor(entry), les anciens inv_rg_* sont nettoyés,
+        // et inv_manual_1 est préservé.
+        final promo4 = SpecDesignPromoter.promote(
+          project: project,
+          catalog: promo3.updatedCatalog,
+          now: t1.add(const Duration(days: 3)),
+          choices: const [
+            ObjectPromotionChoice(
+              objectId: 'obj_client',
+              domainId: 'dom_crm',
+              contractType: 'model',
+              linkedRuleIds: {'rule_email', 'rule_extra'},
+            ),
+          ],
+        );
+        final contracts4 = promo4.updatedCatalog.domains
+            .firstWhere((d) => d.id == 'dom_crm')
+            .contracts!;
+        expect(
+          contracts4.businessRulesFor(clientEntry).map((r) => r.code),
+          ['RG-011', 'RG-010'],
+        );
+        expect(
+          contracts4.domainLayerFor(clientEntry).invariants.map((i) => i.id),
+          ['inv_manual_1'],
         );
       },
     );

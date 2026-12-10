@@ -55,6 +55,7 @@ class ProjectInitiativesView extends StatefulWidget {
     this.initialStep,
     this.onOpenSharedLexicon,
     this.onOpenProjectAudit,
+    this.onGenerateUserStories,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -79,6 +80,11 @@ class ProjectInitiativesView extends StatefulWidget {
 
   /// Callback optionnel ouvrant directement l'étape transversale « Revue & Audit projet ».
   final VoidCallback? onOpenProjectAudit;
+
+  /// Callback optionnel lançant le Wizard de génération de User Stories depuis
+  /// une Feature (Spec + UX + Gherkin BDD) vers le Backlog de Build.
+  final void Function(SpecInitiative initiative, SpecFeatureSpec feature)?
+  onGenerateUserStories;
 
   /// Sélecteur optionnel de pièces jointes transmis au chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -1723,6 +1729,51 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (widget.onGenerateUserStories != null)
+                                Tooltip(
+                                  message:
+                                      feature.effectiveStatus ==
+                                          SpecPortfolioStatus.validated
+                                      ? 'Découper ${feature.displayLabel} (Spec · UX · Gherkin BDD) en User Stories dans le Backlog de Build'
+                                      : 'Lancer le Wizard User Stories pour ${feature.displayLabel} (Feature encore partielle)',
+                                  child:
+                                      feature.effectiveStatus ==
+                                          SpecPortfolioStatus.validated
+                                      ? FilledButton.icon(
+                                          key: const ValueKey(
+                                            'portfolio-feature-generate-user-stories-btn',
+                                          ),
+                                          onPressed: () =>
+                                              widget.onGenerateUserStories!(
+                                                parentInitiative,
+                                                feature,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.auto_stories_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'Générer User Stories',
+                                          ),
+                                        )
+                                      : OutlinedButton.icon(
+                                          key: const ValueKey(
+                                            'portfolio-feature-generate-user-stories-btn',
+                                          ),
+                                          onPressed: () =>
+                                              widget.onGenerateUserStories!(
+                                                parentInitiative,
+                                                feature,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.auto_stories_rounded,
+                                            size: 16,
+                                          ),
+                                          label: const Text(
+                                            'Générer User Stories',
+                                          ),
+                                        ),
+                                ),
                               Tooltip(
                                 message:
                                     'Ouvrir l’aperçu Markdown (.md) du dossier de spécification de ${feature.displayLabel}',

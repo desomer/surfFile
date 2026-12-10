@@ -532,5 +532,101 @@ body:
         controller.dispose();
       },
     );
+
+    testWidgets(
+      'redimensionne les 3 colonnes via les 2 split handles et tronque les formules longues sans overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(1400, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final domain = FunctionalDomain(
+          id: 'dom_mail',
+          domainCode: 'tools',
+          name: 'Outils',
+        );
+        final details = OutboundCallDetails(
+          requestMappings: [
+            OutboundFieldMappingRule(
+              id: 'rule_long',
+              sourcePath: 'campaign',
+              targetPath: 'body.Messages',
+              transformKind: OutboundTransformKind.formula,
+              transformExpression:
+                  '{{ From: { Email: "noreply@budget-it.internal", Name: "Socle Paramétrique IT" }, CustomID: id, Variables: { fiscalYearId, openDate, closeDate, hasTriggerFailureAlert } }}',
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OutboundDualTreeMapper(
+                domain: domain,
+                catalog: DomainCatalog(domains: [domain]),
+                details: details,
+                requestSections: Yaml2JsonSchemasParser().parse(
+                  'body:\n  Messages: json!\n',
+                ),
+                responseSections: const [],
+                onSaveDetails: (_) async {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final leftHandle = find.byKey(
+          const ValueKey('outbound-dual-left-split-handle'),
+        );
+        final rightHandle = find.byKey(
+          const ValueKey('outbound-dual-right-split-handle'),
+        );
+        final domainCol = find.byKey(
+          const ValueKey('outbound-dual-domain-column'),
+        );
+        final externalCol = find.byKey(
+          const ValueKey('outbound-dual-external-column'),
+        );
+
+        expect(leftHandle, findsOneWidget);
+        expect(rightHandle, findsOneWidget);
+
+        final initialDomainW = tester.getSize(domainCol).width;
+        final initialExternalW = tester.getSize(externalCol).width;
+
+        // Glisse le split gauche vers la droite (+80 px)
+        await tester.drag(leftHandle, const Offset(80, 0));
+        await tester.pumpAndSettle();
+        expect(tester.getSize(domainCol).width, greaterThan(initialDomainW));
+
+        // Glisse le split droit vers la gauche (-80 px -> élargit la colonne droite)
+        await tester.drag(rightHandle, const Offset(-80, 0));
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(externalCol).width,
+          greaterThan(initialExternalW),
+        );
+
+        // Double-clic sur chaque split pour réinitialiser la largeur
+        await tester.tap(leftHandle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(leftHandle);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(domainCol).width, closeTo(initialDomainW, 1.0));
+
+        await tester.tap(rightHandle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(rightHandle);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getSize(externalCol).width,
+          closeTo(initialExternalW, 1.0),
+        );
+      },
+    );
   });
 }

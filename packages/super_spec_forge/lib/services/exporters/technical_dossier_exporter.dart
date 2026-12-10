@@ -6,7 +6,7 @@
 /// 1. Domaines applicatifs & Environnements
 /// 2. Applicatifs & Capabilities
 /// 3. Décisions d'architecture (ADR MADR)
-/// 4. Context Map, Capabilities & Modèle C4 (diagrammes Mermaid)
+/// 4. Urbanisme & Cartographie SI — Capability Map, Context Map & Modèle C4 (diagrammes Mermaid)
 /// 5. Modèles & Contrats (DSL, Couche Domain Hexagonale 7 volets & RG)
 /// 6. Catalogue des Value Objects (Shared Kernel & Domaine)
 /// 7. Mapping sortant (ACL, ports sortants & résilience)
@@ -23,10 +23,12 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../../models/architecture_decision_record.dart';
 import '../../models/build_tech_stack_profile.dart';
+import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
+import '../../models/domain_iteration_snapshot.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../models/value_object_spec.dart';
@@ -100,6 +102,7 @@ class TechnicalDossierDocument {
     required List<TechnicalDossierSection> sections,
     required this.fullMarkdown,
     required this.generatedAt,
+    this.snapshot,
   }) : domains = List<FunctionalDomain>.unmodifiable(domains),
        sections = List<TechnicalDossierSection>.unmodifiable(sections);
 
@@ -121,6 +124,9 @@ class TechnicalDossierDocument {
   /// Horodatage UTC de génération.
   final DateTime generatedAt;
 
+  /// Jalon d'itération figé ayant servi à générer ce dossier (`null` = état courant).
+  final DomainIterationSnapshot? snapshot;
+
   /// Nombre d'étapes renseignées (ayant au moins un artefact).
   int get populatedStepsCount => sections.where((s) => s.itemCount > 0).length;
 }
@@ -129,6 +135,11 @@ class TechnicalDossierDocument {
 abstract final class TechnicalDossierExporter {
   /// Construit le [TechnicalDossierDocument] pour [domain] (ou pour tout
   /// [catalog] si [scope] vaut [OpenSpecScope.workspace]).
+  ///
+  /// Lorsque [snapshot] est fourni (avec [scope] égal à [OpenSpecScope.domain]),
+  /// les sections Modèles & Contrats, Value Objects, Cas d'usage & Sagas ainsi
+  /// que la stack / persistance d'infrastructure reflètent exactement l'état
+  /// figé de ce jalon d'itération.
   static TechnicalDossierDocument buildDossier({
     required FunctionalDomain domain,
     DomainCatalog? catalog,
@@ -136,6 +147,7 @@ abstract final class TechnicalDossierExporter {
     SpecForgeProject? activeProject,
     OpenSpecScope scope = OpenSpecScope.domain,
     Microservice? selectedService,
+    DomainIterationSnapshot? snapshot,
     DateTime? generatedAt,
   }) {
     final now = (generatedAt ?? DateTime.now()).toUtc();
@@ -147,12 +159,16 @@ abstract final class TechnicalDossierExporter {
     final effectiveService =
         scope == OpenSpecScope.domain ? selectedService : null;
     final effectiveServiceId = effectiveService?.id;
+    final effectiveSnapshot = scope == OpenSpecScope.domain ? snapshot : null;
 
-    final scopeLabel = scope == OpenSpecScope.workspace
+    final baseScopeLabel = scope == OpenSpecScope.workspace
         ? 'Workspace complet (${scopedDomains.length} domaine(s))'
         : (effectiveService != null
               ? '${domain.name} › ${effectiveService.name}'
               : '${domain.name} (${domain.domainCode})');
+    final scopeLabel = effectiveSnapshot != null
+        ? '$baseScopeLabel · Jalon #${effectiveSnapshot.iterationNumber} — ${effectiveSnapshot.label}'
+        : baseScopeLabel;
 
     final title = activeProject != null && activeProject.name.trim().isNotEmpty
         ? 'Dossier technique — ${activeProject.name.trim()}'
@@ -163,6 +179,7 @@ abstract final class TechnicalDossierExporter {
         scopedDomains: scopedDomains,
         catalog: effectiveCatalog,
         selectedService: effectiveService,
+        snapshot: effectiveSnapshot,
       ),
       _buildSystemsServicesSection(
         scopedDomains: scopedDomains,
@@ -181,12 +198,15 @@ abstract final class TechnicalDossierExporter {
       ),
       _buildModelsContractsSection(
         scopedDomains: scopedDomains,
+        catalog: effectiveCatalog,
         serviceId: effectiveServiceId,
+        snapshot: effectiveSnapshot,
       ),
       _buildValueObjectsSection(
         scopedDomains: scopedDomains,
         catalog: effectiveCatalog,
         serviceId: effectiveServiceId,
+        snapshot: effectiveSnapshot,
       ),
       _buildOutboundMappingSection(
         scopedDomains: scopedDomains,
@@ -196,6 +216,7 @@ abstract final class TechnicalDossierExporter {
       _buildUseCaseOrchestrationSection(
         scopedDomains: scopedDomains,
         serviceId: effectiveServiceId,
+        snapshot: effectiveSnapshot,
       ),
       _buildInboundEntryPointsSection(
         scopedDomains: scopedDomains,
@@ -206,6 +227,7 @@ abstract final class TechnicalDossierExporter {
         catalog: effectiveCatalog,
         selectedService: effectiveService,
         serviceId: effectiveServiceId,
+        snapshot: effectiveSnapshot,
       ),
       _buildFrontendDesignSection(scopedDomains: scopedDomains),
     ];
@@ -215,6 +237,16 @@ abstract final class TechnicalDossierExporter {
       ..writeln()
       ..writeln('> Généré par **SuperSpecForge** · `${now.toIso8601String()}`')
       ..writeln('- **Périmètre** : $scopeLabel');
+    if (effectiveSnapshot != null) {
+      full.writeln(
+        '- **Jalon figé** : **Itération #${effectiveSnapshot.iterationNumber} — ${effectiveSnapshot.label}** (`${effectiveSnapshot.createdAt.toUtc().toIso8601String()}`)',
+      );
+      if (effectiveSnapshot.notes.trim().isNotEmpty) {
+        full.writeln(
+          '- **Notes du jalon** : ${effectiveSnapshot.notes.trim()}',
+        );
+      }
+    }
     if (activeProject != null) {
       full
         ..writeln('- **Projet** : ${activeProject.name}')
@@ -222,10 +254,17 @@ abstract final class TechnicalDossierExporter {
           '- **Feature active** : `${activeProject.activeFeature.displayLabel}`',
         );
     }
+    full.writeln(
+      '- **Couverture Design** : ${sections.where((s) => s.itemCount > 0).length}/${sections.length} étapes renseignées',
+    );
+    if (effectiveSnapshot != null) {
+      full
+        ..writeln()
+        ..writeln(
+          '> **Périmètre du jalon** : Les étapes *Modèles & Contrats*, *Value Objects*, *Cas d’usage & Sagas* et *Stack / Persistance* reflètent l’état figé du jalon **Itération #${effectiveSnapshot.iterationNumber}**. Les volets transverses (Environnements, Applicatifs, ADR, Context Map / C4, Inbound/Outbound, Frontend) reflètent le catalogue Design du domaine.',
+        );
+    }
     full
-      ..writeln(
-        '- **Couverture Design** : ${sections.where((s) => s.itemCount > 0).length}/${sections.length} étapes renseignées',
-      )
       ..writeln()
       ..writeln('## Sommaire des étapes de Design')
       ..writeln()
@@ -253,6 +292,7 @@ abstract final class TechnicalDossierExporter {
       sections: sections,
       fullMarkdown: '${full.toString().trimRight()}\n',
       generatedAt: now,
+      snapshot: effectiveSnapshot,
     );
   }
 
@@ -261,6 +301,7 @@ abstract final class TechnicalDossierExporter {
     FunctionalDomain domain, {
     OpenSpecScope scope = OpenSpecScope.domain,
     Microservice? selectedService,
+    DomainIterationSnapshot? snapshot,
   }) {
     if (scope == OpenSpecScope.workspace) {
       return 'dossier-technique-workspace.md';
@@ -269,14 +310,17 @@ abstract final class TechnicalDossierExporter {
       domain.domainCode,
       fallback: 'domain',
     );
+    final iterSuffix = snapshot != null
+        ? '-iter-${snapshot.iterationNumber}'
+        : '';
     if (selectedService != null) {
       final svcSlug = SpecStorageSlug.slugify(
         selectedService.serviceCode,
         fallback: 'service',
       );
-      return 'dossier-technique-$domainSlug-$svcSlug.md';
+      return 'dossier-technique-$domainSlug-$svcSlug$iterSuffix.md';
     }
-    return 'dossier-technique-$domainSlug.md';
+    return 'dossier-technique-$domainSlug$iterSuffix.md';
   }
 
   /// Exporte [dossier] au format Markdown dans [outputDirectory].
@@ -286,12 +330,14 @@ abstract final class TechnicalDossierExporter {
     required Directory outputDirectory,
     OpenSpecScope scope = OpenSpecScope.domain,
     Microservice? selectedService,
+    DomainIterationSnapshot? snapshot,
   }) async {
     await outputDirectory.create(recursive: true);
     final fileName = defaultMarkdownFileName(
       domain,
       scope: scope,
       selectedService: selectedService,
+      snapshot: snapshot ?? dossier.snapshot,
     );
     final file = File(
       '${outputDirectory.path}${Platform.pathSeparator}$fileName',
@@ -307,6 +353,7 @@ abstract final class TechnicalDossierExporter {
     required List<FunctionalDomain> scopedDomains,
     required DomainCatalog catalog,
     Microservice? selectedService,
+    DomainIterationSnapshot? snapshot,
   }) {
     final domainIds = <String>{for (final d in scopedDomains) d.id};
     final envs = catalog.environments
@@ -328,14 +375,23 @@ abstract final class TechnicalDossierExporter {
       ..writeln('### Domaines applicatifs (${scopedDomains.length})');
 
     for (final d in scopedDomains) {
-      final stack = _resolveTechStack(d, catalog, service: selectedService);
+      final stack = _resolveTechStack(
+        d,
+        catalog,
+        service: selectedService,
+        preferredStackId: snapshot?.techStackId,
+      );
       final desc = d.description.trim().isNotEmpty
           ? ' — ${d.description.trim()}'
           : '';
       b.writeln(
         '- **${d.name}** (`${d.domainCode}` · ${d.isActive ? 'Actif' : 'Inactif'}${stack != null ? ' · Stack: ${stack.name}' : ''})$desc',
       );
-      if (d.activeBaselineSnapshot != null) {
+      if (snapshot != null) {
+        b.writeln(
+          '  - Jalon consulté : **Itération #${snapshot.iterationNumber}** (${snapshot.label})',
+        );
+      } else if (d.activeBaselineSnapshot != null) {
         final snap = d.activeBaselineSnapshot!;
         b.writeln(
           '  - Jalon actif : **Itération ${snap.iterationNumber}** (${snap.label})',
@@ -541,7 +597,7 @@ abstract final class TechnicalDossierExporter {
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Context Map, Capabilities & C4
+  // 4. Urbanisme & Cartographie SI
   // ---------------------------------------------------------------------------
   static TechnicalDossierSection _buildContextMapC4Section({
     required List<FunctionalDomain> scopedDomains,
@@ -555,7 +611,7 @@ abstract final class TechnicalDossierExporter {
         catalog.c4Architecture.containers.length;
 
     final b = StringBuffer()
-      ..writeln('## 4. Context Map, Capabilities & Modèle C4')
+      ..writeln('## 4. Urbanisme & Cartographie SI (Capability Map, Context Map & C4)')
       ..writeln();
 
     if (total == 0) {
@@ -583,7 +639,7 @@ abstract final class TechnicalDossierExporter {
     return TechnicalDossierSection(
       id: 'context_map',
       stepNumber: 4,
-      title: 'Context Map, Capabilities & C4',
+      title: 'Urbanisme & Cartographie SI',
       group: TechnicalDossierGroup.urbanArchitecture,
       itemCount: total,
       badge:
@@ -597,13 +653,167 @@ abstract final class TechnicalDossierExporter {
   // ---------------------------------------------------------------------------
   static TechnicalDossierSection _buildModelsContractsSection({
     required List<FunctionalDomain> scopedDomains,
+    required DomainCatalog catalog,
     String? serviceId,
+    DomainIterationSnapshot? snapshot,
   }) {
     final b = StringBuffer()
       ..writeln('## 5. Modèles & Contrats (Couche Domain)')
       ..writeln();
 
     var totalModels = 0;
+
+    if (snapshot != null && scopedDomains.isNotEmpty) {
+      final d = scopedDomains.first;
+      final contracts = d.contracts ?? DomainContracts.empty;
+      final artifacts = snapshot.models.values
+          .where(
+            (a) =>
+                serviceId == null ||
+                (contracts.details[a.entryId]?.matchesService(serviceId) ??
+                    true),
+          )
+          .toList(growable: false);
+
+      if (artifacts.isNotEmpty) {
+        final snapVos = <ValueObjectSpec>[
+          for (final vo in snapshot.valueObjects.values) vo.spec,
+        ];
+        final refTargets = <String, String>{
+          for (final a in snapshot.models.values) ...{
+            a.entryId: a.name,
+            a.objectSpec.id: a.name,
+          },
+        };
+        b.writeln(
+          '### Domaine `${d.name}` (`${d.domainCode}`) — Jalon Itération #${snapshot.iterationNumber} (${snapshot.label})',
+        );
+        for (final artifact in artifacts) {
+          totalModels++;
+          final objectSpec = artifact.objectSpec;
+          final layer = artifact.domainLayerSpec;
+          final rules =
+              contracts.businessRules[artifact.entryId] ??
+              const <BusinessRuleSpec>[];
+          final label = artifact.title.trim().isNotEmpty
+              ? '${artifact.name} — ${artifact.title.trim()}'
+              : artifact.name;
+
+          b
+            ..writeln()
+            ..writeln('#### $label (`${artifact.groupName}` · `v${artifact.version}`)');
+
+          if (objectSpec.description.trim().isNotEmpty) {
+            b
+              ..writeln()
+              ..writeln(objectSpec.description.trim());
+          }
+
+          if (objectSpec.attributes.isNotEmpty) {
+            b
+              ..writeln()
+              ..writeln('| Attribut | Type | Requis | Contraintes | Description |')
+              ..writeln('| :--- | :--- | :---: | :--- | :--- |');
+            _appendDossierAttributeRows(
+              b,
+              objectSpec.attributes,
+              prefix: '',
+              refTargets: refTargets,
+              valueObjects: snapVos,
+            );
+          }
+
+          if (objectSpec.relations.isNotEmpty) {
+            b
+              ..writeln()
+              ..writeln('**Relations :**');
+            for (final rel in objectSpec.relations) {
+              final targetName =
+                  refTargets[rel.targetObjectId] ?? rel.targetObjectId;
+              final req = rel.required ? ' · requis' : '';
+              final desc = rel.description.trim().isEmpty
+                  ? ''
+                  : ' — ${rel.description.trim()}';
+              b.writeln(
+                '- `${rel.name}` → `$targetName` (${rel.cardinality.symbol}$req)$desc',
+              );
+            }
+          }
+
+          if (layer.isNotEmpty) {
+            b
+              ..writeln()
+              ..writeln('**Couche Domain Hexagonale :**');
+            for (final inv in layer.invariants) {
+              final expr = inv.expression.trim().isEmpty
+                  ? ''
+                  : ' (`${inv.expression.trim()}`)';
+              b.writeln('- **Invariant** : ${inv.title}$expr');
+            }
+            for (final sc in layer.stateChanges) {
+              b.writeln(
+                '- **State changing** : ${sc.effectiveTitle} (`${sc.effectiveMethodSignature}`)',
+              );
+            }
+            for (final q in layer.queries) {
+              b.writeln(
+                '- **Query** : ${q.effectiveTitle} (`${q.effectiveAssociatedMethods.first}`)',
+              );
+            }
+            for (final ps in layer.policyServices) {
+              b.writeln(
+                '- **Policy Service** : ${ps.effectiveTitle} (`${ps.effectiveMethodSignature}`)',
+              );
+            }
+            for (final fac in layer.factories) {
+              b.writeln(
+                '- **Factory** : ${fac.effectiveTitle} (`${fac.effectiveAssociatedMethods.first}`)',
+              );
+            }
+            for (final ev in layer.domainEvents) {
+              b.writeln('- **Domain Event** : `${ev.name}` — ${ev.effectiveTitle}');
+            }
+            final policy = layer.persistencePolicy;
+            if (policy.isConfigured) {
+              b.writeln(
+                '- **Persistence Policy** : `${policy.repositoryPortName.isEmpty ? '${artifact.name}Repository' : policy.repositoryPortName}` '
+                '(${policy.concurrencyStrategy.name}, ${policy.deletionStrategy.name})',
+              );
+            }
+          }
+
+          if (rules.isNotEmpty) {
+            b
+              ..writeln()
+              ..writeln('**Règles de gestion (`RG`) :**');
+            for (final r in rules) {
+              b.writeln(
+                '- **${r.code} — ${r.title}** (${r.priority.label}) : '
+                '${r.trigger.trim().isNotEmpty ? 'Quand ${r.trigger.trim()} · ' : ''}'
+                '${r.condition.trim().isNotEmpty ? 'Si ${r.condition.trim()} · ' : ''}'
+                '${r.effect.trim().isNotEmpty ? 'Alors ${r.effect.trim()}' : r.description.trim()}',
+              );
+            }
+          }
+        }
+        b.writeln();
+      }
+
+      if (totalModels == 0) {
+        b.writeln('_Aucun modèle ou contrat capturé dans ce jalon._');
+      }
+
+      return TechnicalDossierSection(
+        id: 'models_contracts',
+        stepNumber: 5,
+        title: 'Modèles & Contrats',
+        group: TechnicalDossierGroup.backendDesign,
+        itemCount: totalModels,
+        badge: '$totalModels modèle(s)',
+        markdown: '${b.toString().trimRight()}\n',
+      );
+    }
+
     for (final d in scopedDomains) {
       final contracts = d.contracts ?? DomainContracts.empty;
       final entries = contracts.groups
@@ -616,10 +826,16 @@ abstract final class TechnicalDossierExporter {
           .toList(growable: false);
       if (entries.isEmpty) continue;
 
+      final domainVos = <ValueObjectSpec>[
+        for (final vo in catalog.resolvedValueObjectsForDomain(d.id)) vo.spec,
+      ];
+
       b.writeln('### Domaine `${d.name}` (`${d.domainCode}`)');
       for (final entry in entries) {
         totalModels++;
         final details = contracts.details[entry.id];
+        final objectSpec = contracts.objectFor(entry);
+        final refTargets = contracts.referenceTargetsOf(entry);
         final layer = contracts.domainLayers[entry.id];
         final rules =
             contracts.businessRules[entry.id] ?? const <BusinessRuleSpec>[];
@@ -633,16 +849,40 @@ abstract final class TechnicalDossierExporter {
           ..writeln()
           ..writeln('#### $label (`$groupName` · `v$version`)');
 
-        if (entry.children.isNotEmpty) {
+        if (objectSpec.description.trim().isNotEmpty) {
           b
             ..writeln()
-            ..writeln('| Attribut | Type | Requis |')
-            ..writeln('| :--- | :--- | :---: |');
-          for (final child in entry.children) {
-            final typeLabel =
-                child.type.trim().isEmpty ? 'any' : child.type.trim();
-            final req = child.properties['required'] == true ? 'Oui' : 'Non';
-            b.writeln('| `${child.name}` | `$typeLabel` | $req |');
+            ..writeln(objectSpec.description.trim());
+        }
+
+        if (objectSpec.attributes.isNotEmpty) {
+          b
+            ..writeln()
+            ..writeln('| Attribut | Type | Requis | Contraintes | Description |')
+            ..writeln('| :--- | :--- | :---: | :--- | :--- |');
+          _appendDossierAttributeRows(
+            b,
+            objectSpec.attributes,
+            prefix: '',
+            refTargets: refTargets,
+            valueObjects: domainVos,
+          );
+        }
+
+        if (objectSpec.relations.isNotEmpty) {
+          b
+            ..writeln()
+            ..writeln('**Relations :**');
+          for (final rel in objectSpec.relations) {
+            final targetName =
+                refTargets[rel.targetObjectId] ?? rel.targetObjectId;
+            final req = rel.required ? ' · requis' : '';
+            final desc = rel.description.trim().isEmpty
+                ? ''
+                : ' — ${rel.description.trim()}';
+            b.writeln(
+              '- `${rel.name}` → `$targetName` (${rel.cardinality.symbol}$req)$desc',
+            );
           }
         }
 
@@ -727,13 +967,30 @@ abstract final class TechnicalDossierExporter {
     required List<FunctionalDomain> scopedDomains,
     required DomainCatalog catalog,
     String? serviceId,
+    DomainIterationSnapshot? snapshot,
   }) {
     final seenIds = <String>{};
     final items = <ResolvedValueObject>[];
-    for (final d in scopedDomains) {
-      for (final vo in catalog.resolvedValueObjectsForDomain(d.id)) {
-        if (!vo.spec.matchesService(serviceId)) continue;
-        if (seenIds.add(vo.spec.id)) items.add(vo);
+    if (snapshot != null && scopedDomains.isNotEmpty) {
+      final d = scopedDomains.first;
+      for (final artifact in snapshot.valueObjects.values) {
+        if (!artifact.spec.matchesService(serviceId)) continue;
+        if (seenIds.add(artifact.spec.id)) {
+          items.add(
+            ResolvedValueObject(
+              spec: artifact.spec,
+              scope: artifact.scope,
+              domainId: artifact.scope == ValueObjectScope.domain ? d.id : null,
+            ),
+          );
+        }
+      }
+    } else {
+      for (final d in scopedDomains) {
+        for (final vo in catalog.resolvedValueObjectsForDomain(d.id)) {
+          if (!vo.spec.matchesService(serviceId)) continue;
+          if (seenIds.add(vo.spec.id)) items.add(vo);
+        }
       }
     }
 
@@ -888,6 +1145,7 @@ abstract final class TechnicalDossierExporter {
   static TechnicalDossierSection _buildUseCaseOrchestrationSection({
     required List<FunctionalDomain> scopedDomains,
     String? serviceId,
+    DomainIterationSnapshot? snapshot,
   }) {
     final b = StringBuffer()
       ..writeln('## 8. Cas d’usage & Orchestration (CQRS & Sagas)')
@@ -895,6 +1153,53 @@ abstract final class TechnicalDossierExporter {
 
     var totalUc = 0;
     var totalSagas = 0;
+
+    if (snapshot != null && scopedDomains.isNotEmpty) {
+      final d = scopedDomains.first;
+      final filteredUcs = snapshot.useCases.values
+          .where((u) => u.matchesService(serviceId))
+          .toList(growable: false);
+      final filteredSagas = snapshot.sagas.values
+          .where((s) => s.matchesService(serviceId))
+          .toList(growable: false);
+      totalUc = filteredUcs.length;
+      totalSagas = filteredSagas.length;
+      if (filteredUcs.isNotEmpty || filteredSagas.isNotEmpty) {
+        final filteredSpec = UseCaseOrchestrationSpec(
+          useCases: filteredUcs,
+          sagas: filteredSagas,
+        );
+        final md = filteredSpec.toMarkdown(domainName: d.name);
+        final shifted = md
+            .split('\n')
+            .skipWhile((l) => l.startsWith('# ') || l.trim().isEmpty)
+            .map((line) {
+              if (line.startsWith('### ')) return '#### ${line.substring(4)}';
+              if (line.startsWith('## ')) return '### ${line.substring(3)}';
+              return line;
+            })
+            .join('\n');
+        b
+          ..writeln(
+            '### Domaine `${d.name}` (`${d.domainCode}`) — Jalon Itération #${snapshot.iterationNumber} (${snapshot.label})',
+          )
+          ..writeln()
+          ..writeln(shifted.trimRight())
+          ..writeln();
+      } else {
+        b.writeln('_Aucun cas d’usage CQRS ou saga capturé dans ce jalon._');
+      }
+
+      return TechnicalDossierSection(
+        id: 'usecase_orchestration',
+        stepNumber: 8,
+        title: 'Cas d’usage & Orchestration',
+        group: TechnicalDossierGroup.backendDesign,
+        itemCount: totalUc + totalSagas,
+        badge: totalSagas > 0 ? '$totalUc UC · $totalSagas Saga' : '$totalUc UC',
+        markdown: '${b.toString().trimRight()}\n',
+      );
+    }
 
     for (final d in scopedDomains) {
       final rawSpec = d.useCaseOrchestration;
@@ -1042,6 +1347,7 @@ abstract final class TechnicalDossierExporter {
     required DomainCatalog catalog,
     Microservice? selectedService,
     String? serviceId,
+    DomainIterationSnapshot? snapshot,
   }) {
     final b = StringBuffer()
       ..writeln('## 10. Adaptateurs d’infrastructure & Stacks cibles')
@@ -1050,24 +1356,50 @@ abstract final class TechnicalDossierExporter {
     var itemsCount = 0;
 
     for (final d in scopedDomains) {
-      final stack = _resolveTechStack(d, catalog, service: selectedService);
+      final stack = _resolveTechStack(
+        d,
+        catalog,
+        service: selectedService,
+        preferredStackId: snapshot?.techStackId,
+      );
       final contracts = d.contracts ?? DomainContracts.empty;
       final policies = <({String name, String repo, String concurrency, String deletion})>[];
-      for (final entry in contracts.groups.expand((g) => g.children)) {
-        if (serviceId != null &&
-            !(contracts.details[entry.id]?.matchesService(serviceId) ?? true)) {
-          continue;
+      if (snapshot != null) {
+        for (final artifact in snapshot.models.values) {
+          if (serviceId != null &&
+              !(contracts.details[artifact.entryId]?.matchesService(serviceId) ??
+                  true)) {
+            continue;
+          }
+          final policy = artifact.domainLayerSpec.persistencePolicy;
+          if (policy.isConfigured) {
+            policies.add((
+              name: artifact.name,
+              repo: policy.repositoryPortName.trim().isNotEmpty
+                  ? policy.repositoryPortName.trim()
+                  : '${artifact.name}Repository',
+              concurrency: policy.concurrencyStrategy.name,
+              deletion: policy.deletionStrategy.name,
+            ));
+          }
         }
-        final policy = contracts.domainLayers[entry.id]?.persistencePolicy;
-        if (policy != null && policy.isConfigured) {
-          policies.add((
-            name: entry.name,
-            repo: policy.repositoryPortName.trim().isNotEmpty
-                ? policy.repositoryPortName.trim()
-                : '${entry.name}Repository',
-            concurrency: policy.concurrencyStrategy.name,
-            deletion: policy.deletionStrategy.name,
-          ));
+      } else {
+        for (final entry in contracts.groups.expand((g) => g.children)) {
+          if (serviceId != null &&
+              !(contracts.details[entry.id]?.matchesService(serviceId) ?? true)) {
+            continue;
+          }
+          final policy = contracts.domainLayers[entry.id]?.persistencePolicy;
+          if (policy != null && policy.isConfigured) {
+            policies.add((
+              name: entry.name,
+              repo: policy.repositoryPortName.trim().isNotEmpty
+                  ? policy.repositoryPortName.trim()
+                  : '${entry.name}Repository',
+              concurrency: policy.concurrencyStrategy.name,
+              deletion: policy.deletionStrategy.name,
+            ));
+          }
         }
       }
       itemsCount += policies.length + (stack != null ? 1 : 0);
@@ -1244,7 +1576,15 @@ abstract final class TechnicalDossierExporter {
     FunctionalDomain domain,
     DomainCatalog catalog, {
     Microservice? service,
+    String? preferredStackId,
   }) {
+    final preferred = preferredStackId?.trim();
+    if (preferred != null && preferred.isNotEmpty) {
+      final match = catalog.techStacks
+          .where((s) => s.id == preferred)
+          .firstOrNull;
+      if (match != null) return match;
+    }
     final serviceStackId = service?.techStackId?.trim();
     if (serviceStackId != null && serviceStackId.isNotEmpty) {
       final match = catalog.techStacks
@@ -1258,6 +1598,60 @@ abstract final class TechnicalDossierExporter {
       if (match != null) return match;
     }
     return catalog.techStacks.firstOrNull;
+  }
+
+  static void _appendDossierAttributeRows(
+    StringBuffer b,
+    List<BusinessAttribute> attrs, {
+    required String prefix,
+    required Map<String, String> refTargets,
+    required List<ValueObjectSpec> valueObjects,
+  }) {
+    for (final attr in attrs) {
+      final fullName = prefix.isEmpty ? attr.name : '$prefix.${attr.name}';
+      final baseType = switch (attr.type) {
+        BusinessAttributeType.valueObject => () {
+          final rawId = attr.valueObjectId.trim();
+          if (rawId.isEmpty) return attr.type.dslKeyword;
+          final vo = valueObjects
+              .where((v) => v.id == rawId || v.technicalName == rawId)
+              .firstOrNull;
+          return 'vo:${vo?.technicalName ?? rawId}';
+        }(),
+        BusinessAttributeType.reference => () {
+          final rawId = attr.referenceObjectId.trim();
+          if (rawId.isEmpty) return attr.type.dslKeyword;
+          return 'ref:${refTargets[rawId] ?? rawId}';
+        }(),
+        _ => attr.type.dslKeyword,
+      };
+      final typeLabel = attr.isArray ? '$baseType[]' : baseType;
+      final req = attr.required ? 'Oui' : 'Non';
+      final constraints = <String>[
+        if (attr.nullable) 'nullable',
+        if (attr.unique) 'unique',
+        if (attr.defaultValue != null && attr.defaultValue!.trim().isNotEmpty)
+          'défaut: ${attr.defaultValue!.trim()}',
+        if (attr.isArray && attr.estimatedMaxRows != null)
+          'max ${attr.estimatedMaxRows} lignes',
+        if (attr.enumValues.isNotEmpty) 'enum(${attr.enumValues.join(', ')})',
+        if (attr.schemaConstraints.isNotEmpty)
+          attr.schemaConstraints.formatSummary(),
+        if (attr.constraints.trim().isNotEmpty) attr.constraints.trim(),
+      ].join(' ; ');
+      b.writeln(
+        '| `$fullName` | `$typeLabel` | $req | ${_md(constraints.isEmpty ? '—' : constraints)} | ${_md(attr.description.isEmpty ? '—' : attr.description)} |',
+      );
+      if (attr.children.isNotEmpty) {
+        _appendDossierAttributeRows(
+          b,
+          attr.children,
+          prefix: attr.isArray ? '$fullName[]' : fullName,
+          refTargets: refTargets,
+          valueObjects: valueObjects,
+        );
+      }
+    }
   }
 
   static String _md(String raw) =>

@@ -131,6 +131,11 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
     final activeServiceId = scope == ValueObjectScope.domain
         ? widget.controller.activeDesignBackendServiceIdFor(domain?.id)
         : null;
+    final bc = domain == null
+        ? null
+        : widget.controller.domainCatalog.boundedContexts
+              .where((b) => b.domainId == domain.id)
+              .firstOrNull;
     final result = await showValueObjectEditorDialog(
       context,
       existing: existing,
@@ -140,6 +145,12 @@ class _ValueObjectsCatalogViewState extends State<ValueObjectsCatalogView> {
           : domain?.name,
       backendServices: backendServices,
       initialServiceId: existing?.serviceId ?? activeServiceId,
+      glossaryGovernance: widget.controller.glossaryGovernance,
+      modelPreferences: widget.controller.modelPreferences,
+      domainId: domain?.id,
+      domainName: domain?.name,
+      boundedContextId: bc?.id,
+      boundedContextName: bc?.name,
     );
     if (result == null || !mounted) return;
     try {

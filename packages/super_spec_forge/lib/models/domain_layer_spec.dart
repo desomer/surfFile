@@ -36,8 +36,15 @@ List<String> _dedupStrings(Iterable<String> values) {
   return out;
 }
 
-/// Les 7 onglets structurant la couche Domain d'un objet métier en Architecture Hexagonale.
+/// Les 8 onglets structurant la couche Domain d'un objet métier en Architecture Hexagonale.
 enum DomainLayerTab {
+  /// Règles de gestion (`RG-xxx`) rattachées au modèle (promues depuis la Spec ou définies en Design).
+  businessRules(
+    label: 'RG',
+    subtitle:
+        'Règles de gestion promues depuis la Spec et rattachées à l’objet métier',
+  ),
+
   /// Invariants métier et contraintes d'intégrité permanentes.
   invariants(
     label: 'Invariants',
@@ -94,6 +101,13 @@ enum DomainLayerTab {
   static DomainLayerTab fromJson(Object? raw) {
     if (raw is String) {
       final norm = raw.trim().toLowerCase();
+      if (norm == 'rg' ||
+          norm == 'règles de gestion' ||
+          norm == 'regles de gestion' ||
+          norm == 'business_rules' ||
+          norm == 'businessrules') {
+        return DomainLayerTab.businessRules;
+      }
       for (final tab in DomainLayerTab.values) {
         if (tab.name.toLowerCase() == norm || tab.label.toLowerCase() == norm) {
           return tab;
@@ -1981,6 +1995,7 @@ class HexagonalDomainLayerSpec {
 
   /// Nombre d'éléments renseignés pour l'onglet [tab].
   int countForTab(DomainLayerTab tab) => switch (tab) {
+    DomainLayerTab.businessRules => 0,
     DomainLayerTab.invariants => invariants.length,
     DomainLayerTab.stateChanging => stateChanges.length,
     DomainLayerTab.query => queries.length,

@@ -1258,5 +1258,87 @@ void main() {
         expect(find.byKey(const ValueKey('adr-detail-adr_1')), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Poignée split maître-détail ADR redimensionne la liste et réinitialise sur double-clic',
+      (tester) async {
+        tester.view.physicalSize = const Size(1560, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final adr1 = ArchitectureDecisionRecord(
+          id: 'adr_1',
+          number: 1,
+          title: 'SSO OIDC global',
+          status: AdrStatus.accepted,
+          scope: AdrScope.workspace,
+          createdAt: DateTime.utc(2026, 1, 1),
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+          glossaryStore: _MemoryCompanyGlossaryStore(),
+          modelDictionaryStore: _MemoryModelDictionaryStore(),
+          enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+          adrCatalogStore: _MemoryAdrCatalogStore(
+            AdrCatalog(records: [adr1]),
+          ),
+          aiService: _FakeAdrAiService(),
+          initialQuestioningLevel: VibeQuestioningLevel.none,
+        );
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: AdrManagementView(controller: controller)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final masterPane = find.byKey(const ValueKey('adr-master-pane'));
+        final splitHandle = find.byKey(
+          const ValueKey('adr-master-split-handle'),
+        );
+        expect(masterPane, findsOneWidget);
+        expect(splitHandle, findsOneWidget);
+
+        final initialWidth = tester.getSize(masterPane).width;
+        expect(initialWidth, closeTo(340.0, 0.5));
+
+        await tester.drag(splitHandle, const Offset(80, 0));
+        await tester.pumpAndSettle();
+
+        final expandedWidth = tester.getSize(masterPane).width;
+        expect(expandedWidth, greaterThan(initialWidth + 40));
+        expect(
+          controller.panelWidth(SpecForgeController.adrMasterPanelKey),
+          closeTo(expandedWidth, 0.5),
+        );
+
+        // Réduction jusqu'à la largeur minimale sans débordement.
+        await tester.drag(splitHandle, const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        final shrunkWidth = tester.getSize(masterPane).width;
+        expect(shrunkWidth, closeTo(230.0, 0.5));
+
+        // Double-clic : réinitialise la largeur par défaut et supprime la préférence.
+        await tester.tap(splitHandle);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(splitHandle);
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.getSize(masterPane).width,
+          closeTo(initialWidth, 0.5),
+        );
+        expect(
+          controller.panelWidth(SpecForgeController.adrMasterPanelKey),
+          isNull,
+        );
+      },
+    );
   });
 }

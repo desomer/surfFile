@@ -35,6 +35,7 @@ import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/qa/tdd_suite_spec.dart';
+import '../models/run/codebase_source_root.dart';
 import '../models/run/run_recurring_task.dart';
 import '../models/ux/ux_coherence_issue.dart';
 import '../models/ux/ux_forge_stage.dart';
@@ -48,10 +49,13 @@ import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
 import '../services/ux_project_aggregator.dart';
+import 'codebase_read_tools.dart';
 import 'design_architecture_tools.dart';
 import 'project_search_tools.dart';
+import 'run_requests_tools.dart';
 
 export 'design_architecture_tools.dart' show ContextMapFocusSnapshot;
+export 'run_requests_tools.dart' show RunRequestsToolActions;
 
 /// Instantané immuable de la sélection et des filtres actifs dans l'atelier ADR.
 @immutable
@@ -124,7 +128,7 @@ abstract final class SpecForgeToolRegistry {
     'run_context_map_coherence_audit',
   };
 
-  /// Ensemble complet des outils de l'atelier Context Map, Capabilities & C4
+  /// Ensemble complet des outils de l'atelier Urbanisme & Cartographie SI
   /// (lecture/audit + synchronisation déterministe + pilotage UI).
   static const Set<String> contextMapWorkshopToolNames = <String>{
     ...contextMapReadToolNames,
@@ -146,11 +150,33 @@ abstract final class SpecForgeToolRegistry {
     'list_tech_stacks_and_environments',
   };
 
-  /// Ensemble des outils d'inspection des tâches récurrentes Run & Ishikawa IT.
+  /// Ensemble des outils d'inspection Run (tâches récurrentes & demandes).
   static const Set<String> runToolNames = <String>{
     'list_run_tasks',
     'inspect_run_task',
+    'list_run_requests',
+    'inspect_run_request',
   };
+
+  /// Ensemble des outils de pilotage UI et d'actions dédiés uniquement aux demandes Run.
+  static const Set<String> runRequestActionToolNames =
+      RunRequestsToolExecutor.actionToolNames;
+
+  /// Ensemble complet des outils demandes Run (lecture + pilotage UI + actions).
+  static const Set<String> runRequestAllToolNames =
+      RunRequestsToolExecutor.allRequestToolNames;
+
+  /// Ensemble des 5 outils d'inspection fichiers en lecture seule d'un code source local.
+  static const Set<String> codebaseFileToolNames =
+      CodebaseReadToolExecutor.fileToolNames;
+
+  /// Ensemble des 2 outils Git en lecture seule sur un dépôt local attaché.
+  static const Set<String> codebaseGitToolNames =
+      CodebaseReadToolExecutor.gitToolNames;
+
+  /// Ensemble complet des 7 outils lecture seule de code source local.
+  static const Set<String> codebaseReadToolNames =
+      CodebaseReadToolExecutor.allToolNames;
 
   /// Ensemble des outils du wizard de spécification métier.
   static const Set<String> specToolNames = <String>{
@@ -466,7 +492,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     (
       'focus_context_map_item',
-      'pilote l\'atelier « Context Map, Capabilities & C4 » (étape `capabilityMap|boundedContexts|contextMap|applications|c4Model`, filtre domaine, classification stratégique, recherche et sélection d\'un Bounded Context).',
+      'pilote l\'atelier « Urbanisme & Cartographie SI » (étape `capabilityMap|boundedContexts|contextMap|applications|c4Model`, filtre domaine, classification stratégique, recherche et sélection d\'un Bounded Context).',
     ),
     (
       'list_run_tasks',
@@ -476,6 +502,15 @@ abstract final class SpecForgeToolRegistry {
       'inspect_run_task',
       'lit le détail complet d\'une tâche récurrente Run (`RUN-xxx`) avec son usage, son scope résolu (domaines, environnements, applicatifs) et son diagramme d\'Ishikawa IT par axe.',
     ),
+    (
+      'list_run_requests',
+      'liste et filtre les demandes Run (`Incident`, `Defect`, `Product Enhancement`, `Technical Enhancement`, `Technical Debt`, `Architecture`, `AI Initiative`) par type, statut, impact business/technique, complexité, risque et périmètre.',
+    ),
+    (
+      'inspect_run_request',
+      'lit la fiche complète d\'une demande Run (`REQ-xxx`) avec sa qualification (`impact`, `complexity`, `risk`), son périmètre SI résolu et ses liens (tâches Run, ADR, Spec).',
+    ),
+    ...RunRequestsToolExecutor.guideEntries,
     (
       'list_value_objects',
       'liste et inspecte les Value Objects du Shared Kernel et/ou des domaines Design (scalaires et composites, contraintes JSON Schema, normalisations et exemples).',
@@ -508,6 +543,7 @@ abstract final class SpecForgeToolRegistry {
       'list_tech_stacks_and_environments',
       'liste les profils de stacks techniques (`BuildTechStackProfile`) et les environnements logiques par domaine du catalogue Design.',
     ),
+    ...CodebaseReadToolExecutor.guideEntries,
   ];
 
   /// Guide succinct injecté dans le guide statique des agents, restreint aux
@@ -1672,7 +1708,7 @@ abstract final class SpecForgeToolRegistry {
     ),
     VibeToolDeclaration(
       name: 'focus_context_map_item',
-      description: 'Pilote l’atelier « Context Map, Capabilities & C4 » : change d’étape du wizard (capabilityMap, boundedContexts, contextMap, applications, c4Model), filtre par domaine/classification stratégique/recherche ou sélectionne un Bounded Context.',
+      description: 'Pilote l’atelier « Urbanisme & Cartographie SI » : change d’étape du wizard (capabilityMap, boundedContexts, contextMap, applications, c4Model), filtre par domaine/classification stratégique/recherche ou sélectionne un Bounded Context.',
       parametersSchema: <String, Object?>{
         'type': 'object',
         'properties': <String, Object?>{
@@ -1761,6 +1797,78 @@ abstract final class SpecForgeToolRegistry {
         },
       },
     ),
+    VibeToolDeclaration(
+      name: 'list_run_requests',
+      description: 'Liste et filtre les demandes Run du workspace (type, statut, impact business/technique, complexité, risque, domaine, applicatif, recherche texte), triées par score de priorisation.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'type': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (incident, defect, productEnhancement, technicalEnhancement, technicalDebt, architecture, aiInitiative).',
+          },
+          'status': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (newRequest, triage, qualified, planned, inProgress, resolved, rejected).',
+          },
+          'businessImpact': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur impact.business (low, medium, high, critical).',
+          },
+          'technicalImpact': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur impact.technical (low, medium, high, critical).',
+          },
+          'complexity': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (low, medium, high).',
+          },
+          'risk': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel (low, medium, high).',
+          },
+          'domainId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par domaine ciblé.',
+          },
+          'serviceId': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par applicatif ciblé.',
+          },
+          'onlyBlocked': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, ne retourne que les demandes actuellement bloquées par une autre demande ouverte.',
+          },
+          'onlySlaBreached': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, ne retourne que les demandes ouvertes en dépassement de SLA.',
+          },
+          'minStagnantDays': <String, Object?>{
+            'type': 'integer',
+            'description': 'Si renseigné, ne retourne que les demandes ouvertes stagnantes dans leur statut courant depuis au moins N jours.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Recherche texte optionnelle.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'inspect_run_request',
+      description: 'Lit la fiche complète d’une demande Run (id, code REQ-xxx ou titre) avec sa qualification impact/complexity/risk, son périmètre SI résolu et ses liens (tâches Run, ADR, Spec).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'required': <String>['idOrCode'],
+        'properties': <String, Object?>{
+          'idOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code (REQ-001) ou titre de la demande Run à inspecter.',
+          },
+        },
+      },
+    ),
+    ...RunRequestsToolExecutor.declarations,
     // -------------------------------------------------------------------------
     // Lot 3 : Introspection Design fine
     // -------------------------------------------------------------------------
@@ -1809,7 +1917,7 @@ abstract final class SpecForgeToolRegistry {
           },
           'tab': <String, Object?>{
             'type': 'string',
-            'description': 'Filtre optionnel d’un onglet précis (invariants, stateChanging, query, policyServices, factory, domainEvents, persistencePolicy).',
+            'description': 'Filtre optionnel d’un onglet précis (businessRules/rg, invariants, stateChanging, query, policyServices, factory, domainEvents, persistencePolicy).',
           },
         },
       },
@@ -1980,6 +2088,7 @@ abstract final class SpecForgeToolRegistry {
         },
       },
     ),
+    ...CodebaseReadToolExecutor.declarations,
   ];
 
   /// Crée un [VibeAppToolRegistry] complet incluant par défaut les outils Spec, UX, QA et Coûts.
@@ -2066,6 +2175,8 @@ abstract final class SpecForgeToolRegistry {
     })?
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
+    RunRequestsToolActions? runRequestsActions,
+    List<CodebaseSourceRoot> codebaseRoots = const <CodebaseSourceRoot>[],
     DateTime Function()? readNow,
     Set<String>? toolNames,
     bool includeUxTools = true,
@@ -2076,6 +2187,8 @@ abstract final class SpecForgeToolRegistry {
     bool includeContextMapTools = false,
     bool includeDesignDeepTools = false,
     bool includeRunTools = false,
+    bool includeRunRequestActionTools = false,
+    bool includeCodebaseTools = false,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) => build(
     readProject: readProject,
@@ -2108,6 +2221,8 @@ abstract final class SpecForgeToolRegistry {
     readContextMapFocus: readContextMapFocus,
     onFocusContextMap: onFocusContextMap,
     readRunCatalog: readRunCatalog,
+    runRequestsActions: runRequestsActions,
+    codebaseRoots: codebaseRoots,
     readNow: readNow,
     toolNames: toolNames,
     includeUxTools: includeUxTools,
@@ -2118,6 +2233,8 @@ abstract final class SpecForgeToolRegistry {
     includeContextMapTools: includeContextMapTools,
     includeDesignDeepTools: includeDesignDeepTools,
     includeRunTools: includeRunTools,
+    includeRunRequestActionTools: includeRunRequestActionTools,
+    includeCodebaseTools: includeCodebaseTools,
     coherenceIssueFilter: coherenceIssueFilter,
   );
 
@@ -2210,6 +2327,8 @@ abstract final class SpecForgeToolRegistry {
     })?
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
+    RunRequestsToolActions? runRequestsActions,
+    List<CodebaseSourceRoot> codebaseRoots = const <CodebaseSourceRoot>[],
     DateTime Function()? readNow,
     Set<String>? toolNames,
     bool? includeUxTools,
@@ -2220,6 +2339,8 @@ abstract final class SpecForgeToolRegistry {
     bool? includeContextMapTools,
     bool? includeDesignDeepTools,
     bool? includeRunTools,
+    bool? includeRunRequestActionTools,
+    bool? includeCodebaseTools,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) {
     final handlers = <String, VibeToolHandler>{
@@ -5157,6 +5278,34 @@ abstract final class SpecForgeToolRegistry {
             runCatalog: readRunCatalog?.call() ?? RunCatalog.empty,
             domainCatalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
           ),
+      'list_run_requests': (call) async =>
+          DesignArchitectureToolExecutor.executeListRunRequests(
+            call: call,
+            runCatalog: readRunCatalog?.call() ?? RunCatalog.empty,
+            domainCatalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+          ),
+      'inspect_run_request': (call) async =>
+          DesignArchitectureToolExecutor.executeInspectRunRequest(
+            call: call,
+            runCatalog: readRunCatalog?.call() ?? RunCatalog.empty,
+            domainCatalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            adrCatalog: readAdrCatalog?.call(),
+          ),
+      if (runRequestsActions != null)
+        ...RunRequestsToolExecutor.buildExecutors(
+          actions: runRequestsActions,
+          readDomainCatalog: () =>
+              readDomainCatalog?.call() ?? DomainCatalog.empty,
+          readAdrCatalog: () => readAdrCatalog?.call() ?? AdrCatalog.empty,
+        )
+      else
+        for (final name in RunRequestsToolExecutor.actionToolNames)
+          name: (call) async => VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'Outil Demandes Run indisponible hors de l’atelier Demandes & Triage Run.',
+          ),
       'list_value_objects': (call) async =>
           DesignArchitectureToolExecutor.executeListValueObjects(
             call: call,
@@ -5197,6 +5346,7 @@ abstract final class SpecForgeToolRegistry {
             call: call,
             catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
           ),
+      ...CodebaseReadToolExecutor.buildExecutors(roots: codebaseRoots),
     };
 
     final enableUx =
@@ -5223,6 +5373,11 @@ abstract final class SpecForgeToolRegistry {
             onUpdateDomainCatalog != null);
     final enableDesignDeep = includeDesignDeepTools ?? false;
     final enableRun = includeRunTools ?? (readRunCatalog != null);
+    final enableRunRequestActions =
+        includeRunRequestActionTools ?? (runRequestsActions != null);
+    final enableCodebase =
+        includeCodebaseTools ?? codebaseRoots.any((r) => r.existsOnDisk);
+    final hasGitRoot = codebaseRoots.any((r) => r.existsOnDisk && r.isGitRepo);
     final effectiveNames =
         toolNames ??
         <String>{
@@ -5235,6 +5390,9 @@ abstract final class SpecForgeToolRegistry {
           if (enableContextMap) ...contextMapWorkshopToolNames,
           if (enableDesignDeep) ...designDeepReadToolNames,
           if (enableRun) ...runToolNames,
+          if (enableRunRequestActions) ...runRequestActionToolNames,
+          if (enableCodebase) ...codebaseFileToolNames,
+          if (enableCodebase && hasGitRoot) ...codebaseGitToolNames,
         };
 
     return VibeAppToolRegistry([
@@ -5487,6 +5645,14 @@ abstract final class SpecForgeToolRegistry {
           return '${t['code'] ?? ''} ${t['title'] ?? 'Tâche Run'}'.trim();
         }
         return 'Tâche Run inspectée';
+      case 'list_run_requests':
+        return '${data['matchedCount'] ?? 0} demande(s) Run sur ${data['totalCount'] ?? 0}';
+      case 'inspect_run_request':
+        if (data['request'] is Map) {
+          final r = data['request'] as Map;
+          return '${r['code'] ?? ''} ${r['title'] ?? 'Demande Run'}'.trim();
+        }
+        return 'Demande Run inspectée';
       case 'list_value_objects':
         return '${data['matchedCount'] ?? 0} Value Object(s)';
       case 'inspect_domain_layer':
@@ -5507,7 +5673,9 @@ abstract final class SpecForgeToolRegistry {
       case 'list_tech_stacks_and_environments':
         return '${data['techStacksCount'] ?? 0} stack(s), ${data['environmentsCount'] ?? 0} environnement(s)';
     }
-    return 'OK';
+    return CodebaseReadToolExecutor.summarizeResult(result) ??
+        RunRequestsToolExecutor.summarizeResult(result) ??
+        'OK';
   }
 
   /// Calcule via [CostCalculator] un résumé financier JSON complet ([CostForgeSpec])

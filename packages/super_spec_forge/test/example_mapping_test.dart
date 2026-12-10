@@ -340,7 +340,7 @@ void main() {
         await store.saveProject(project);
 
         final emDir = Directory(
-          '${tempDir.path}${sep}projects${sep}commandes-b2b${sep}spec${sep}example_maps',
+          '${tempDir.path}${sep}projects${sep}proj_em_test${sep}spec${sep}example_maps',
         );
         expect(await emDir.exists(), isTrue);
         expect(await File('${emDir.path}${sep}_order.json').exists(), isTrue);

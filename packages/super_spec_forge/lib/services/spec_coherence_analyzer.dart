@@ -6,6 +6,7 @@ import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/event_storming_spec.dart';
+import '../models/glossary_governance.dart';
 import '../models/impact_analysis_spec.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -13,6 +14,7 @@ import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import 'cross_feature_object_analyzer.dart';
 import 'exporters/event_storming_dsl_codec.dart';
+import 'glossary_governance_analyzer.dart';
 
 /// Vérifie la cohérence référentielle et la complétude d'un [SpecForgeProject].
 abstract final class SpecCoherenceAnalyzer {
@@ -21,6 +23,7 @@ abstract final class SpecCoherenceAnalyzer {
   static List<SpecCoherenceIssue> analyze(
     SpecForgeProject project, {
     CompanyGlossary? companyGlossary,
+    GlossaryGovernanceCatalog? glossaryGovernance,
     BusinessObjectModelPreferences? modelPreferences,
   }) {
     final issues = <SpecCoherenceIssue>[];
@@ -150,6 +153,38 @@ abstract final class SpecCoherenceAnalyzer {
             ),
           );
         }
+      }
+    }
+
+    // 0 ter. Contrôles anti-synonymes toxiques (Gouvernance Glossaire Design)
+    if (glossaryGovernance != null && glossaryGovernance.activeRulesCount > 0) {
+      final govReport = GlossaryGovernanceAnalyzer.scanWorkspace(
+        catalog: glossaryGovernance,
+        projects: <SpecForgeProject>[project],
+        modelPreferences: modelPreferences,
+      );
+      for (final violation in govReport.violations) {
+        if (violation.featureId != null &&
+            violation.featureId != project.activeFeature.id) {
+          continue;
+        }
+        issues.add(
+          SpecCoherenceIssue(
+            id: 'coh_gg_${violation.id}',
+            severity: violation.isBlocking
+                ? CoherenceSeverity.error
+                : CoherenceSeverity.warning,
+            stage: SpecForgeStage.businessObjects,
+            code: 'COH-LEX-006',
+            title:
+                'Synonyme toxique (${violation.matchKind.label}) : ${violation.identifier}',
+            description: violation.explanation,
+            targetRef: violation.objectId ?? violation.identifier,
+            suggestion: violation.canAutoRemediate
+                ? 'Remplacez « ${violation.identifier} » par « ${violation.suggestedReplacement} » (règle canonique : ${violation.canonicalTerm}).'
+                : 'Utilisez le terme canonique « ${violation.canonicalTerm} » ou déclarez une exception de Bounded Context.',
+          ),
+        );
       }
     }
 

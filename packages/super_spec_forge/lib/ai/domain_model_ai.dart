@@ -15,6 +15,7 @@ import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_contracts.dart';
+import '../models/glossary_governance.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
@@ -217,6 +218,7 @@ Règles de fusion :
     bool forceFollowUpQuestions = false,
     String domainId = '',
     CompanyGlossary? companyGlossary,
+    GlossaryGovernanceCatalog? glossaryGovernance,
     AdrCatalog? adrCatalog,
     DomainCatalog? domainCatalog,
     List<ResolvedValueObject> valueObjects = const <ResolvedValueObject>[],
@@ -261,6 +263,14 @@ Règles de fusion :
       buf
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+    final governanceBlock = SpecPromptBuilder.glossaryGovernanceBlock(
+      glossaryGovernance,
+    );
+    if (governanceBlock.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(governanceBlock);
     }
     final adrBlock = adrCatalog?.formatPromptConstraintsSection(
       domainId: domainId.trim().isEmpty ? null : domainId,

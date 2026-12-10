@@ -15,6 +15,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../../models/business_object_spec.dart';
 import '../../models/feature_object_sync_baseline.dart';
+import '../../models/glossary_governance.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
@@ -25,8 +26,10 @@ import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/feature_object_sync_engine.dart';
+import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
+import '../design/glossary_governance_guard_banner.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
@@ -2338,71 +2341,136 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     var aggregateRoot = existing?.aggregateRoot ?? true;
 
+    final govCatalog = widget.controller.glossaryGovernance;
+    final guardActive =
+        govCatalog.policy.enforceOnCreateAndRename &&
+        govCatalog.activeRulesCount > 0;
+    final linkedDomainId = existing == null
+        ? null
+        : project.activeFeature.objectSyncBaselines[existing.id]?.sourceDomainId;
+
+    GlossaryIdentifierCheckResult checkObjName(
+      String candidate,
+      GlossaryTargetKind kind,
+    ) => widget.controller.checkGlossaryIdentifier(
+      identifier: candidate,
+      scope: GlossaryModelingScope.specBusinessObjects,
+      targetKind: kind,
+      domainId: linkedDomainId,
+    );
+
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(
-            existing == null
-                ? 'Nouvel objet métier'
-                : 'Modifier ${existing.name}',
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Nom métier *',
-                    border: OutlineInputBorder(),
+        builder: (ctx, setDialogState) {
+          final nameCheck = guardActive
+              ? checkObjName(
+                  nameCtrl.text,
+                  GlossaryTargetKind.specBusinessObjectName,
+                )
+              : null;
+          final techCheck = guardActive && techCtrl.text.trim().isNotEmpty
+              ? checkObjName(
+                  techCtrl.text,
+                  GlossaryTargetKind.specBusinessObjectTechnicalName,
+                )
+              : null;
+          final isBlocked =
+              (nameCheck?.hasBlockingViolation ?? false) ||
+              (techCheck?.hasBlockingViolation ?? false);
+
+          return AlertDialog(
+            title: Text(
+              existing == null
+                  ? 'Nouvel objet métier'
+                  : 'Modifier ${existing.name}',
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    key: const ValueKey('spec-object-name-field'),
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Nom métier *',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
                   ),
-                ),
-                if (showTechnicalInfo) ...[
+                  if (nameCheck != null &&
+                      (nameCheck.hasViolations ||
+                          nameCheck.exemptedViolations.isNotEmpty))
+                    GlossaryGovernanceGuardBanner(
+                      checkResult: nameCheck,
+                      compact: true,
+                      onApplySuggestion: (suggestion) {
+                        nameCtrl.text = suggestion;
+                        setDialogState(() {});
+                      },
+                    ),
+                  if (showTechnicalInfo) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      key: const ValueKey('spec-object-tech-name-field'),
+                      controller: techCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nom technique PascalCase (optionnel)',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    if (techCheck != null &&
+                        (techCheck.hasViolations ||
+                            techCheck.exemptedViolations.isNotEmpty))
+                      GlossaryGovernanceGuardBanner(
+                        checkResult: techCheck,
+                        compact: true,
+                        onApplySuggestion: (suggestion) {
+                          techCtrl.text = suggestion;
+                          setDialogState(() {});
+                        },
+                      ),
+                  ],
                   const SizedBox(height: 10),
                   TextField(
-                    controller: techCtrl,
+                    controller: descCtrl,
+                    maxLines: 3,
                     decoration: const InputDecoration(
-                      labelText: 'Nom technique PascalCase (optionnel)',
+                      labelText: 'Description',
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      showTechnicalInfo
+                          ? 'Agrégat racine (entité principale)'
+                          : 'Objet principal',
+                    ),
+                    value: aggregateRoot,
+                    onChanged: (v) => setDialogState(() => aggregateRoot = v),
+                  ),
                 ],
-                const SizedBox(height: 10),
-                TextField(
-                  controller: descCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    showTechnicalInfo
-                        ? 'Agrégat racine (entité principale)'
-                        : 'Objet principal',
-                  ),
-                  value: aggregateRoot,
-                  onChanged: (v) => setDialogState(() => aggregateRoot = v),
-                ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annuler'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Enregistrer'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Annuler'),
+              ),
+              FilledButton(
+                key: const ValueKey('spec-object-save-btn'),
+                onPressed: isBlocked || nameCtrl.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(ctx, true),
+                child: const Text('Enregistrer'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -2446,12 +2514,32 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     BusinessAttribute? existing,
     bool showTechnicalInfo = true,
   }) async {
+    final linkedDomainId =
+        project.activeFeature.objectSyncBaselines[object.id]?.sourceDomainId;
+    final linkedDomain = linkedDomainId == null
+        ? null
+        : widget.controller.domainCatalog.domains
+              .where((d) => d.id == linkedDomainId)
+              .firstOrNull;
+    final linkedBc = linkedDomain == null
+        ? null
+        : widget.controller.domainCatalog.boundedContexts
+              .where((b) => b.domainId == linkedDomain.id)
+              .firstOrNull;
     final attr = await showBusinessAttributeEditorDialog(
       context,
       project: project,
       existing: existing,
       isSubAttribute: parentAttrPath.isNotEmpty,
       showTechnicalInfo: showTechnicalInfo,
+      glossaryGovernance: widget.controller.glossaryGovernance,
+      modelPreferences: widget.controller.modelPreferences,
+      governanceScope: GlossaryModelingScope.specAttributes,
+      governanceTargetKind: GlossaryTargetKind.specAttributeName,
+      domainId: linkedDomain?.id,
+      domainName: linkedDomain?.name,
+      boundedContextId: linkedBc?.id,
+      boundedContextName: linkedBc?.name,
     );
     if (attr == null) return;
 

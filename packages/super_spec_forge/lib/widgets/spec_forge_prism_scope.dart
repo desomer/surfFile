@@ -1,13 +1,41 @@
 /// Portée réactive globale du prisme de visualisation/utilisation
-/// ([SpecForgePrismScope]) et utilitaire déclaratif [PrismVisibility].
+/// ([SpecForgePrismScope]), du service IA ([SpecAiServiceScope]) et utilitaire
+/// déclaratif [PrismVisibility].
 library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ai/spec_ai_service.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
+
+/// Expose le [SpecAiService] actif à l'ensemble de l'arbre de widgets afin que
+/// les boîtes de dialogue transverses (comme le visualiseur Markdown) puissent
+/// invoquer le fournisseur IA configuré sans le passer explicitement partout.
+class SpecAiServiceScope extends InheritedWidget {
+  /// Crée une portée exposant [aiService].
+  const SpecAiServiceScope({
+    required this.aiService,
+    required super.child,
+    super.key,
+  });
+
+  /// Service IA actif de l'application.
+  final SpecAiService aiService;
+
+  /// Retourne le [SpecAiService] exposé par un ancêtre, ou `null` si absent.
+  static SpecAiService? maybeOf(BuildContext context) {
+    final scope = context
+        .getInheritedWidgetOfExactType<SpecAiServiceScope>();
+    return scope?.aiService;
+  }
+
+  @override
+  bool updateShouldNotify(SpecAiServiceScope oldWidget) =>
+      aiService != oldWidget.aiService;
+}
 
 /// Expose le [SpecForgePrismController] à l'ensemble de l'arbre de widgets de
 /// `super_spec_forge` afin que toute IHM puisse s'adapter réactivement au

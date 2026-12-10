@@ -948,6 +948,120 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'inspecte et importe un workspace super_spec_forge découpé au format v2',
+      () async {
+        final workspaceDir = _createScratchDir('spec_forge_split_v2');
+        final sep = Platform.pathSeparator;
+        final domainsDir = Directory('${workspaceDir.path}${sep}domains')
+          ..createSync(recursive: true);
+
+        await File('${domainsDir.path}${sep}catalog.json').writeAsString(
+          jsonEncode(<String, Object?>{
+            'format': 'super_spec_forge.domain_catalog',
+            'version': 2,
+            'data': <String, Object?>{'updatedAt': '2026-12-07T12:00:00.000Z'},
+          }),
+        );
+        final stacksDir = Directory('${domainsDir.path}${sep}tech_stacks')
+          ..createSync(recursive: true);
+        await File('${stacksDir.path}${sep}ts_nestjs.json').writeAsString(
+          jsonEncode(<String, Object?>{
+            'data': <String, Object?>{
+              'id': 'stack_ts_nestjs',
+              'code': 'ts-nestjs',
+              'name': 'TypeScript / NestJS',
+              'description': 'NestJS hexagonal',
+            },
+          }),
+        );
+
+        final ordersDir = Directory(
+          '${domainsDir.path}${sep}items${sep}orders-split',
+        )..createSync(recursive: true);
+        await File('${ordersDir.path}${sep}domain.json').writeAsString(
+          jsonEncode(<String, Object?>{
+            'data': <String, Object?>{
+              'id': 'dom_orders_split',
+              'domainCode': 'orders-split',
+              'name': 'Commandes Split',
+              'isActive': true,
+              'techStackId': 'stack_ts_nestjs',
+            },
+          }),
+        );
+        final contractsDir = Directory('${ordersDir.path}${sep}contracts')
+          ..createSync(recursive: true);
+        await File('${contractsDir.path}${sep}contracts.json').writeAsString(
+          jsonEncode(<String, Object?>{
+            'data': <String, Object?>{
+              'source': 'models:\n  Order: model\n',
+              'nodes': <Object?>[
+                <String, Object?>{
+                  'id': 'grp_models',
+                  'name': 'models',
+                  'type': 'object',
+                  'children': <Object?>[
+                    <String, Object?>{
+                      'id': 'ent_order',
+                      'name': 'Order',
+                      'type': 'model',
+                      'value': 'model',
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        );
+        final entriesDir = Directory('${contractsDir.path}${sep}entries')
+          ..createSync(recursive: true);
+        await File('${entriesDir.path}${sep}order.json').writeAsString(
+          jsonEncode(<String, Object?>{
+            'data': <String, Object?>{
+              'id': 'ent_order',
+              'details': <String, Object?>{
+                'title': 'Commande',
+                'version': '1.0.0',
+                'states': <String, Object?>{'design': 'done'},
+              },
+              'object': <String, Object?>{
+                'id': 'ent_order',
+                'name': 'Commande',
+                'technicalName': 'Order',
+                'attributes': <Object?>[
+                  <String, Object?>{
+                    'id': 'attr_code',
+                    'name': 'orderCode',
+                    'type': 'string',
+                    'required': true,
+                  },
+                ],
+              },
+            },
+          }),
+        );
+
+        final summaries = await importer.inspectSpecForgeWorkspace(workspaceDir);
+        expect(summaries, hasLength(1));
+        expect(summaries.single.domainCode, 'orders-split');
+        expect(summaries.single.modelsCount, 1);
+
+        final imported = await importer.importFromSpecForgeWorkspace(
+          workspaceDirectory: workspaceDir,
+          domainIdOrCode: 'orders-split',
+          importedAt: DateTime.utc(2026, 12, 7, 12, 5),
+        );
+        expect(imported.domain.domainCode, 'orders-split');
+        expect(imported.domain.techStack?.code, 'ts-nestjs');
+        expect(imported.models.single.technicalName, 'Order');
+        expect(
+          imported.models.single.jsonSchema['required'],
+          <String>['orderCode'],
+        );
+      },
+    );
   });
 
   group('DomainDesignDiffEngine — Diff & Réconciliation non destructive', () {

@@ -159,7 +159,185 @@ void main() {
       },
     );
     expect(removed.catalog.boundedContexts, hasLength(1));
+
+    // Patch des nouveaux niveaux : Fonctions, Produits, Value Streams, Processus & C4 L3
+    final enrichedPatch = ContextMapAiAgent.applyPatch(
+      result.catalog,
+      patch: const {
+        'upsertBusinessFunctions': [
+          {
+            'id': 'bfn_sales',
+            'code': 'sales-function',
+            'name': 'Ventes',
+            'capabilityId': 'ecap_checkout',
+            'linkedBoundedContextIds': ['bc_orders'],
+          },
+        ],
+        'upsertProducts': [
+          {
+            'id': 'prod_shop',
+            'code': 'shop-app',
+            'name': 'Boutique En Ligne',
+            'businessFunctionId': 'bfn_sales',
+            'linkedBoundedContextIds': ['bc_orders'],
+            'linkedSystemIds': ['svc_orders'],
+          },
+        ],
+        'upsertValueStreams': [
+          {
+            'id': 'vs_buy',
+            'code': 'buy-flow',
+            'name': 'Parcours Achat',
+            'steps': [
+              {
+                'id': 'vs1',
+                'name': 'Validation',
+                'boundedContextId': 'bc_orders',
+              },
+            ],
+            'linkedBoundedContextIds': ['bc_orders'],
+          },
+        ],
+        'upsertBusinessProcesses': [
+          {
+            'id': 'proc_order',
+            'code': 'order-proc',
+            'name': 'Traitement Commande',
+            'valueStreamId': 'vs_buy',
+            'steps': [
+              {
+                'id': 'ps1',
+                'name': 'Création commande',
+                'boundedContextId': 'bc_orders',
+                'serviceId': 'svc_orders',
+              },
+            ],
+            'linkedBoundedContextIds': ['bc_orders'],
+          },
+        ],
+        'c4Architecture': {
+          'upsertComponents': [
+            {
+              'id': 'c4comp_ctrl',
+              'containerId': 'c4_orders_api',
+              'name': 'OrdersController',
+              'kind': 'controller',
+              'technology': 'NestJS',
+              'responsibilities': ['createOrder'],
+            },
+          ],
+        },
+      },
+    );
+    expect(enrichedPatch.catalog.businessFunctions, hasLength(1));
+    expect(enrichedPatch.catalog.products, hasLength(1));
+    expect(enrichedPatch.catalog.valueStreams, hasLength(1));
+    expect(enrichedPatch.catalog.businessProcesses, hasLength(1));
+    expect(enrichedPatch.catalog.c4Architecture.components, hasLength(1));
+
+    expect(removed.catalog.boundedContexts, hasLength(1));
     expect(removed.catalog.contextMapRelations, isEmpty);
     expect(removed.catalog.contextDependencies, isEmpty);
   });
+
+  test(
+    'ContextMapAiAgent expose le point 10 Architecture Métier étendue et des exemples JSON concrets',
+    () {
+      expect(
+        ContextMapAiAgent.systemInstruction,
+        contains('10. **Architecture Métier étendue**'),
+      );
+      expect(
+        ContextMapAiAgent.systemInstruction,
+        allOf(
+          contains('upsertBusinessFunctions'),
+          contains('upsertValueStreams'),
+          contains('upsertProducts'),
+          contains('upsertBusinessProcesses'),
+        ),
+      );
+      expect(
+        ContextMapAiAgent.patchSchemaGuide,
+        allOf(
+          contains('"id": "bfn_commercial"'),
+          contains('"ownerTeam": "Direction Commerciale"'),
+          contains('"capabilityId": "ecap_ordering"'),
+          contains('"id": "prod_ecommerce"'),
+          contains('"id": "vs_order_to_cash"'),
+          contains('"customerSegment": "Clients B2C / B2B"'),
+          contains('"id": "proc_order_fulfillment"'),
+        ),
+      );
+    },
+  );
+
+  test(
+    'ContextMapAiAgent.applyPatch supporte linkedCapabilityIds sur upsertBusinessFunctions et préserve les liens lors de mises à jour partielles',
+    () {
+      final base = DomainCatalog(
+        domains: const [
+          FunctionalDomain(
+            id: 'dom_sales',
+            domainCode: 'sales',
+            name: 'Ventes',
+          ),
+        ],
+        enterpriseCapabilities: [
+          EnterpriseCapability(
+            id: 'ecap_ordering',
+            code: 'order-management',
+            name: 'Gestion des commandes',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_ordering',
+            domainId: 'dom_sales',
+            code: 'ordering',
+            name: 'Commandes',
+          ),
+        ],
+      );
+
+      final created = ContextMapAiAgent.applyPatch(
+        base,
+        patch: const {
+          'upsertBusinessFunctions': [
+            {
+              'id': 'bfn_sales',
+              'code': 'operations-commerciales',
+              'name': 'Opérations Commerciales',
+              'ownerTeam': 'Direction Commerciale',
+              'linkedCapabilityIds': ['ecap_ordering'],
+              'linkedDomainIds': ['sales'],
+              'linkedBoundedContextIds': ['ordering'],
+            },
+          ],
+        },
+      );
+
+      final fn = created.catalog.businessFunctions.single;
+      expect(fn.capabilityId, 'ecap_ordering');
+      expect(fn.linkedDomainIds, ['dom_sales']);
+      expect(fn.linkedBoundedContextIds, ['bc_ordering']);
+
+      final updated = ContextMapAiAgent.applyPatch(
+        created.catalog,
+        patch: const {
+          'upsertBusinessFunctions': [
+            {
+              'id': 'bfn_sales',
+              'description': 'Description enrichie',
+            },
+          ],
+        },
+      );
+
+      final fnAfter = updated.catalog.businessFunctions.single;
+      expect(fnAfter.description, 'Description enrichie');
+      expect(fnAfter.capabilityId, 'ecap_ordering');
+      expect(fnAfter.linkedDomainIds, ['dom_sales']);
+      expect(fnAfter.linkedBoundedContextIds, ['bc_ordering']);
+    },
+  );
 }

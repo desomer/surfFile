@@ -6,7 +6,7 @@
 /// - `.local/state.json` : dernier projet actif sur cette machine ;
 /// - `glossary/` : glossaire terminologique d'entreprise ;
 /// - `dictionary/` : dictionnaire technique et préférences globales ;
-/// - `projects/<project-slug>/` : projets de spécification.
+/// - `projects/<project-id>/` : projets de spécification.
 library;
 
 import 'dart:convert';

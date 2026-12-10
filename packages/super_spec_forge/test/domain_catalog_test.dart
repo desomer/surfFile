@@ -1332,5 +1332,314 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('DomainCatalogStore découpe en fichiers modulaires v2, préserve mockups/, élague et n’écrase pas les fichiers inchangés', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_dom_split_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final sep = Platform.pathSeparator;
+      final store = DomainCatalogStore(tempDir);
+
+      // Fichier dans domains/mockups/ devant rester intact.
+      final mockupFile = File(
+        '${tempDir.path}${sep}domains${sep}mockups${sep}keep.png',
+      );
+      await mockupFile.parent.create(recursive: true);
+      await mockupFile.writeAsBytes(const <int>[137, 80, 78, 71]);
+
+      final contractsInitial = DomainContracts.parse(
+        'models:\n  Order: model\n  Invoice: model\n',
+      );
+      final orderNode = contractsInitial.groups.first.children.first;
+      final invoiceNode = contractsInitial.groups.first.children.last;
+      final contractsWithDetails = contractsInitial
+          .edit(
+            orderNode,
+            'model',
+            ContractDetails(
+              title: 'Commande',
+              version: '1.0.0',
+              states: {ContractStage.design: ContractStatus.done},
+            ),
+          )
+          .edit(
+            invoiceNode,
+            'model',
+            ContractDetails(title: 'Facture', version: '0.1.0'),
+          )
+          .withModel(
+            orderNode.id,
+            object: BusinessObjectSpec(
+              id: orderNode.id,
+              name: 'Commande',
+              technicalName: 'Order',
+              attributes: [
+                BusinessAttribute(
+                  id: 'a_ref',
+                  name: 'reference',
+                  required: true,
+                ),
+              ],
+            ),
+          )
+          .patch('models:\n  Order: model\n'); // Invoice déplacé dans removed
+
+      final domainOrders = FunctionalDomain(
+        id: 'dom_orders',
+        domainCode: 'orders-core',
+        name: 'Commandes',
+        techStackId: 'stack_ts_nestjs',
+        contracts: contractsWithDetails,
+        useCaseOrchestration: UseCaseOrchestrationSpec(
+          useCases: [
+            ApplicationUseCaseSpec(
+              id: 'uc_1',
+              code: 'UC-001',
+              name: 'CreateOrder',
+              title: 'Créer une commande',
+            ),
+          ],
+          sagas: [
+            OrchestrationSagaSpec(
+              id: 'saga_1',
+              code: 'SAGA-001',
+              name: 'CheckoutSaga',
+            ),
+          ],
+        ),
+        frontendDesign: FrontendDesignSpec(
+          tokens: FrontendDesignTokensSpec(primaryHex: '#2563EB'),
+          components: [
+            FrontendUiComponentSpec(
+              id: 'cmp_1',
+              technicalName: 'OrderBadge',
+              name: 'Badge commande',
+            ),
+          ],
+          screens: [
+            FrontendScreenDesignSpec(
+              id: 'scr_1',
+              code: 'SCR-001',
+              technicalName: 'OrdersScreen',
+              name: 'Écran commandes',
+            ),
+          ],
+        ),
+        valueObjects: [
+          ValueObjectSpec(
+            id: 'vo_order_ref',
+            technicalName: 'OrderReference',
+            name: 'Référence commande',
+          ),
+        ],
+        iterationSnapshots: [
+          DomainIterationSnapshot(
+            id: 'snap_1',
+            iterationNumber: 1,
+            label: 'MVP',
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+        ],
+        systemsServicesChat: [
+          SpecChatMessage(
+            id: 'sc_1',
+            isUser: true,
+            text: 'Liste les services',
+            timestamp: DateTime.utc(2026, 12, 1),
+          ),
+        ],
+      );
+
+      const domainBilling = FunctionalDomain(
+        id: 'dom_billing',
+        domainCode: 'billing-core',
+        name: 'Facturation',
+      );
+
+      final catalog = DomainCatalog(
+        domains: [domainOrders, domainBilling],
+        environments: const [
+          LogicalEnvironment(
+            id: 'env_dev',
+            domainId: 'dom_orders',
+            environmentCode: 'dev',
+            name: 'Développement',
+          ),
+        ],
+        microservices: const [
+          Microservice(
+            id: 'svc_orders',
+            domainId: 'dom_orders',
+            serviceCode: 'orders-api',
+            name: 'Orders API',
+          ),
+        ],
+        configurationEntries: const [
+          ConfigurationEntry(
+            id: 'cfg_1',
+            domainId: 'dom_orders',
+            environmentId: 'env_dev',
+            configKey: 'MAX_RETRIES',
+            entryType: ConfigurationEntryType.plainVariable,
+            plainValue: '3',
+          ),
+        ],
+        sharedValueObjects: [
+          ValueObjectSpec(
+            id: 'vo_email',
+            technicalName: 'EmailAddress',
+            name: 'Email',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_orders',
+            domainId: 'dom_orders',
+            code: 'bc-orders',
+            name: 'Orders Context',
+          ),
+        ],
+        auditLog: [
+          AuditLogEntry(
+            id: 'aud_1',
+            recordedAt: DateTime.utc(2026, 12, 1),
+            actorUsername: 'architect',
+            domainId: 'dom_orders',
+            actionType: DomainAuditAction.create,
+            details: 'Création',
+          ),
+        ],
+        updatedAt: DateTime.utc(2026, 12, 1, 12),
+      );
+
+      await store.save(catalog);
+
+      // Vérifie la structure découpée sur disque.
+      final domainsPath = store.domainsDirectory.path;
+      expect(await File('$domainsPath${sep}catalog.json').exists(), isTrue);
+      expect(await File('$domainsPath${sep}audit_log.json').exists(), isTrue);
+      expect(
+        await Directory('$domainsPath${sep}tech_stacks').exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$domainsPath${sep}shared_value_objects${sep}email_address.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$domainsPath${sep}architecture${sep}bounded_contexts${sep}bc-orders-orders-context.json',
+        ).exists(),
+        isTrue,
+      );
+      final ordersDir = '$domainsPath${sep}items${sep}orders-core';
+      expect(await File('$ordersDir${sep}domain.json').exists(), isTrue);
+      expect(
+        await File('$ordersDir${sep}contracts${sep}contracts.json').exists(),
+        isTrue,
+      );
+      final orderEntryFile = File(
+        '$ordersDir${sep}contracts${sep}entries${sep}order.json',
+      );
+      expect(await orderEntryFile.exists(), isTrue);
+      expect(
+        await File(
+          '$ordersDir${sep}contracts${sep}entries${sep}invoice.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$ordersDir${sep}use_cases${sep}items${sep}uc-001-create-order.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$ordersDir${sep}use_cases${sep}sagas${sep}saga-001-checkout-saga.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$ordersDir${sep}frontend${sep}components${sep}order_badge.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$ordersDir${sep}frontend${sep}screens${sep}orders_screen.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(
+        await File('$ordersDir${sep}environments${sep}dev.json').exists(),
+        isTrue,
+      );
+      expect(
+        await File('$ordersDir${sep}microservices${sep}orders-api.json').exists(),
+        isTrue,
+      );
+      expect(
+        await File(
+          '$ordersDir${sep}configurations${sep}max_retries.json',
+        ).exists(),
+        isTrue,
+      );
+      expect(await mockupFile.exists(), isTrue);
+
+      // Rechargement complet et vérification du couper/coller de Invoice (removed).
+      final restored = await DomainCatalogStore(tempDir).load();
+      expect(restored.domains.map((d) => d.id), ['dom_orders', 'dom_billing']);
+      expect(restored.environments, hasLength(1));
+      expect(restored.microservices, hasLength(1));
+      expect(restored.configurationEntries, hasLength(1));
+      expect(restored.boundedContexts, hasLength(1));
+      expect(restored.sharedValueObjects, hasLength(1));
+      expect(restored.auditLog, hasLength(1));
+      final restoredOrderDomain = restored.domains.first;
+      expect(
+        restoredOrderDomain.contracts!.objectFor(orderNode).attributes.single.name,
+        'reference',
+      );
+      final pastedBack = restoredOrderDomain.contracts!.patch(
+        'models:\n  Order: model\n  Invoice: model\n',
+      );
+      expect(pastedBack.entryById(invoiceNode.id)?.name, 'Invoice');
+      expect(pastedBack.details[invoiceNode.id]?.title, 'Facture');
+
+      // Sauvegarde incrémentale : un fichier inchangé n'est pas réécrit.
+      final past = DateTime(2020, 1, 1);
+      orderEntryFile.setLastModifiedSync(past);
+      await store.save(
+        catalog.copyWith(
+          domains: [
+            domainOrders,
+            domainBilling.copyWith(description: 'Facturation mise à jour'),
+          ],
+        ),
+      );
+      expect(orderEntryFile.lastModifiedSync(), equals(past));
+
+      // Suppression de billing-core : son sous-dossier est élagué, mockups/ intact.
+      await store.save(catalog.copyWith(domains: [domainOrders]));
+      expect(
+        await Directory('$domainsPath${sep}items${sep}billing-core').exists(),
+        isFalse,
+      );
+      expect(await mockupFile.exists(), isTrue);
+
+      // Audit log append-only toujours protégé.
+      await expectLater(
+        store.save(catalog.copyWith(auditLog: const [])),
+        throwsStateError,
+      );
+    });
   });
 }

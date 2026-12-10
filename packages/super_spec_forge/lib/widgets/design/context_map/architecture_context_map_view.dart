@@ -21,6 +21,7 @@ import 'bounded_contexts_tab.dart';
 import 'c4_model_tab.dart';
 import 'capability_map_tab.dart';
 import 'context_map_canvas_tab.dart';
+import 'context_map_notions_help_dialog.dart';
 import 'context_map_wizard_stepper.dart';
 
 /// Vue unifiée de l'espace Design « Pour l’urbaniste & architecte » structurée
@@ -167,7 +168,7 @@ class _ArchitectureContextMapViewState
     await showSpecMarkdownViewerDialog(
       context,
       markdown: markdown,
-      title: 'Cartographie SI · Capability Map, Context Map & C4',
+      title: 'Urbanisme & Cartographie SI · Capability Map, Context Map & C4',
       filenameStem: 'context_map_architecture',
       surfaceBuilder: widget.markdownViewerSurfaceBuilder,
       openInBrowser: widget.markdownBrowserLauncher,
@@ -439,7 +440,12 @@ class _ArchitectureContextMapViewState
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      ContextMapNotionsHelpButton(
+                        buttonKey: const ValueKey('context-map-help-btn'),
+                        stage: _currentStage,
+                      ),
                       FilledButton.tonalIcon(
                         key: const ValueKey('context-map-sync-btn'),
                         onPressed: _syncFromCatalog,

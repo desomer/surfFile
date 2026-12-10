@@ -1,6 +1,6 @@
 /// Persistance locale multi-projets adaptée à Git pour `super_spec_forge` ([SpecProjectStore]).
 ///
-/// Chaque projet est persisté sous `<rootDirectory>/projects/<project-slug>/` :
+/// Chaque projet est persisté sous `<rootDirectory>/projects/<project-id>/` :
 /// - `project.json` : métadonnées légères du projet ;
 /// - `spec/*.json` : domaines (lexique, cadrage, cahier des charges, préférences, cohérence) ;
 /// - `spec/event_storming/<slug>.es.yaml` : 1 fichier Event Storming DSL v1.0 par Bounded Context (+ `es-dsl.schema.json` et `_order.json`) ;
@@ -478,6 +478,19 @@ class SpecProjectStore {
       _projectDirsById.remove(projectId);
     }
     if (!await _projectsDir.exists()) return null;
+    final directDir = Directory(
+      '${_projectsDir.path}${Platform.pathSeparator}${SpecStorageSlug.safeTechnicalFolderName(projectId)}',
+    );
+    final directManifest = _projectManifestFile(directDir);
+    if (await directManifest.exists()) {
+      try {
+        final raw = jsonDecode(await directManifest.readAsString());
+        if (raw is Map && (raw['id'] as String?)?.trim() == projectId) {
+          _projectDirsById[projectId] = directDir;
+          return directDir;
+        }
+      } catch (_) {}
+    }
     await for (final entity in _projectsDir.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final manifest = _projectManifestFile(entity);
@@ -562,12 +575,11 @@ class SpecProjectStore {
     final existing = await _findExistingProjectDir(project.id);
     if (existing != null) return existing;
 
-    final baseSlug = SpecStorageSlug.slugify(
-      project.name,
+    final baseName = SpecStorageSlug.safeTechnicalFolderName(
+      project.id,
       fallback: 'project',
-      separator: '-',
     );
-    var candidateName = baseSlug;
+    var candidateName = baseName;
     var candidateDir = Directory(
       '${_projectsDir.path}${Platform.pathSeparator}$candidateName',
     );
@@ -585,7 +597,7 @@ class SpecProjectStore {
           }
         } catch (_) {}
       }
-      candidateName = '$baseSlug-$counter';
+      candidateName = '$baseName-$counter';
       candidateDir = Directory(
         '${_projectsDir.path}${Platform.pathSeparator}$candidateName',
       );

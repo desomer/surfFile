@@ -740,8 +740,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Scan 1-clic via le bouton Analyser les impacts.
-        await tester.tap(find.byKey(const ValueKey('impact-run-scan-btn')));
+        // Le bouton d'analyse manuelle « Analyser les impacts » est retiré au profit du Chat IA.
+        expect(
+          find.byKey(const ValueKey('impact-run-scan-btn')),
+          findsNothing,
+        );
+        expect(find.text('Analyser les impacts'), findsNothing);
+        expect(find.text('Lancer la recherche d’impact'), findsNothing);
+
+        // Alimente les résultats via le contrôleur pour vérifier filtres, arbitrage et tour IA.
+        await controller.runImpactAnalysisScan();
         await tester.pumpAndSettle();
 
         expect(controller.project!.impactAnalysis.findings, isNotEmpty);

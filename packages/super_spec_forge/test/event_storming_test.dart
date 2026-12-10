@@ -929,7 +929,7 @@ void main() {
         await store.saveProject(project);
 
         final esDir = Directory(
-          '${tempDir.path}${sep}projects${sep}e-commerce${sep}spec${sep}event_storming',
+          '${tempDir.path}${sep}projects${sep}proj_es_test${sep}spec${sep}event_storming',
         );
         final yamlFile = File(
           '${esDir.path}${sep}gestion-commandes.es.yaml',

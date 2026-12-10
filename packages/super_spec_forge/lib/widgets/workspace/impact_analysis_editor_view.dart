@@ -35,7 +35,6 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
   ImpactDecisionStatus? _selectedStatus;
   String _searchQuery = '';
   String _lastSyncedSummary = '';
-  bool _scanning = false;
   bool _applyingObjects = false;
 
   @override
@@ -62,28 +61,6 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
     await widget.controller.updateProject(
       project.copyWith(impactAnalysis: nextImpact),
     );
-  }
-
-  Future<void> _runScan(BuildContext context) async {
-    if (_scanning) return;
-    setState(() => _scanning = true);
-    try {
-      final result = await widget.controller.runImpactAnalysisScan();
-      if (!context.mounted || result == null) return;
-      final totalFindings = result.spec.findings.length;
-      final totalSims = result.spec.similarities.length;
-      final msg = !result.inventory.hasAnyAsset
-          ? 'Aucun domaine applicatif, applicatif, capacité ou objet existant dans le workspace à comparer.'
-          : 'Recherche terminée : $totalFindings impact(s) et $totalSims similitude(s) d’architecture '
-                '(+${result.addedFindingsCount} impact(s), +${result.addedSimilaritiesCount} similitude(s)).';
-      ScaffoldMessenger.maybeOf(context)
-        ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(msg)));
-    } finally {
-      if (mounted) {
-        setState(() => _scanning = false);
-      }
-    }
   }
 
   Future<void> _applyAcceptedObjectsToStage6(BuildContext context) async {
@@ -323,18 +300,6 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                     const SpecForgeNotionsHelpButton(
                       stage: SpecForgeStage.impactAnalysis,
                     ),
-                    FilledButton.icon(
-                      key: const ValueKey('impact-run-scan-btn'),
-                      onPressed: _scanning ? null : () => _runScan(context),
-                      icon: _scanning
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.radar_rounded, size: 16),
-                      label: const Text('Analyser les impacts'),
-                    ),
                     Tooltip(
                       message: eligibleObjectsCount > 0
                           ? 'Importer / synchroniser les $eligibleObjectsCount objet(s) métier validé(s) dans l’étape 6 (Objets métiers)'
@@ -526,13 +491,12 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                   icon: Icons.radar_rounded,
                   title: 'Aucun impact encore identifié',
                   subtitle: inventory.hasAnyAsset
-                      ? 'Cliquez sur « Analyser les impacts » pour rechercher automatiquement parmi les '
+                      ? 'Sollicitez l’agent Impact Architect dans le chat IA pour analyser les '
                             '${inventory.activeDomainsCount} domaine(s) applicatif(s), ${inventory.activeServicesCount} applicatif(s), '
                             '${inventory.activeCapabilitiesCount} capacité(s) et ${inventory.totalExistingObjectsCount} objet(s) métier existant(s), '
-                            'ou sollicitez l’agent Impact Architect dans le chat IA.'
+                            'ou ajoutez manuellement un constat d’impact.'
                       : 'Votre workspace ne contient encore aucun domaine applicatif, applicatif, capacité ou objet métier existant. '
-                            'Vous pouvez solliciter l’agent Impact Architect ou ajouter manuellement un constat d’impact.',
-                  onPrimaryTap: () => _runScan(context),
+                            'Vous pouvez solliciter l’agent Impact Architect dans le chat IA ou ajouter manuellement un constat d’impact.',
                 )
               : filteredFindings.isEmpty
               ? Center(
@@ -590,11 +554,10 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
         icon: Icons.architecture_rounded,
         title: 'Aucune similitude d’architecture proposée',
         subtitle: inventory.hasAnyAsset
-            ? 'Lancez la recherche automatique ou demandez à l’agent Impact Architect de proposer '
+            ? 'Demandez à l’agent Impact Architect dans le chat IA de proposer '
                   'des similitudes dans le design d’architecture (frontières de domaine applicatif, topologie d’applicatifs, '
                   'mutualisation de capacités, modèles/Value Objects et patterns d’intégration).'
             : 'Aucun domaine applicatif Design existant n’est encore renseigné. Ajoutez manuellement une proposition ou interrogez l’agent IA.',
-        onPrimaryTap: () => _runScan(context),
       );
     }
 
@@ -801,7 +764,6 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
     required IconData icon,
     required String title,
     required String subtitle,
-    required VoidCallback onPrimaryTap,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -829,12 +791,6 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: _scanning ? null : onPrimaryTap,
-                icon: const Icon(Icons.radar_rounded, size: 16),
-                label: const Text('Lancer la recherche d’impact'),
               ),
             ],
           ),

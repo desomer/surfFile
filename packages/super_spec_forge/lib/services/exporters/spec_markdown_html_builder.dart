@@ -66,6 +66,15 @@ class SpecMarkdownViewerAssets {
 abstract final class SpecMarkdownHtmlBuilder {
   static SpecMarkdownViewerAssets? _cachedAssets;
 
+  /// Indique que le template HTML généré par ce builder embarque déjà un bouton
+  /// « Imprimer / PDF » (`window.print()`) dans sa barre `.ssf-browser-bar`.
+  static const bool embedsPrintButton = true;
+
+  /// Indique si le document HTML fourni embarque déjà un bouton « Imprimer / PDF »
+  /// déclenchant `window.print()` dans la WebView.
+  static bool htmlContainsPrintButton(String html) =>
+      html.contains('window.print()');
+
   /// Charge et met en cache les assets JS/CSS embarqués dans `assets/markdown_viewer/`.
   static Future<SpecMarkdownViewerAssets> loadAssets({
     AssetBundle? bundle,
@@ -690,6 +699,7 @@ abstract final class SpecMarkdownHtmlBuilder {
       const targetEl = document.getElementById('ssf-markdown-target');
       const tocEl = document.getElementById('ssf-toc-list');
       let markdownText = '';
+      let tocObserver = null;
       try {
         markdownText = sourceEl ? JSON.parse(sourceEl.textContent || '""') : '';
       } catch (err) {
@@ -817,6 +827,7 @@ abstract final class SpecMarkdownHtmlBuilder {
           window.marked.setOptions({ gfm: true, breaks: false });
           targetEl.innerHTML = window.marked.parse(markdownText);
         } else {
+          targetEl.innerHTML = '';
           const pre = document.createElement('pre');
           pre.textContent = markdownText;
           targetEl.appendChild(pre);
@@ -973,8 +984,12 @@ abstract final class SpecMarkdownHtmlBuilder {
           tocEl.appendChild(li);
         });
 
+        if (tocObserver) {
+          tocObserver.disconnect();
+          tocObserver = null;
+        }
         if (typeof IntersectionObserver !== 'undefined' && headings.length > 0) {
-          const observer = new IntersectionObserver(function (entries) {
+          tocObserver = new IntersectionObserver(function (entries) {
             entries.forEach(function (entry) {
               if (!entry.isIntersecting) return;
               const link = tocEl.querySelector('a[href="#' + entry.target.id + '"]');
@@ -983,7 +998,7 @@ abstract final class SpecMarkdownHtmlBuilder {
               link.classList.add('active');
             });
           }, { rootMargin: '-10% 0px -75% 0px' });
-          headings.forEach(function (h) { observer.observe(h); });
+          headings.forEach(function (h) { tocObserver.observe(h); });
         }
       }
 
@@ -1047,6 +1062,14 @@ abstract final class SpecMarkdownHtmlBuilder {
         },
         toggleToc: function () {
           document.body.classList.toggle('ssf-toc-hidden');
+        },
+        setMarkdown: function (nextMarkdown) {
+          closeMermaidLightbox();
+          markdownText = typeof nextMarkdown === 'string' ? nextMarkdown : '';
+          renderMarkdown();
+          const curr = document.documentElement.getAttribute('data-theme') || 'light';
+          renderMermaid(curr);
+          window.scrollTo({ top: 0, behavior: 'instant' });
         },
         openMermaidFullscreen: function (index) {
           const nodes = targetEl.querySelectorAll('.mermaid[data-mermaid-source]');

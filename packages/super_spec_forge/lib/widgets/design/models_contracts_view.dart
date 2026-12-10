@@ -9,6 +9,8 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
+import '../../models/glossary_governance.dart';
+import '../../services/glossary_governance_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
@@ -421,8 +423,40 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                             _goTo(1, domainId: selected.id, entryId: id),
                         onOpenDomainLayer: (id) =>
                             _goTo(2, domainId: selected.id, entryId: id),
-                        onSave: (next) => widget.controller
-                            .updateDomainContracts(selected.id, next),
+                        onSave: (next) async {
+                          final gov = widget.controller.glossaryGovernance;
+                          if (gov.policy.enforceOnCreateAndRename &&
+                              gov.activeRulesCount > 0 &&
+                              gov.policy.coversScope(
+                                GlossaryModelingScope.designContractsModels,
+                              )) {
+                            for (final group in next.groups) {
+                              for (final entry in group.children) {
+                                final check = widget.controller
+                                    .checkGlossaryIdentifier(
+                                      identifier: entry.name,
+                                      scope: GlossaryModelingScope
+                                          .designContractsModels,
+                                      targetKind: GlossaryTargetKind
+                                          .designContractEntryName,
+                                      domainId: selected.id,
+                                      domainName: selected.name,
+                                    );
+                                if (check.hasBlockingViolation) {
+                                  final v = check.violations.first;
+                                  throw FormatException(
+                                    'Gouvernance Glossaire : ${v.explanation}'
+                                    '${v.canAutoRemediate ? ' Suggestion : « ${v.suggestedReplacement} ».' : ''}',
+                                  );
+                                }
+                              }
+                            }
+                          }
+                          await widget.controller.updateDomainContracts(
+                            selected.id,
+                            next,
+                          );
+                        },
                         codeFraction: _codeFraction,
                         onCodeFractionChanged: (value) =>
                             setState(() => _codeFraction = value),

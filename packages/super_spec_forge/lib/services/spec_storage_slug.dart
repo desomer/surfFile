@@ -99,6 +99,28 @@ abstract final class SpecStorageSlug {
     return clean;
   }
 
+  /// Assainit un identifiant technique (ex. `project.id`) en nom de dossier
+  /// sûr pour Windows/Git tout en préservant sa casse et ses séparateurs (`_`, `-`, `.`).
+  static String safeTechnicalFolderName(
+    String raw, {
+    String fallback = 'project',
+  }) {
+    var clean = raw
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
+
+    if (clean.isEmpty) {
+      clean = fallback;
+    }
+
+    if (_windowsReservedRegex.hasMatch(clean)) {
+      clean = '${fallback}_$clean';
+    }
+    return clean;
+  }
+
   /// Extrait un suffixe court déterministe depuis [id] pour lever les collisions.
   static String shortSuffixFromId(String id) {
     final clean = id

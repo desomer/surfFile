@@ -13,7 +13,7 @@ import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
 /// Conversation unifiée avec l'agent Architecte Couche Domain pour remplir et
-/// affiner les 7 onglets (`Invariants`, `State changing`, `Query`,
+/// affiner la couche Domain (`RG`, `Invariants`, `State changing`, `Query`,
 /// `Policy Services`, `Factory`, `Domain events`, `Persistence policy`).
 class ContractDomainLayerChatPane extends StatefulWidget {
   /// Crée le volet de chat pour [entryId] dans [domainId].
@@ -77,7 +77,9 @@ class _ContractDomainLayerChatPaneState
 
   List<String> _quickPromptsFor(DomainLayerTab tab) => <String>[
     'Génère toute la couche Domain (invariants, commandes, queries, factory, events et repository).',
-    'Propose les éléments pertinents pour l’onglet ${tab.label}.',
+    tab == DomainLayerTab.businessRules
+        ? 'Déduis les invariants, commandes et queries à partir des règles de gestion (RG).'
+        : 'Propose les éléments pertinents pour l’onglet ${tab.label}.',
     'Vérifie la cohérence entre State changing, Invariants et Domain events.',
   ];
 
@@ -237,7 +239,7 @@ class _ContractDomainLayerChatPaneState
                       Text(
                         'Décrivez les règles métier, comportements, calculs, '
                         'événements ou contrats Repository de « ${widget.modelName} » : '
-                        'l’assistant remplit les 7 onglets de la couche Domain.',
+                        'l’assistant s’appuie sur vos RG et remplit la couche Domain.',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

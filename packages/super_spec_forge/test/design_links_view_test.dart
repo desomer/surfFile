@@ -67,6 +67,10 @@ void main() {
         'bff_designer',
       ]);
       expect(sections[0].showSeparatorAfter, isTrue);
+      expect(
+        sections[0].items.firstWhere((i) => i.id == 'context_map').label,
+        'Urbanisme & Cartographie SI',
+      );
       expect(sections[1].showSeparatorAfter, isFalse);
       expect(sections[1].items.map((i) => i.id).toList(), <String>[
         'models_contracts',
@@ -203,6 +207,10 @@ void main() {
           for (final item in section.items) item.id: item,
       };
 
+      expect(
+        byId['context_map']!.label,
+        'Urbanisme & Cartographie SI',
+      );
       expect(byId['bff_contracts']!.subtitle, '1 BFF · 3 écran(s) cibles');
       expect(
         byId['bff_orchestration']!.subtitle,

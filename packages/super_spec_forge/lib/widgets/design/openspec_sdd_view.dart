@@ -1507,6 +1507,12 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
     final domainEntries = bundle.files
         .where((f) => f.folderGroup == 'domains')
         .toList(growable: false);
+    final domainFolders = <String, List<OpenSpecFileEntry>>{};
+    for (final entry in domainEntries) {
+      final parts = entry.relativePath.split('/');
+      final folder = parts.length > 2 ? parts[2] : 'domain';
+      domainFolders.putIfAbsent(folder, () => <OpenSpecFileEntry>[]).add(entry);
+    }
     final useCaseEntries = bundle.files
         .where((f) => f.folderGroup == 'use-cases')
         .toList(growable: false);
@@ -1549,17 +1555,18 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
           const SizedBox(height: 4),
           const _FolderRow(label: 'specs/', depth: 0),
           const _FolderRow(label: 'domains/', depth: 1),
-          for (final entry in domainEntries) ...[
+          for (final folderEntry in domainFolders.entries) ...[
             _FolderRow(
-              label: '${entry.relativePath.split('/')[2]}/',
+              label: '${folderEntry.key}/',
               depth: 2,
             ),
-            _FileTile(
-              entry: entry,
-              depth: 3,
-              selected: selectedEntry.id == entry.id,
-              onTap: () => setState(() => _selectedFileId = entry.id),
-            ),
+            for (final entry in folderEntry.value)
+              _FileTile(
+                entry: entry,
+                depth: 3,
+                selected: selectedEntry.id == entry.id,
+                onTap: () => setState(() => _selectedFileId = entry.id),
+              ),
           ],
           const _FolderRow(label: 'use-cases/', depth: 1),
           for (final entry in useCaseEntries) ...[
@@ -1725,6 +1732,8 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isContract = _isApiContractEntry(entry);
+    final lowerPath = entry.relativePath.toLowerCase();
+    final isYaml = lowerPath.endsWith('.yaml') || lowerPath.endsWith('.yml');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1797,7 +1806,7 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
                       ButtonSegment<bool>(
                         value: true,
                         icon: const Icon(Icons.code_rounded, size: 16),
-                        label: Text(isContract ? 'YAML' : 'Markdown'),
+                        label: Text(isYaml ? 'YAML' : 'Markdown'),
                       ),
                     ],
                     selected: <bool>{_showRawMarkdown},

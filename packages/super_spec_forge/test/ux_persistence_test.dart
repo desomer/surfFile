@@ -229,7 +229,7 @@ void main() {
       await store.saveProject(saved);
 
       final projDir =
-          '${tempDir.path}${sep}projects${sep}portail-commandes-b2b';
+          '${tempDir.path}${sep}projects${sep}proj_b2b';
 
       // Vérification de l'arborescence UX et chats sur disque
       final navFile = File('$projDir${sep}ux${sep}navigation.json');
@@ -379,7 +379,7 @@ void main() {
 
       await store.saveProject(initial);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}field-ops';
+      final projDir = '${tempDir.path}${sep}projects${sep}proj_fieldops';
       final j1OldFile = File(
         '$projDir${sep}ux${sep}journeys${sep}jrn-001-parcours-initial.json',
       );

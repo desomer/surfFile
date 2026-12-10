@@ -50,6 +50,29 @@ RÈGLES STRICTES :
       );
     _writeModelHeader(buf, domain: domain, entry: entry, object: object);
 
+    final activeRules = document
+        .businessRulesFor(entry)
+        .where((r) => r.active)
+        .toList(growable: false);
+    if (activeRules.isNotEmpty) {
+      buf.writeln('\nRÈGLES DE GESTION (${activeRules.length}) :');
+      for (final rule in activeRules) {
+        final clauses = <String>[
+          if (rule.trigger.trim().isNotEmpty) 'Quand ${rule.trigger.trim()}',
+          if (rule.condition.trim().isNotEmpty) 'Si ${rule.condition.trim()}',
+          if (rule.effect.trim().isNotEmpty) 'Alors ${rule.effect.trim()}',
+          if (rule.errorMessage.trim().isNotEmpty)
+            'Erreur: ${rule.errorMessage.trim()}',
+        ];
+        buf.writeln(
+          '- ${rule.code.isEmpty ? rule.id : rule.code} · ${rule.title}'
+          ' (${rule.category.label})'
+          '${rule.targetAttributes.isEmpty ? '' : ' | attributs: ${rule.targetAttributes.join(', ')}'}'
+          '${clauses.isEmpty ? '' : ' | ${clauses.join(' ; ')}'}',
+        );
+      }
+    }
+
     if (layer.invariants.isNotEmpty) {
       buf.writeln('\nINVARIANTS (${layer.invariants.length}) :');
       for (final inv in layer.invariants) {

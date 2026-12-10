@@ -4,9 +4,10 @@
 ///
 /// Produit une arborescence `specs/` structurée pour le codebase :
 /// - `specs/domains/<model-slug>/spec.md` (modèles, Value Objects, invariants, règles & scénarios)
+/// - `specs/domains/<model-slug>/schemas.yaml` (JSON Schema Draft 2020-12 de chaque modèle)
 /// - `specs/use-cases/<use-case-slug>/spec.md` (cas d'usage CQRS, ports, scénarios & tâches)
 /// - `specs/contracts/rest/openapi-<domain>.yaml` (contrats OpenAPI 3.0.3 consolidés par domaine)
-/// - `specs/contracts/events/<event-slug>.yaml` (schémas d'événements métier)
+/// - `specs/contracts/events/<event-slug>.yaml` (schémas d'événements AsyncAPI)
 /// - `specs/contracts/asyncapi/asyncapi.yaml` (contrat AsyncAPI 3.0.0 consolidé)
 /// - `specs/infrastructure/{inbound, outbound, persistence, environments}/spec.md`
 /// - `specs/architecture/{context.md, containers.md, components.md, adr/}`
@@ -18,7 +19,9 @@ import 'package:flutter/foundation.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
 import '../../models/architecture_decision_record.dart';
+import '../../models/build_design_item.dart';
 import '../../models/build_tech_stack_profile.dart';
+import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
@@ -31,11 +34,16 @@ import '../spec_storage_slug.dart';
 import 'adr_markdown_exporter.dart';
 import 'endpoint_asyncapi_exporter.dart';
 import 'endpoint_openapi_exporter.dart';
+import 'prompt_generator/model_prompt_context.dart';
+import 'prompt_generator/prompt_json_schema_builder.dart';
 
 /// Nature fonctionnelle d'un fichier généré dans une arborescence `specs/`.
 enum OpenSpecFileKind {
   /// Spécification de domaine `specs/domains/<model>/spec.md`.
   domainSpec('Domaine', 'domain'),
+
+  /// JSON Schema YAML d'un modèle `specs/domains/<model>/schemas.yaml`.
+  domainSchemas('JSON Schema', 'schemas'),
 
   /// Spécification de cas d'usage `specs/use-cases/<use-case>/spec.md`.
   useCaseSpec('Use Case', 'use-case'),
@@ -351,6 +359,22 @@ abstract final class OpenSpecSddExporter {
               content: modelBuild.markdown,
             ),
           );
+          files.add(
+            OpenSpecFileEntry(
+              id: uniqueId('domain_schemas_$modelSlug'),
+              relativePath: 'specs/domains/$modelSlug/schemas.yaml',
+              title: '$modelSlug/schemas.yaml',
+              kind: OpenSpecFileKind.domainSchemas,
+              folderGroup: 'domains',
+              content: _buildModelSchemasYaml(
+                domain: d,
+                entry: entry,
+                contracts: contracts,
+                catalog: effectiveCatalog,
+                activeProject: activeProject,
+              ),
+            ),
+          );
         }
       }
     }
@@ -662,8 +686,8 @@ abstract final class OpenSpecSddExporter {
       );
     }
 
-    // 3b. specs/contracts/events/<event-slug>.yaml
-    final collectedEvents = _collectDomainEvents(
+    // 3b. specs/contracts/events/<event-slug>.yaml (couche AsyncAPI uniquement)
+    final collectedEvents = _collectAsyncApiEvents(
       scopedDomains: scopedDomains,
       catalog: catalog,
       serviceId: serviceId,
@@ -687,7 +711,6 @@ abstract final class OpenSpecSddExporter {
       scopedDomains: scopedDomains,
       catalog: catalog,
       serviceId: serviceId,
-      collectedEvents: collectedEvents,
     );
     result.add(
       OpenSpecFileEntry(
@@ -837,7 +860,7 @@ abstract final class OpenSpecSddExporter {
       Map<String, Object?> schemaDoc,
     })
   >
-  _collectDomainEvents({
+  _collectAsyncApiEvents({
     required List<FunctionalDomain> scopedDomains,
     required DomainCatalog catalog,
     String? serviceId,
@@ -854,57 +877,95 @@ abstract final class OpenSpecSddExporter {
         >[];
     final seenSlugs = <String>{};
 
-    void registerEvent({
-      required String rawName,
+    void registerAsyncMessage({
+      required JsonNode node,
+      required EndpointDetails details,
+      required String channel,
       required FunctionalDomain domain,
-      String title = '',
-      String description = '',
-      String channel = '',
-      String trigger = '',
-      List<String> payloadFields = const <String>[],
+      required Set<String> extTypes,
+      required LogicalEnvironment? env,
+      required List<ValueObjectSpec> resolvedVos,
     }) {
+      final rawName = details.messageName.trim().isNotEmpty
+          ? details.messageName.trim()
+          : channel.trim();
       final cleanName = rawName.trim();
       if (cleanName.isEmpty) return;
-      final slug = SpecStorageSlug.slugify(cleanName, fallback: 'domain-event');
+      final slug = SpecStorageSlug.slugify(cleanName, fallback: 'async-event');
       if (!seenSlugs.add(slug)) return;
 
-      final properties = <String, Object?>{
-        'eventId': <String, Object?>{'type': 'string', 'format': 'uuid'},
-        'occurredAt': <String, Object?>{
-          'type': 'string',
-          'format': 'date-time',
-        },
-      };
-      for (final field in payloadFields) {
-        final f = field.trim();
-        if (f.isEmpty) continue;
-        final parts = f.split(':');
-        final propName = parts.first.trim();
-        final propType = parts.length > 1 ? parts[1].trim() : 'string';
-        if (propName.isNotEmpty) {
-          properties[propName] = <String, Object?>{
-            'type': _normalizeSchemaType(propType),
-          };
+      final asyncDoc = EndpointAsyncApiExporter.buildDocument(
+        endpoint: node,
+        details: details,
+        messageSections: _tryParseDsl(details.requestSource, extTypes),
+        replySections: _tryParseDsl(details.responsesSource, extTypes),
+        domain: domain,
+        environment: env,
+        valueObjects: resolvedVos,
+      );
+
+      Map<String, Object?>? extractedPayload;
+      Map<String, Object?>? referencedSchemas;
+      final components = asyncDoc['components'];
+      if (components is Map) {
+        final messages = components['messages'];
+        if (messages is Map && messages.isNotEmpty) {
+          final firstMsg = messages.values.first;
+          if (firstMsg is Map && firstMsg['payload'] is Map) {
+            final candidate = Map<String, Object?>.from(
+              firstMsg['payload']! as Map,
+            );
+            final hasExplicitShape =
+                (candidate['properties'] is Map &&
+                    (candidate['properties']! as Map).isNotEmpty) ||
+                candidate.containsKey(r'$ref') ||
+                candidate.containsKey('items') ||
+                candidate.containsKey('oneOf') ||
+                candidate.containsKey('anyOf') ||
+                candidate.containsKey('allOf');
+            if (hasExplicitShape) {
+              extractedPayload = candidate;
+            }
+          }
+        }
+        final schemas = components['schemas'];
+        if (schemas is Map && schemas.isNotEmpty) {
+          referencedSchemas = Map<String, Object?>.from(schemas);
         }
       }
+
+      final payload =
+          extractedPayload ??
+          <String, Object?>{
+            'type': 'object',
+            'required': <String>['eventId', 'occurredAt'],
+            'properties': <String, Object?>{
+              'eventId': <String, Object?>{'type': 'string', 'format': 'uuid'},
+              'occurredAt': <String, Object?>{
+                'type': 'string',
+                'format': 'date-time',
+              },
+            },
+          };
 
       final effectiveChannel = channel.trim().isNotEmpty
           ? channel.trim()
           : '${domain.domainCode}.${slug.replaceAll('-', '.')}';
+      final effectiveVersion = details.version.trim().isNotEmpty
+          ? details.version.trim()
+          : '1.0.0';
 
       final schemaDoc = <String, Object?>{
         'event': cleanName,
         'domain': domain.domainCode,
-        'version': '1.0.0',
+        'version': effectiveVersion,
         'channel': effectiveChannel,
-        if (title.trim().isNotEmpty) 'title': title.trim(),
-        if (description.trim().isNotEmpty) 'description': description.trim(),
-        if (trigger.trim().isNotEmpty) 'trigger': trigger.trim(),
-        'payload': <String, Object?>{
-          'type': 'object',
-          'required': <String>['eventId', 'occurredAt'],
-          'properties': properties,
-        },
+        if (details.title.trim().isNotEmpty) 'title': details.title.trim(),
+        if (details.description.trim().isNotEmpty)
+          'description': details.description.trim(),
+        'payload': payload,
+        if (referencedSchemas != null && referencedSchemas.isNotEmpty)
+          'components': <String, Object?>{'schemas': referencedSchemas},
       };
 
       events.add((
@@ -917,94 +978,49 @@ abstract final class OpenSpecSddExporter {
     }
 
     for (final d in scopedDomains) {
-      // 1. DomainEventSpec dans Couche Domain des modèles
-      final contracts = d.contracts;
-      if (contracts != null) {
-        for (final entry in contracts.groups.expand((g) => g.children)) {
-          if (serviceId != null &&
-              !(contracts.details[entry.id]?.matchesService(serviceId) ??
-                  true)) {
-            continue;
-          }
-          final layer = contracts.domainLayers[entry.id];
-          if (layer == null) continue;
-          for (final ev in layer.domainEvents) {
-            registerEvent(
-              rawName: ev.name,
-              domain: d,
-              title: ev.effectiveTitle,
-              description: ev.description,
-              trigger: ev.trigger,
-              payloadFields: ev.payloadFields,
-            );
-          }
-        }
-      }
+      final resolvedVos = catalog
+          .resolvedValueObjectsForDomain(d.id)
+          .map((v) => v.spec)
+          .toList(growable: false);
+      final extTypes = _externalTypesFor(d, resolvedVos);
+      final env = catalog.environments
+          .where((e) => e.domainId == d.id)
+          .firstOrNull;
 
-      // 2. Événements émis par les Use Cases CQRS
-      final useCases =
-          d.useCaseOrchestration?.useCases ?? const <ApplicationUseCaseSpec>[];
-      for (final uc in useCases) {
-        if (!uc.matchesService(serviceId)) continue;
-        for (final evName in uc.emittedEvents) {
-          registerEvent(
-            rawName: evName,
-            domain: d,
-            title: 'Émis par ${uc.code} · ${uc.name}',
-            trigger: uc.name,
-          );
-        }
-      }
-
-      // 3. Événements publiés par les Bounded Contexts du domaine
-      for (final bc in catalog.boundedContexts.where(
-        (b) => b.domainId == d.id,
-      )) {
-        for (final pub in bc.publishedEvents) {
-          registerEvent(
-            rawName: pub.name,
-            domain: d,
-            channel: pub.channel,
-            description: pub.description,
-            payloadFields: pub.payloadSummary,
-          );
-        }
-      }
-
-      // 4. Messages AsyncAPI entrants & sortants
+      // Messages AsyncAPI entrants
       final inboundDoc = d.inboundEndpoints;
       if (inboundDoc != null) {
         for (final ep in inboundDoc.endpoints) {
           if (!DomainInboundEndpoints.isAsyncEndpoint(ep)) continue;
           final details = inboundDoc.detailsFor(ep.id);
           if (!details.matchesService(serviceId)) continue;
-          final msgName = details.messageName.trim().isNotEmpty
-              ? details.messageName.trim()
-              : DomainInboundEndpoints.openApiPathOf(ep);
-          registerEvent(
-            rawName: msgName,
-            domain: d,
-            title: details.title,
-            description: details.description,
+          registerAsyncMessage(
+            node: ep,
+            details: details,
             channel: DomainInboundEndpoints.openApiPathOf(ep),
+            domain: d,
+            extTypes: extTypes,
+            env: env,
+            resolvedVos: resolvedVos,
           );
         }
       }
+
+      // Messages AsyncAPI sortants
       final outboundDoc = d.outboundMappings;
       if (outboundDoc != null) {
         for (final call in outboundDoc.calls) {
           if (!DomainOutboundMappings.isAsyncCall(call)) continue;
           final details = outboundDoc.detailsFor(call.id);
           if (!details.matchesService(serviceId)) continue;
-          final msgName = details.messageName.trim().isNotEmpty
-              ? details.messageName.trim()
-              : DomainOutboundMappings.openApiPathOf(call);
-          registerEvent(
-            rawName: msgName,
-            domain: d,
-            title: details.title,
-            description: details.description,
+          registerAsyncMessage(
+            node: call,
+            details: details.toEndpointDetails(),
             channel: DomainOutboundMappings.openApiPathOf(call),
+            domain: d,
+            extTypes: extTypes,
+            env: env,
+            resolvedVos: resolvedVos,
           );
         }
       }
@@ -1013,32 +1029,10 @@ abstract final class OpenSpecSddExporter {
     return events;
   }
 
-  static String _normalizeSchemaType(String raw) {
-    final lower = raw.trim().toLowerCase().replaceAll(RegExp(r'[!?\[\]]'), '');
-    return switch (lower) {
-      'int' || 'integer' => 'integer',
-      'float' || 'double' || 'decimal' || 'number' => 'number',
-      'bool' || 'boolean' => 'boolean',
-      'object' => 'object',
-      'array' => 'array',
-      _ => 'string',
-    };
-  }
-
   static String _buildConsolidatedAsyncApiYaml({
     required List<FunctionalDomain> scopedDomains,
     required DomainCatalog catalog,
     String? serviceId,
-    required List<
-      ({
-        String slug,
-        String eventName,
-        String domainCode,
-        String channel,
-        Map<String, Object?> schemaDoc,
-      })
-    >
-    collectedEvents,
   }) {
     final mergedServers = <String, Object?>{};
     final mergedChannels = <String, Object?>{};
@@ -1129,36 +1123,6 @@ abstract final class OpenSpecSddExporter {
       }
     }
 
-    // Complète les événements métier découverts qui n'avaient pas de canal AsyncAPI explicite.
-    for (final ev in collectedEvents) {
-      final channelKey = ev.slug.replaceAll('-', '_');
-      final msgKey = ev.eventName.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_');
-      if (mergedChannels.containsKey(channelKey) ||
-          mergedMessages.containsKey(msgKey)) {
-        continue;
-      }
-      mergedMessages[msgKey] = <String, Object?>{
-        'name': ev.eventName,
-        'contentType': 'application/json',
-        'payload': ev.schemaDoc['payload'],
-      };
-      mergedChannels[channelKey] = <String, Object?>{
-        'address': ev.channel,
-        'messages': <String, Object?>{
-          msgKey: <String, Object?>{'\$ref': '#/components/messages/$msgKey'},
-        },
-      };
-      mergedOperations['publish_$channelKey'] = <String, Object?>{
-        'action': 'send',
-        'channel': <String, Object?>{'\$ref': '#/channels/$channelKey'},
-        'messages': <Object?>[
-          <String, Object?>{
-            '\$ref': '#/channels/$channelKey/messages/$msgKey',
-          },
-        ],
-      };
-    }
-
     final primaryDomain = scopedDomains.first;
     if (mergedServers.isEmpty) {
       mergedServers['prod'] = <String, Object?>{
@@ -1208,6 +1172,36 @@ abstract final class OpenSpecSddExporter {
         .toList(growable: false);
   }
 
+  static String _buildModelSchemasYaml({
+    required FunctionalDomain domain,
+    required JsonNode entry,
+    required DomainContracts contracts,
+    required DomainCatalog catalog,
+    SpecForgeProject? activeProject,
+  }) {
+    final details = contracts.details[entry.id] ?? ContractDetails.defaults;
+    final buildItem = BuildDesignItem(
+      domainId: domain.id,
+      id: entry.id,
+      kind: BuildDesignItemKind.model,
+      name: entry.name,
+      subtitle: details.title.trim() == entry.name ? '' : details.title.trim(),
+      version: details.version,
+      primaryBadge: entry.type,
+      secondaryBadge: 'v${details.version}',
+      groupName: entry.parent?.name ?? 'models',
+      states: details.states,
+    );
+    final promptCtx = ModelPromptContext.resolve(
+      domain: domain,
+      item: buildItem,
+      catalog: catalog,
+      modelPreferences: activeProject?.businessObjectModelPreferences,
+    );
+    final schema = PromptJsonSchemaBuilder.buildModelSchema(promptCtx);
+    return EndpointOpenApiExporter.toYaml(schema);
+  }
+
   static ({String markdown, int total, int done}) _buildModelSpecMd({
     required FunctionalDomain domain,
     required JsonNode entry,
@@ -1220,13 +1214,18 @@ abstract final class OpenSpecSddExporter {
   }) {
     final stack = _resolveTechStack(domain, catalog, service: selectedService);
     final details = contracts.details[entry.id];
+    final objectSpec = contracts.objectFor(entry);
+    final refTargets = contracts.referenceTargetsOf(entry);
     final layer = contracts.domainLayers[entry.id];
     final rules =
         contracts.businessRules[entry.id] ?? const <BusinessRuleSpec>[];
-    final resolvedVos = catalog
-        .resolvedValueObjectsForDomain(domain.id)
+    final allDomainVos = catalog.resolvedValueObjectsForDomain(domain.id);
+    final resolvedVos = allDomainVos
         .where((vo) => vo.spec.matchesService(serviceId))
         .toList(growable: false);
+    final allVoSpecs = <ValueObjectSpec>[
+      for (final vo in allDomainVos) vo.spec,
+    ];
     final version = details?.version ?? '0.0.1';
     final title = details?.title.trim().isNotEmpty == true
         ? details!.title.trim()
@@ -1257,13 +1256,33 @@ abstract final class OpenSpecSddExporter {
     b
       ..writeln()
       ..writeln('## Structure & Attributs');
-    if (entry.children.isEmpty) {
-      b.writeln('- Aucun attribut défini dans le DSL.');
+    if (objectSpec.description.trim().isNotEmpty) {
+      b
+        ..writeln(objectSpec.description.trim())
+        ..writeln();
+    }
+    if (objectSpec.attributes.isEmpty && objectSpec.relations.isEmpty) {
+      b.writeln('- Aucun attribut défini dans le modèle.');
     } else {
-      for (final child in entry.children) {
-        final typeLabel = child.type.trim().isEmpty ? 'any' : child.type.trim();
-        final reqMark = child.properties['required'] == true ? ' (requis)' : '';
-        b.writeln('- `${child.name}` : `$typeLabel`$reqMark');
+      _appendBusinessAttributes(
+        b,
+        objectSpec.attributes,
+        refTargets: refTargets,
+        valueObjects: allVoSpecs,
+      );
+      for (final rel in objectSpec.relations) {
+        final targetName =
+            refTargets[rel.targetObjectId] ?? rel.targetObjectId;
+        final modifiers = <String>[
+          rel.cardinality.symbol,
+          if (rel.required) 'requis',
+        ];
+        final desc = rel.description.trim().isEmpty
+            ? ''
+            : ' — ${rel.description.trim()}';
+        b.writeln(
+          '- **Relation** `${rel.name}` → `$targetName` (${modifiers.join(', ')})$desc',
+        );
       }
     }
 
@@ -1313,31 +1332,11 @@ abstract final class OpenSpecSddExporter {
         'The domain SHALL enforce structural invariants and business rules for `${entry.name}`.',
       );
 
-    if (rules.isNotEmpty) {
-      for (final rule in rules) {
-        final whenText = rule.trigger.trim().isNotEmpty
-            ? rule.trigger.trim()
-            : (rule.condition.trim().isNotEmpty
-                  ? rule.condition.trim()
-                  : rule.title);
-        final thenText = rule.effect.trim().isNotEmpty
-            ? rule.effect.trim()
-            : (rule.description.trim().isNotEmpty
-                  ? rule.description.trim()
-                  : rule.title);
-        b
-          ..writeln()
-          ..writeln('#### Scenario: ${rule.code} — ${rule.title}')
-          ..writeln('- **WHEN** $whenText')
-          ..writeln('- **THEN** $thenText');
-      }
-    } else {
-      b
-        ..writeln()
-        ..writeln('#### Scenario: Validating `${entry.name}`')
-        ..writeln('- **WHEN** a `${entry.name}` payload is validated')
-        ..writeln('- **THEN** schema constraints and invariants hold');
-    }
+    _appendModelRuleScenarios(
+      b,
+      modelName: entry.name,
+      rules: rules,
+    );
 
     final states = details?.states ?? const <ContractStage, ContractStatus>{};
     final isCoded =
@@ -1451,31 +1450,11 @@ abstract final class OpenSpecSddExporter {
             b.writeln('- **Invariant** : ${inv.title}$expr');
           }
         }
-        if (rules.isNotEmpty) {
-          for (final rule in rules) {
-            final whenText = rule.trigger.trim().isNotEmpty
-                ? rule.trigger.trim()
-                : (rule.condition.trim().isNotEmpty
-                      ? rule.condition.trim()
-                      : rule.title);
-            final thenText = rule.effect.trim().isNotEmpty
-                ? rule.effect.trim()
-                : (rule.description.trim().isNotEmpty
-                      ? rule.description.trim()
-                      : rule.title);
-            b
-              ..writeln()
-              ..writeln('#### Scenario: ${rule.code} — ${rule.title}')
-              ..writeln('- **WHEN** $whenText')
-              ..writeln('- **THEN** $thenText');
-          }
-        } else {
-          b
-            ..writeln()
-            ..writeln('#### Scenario: Validating `${entry.name}`')
-            ..writeln('- **WHEN** a `${entry.name}` payload is validated')
-            ..writeln('- **THEN** schema constraints and invariants hold');
-        }
+        _appendModelRuleScenarios(
+          b,
+          modelName: entry.name,
+          rules: rules,
+        );
       }
     }
 
@@ -1565,27 +1544,34 @@ abstract final class OpenSpecSddExporter {
 
     if (useCase.scenarios.isNotEmpty) {
       for (final sc in useCase.scenarios) {
-        final whenClause = sc.when.isNotEmpty
-            ? sc.when.join(' AND ')
-            : 'valid `${useCase.name}` input is submitted';
-        final thenClause = sc.then.isNotEmpty
-            ? sc.then.join(' AND ')
-            : 'expected domain outcome is produced';
-        b
-          ..writeln()
-          ..writeln('#### Scenario: ${sc.name}')
-          ..writeln('- **WHEN** $whenClause')
-          ..writeln('- **THEN** $thenClause');
-        if (sc.given.isNotEmpty) {
-          b.writeln('  *(Given: ${sc.given.join('; ')})*');
-        }
+        final whenClauses = sc.when.isNotEmpty
+            ? sc.when
+            : <String>['valid `${useCase.name}` input is submitted'];
+        final thenClauses = sc.then.isNotEmpty
+            ? sc.then
+            : <String>['expected domain outcome is produced'];
+        _appendOpenSpecScenario(
+          b,
+          name: sc.name,
+          given: sc.given,
+          when: whenClauses,
+          then: thenClauses,
+        );
       }
     } else {
-      b
-        ..writeln()
-        ..writeln('#### Scenario: Nominal execution of ${useCase.name}')
-        ..writeln('- **WHEN** valid `${useCase.name}` input is submitted')
-        ..writeln('- **THEN** expected output and domain events are emitted');
+      final thenClauses = <String>[
+        'expected `${useCase.name}` output is produced',
+        if (useCase.emittedEvents.isNotEmpty)
+          'domain events ${useCase.emittedEvents.map((e) => '`$e`').join(', ')} are emitted'
+        else if (useCase.cqrsType == UseCaseCqrsType.command)
+          'domain state changes are persisted',
+      ];
+      _appendOpenSpecScenario(
+        b,
+        name: 'Nominal execution of ${useCase.name}',
+        when: <String>['valid `${useCase.name}` input is submitted'],
+        then: thenClauses,
+      );
     }
 
     final isCoded =
@@ -1934,11 +1920,16 @@ abstract final class OpenSpecSddExporter {
         if (details.description.trim().isNotEmpty) {
           b.writeln('- **Description** : ${details.description.trim()}');
         }
-        b
-          ..writeln()
-          ..writeln('#### Scenario: Request validation & adapter routing on `$method $path`')
-          ..writeln('- **WHEN** a request or message arrives on `$method $path`')
-          ..writeln('- **THEN** input DTO validation, security (`$security`) and Use Case delegation are enforced');
+        _appendOpenSpecScenario(
+          b,
+          name: 'Request validation & adapter routing on `$method $path`',
+          when: <String>['a request or message arrives on `$method $path`'],
+          then: <String>[
+            'input DTO validation is enforced',
+            'security policy (`$security`) is verified',
+            'the request is delegated to the target Use Case',
+          ],
+        );
 
         final isCoded =
             details.states[ContractStage.code] == ContractStatus.done ||
@@ -1959,11 +1950,18 @@ abstract final class OpenSpecSddExporter {
         ..writeln('## Requirements & Scenarios')
         ..writeln()
         ..writeln('### Requirement: Inbound Adapters Baseline')
-        ..writeln('No inbound REST or AsyncAPI endpoint is defined yet for the selected scope.')
-        ..writeln()
-        ..writeln('#### Scenario: Defining inbound adapters')
-        ..writeln('- **WHEN** REST routes or AsyncAPI subscribers are added in *Design › Points d’entrée entrants*')
-        ..writeln('- **THEN** their contracts and security guardrails are reflected here');
+        ..writeln('No inbound REST or AsyncAPI endpoint is defined yet for the selected scope.');
+      _appendOpenSpecScenario(
+        b,
+        name: 'Defining inbound adapters',
+        when: const <String>[
+          'REST routes or AsyncAPI subscribers are added in *Design › Points d’entrée entrants*',
+        ],
+        then: const <String>[
+          'their contracts are reflected here',
+          'security guardrails are documented',
+        ],
+      );
     }
 
     return (
@@ -2051,11 +2049,15 @@ abstract final class OpenSpecSddExporter {
             '- **Idempotence** : `${res.idempotencyKeySource.trim()}`',
           );
         }
-        b
-          ..writeln()
-          ..writeln('#### Scenario: ACL translation & fault tolerance on `$method $path`')
-          ..writeln('- **WHEN** the domain invokes `$portLabel`')
-          ..writeln('- **THEN** domain DTOs are translated via ACL and protected by timeout/retry/circuit-breaker');
+        _appendOpenSpecScenario(
+          b,
+          name: 'ACL translation & fault tolerance on `$method $path`',
+          when: <String>['the domain invokes `$portLabel`'],
+          then: <String>[
+            'domain DTOs are translated through the Anti-Corruption Layer',
+            'the call is protected by timeout (`${res.timeoutMs} ms`), retries (`${res.maxRetries}`) and circuit-breaker (`${res.circuitBreakerEnabled ? 'on' : 'off'}`)',
+          ],
+        );
 
         final isCoded =
             details.states[ContractStage.code] == ContractStatus.done ||
@@ -2076,11 +2078,18 @@ abstract final class OpenSpecSddExporter {
         ..writeln('## Requirements & Scenarios')
         ..writeln()
         ..writeln('### Requirement: Outbound Adapters Baseline')
-        ..writeln('No outbound API call or AsyncAPI publication is defined yet for the selected scope.')
-        ..writeln()
-        ..writeln('#### Scenario: Defining outbound ACL adapters')
-        ..writeln('- **WHEN** external calls or event publications are added in *Design › Mapping sortant*')
-        ..writeln('- **THEN** ACL rules and resilience policies are generated here');
+        ..writeln('No outbound API call or AsyncAPI publication is defined yet for the selected scope.');
+      _appendOpenSpecScenario(
+        b,
+        name: 'Defining outbound ACL adapters',
+        when: const <String>[
+          'external calls or event publications are added in *Design › Mapping sortant*',
+        ],
+        then: const <String>[
+          'ACL translation rules are generated here',
+          'resilience policies are documented',
+        ],
+      );
     }
 
     return (
@@ -2158,11 +2167,15 @@ abstract final class OpenSpecSddExporter {
             '- **Méthode port** : `${method.effectiveMethodSignature}` — ${method.effectiveTitle}',
           );
         }
-        b
-          ..writeln()
-          ..writeln('#### Scenario: Atomic persistence of `${entry.name}`')
-          ..writeln('- **WHEN** `$repoName` persists or loads `${entry.name}`')
-          ..writeln('- **THEN** concurrency (`${policy.concurrencyStrategy.name}`) and deletion (`${policy.deletionStrategy.name}`) strategies are respected');
+        _appendOpenSpecScenario(
+          b,
+          name: 'Atomic persistence of `${entry.name}`',
+          when: <String>['`$repoName` persists or loads `${entry.name}`'],
+          then: <String>[
+            'concurrency strategy (`${policy.concurrencyStrategy.name}`) is enforced',
+            'deletion strategy (`${policy.deletionStrategy.name}`) is respected',
+          ],
+        );
 
         final states = details?.states ?? const <ContractStage, ContractStatus>{};
         final isCoded =
@@ -2184,11 +2197,18 @@ abstract final class OpenSpecSddExporter {
         ..writeln('## Requirements & Scenarios')
         ..writeln()
         ..writeln('### Requirement: Persistence Adapters Baseline')
-        ..writeln('Configure repository ports and persistence policies per aggregate in *Design › Modèles & Contrats › Couche Domain › Persistence policy*.')
-        ..writeln()
-        ..writeln('#### Scenario: Defining repository persistence contracts')
-        ..writeln('- **WHEN** a model defines its `persistencePolicy` (`repositoryPortName`, concurrency, deletion, port methods)')
-        ..writeln('- **THEN** repository adapter specifications and tasks appear here');
+        ..writeln('Configure repository ports and persistence policies per aggregate in *Design › Modèles & Contrats › Couche Domain › Persistence policy*.');
+      _appendOpenSpecScenario(
+        b,
+        name: 'Defining repository persistence contracts',
+        when: const <String>[
+          'a model defines its `persistencePolicy` (`repositoryPortName`, concurrency, deletion, port methods)',
+        ],
+        then: const <String>[
+          'repository adapter specifications appear here',
+          'associated implementation tasks are generated',
+        ],
+      );
     }
 
     return (
@@ -2286,6 +2306,83 @@ abstract final class OpenSpecSddExporter {
     return '${b.toString().trimRight()}\n';
   }
 
+  static void _appendScenarioClauses(
+    StringBuffer b, {
+    required String keyword,
+    required Iterable<String> clauses,
+  }) {
+    var first = true;
+    for (final raw in clauses) {
+      final text = raw.trim();
+      if (text.isEmpty) continue;
+      b.writeln('- **${first ? keyword : 'AND'}** $text');
+      first = false;
+    }
+  }
+
+  static void _appendOpenSpecScenario(
+    StringBuffer b, {
+    required String name,
+    List<String> given = const <String>[],
+    required List<String> when,
+    required List<String> then,
+  }) {
+    b
+      ..writeln()
+      ..writeln('#### Scenario: $name');
+    _appendScenarioClauses(b, keyword: 'GIVEN', clauses: given);
+    _appendScenarioClauses(b, keyword: 'WHEN', clauses: when);
+    _appendScenarioClauses(b, keyword: 'THEN', clauses: then);
+  }
+
+  static void _appendModelRuleScenarios(
+    StringBuffer b, {
+    required String modelName,
+    required List<BusinessRuleSpec> rules,
+  }) {
+    if (rules.isEmpty) {
+      _appendOpenSpecScenario(
+        b,
+        name: 'Validating `$modelName`',
+        when: <String>['a `$modelName` payload is validated'],
+        then: const <String>[
+          'schema constraints hold',
+          'domain invariants are satisfied',
+        ],
+      );
+      return;
+    }
+
+    for (final rule in rules) {
+      final trigger = rule.trigger.trim();
+      final condition = rule.condition.trim();
+      final whenClauses = <String>[
+        if (trigger.isNotEmpty) trigger,
+        if (condition.isNotEmpty && condition != trigger) condition,
+        if (trigger.isEmpty && condition.isEmpty) rule.title.trim(),
+      ];
+
+      final effect = rule.effect.trim();
+      final description = rule.description.trim();
+      final primaryThen = effect.isNotEmpty
+          ? effect
+          : (description.isNotEmpty ? description : rule.title.trim());
+      final errorMessage = rule.errorMessage.trim();
+      final thenClauses = <String>[
+        primaryThen,
+        if (errorMessage.isNotEmpty && !primaryThen.contains(errorMessage))
+          'error message `$errorMessage` is returned on violation',
+      ];
+
+      _appendOpenSpecScenario(
+        b,
+        name: '${rule.code} — ${rule.title}',
+        when: whenClauses,
+        then: thenClauses,
+      );
+    }
+  }
+
   static void _appendTargetStructure(
     StringBuffer b, {
     required BuildTechStackProfile? stack,
@@ -2328,6 +2425,75 @@ abstract final class OpenSpecSddExporter {
         ..writeln(unitTest)
         ..writeln('```');
     }
+  }
+
+  static void _appendBusinessAttributes(
+    StringBuffer b,
+    List<BusinessAttribute> attributes, {
+    required Map<String, String> refTargets,
+    required List<ValueObjectSpec> valueObjects,
+    int indent = 0,
+  }) {
+    final prefix = '  ' * indent;
+    for (final attr in attributes) {
+      final typeLabel = _formatBusinessAttributeType(
+        attr,
+        refTargets: refTargets,
+        valueObjects: valueObjects,
+      );
+      final qualifiers = <String>[
+        if (attr.required) 'requis',
+        if (attr.nullable) 'nullable',
+        if (attr.unique) 'unique',
+        if (attr.defaultValue != null && attr.defaultValue!.trim().isNotEmpty)
+          'défaut: ${attr.defaultValue!.trim()}',
+        if (attr.isArray && attr.estimatedMaxRows != null)
+          'max ${attr.estimatedMaxRows} lignes',
+        if (attr.enumValues.isNotEmpty) 'enum(${attr.enumValues.join(', ')})',
+        if (attr.schemaConstraints.isNotEmpty)
+          attr.schemaConstraints.formatSummary(),
+        if (attr.constraints.trim().isNotEmpty) attr.constraints.trim(),
+      ];
+      final qualifierText =
+          qualifiers.isEmpty ? '' : ' (${qualifiers.join(' ; ')})';
+      final desc = attr.description.trim().isEmpty
+          ? ''
+          : ' — ${attr.description.trim()}';
+      b.writeln('$prefix- `${attr.name}` : `$typeLabel`$qualifierText$desc');
+      if (attr.children.isNotEmpty) {
+        _appendBusinessAttributes(
+          b,
+          attr.children,
+          refTargets: refTargets,
+          valueObjects: valueObjects,
+          indent: indent + 1,
+        );
+      }
+    }
+  }
+
+  static String _formatBusinessAttributeType(
+    BusinessAttribute attr, {
+    required Map<String, String> refTargets,
+    required List<ValueObjectSpec> valueObjects,
+  }) {
+    final base = switch (attr.type) {
+      BusinessAttributeType.valueObject => () {
+        final rawId = attr.valueObjectId.trim();
+        if (rawId.isEmpty) return attr.type.dslKeyword;
+        final vo = valueObjects
+            .where((v) => v.id == rawId || v.technicalName == rawId)
+            .firstOrNull;
+        return 'vo:${vo?.technicalName ?? rawId}';
+      }(),
+      BusinessAttributeType.reference => () {
+        final rawId = attr.referenceObjectId.trim();
+        if (rawId.isEmpty) return attr.type.dslKeyword;
+        return 'ref:${refTargets[rawId] ?? rawId}';
+      }(),
+      _ => attr.type.dslKeyword,
+    };
+    return attr.isArray ? '$base[]' : base;
   }
 
   static BuildTechStackProfile? _resolveTechStack(

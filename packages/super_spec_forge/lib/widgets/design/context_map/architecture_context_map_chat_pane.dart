@@ -1,5 +1,6 @@
-/// Volet de chat IA dédié à l'atelier d'urbanisme « Cartographie ·
-/// Capability Map, Context Map & Modèle C4 » ([ArchitectureContextMapChatPane]).
+/// Volet de chat IA dédié à l'atelier « Urbanisme & Cartographie SI »
+/// (Capability Map, Bounded Contexts, Context Map & Modèle C4)
+/// ([ArchitectureContextMapChatPane]).
 library;
 
 import 'dart:async';

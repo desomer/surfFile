@@ -7,11 +7,13 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/cost/cost_forge_stage.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/run/run_request.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../models/architecture_plan_graph.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/spec_forge_controller.dart';
@@ -35,11 +37,13 @@ import 'design/enterprise_rate_card_view.dart';
 import 'design/frontend/design_system_components_view.dart';
 import 'design/frontend/frontend_navigation_guards_view.dart';
 import 'design/frontend/frontend_screens_views_view.dart';
+import 'design/glossary_governance_view.dart';
 import 'design/inbound_entry_points_view.dart';
 import 'design/model_dictionary_view.dart';
 import 'design/models_contracts_view.dart';
 import 'design/openspec_sdd_view.dart';
 import 'design/outbound_mapping_view.dart';
+import 'design/plan/architecture_plan_view.dart';
 import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
 import 'design/usecase_orchestration_view.dart';
@@ -48,8 +52,10 @@ import 'design_links_view.dart';
 import 'git/git_workspace_view.dart';
 import 'global_question_chat_pane.dart';
 import 'idea_launcher_view.dart';
+import 'landing/spec_forge_solution_nodes.dart';
 import 'landing/super_spec_forge_landing_view.dart';
 import 'portfolio/project_initiatives_view.dart';
+import 'project_documentation_view.dart';
 import 'project_search_view.dart';
 import 'qa_stage_ai_chat_pane.dart';
 import 'qa_wizard_stepper.dart';
@@ -59,6 +65,7 @@ import 'qa_workspace/qa_review_export_view.dart';
 import 'qa_workspace/qa_tdd_editor_view.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
+import 'run/run_requests_view.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_prism_selector.dart';
 import 'spec_forge_settings_dialog.dart';
@@ -271,6 +278,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       SystemsServicesNavigationController();
   final BuildNavigationController _buildNavController =
       BuildNavigationController();
+  final RunRequestsNavigationController _requestsNavController =
+      RunRequestsNavigationController();
   static const int _railSpec = 0;
   static const int _railDesign = 1;
   static const int _railBuild = 2;
@@ -290,6 +299,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _activeDesignLinkId;
   String? _activeBuildLinkId;
   String? _activeRunLinkId;
+  String? _initialRunTaskId;
   String? _initialModelsDomainId;
   String? _initialAdrId;
   ({SpecProjectStore workspace, String domainId, String? entryId})?
@@ -308,6 +318,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _outboundNavController.dispose();
     _systemsServicesNavController.dispose();
     _buildNavController.dispose();
+    _requestsNavController.dispose();
     super.dispose();
   }
 
@@ -317,6 +328,16 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _activeBuildLinkId == 'agentic_prompts' &&
         _buildNavController.level > 0) {
       _buildNavController.goBack();
+      return;
+    }
+    if (((index == _railBuild &&
+                _selectedRailIndex == _railBuild &&
+                _activeBuildLinkId == 'build_backlog') ||
+            (index == _railRun &&
+                _selectedRailIndex == _railRun &&
+                _activeRunLinkId == 'run_requests')) &&
+        _requestsNavController.level > 0) {
+      _requestsNavController.goBack();
       return;
     }
     setState(() {
@@ -332,9 +353,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       if (index == _railBuild && _selectedRailIndex == _railBuild) {
         _activeBuildLinkId = null;
         _buildNavController.reset();
+        _requestsNavController.reset();
       }
       if (index == _railRun && _selectedRailIndex == _railRun) {
         _activeRunLinkId = null;
+        _requestsNavController.reset();
       }
       if (index != _selectedRailIndex || index == _railDesign) {
         _designDetail = null;
@@ -345,6 +368,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       }
       if (index != _railBuild) {
         _buildNavController.reset();
+      }
+      if (index != _railBuild && index != _railRun) {
+        _requestsNavController.reset();
       }
       _selectedRailIndex = index;
     });
@@ -385,6 +411,113 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _lexiconReturnSpecLinkId = returnToLinkId;
     _activeSpecLinkId = 'project_lexicon';
   });
+
+  void _openSolutionDestination(SpecForgeSolutionDestination destination) {
+    final hasProject = widget.controller.project != null;
+    setState(() {
+      _showLandingPage = false;
+      _wizardOpenedFromInitiatives = false;
+      _lexiconReturnSpecLinkId = null;
+      _designDetail = null;
+      _modelsNavController.reset();
+      _inboundNavController.reset();
+      _outboundNavController.reset();
+      _systemsServicesNavController.reset();
+      _buildNavController.reset();
+      _requestsNavController.reset();
+
+      void goSpec(String? linkId, {bool requiresProject = false}) {
+        _selectedRailIndex = _railSpec;
+        _activeSpecLinkId = (requiresProject && !hasProject)
+            ? 'projects'
+            : linkId;
+      }
+
+      void goDesign(String? linkId) {
+        _selectedRailIndex = _railDesign;
+        _activeDesignLinkId = linkId;
+      }
+
+      void goBuild(String? linkId) {
+        _selectedRailIndex = _railBuild;
+        _activeBuildLinkId = linkId;
+      }
+
+      void goRun(String? linkId) {
+        _selectedRailIndex = _railRun;
+        _activeRunLinkId = linkId;
+      }
+
+      switch (destination) {
+        case SpecForgeSolutionDestination.specProjects:
+          goSpec('projects');
+        case SpecForgeSolutionDestination.specInitiatives:
+          goSpec('initiatives', requiresProject: true);
+        case SpecForgeSolutionDestination.specWizard:
+          goSpec('wizard', requiresProject: true);
+        case SpecForgeSolutionDestination.specReverseSpec:
+          goSpec('reverse_spec');
+        case SpecForgeSolutionDestination.specCompanyGlossary:
+          goSpec('company_glossary');
+        case SpecForgeSolutionDestination.specModelingDictionary:
+          goSpec('modeling_dictionary');
+        case SpecForgeSolutionDestination.specEnterpriseRates:
+          goSpec('enterprise_rates');
+        case SpecForgeSolutionDestination.specUxWizard:
+          goSpec('ux_wizard', requiresProject: true);
+        case SpecForgeSolutionDestination.specQaWizard:
+          goSpec('qa_wizard', requiresProject: true);
+        case SpecForgeSolutionDestination.specProjectAudit:
+          goSpec('project_audit', requiresProject: true);
+        case SpecForgeSolutionDestination.specCostWizard:
+          goSpec('cost_wizard', requiresProject: true);
+        case SpecForgeSolutionDestination.specPromoteToDesign:
+          if (hasProject) {
+            goSpec(null);
+          } else {
+            goSpec('projects');
+          }
+        case SpecForgeSolutionDestination.designModelsContracts:
+          goDesign('models_contracts');
+        case SpecForgeSolutionDestination.designGlossaryGovernance:
+          goDesign('glossary_governance');
+        case SpecForgeSolutionDestination.designUsecaseOrchestration:
+          goDesign('usecase_orchestration');
+        case SpecForgeSolutionDestination.designInboundEntryPoints:
+          goDesign('inbound_entry_points');
+        case SpecForgeSolutionDestination.designContextMap:
+          goDesign('context_map');
+        case SpecForgeSolutionDestination.designArchitecturePlan:
+          goDesign('architecture_plan');
+        case SpecForgeSolutionDestination.designFrontDesignSystem:
+          goDesign('front_design_system');
+        case SpecForgeSolutionDestination.designFrontPresentation:
+          goDesign('front_presentation');
+        case SpecForgeSolutionDestination.designAdr:
+          goDesign('architecture_decisions');
+        case SpecForgeSolutionDestination.designOpenSpec:
+          goDesign('openspec');
+        case SpecForgeSolutionDestination.buildBacklog:
+          goBuild('build_backlog');
+        case SpecForgeSolutionDestination.buildTechStacks:
+          goBuild('tech_stacks');
+        case SpecForgeSolutionDestination.buildAgenticPrompts:
+          goBuild('agentic_prompts');
+        case SpecForgeSolutionDestination.buildFrontNoCode:
+          goBuild('front_nocode');
+        case SpecForgeSolutionDestination.testSpace:
+          _selectedRailIndex = _railTest;
+        case SpecForgeSolutionDestination.runRequests:
+          goRun('run_requests');
+        case SpecForgeSolutionDestination.runRecurringTasks:
+          goRun('run_recurring_tasks');
+        case SpecForgeSolutionDestination.gitWorkspace:
+          _selectedRailIndex = _railGit;
+        case SpecForgeSolutionDestination.globalQuestion:
+          _selectedRailIndex = _railQuestion;
+      }
+    });
+  }
 
   Future<void> _openMarketingDocument(
     BuildContext context, {
@@ -559,7 +692,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         void goToBuildMenu() => setState(() {
           _activeBuildLinkId = null;
           _buildNavController.reset();
+          _requestsNavController.reset();
         });
+        if (_activeBuildLinkId == 'build_backlog' &&
+            _requestsNavController.level > 0) {
+          return (
+            tooltip: 'Retour au Backlog de build',
+            onBack: _requestsNavController.goBack,
+            menuTooltip: 'Menu Build',
+            onMainMenu: goToBuildMenu,
+          );
+        }
         if (_activeBuildLinkId == 'agentic_prompts' &&
             _buildNavController.level > 0) {
           return (
@@ -577,7 +720,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         );
       case _railRun:
         if (_activeRunLinkId == null) return null;
-        void goToRunMenu() => setState(() => _activeRunLinkId = null);
+        void goToRunMenu() => setState(() {
+          _activeRunLinkId = null;
+          _requestsNavController.reset();
+        });
+        if (_activeRunLinkId == 'run_requests' &&
+            _requestsNavController.level > 0) {
+          return (
+            tooltip: 'Retour aux Demandes & Triage Run',
+            onBack: _requestsNavController.goBack,
+            menuTooltip: 'Menu Run',
+            onMainMenu: goToRunMenu,
+          );
+        }
         return (
           tooltip: 'Retour au menu Run',
           onBack: goToRunMenu,
@@ -607,6 +762,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'enterprise_rates' => 'Spec › ${SpecLinksView.enterpriseRatesLabel}',
           'projects' => 'Spec › ${SpecLinksView.projectsLabel}',
           'project_search' => 'Spec › ${SpecLinksView.projectSearchLabel}',
+          'project_documentation' when project != null =>
+            'Spec › ${project.name} › ${SpecLinksView.documentationLabel}',
+          'project_documentation' =>
+            'Spec › ${SpecLinksView.documentationLabel}',
           'initiatives' when project != null =>
             'Spec › ${project.name} › ${SpecLinksView.initiativesLabel}',
           'initiatives' => 'Spec › ${SpecLinksView.initiativesLabel}',
@@ -670,6 +829,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         return 'Design › $page';
       case _railBuild:
         return switch (_activeBuildLinkId) {
+          'build_backlog' =>
+            _requestsNavController.level > 0
+                ? 'Build › ${BuildLinksView.buildBacklogLabel} › ${_requestsNavController.activeRequestCode ?? 'Ticket'} · ${_requestsNavController.activeSubPageLabel ?? 'Three Amigos'}'
+                : 'Build › ${BuildLinksView.buildBacklogLabel}',
           'tech_stacks' => 'Build › ${BuildLinksView.techStacksLabel}',
           'agentic_prompts' =>
             _buildNavController.level > 0
@@ -682,6 +845,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         return 'Test';
       case _railRun:
         return switch (_activeRunLinkId) {
+          'run_requests' =>
+            _requestsNavController.level > 0
+                ? 'Run › ${RunLinksView.requestsLabel} › ${_requestsNavController.activeRequestCode ?? 'Ticket'} · ${_requestsNavController.activeSubPageLabel ?? 'Three Amigos'}'
+                : 'Run › ${RunLinksView.requestsLabel}',
           'run_recurring_tasks' => 'Run › ${RunLinksView.recurringTasksLabel}',
           _ => 'Run',
         };
@@ -712,7 +879,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       if ((_isWizardSpecLink(_activeSpecLinkId) ||
               _activeSpecLinkId == 'initiatives' ||
               _activeSpecLinkId == 'project_lexicon' ||
-              _activeSpecLinkId == 'project_audit') &&
+              _activeSpecLinkId == 'project_audit' ||
+              _activeSpecLinkId == 'project_documentation') &&
           widget.controller.project == null) {
         _activeSpecLinkId = 'projects';
         _wizardOpenedFromInitiatives = false;
@@ -744,6 +912,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _outboundNavController,
         _systemsServicesNavController,
         _buildNavController,
+        _requestsNavController,
       ]),
       builder: (context, _) {
         final project = widget.controller.project;
@@ -788,7 +957,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           );
         }
 
-        return SpecForgePrismScope(
+        return SpecAiServiceScope(
+          aiService: widget.controller.aiService,
+          child: SpecForgePrismScope(
           controller: _effectivePrismController,
           child: SpecForgePageVisibilityScope(
             controller: _effectivePageVisibilityController,
@@ -1075,6 +1246,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             _openExecutiveOnePagerCallback(context),
                         onOpenMarketingPlaybook:
                             _openMarketingPlaybookCallback(context),
+                        onOpenSolutionDestination: _openSolutionDestination,
                         onBack: () => setState(() => _showLandingPage = false),
                       )
                     : switch (_selectedRailIndex) {
@@ -1117,6 +1289,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         ),
         ),
         ),
+        ),
         );
       },
     );
@@ -1133,8 +1306,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       domainsCount: catalog.domains.length,
       environmentsCount: catalog.environments.length,
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
-      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         ScaffoldMessenger.maybeOf(context)
           ?..hideCurrentSnackBar()
@@ -1149,11 +1320,196 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     );
   }
 
+  Widget _buildRunRequestsView({
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    String? title,
+  }) => RunRequestsView(
+    key: ValueKey('requests-${scope.id}-${identityHashCode(widget.controller.store)}'),
+    controller: widget.controller,
+    backlogScope: scope,
+    title: title ?? scope.label,
+    navigationController: _requestsNavController,
+    pickDirectory: widget.pickDirectory,
+    onOpenRunTask: (taskId) => setState(() {
+      _selectedRailIndex = _railRun;
+      _initialRunTaskId = taskId;
+      _activeRunLinkId = 'run_recurring_tasks';
+      _buildNavController.reset();
+      _requestsNavController.reset();
+    }),
+    onOpenAdr: (adrId) => setState(() {
+      _selectedRailIndex = _railDesign;
+      _activeDesignLinkId = 'architecture_decisions';
+      _initialAdrId = adrId;
+      _designDetail = null;
+      _modelsNavController.reset();
+      _buildNavController.reset();
+    }),
+    onOpenSpecProject: (projectId, {String? initiativeId}) async {
+      if (widget.controller.project?.id != projectId) {
+        await widget.controller.openProject(projectId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _selectedRailIndex = _railSpec;
+        _activeSpecLinkId = 'initiatives';
+        _wizardOpenedFromInitiatives = false;
+        _buildNavController.reset();
+        _requestsNavController.reset();
+      });
+    },
+    onOpenWizardTarget: _openWizardTargetFromRequest,
+    pickAttachments: widget.pickAttachments,
+    pasteAttachments: widget.pasteAttachments,
+    hasClipboardMedia: widget.hasClipboardMedia,
+    pasteClipboardMedia: widget.pasteClipboardMedia,
+  );
+
+  Future<void> _openWizardTargetFromRequest(
+    SpecForgeTaskTarget target,
+    RunRequest request,
+  ) async {
+    final linkedProjectId = request.links.projectId?.trim();
+    if (target.requiresProject &&
+        widget.controller.project == null &&
+        linkedProjectId != null &&
+        linkedProjectId.isNotEmpty) {
+      await widget.controller.openProject(linkedProjectId);
+      if (!mounted) return;
+    }
+
+    final hasProject = widget.controller.project != null;
+    final targetDomainId = request.scope.domainIds.firstOrNull;
+    final targetAdrId = request.links.adrIds.firstOrNull;
+    final targetRunTaskId = request.links.runTaskIds.firstOrNull;
+
+    setState(() {
+      _showLandingPage = false;
+      _wizardOpenedFromInitiatives = false;
+      _lexiconReturnSpecLinkId = null;
+      _designDetail = null;
+      _modelsNavController.reset();
+      _inboundNavController.reset();
+      _outboundNavController.reset();
+      _systemsServicesNavController.reset();
+      _buildNavController.reset();
+      _requestsNavController.reset();
+
+      void goSpec(String linkId, {bool requiresProject = false}) {
+        _selectedRailIndex = _railSpec;
+        _activeSpecLinkId = (requiresProject && !hasProject)
+            ? 'projects'
+            : linkId;
+      }
+
+      void goDesign(
+        String linkId, {
+        String? domainId,
+        String? adrId,
+      }) {
+        _selectedRailIndex = _railDesign;
+        _activeDesignLinkId = linkId;
+        _initialModelsDomainId = domainId;
+        _initialAdrId = adrId;
+      }
+
+      void goBuild(String linkId) {
+        _selectedRailIndex = _railBuild;
+        _activeBuildLinkId = linkId;
+      }
+
+      switch (target) {
+        case SpecForgeTaskTarget.specWizard:
+          goSpec('wizard', requiresProject: true);
+        case SpecForgeTaskTarget.specUxWizard:
+          goSpec('ux_wizard', requiresProject: true);
+        case SpecForgeTaskTarget.specQaWizard:
+          goSpec('qa_wizard', requiresProject: true);
+        case SpecForgeTaskTarget.specProjectAudit:
+          goSpec('project_audit', requiresProject: true);
+        case SpecForgeTaskTarget.specCostWizard:
+          goSpec('cost_wizard', requiresProject: true);
+        case SpecForgeTaskTarget.specInitiatives:
+          goSpec('initiatives', requiresProject: true);
+        case SpecForgeTaskTarget.specReverseSpec:
+          goSpec('reverse_spec');
+        case SpecForgeTaskTarget.specCompanyGlossary:
+          goSpec('company_glossary');
+        case SpecForgeTaskTarget.specModelingDictionary:
+          goSpec('modeling_dictionary');
+        case SpecForgeTaskTarget.designDomainManagement:
+          goDesign('domain_management');
+        case SpecForgeTaskTarget.designSystemsServices:
+          goDesign('systems_services', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designContextMap:
+          goDesign('context_map', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designArchitecturePlan:
+          goDesign('architecture_plan', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designAdr:
+          goDesign(
+            'architecture_decisions',
+            domainId: targetAdrId != null ? null : targetDomainId,
+            adrId: targetAdrId,
+          );
+        case SpecForgeTaskTarget.designModelsContracts:
+          goDesign('models_contracts', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designValueObjects:
+          goDesign('value_objects', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designGlossaryGovernance:
+          goDesign('glossary_governance');
+        case SpecForgeTaskTarget.designUsecaseOrchestration:
+          goDesign('usecase_orchestration', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designInboundEntryPoints:
+          goDesign('inbound_entry_points', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designOutboundMapping:
+          goDesign('outbound_mapping', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designFrontDesignSystem:
+          goDesign('front_design_system', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designFrontPresentation:
+          goDesign('front_presentation', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designFrontNavigation:
+          goDesign('front_navigation', domainId: targetDomainId);
+        case SpecForgeTaskTarget.designOpenSpec:
+          goDesign('openspec', domainId: targetDomainId);
+        case SpecForgeTaskTarget.buildTechStacks:
+          goBuild('tech_stacks');
+        case SpecForgeTaskTarget.buildAgenticPrompts:
+          goBuild('agentic_prompts');
+        case SpecForgeTaskTarget.buildFrontNoCode:
+          goBuild('front_nocode');
+        case SpecForgeTaskTarget.runRecurringTasks:
+          _selectedRailIndex = _railRun;
+          _activeRunLinkId = 'run_recurring_tasks';
+          _initialRunTaskId = targetRunTaskId;
+        case SpecForgeTaskTarget.globalQuestion:
+          _selectedRailIndex = _railQuestion;
+      }
+    });
+
+    if (target.requiresProject && !hasProject && mounted) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Ouvrez ou créez d’abord un projet Spec pour accéder à « ${target.label} ».',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+    }
+  }
+
   Widget _buildRunContent(BuildContext context) {
+    if (_activeRunLinkId == 'run_requests') {
+      return _buildRunRequestsView(scope: RequestsBacklogScope.run);
+    }
     if (_activeRunLinkId == 'run_recurring_tasks') {
       return RunRecurringTasksView(
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
+        initialTaskId: _initialRunTaskId,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -1162,17 +1518,24 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
     final catalog = widget.controller.domainCatalog;
     final runCatalog = widget.controller.runCatalog;
+    final runSummary = widget.controller.backlogsSummaryFor(
+      RequestsBacklogScope.run,
+    );
     return RunLinksView(
       key: const ValueKey('spec-forge-run-menu-view'),
       environmentsCount: catalog.environments.length,
       servicesCount: catalog.microservices.length,
       recurringTasksCount: runCatalog.tasks.length,
+      requestsCount: runSummary.totalRequests,
+      openRequestsCount: runSummary.openRequests,
+      backlogsCount: runSummary.activeBacklogsCount,
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
-      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
-        if (item.id == 'run_recurring_tasks') {
-          setState(() => _activeRunLinkId = item.id);
+        if (item.id == 'run_requests' || item.id == 'run_recurring_tasks') {
+          setState(() {
+            _initialRunTaskId = null;
+            _activeRunLinkId = item.id;
+          });
           return;
         }
         ScaffoldMessenger.maybeOf(context)
@@ -1190,6 +1553,18 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
 
   Widget _buildBuildContent(BuildContext context) {
     final catalog = widget.controller.domainCatalog;
+    final buildSummary = widget.controller.backlogsSummaryFor(
+      RequestsBacklogScope.build,
+    );
+    if (_activeBuildLinkId == 'build_backlog') {
+      return KeyedSubtree(
+        key: const ValueKey('spec-forge-build-backlog-view'),
+        child: _buildRunRequestsView(
+          scope: RequestsBacklogScope.build,
+          title: BuildLinksView.buildBacklogLabel,
+        ),
+      );
+    }
     if (_activeBuildLinkId == 'tech_stacks') {
       final activeDomainId = widget.controller.activeDesignDomainId;
       final activeDomain = catalog.domains
@@ -1253,11 +1628,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       key: const ValueKey('spec-forge-build-menu-view'),
       techStacksCount: catalog.techStacks.length,
       domainsCount: catalog.domains.length,
+      requestsCount: buildSummary.totalRequests,
+      openRequestsCount: buildSummary.openRequests,
+      backlogsCount: buildSummary.activeBacklogsCount,
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
-      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
-        if (item.id == 'tech_stacks' ||
+        if (item.id == 'build_backlog' ||
+            item.id == 'tech_stacks' ||
             item.id == 'agentic_prompts' ||
             item.id == 'front_nocode') {
           setState(() {
@@ -1428,6 +1805,28 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
+    if (_activeDesignLinkId == 'architecture_plan') {
+      return ArchitecturePlanView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
+        onBack: () => _selectDesignPage(null),
+        onOpenDesignTarget: (target, domainId) {
+          final pageId = switch (target) {
+            PlanDesignTarget.domainManagement => 'domain_management',
+            PlanDesignTarget.contextMap => 'context_map',
+            PlanDesignTarget.systemsServices => 'systems_services',
+            PlanDesignTarget.modelsContracts => 'models_contracts',
+            PlanDesignTarget.valueObjects => 'value_objects',
+            PlanDesignTarget.useCaseOrchestration => 'usecase_orchestration',
+            PlanDesignTarget.inboundEntryPoints => 'inbound_entry_points',
+            PlanDesignTarget.outboundMapping => 'outbound_mapping',
+            PlanDesignTarget.frontDesignSystem => 'front_design_system',
+          };
+          _selectDesignPage(pageId, initialDomainId: domainId);
+        },
+      );
+    }
     if (_activeDesignLinkId == 'front_design_system') {
       return DesignSystemComponentsView(
         key: ObjectKey(widget.controller.store),
@@ -1485,25 +1884,38 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             _selectDesignPage('context_map', initialDomainId: domainId),
       );
     }
+    if (_activeDesignLinkId == 'glossary_governance') {
+      return GlossaryGovernanceView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        onBack: () => _selectDesignPage(null),
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
     final activeProject = widget.controller.project;
     return DesignLinksView(
       key: const ValueKey('spec-forge-design-view'),
       sections: DesignLinksView.buildDefaultSections(
         domainCatalog: widget.controller.domainCatalog,
         adrCatalog: widget.controller.adrCatalog,
+        glossaryGovernance: widget.controller.glossaryGovernance,
+        modelPreferences: widget.controller.modelPreferences,
         activeProject: activeProject,
         activeDesignDomainId: widget.controller.activeDesignDomainId,
         uxSpec: activeProject?.uxSpec,
         activeProjectName: activeProject?.name,
       ),
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
-      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'domain_management' ||
             item.id == 'systems_services' ||
             item.id == 'architecture_decisions' ||
             item.id == 'context_map' ||
+            item.id == 'architecture_plan' ||
+            item.id == 'glossary_governance' ||
             item.id == 'models_contracts' ||
             item.id == 'value_objects' ||
             item.id == 'outbound_mapping' ||
@@ -1598,6 +2010,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteClipboardMedia: widget.pasteClipboardMedia,
       );
     }
+    if (_activeSpecLinkId == 'project_documentation' && project != null) {
+      return ProjectDocumentationView(
+        key: ObjectKey(widget.controller.store),
+        controller: widget.controller,
+        onOpenProjects: () => setState(() {
+          _activeSpecLinkId = 'projects';
+          _wizardOpenedFromInitiatives = false;
+          _lexiconReturnSpecLinkId = null;
+        }),
+        pickDirectory: widget.pickDirectory,
+        markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
+        markdownBrowserLauncher: widget.markdownBrowserLauncher,
+      );
+    }
     if (_activeSpecLinkId == 'initiatives' && project != null) {
       return ProjectInitiativesView(
         controller: widget.controller,
@@ -1608,6 +2034,14 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           _lexiconReturnSpecLinkId = null;
           _activeSpecLinkId = 'project_audit';
         }),
+        onGenerateUserStories: (initiative, feature) {
+          _requestsNavController.requestOpenUserStoryWizard(
+            projectId: project.id,
+            initiativeId: initiative.id,
+            featureId: feature.id,
+          );
+          _openSolutionDestination(SpecForgeSolutionDestination.buildBacklog);
+        },
         onOpenWizard: (target) {
           setState(() {
             _wizardOpenedFromInitiatives = true;
@@ -1676,8 +2110,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       enterpriseRateCardProfilesCount:
           widget.controller.enterpriseRateCard.profiles.length,
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
-      onOpenExecutiveOnePager: _openExecutiveOnePagerCallback(context),
-      onOpenMarketingPlaybook: _openMarketingPlaybookCallback(context),
       onLinkTap: (item) {
         if (item.id == 'projects' ||
             item.id == 'project_search' ||
@@ -1685,6 +2117,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'modeling_dictionary' ||
             item.id == 'enterprise_rates' ||
             item.id == 'reverse_spec') {
+          setState(() {
+            _activeSpecLinkId = item.id;
+            _wizardOpenedFromInitiatives = false;
+            _lexiconReturnSpecLinkId = null;
+          });
+          return;
+        }
+        if (item.id == 'project_documentation') {
+          if (project == null) return;
           setState(() {
             _activeSpecLinkId = item.id;
             _wizardOpenedFromInitiatives = false;

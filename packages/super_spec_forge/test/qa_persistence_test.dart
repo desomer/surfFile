@@ -301,7 +301,7 @@ void main() {
       await store.saveProject(saved);
 
       final projDir =
-          '${tempDir.path}${sep}projects${sep}portail-commandes-qa';
+          '${tempDir.path}${sep}projects${sep}proj_qa_b2b';
 
       // Vérification de l'arborescence QA et chats sur disque
       final metaFile = File('$projDir${sep}qa${sep}meta.json');
@@ -493,7 +493,7 @@ void main() {
 
       await store.saveProject(initial);
 
-      final projDir = '${tempDir.path}${sep}projects${sep}quali-ops';
+      final projDir = '${tempDir.path}${sep}projects${sep}proj_qualiops';
       final fix1OldFile = File(
         '$projDir${sep}qa${sep}fixtures${sep}fix-001-fixture-initiale.json',
       );

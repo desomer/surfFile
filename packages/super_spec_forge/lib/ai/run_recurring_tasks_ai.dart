@@ -323,7 +323,13 @@ SCHÉMA "specPatch" POUR LES TÂCHES RÉCURRENTES RUN :
             kept.add(task);
           }
         }
-        workingCatalog = RunCatalog(tasks: kept, updatedAt: now);
+        workingCatalog = RunCatalog(
+          tasks: kept,
+          requests: workingCatalog.requests,
+          kanbanWipLimits: workingCatalog.kanbanWipLimits,
+          savedViews: workingCatalog.savedViews,
+          updatedAt: now,
+        );
       }
     }
 

@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
@@ -18,6 +19,7 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_outbound_mappings.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_split_handle.dart';
 
 /// Mode actif dans l'atelier de mapping Modèle ↔ API.
 enum OutboundMappingSubMode {
@@ -86,16 +88,25 @@ class OutboundDualTreeMapper extends StatefulWidget {
 class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
   static const _domainRepo = 'outbound_dual_domain_tree';
   static const _externalRepo = 'outbound_dual_external_tree';
+  static const double _defaultDomainFraction = 0.30;
+  static const double _defaultExternalFraction = 0.30;
+  static const double _minSideWidth = 180.0;
+  static const double _minCenterWidth = 220.0;
 
   final _store = JsonRepositoryStore(Directory.systemTemp);
   final _domainTreeCtrl = SuperTreeViewController();
   final _externalTreeCtrl = SuperTreeViewController();
   final _domainByNodePath = <String, _DomainFieldRow>{};
   final _externalByNodePath = <String, JsonNode>{};
+  final _splitRowKey = GlobalKey();
 
   OutboundMappingSubMode _subMode = OutboundMappingSubMode.request;
   String? _selectedDomainFieldPath;
   String? _selectedExternalFieldPath;
+  double _domainFraction = _defaultDomainFraction;
+  double _externalFraction = _defaultExternalFraction;
+  double _leftDragOffset = SpecSplitHandle.width / 2;
+  double _rightDragOffset = SpecSplitHandle.width / 2;
 
   bool get _isRequestMode => _subMode == OutboundMappingSubMode.request;
 
@@ -847,92 +858,107 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                             horizontal: 10,
                             vertical: 7,
                           ),
-                          child: Row(
-                            spacing: 6,
-                            children: [
-                              if (rule.sourceKind !=
-                                  OutboundFieldSourceKind.domainField)
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: colors.tertiaryContainer,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 1,
+                          child: LayoutBuilder(
+                            builder: (_, cardBounds) => Row(
+                              spacing: 6,
+                              children: [
+                                if (rule.sourceKind !=
+                                    OutboundFieldSourceKind.domainField)
+                                  DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: colors.tertiaryContainer,
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
-                                    child: Text(
-                                      rule.sourceKind.shortLabel,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        color: colors.onTertiaryContainer,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      child: Text(
+                                        rule.sourceKind.shortLabel,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.onTertiaryContainer,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    rule.sourcePath,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: math.max(
+                                      60.0,
+                                      cardBounds.maxWidth * 0.38,
+                                    ),
+                                  ),
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: colors.secondaryContainer,
+                                      borderRadius: BorderRadius.circular(5),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      child: Text(
+                                        rule.transformationSummary,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.onSecondaryContainer,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
-                              Expanded(
-                                child: Text(
-                                  rule.sourcePath,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                const Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: 13,
                                 ),
-                              ),
-                              DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: colors.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
+                                Expanded(
                                   child: Text(
-                                    rule.transformationSummary,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: colors.onSecondaryContainer,
+                                    rule.targetPath,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.primary,
                                     ),
                                   ),
                                 ),
-                              ),
-                              const Icon(Icons.arrow_forward_rounded, size: 13),
-                              Expanded(
-                                child: Text(
-                                  rule.targetPath,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontWeight: FontWeight.w600,
-                                    color: colors.primary,
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
                                   ),
+                                  visualDensity: VisualDensity.compact,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 24,
+                                    minHeight: 24,
+                                  ),
+                                  tooltip: 'Supprimer cette règle',
+                                  onPressed: () {
+                                    final next = [..._activeRules]
+                                      ..removeAt(idx);
+                                    unawaited(_saveActiveRules(next));
+                                  },
                                 ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 16,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 24,
-                                  minHeight: 24,
-                                ),
-                                tooltip: 'Supprimer cette règle',
-                                onPressed: () {
-                                  final next = [..._activeRules]
-                                    ..removeAt(idx);
-                                  unawaited(_saveActiveRules(next));
-                                },
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1123,15 +1149,124 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
       ],
     );
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(flex: 3, child: domainColumn),
-        VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
-        Expanded(flex: 4, child: centerColumn),
-        VerticalDivider(width: 1, thickness: 1, color: colors.outlineVariant),
-        Expanded(flex: 3, child: externalColumn),
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalWidth = constraints.maxWidth;
+        final available = math.max(0.0, totalWidth - SpecSplitHandle.width * 2);
+        if (available <= 0) {
+          return Row(
+            key: _splitRowKey,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(flex: 3, child: domainColumn),
+              SpecSplitHandle(
+                key: const ValueKey('outbound-dual-left-split-handle'),
+                onHorizontalDragUpdate: (_) {},
+              ),
+              Expanded(flex: 4, child: centerColumn),
+              SpecSplitHandle(
+                key: const ValueKey('outbound-dual-right-split-handle'),
+                onHorizontalDragUpdate: (_) {},
+              ),
+              Expanded(flex: 3, child: externalColumn),
+            ],
+          );
+        }
+
+        final minLeft = math.min(_minSideWidth, available * 0.20);
+        final minRight = math.min(_minSideWidth, available * 0.20);
+        final minCenter = math.min(_minCenterWidth, available * 0.25);
+
+        final maxLeft = math.max(minLeft, available - minCenter - minRight);
+        final domainW = (_domainFraction * available).clamp(minLeft, maxLeft);
+
+        final maxRight = math.max(minRight, available - domainW - minCenter);
+        final externalW = (_externalFraction * available).clamp(
+          minRight,
+          maxRight,
+        );
+
+        return Row(
+          key: _splitRowKey,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(width: domainW, child: domainColumn),
+            SpecSplitHandle(
+              key: const ValueKey('outbound-dual-left-split-handle'),
+              onDoubleTap: () => setState(() {
+                _domainFraction = _defaultDomainFraction;
+              }),
+              onHorizontalDragDown: (details) {
+                final box =
+                    _splitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                _leftDragOffset = box == null
+                    ? SpecSplitHandle.width / 2
+                    : (box.globalToLocal(details.globalPosition).dx - domainW)
+                          .clamp(0.0, SpecSplitHandle.width);
+              },
+              onHorizontalDragUpdate: (details) {
+                final box =
+                    _splitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null) return;
+                final maxCurrentLeft = math.max(
+                  minLeft,
+                  available - externalW - minCenter,
+                );
+                final nextDomainW =
+                    (box.globalToLocal(details.globalPosition).dx -
+                            _leftDragOffset)
+                        .clamp(minLeft, maxCurrentLeft);
+                setState(() {
+                  _domainFraction = nextDomainW / available;
+                });
+              },
+            ),
+            Expanded(child: centerColumn),
+            SpecSplitHandle(
+              key: const ValueKey('outbound-dual-right-split-handle'),
+              onDoubleTap: () => setState(() {
+                _externalFraction = _defaultExternalFraction;
+              }),
+              onHorizontalDragDown: (details) {
+                final box =
+                    _splitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                final handleLeft =
+                    totalWidth - externalW - SpecSplitHandle.width;
+                _rightDragOffset = box == null
+                    ? SpecSplitHandle.width / 2
+                    : (box.globalToLocal(details.globalPosition).dx -
+                              handleLeft)
+                          .clamp(0.0, SpecSplitHandle.width);
+              },
+              onHorizontalDragUpdate: (details) {
+                final box =
+                    _splitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null) return;
+                final handleLeft =
+                    box.globalToLocal(details.globalPosition).dx -
+                    _rightDragOffset;
+                final maxCurrentRight = math.max(
+                  minRight,
+                  available - domainW - minCenter,
+                );
+                final nextExternalW =
+                    (totalWidth - SpecSplitHandle.width - handleLeft).clamp(
+                      minRight,
+                      maxCurrentRight,
+                    );
+                setState(() {
+                  _externalFraction = nextExternalW / available;
+                });
+              },
+            ),
+            SizedBox(width: externalW, child: externalColumn),
+          ],
+        );
+      },
     );
   }
 

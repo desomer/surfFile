@@ -11,6 +11,7 @@ import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../services/cost_calculator.dart';
 import '../services/project_audit_analyzer.dart';
+import '../services/project_documentation_builder.dart';
 import 'design_links_view.dart';
 import 'quote_illustrations.dart';
 
@@ -29,8 +30,6 @@ class SpecLinksView extends StatelessWidget {
     this.enterpriseRateCardProfilesCount = 0,
     this.onLinkTap,
     this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
     super.key,
   });
 
@@ -49,6 +48,7 @@ class SpecLinksView extends StatelessWidget {
   /// Libellés partagés par les cartes et le titre de la page ouverte.
   static const projectsLabel = 'Nouveau projet / évolution';
   static const projectSearchLabel = 'Recherche de projet / évolution';
+  static const documentationLabel = 'Documentation du projet';
   static const initiativesLabel = 'Initiatives & Features';
   static const projectLexiconLabel = 'Lexique du projet / évolution';
   static const glossaryLabel = 'Glossaire d’entreprise';
@@ -120,12 +120,6 @@ class SpecLinksView extends StatelessWidget {
   /// Callback optionnel déclenché pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  /// Callback optionnel déclenché pour ouvrir la plaquette exécutive.
-  final VoidCallback? onOpenExecutiveOnePager;
-
-  /// Callback optionnel déclenché pour ouvrir le dossier marketing.
-  final VoidCallback? onOpenMarketingPlaybook;
-
   static String _buildProjectAuditSubtitle(
     SpecForgeProject? project, {
     CompanyGlossary? companyGlossary,
@@ -149,6 +143,26 @@ class SpecLinksView extends StatelessWidget {
       return '$verdict · ${report.errorsCount} err. · ${report.warningsCount} att.';
     }
     return '$verdict · Prêt pour chiffrage';
+  }
+
+  static String _buildDocumentationSubtitle(
+    SpecForgeProject? project, {
+    DomainCatalog? domainCatalog,
+  }) {
+    if (project == null) {
+      return 'Aucun projet / évolution actif';
+    }
+    final featCount = project.totalFeatureCount;
+    final impactedCount = domainCatalog == null
+        ? 0
+        : ProjectDocumentationBuilder.countImpactedDomains(
+            project: project,
+            catalog: domainCatalog,
+          );
+    if (impactedCount > 0) {
+      return '$featCount FEAT · $impactedCount domaine(s) impacté(s)';
+    }
+    return '$featCount FEAT · Spécifications & dossiers techniques';
   }
 
   static String _buildCostSubtitle(SpecForgeProject? project) {
@@ -248,6 +262,19 @@ class SpecLinksView extends StatelessWidget {
                 : 'Filtrer par date, domaine applicatif, étape',
             tooltip:
                 'Rechercher un projet / évolution par date, domaine applicatif impacté, étape ou livrables',
+          ),
+          DesignLinkItem(
+            id: 'project_documentation',
+            label: documentationLabel,
+            icon: Icons.library_books_outlined,
+            isDisabled: project == null,
+            subtitle: _buildDocumentationSubtitle(
+              project,
+              domainCatalog: domainCatalog,
+            ),
+            tooltip: project != null
+                ? 'Consulter les documents de spécification des FEAT de « ${project.name} » et les dossiers techniques des domaines impactés (par jalon)'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
         ],
       ),
@@ -403,8 +430,6 @@ class SpecLinksView extends StatelessWidget {
       ),
       onLinkTap: onLinkTap,
       onOpenLandingPage: onOpenLandingPage,
-      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
-      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

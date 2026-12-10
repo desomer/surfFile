@@ -9,7 +9,9 @@ import '../../models/business_rule_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../models/glossary_governance.dart';
 import '../../models/spec_forge_project.dart';
+import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_design_promoter.dart';
 import '../../services/spec_forge_controller.dart';
@@ -85,6 +87,7 @@ class _PromoteBusinessObjectsDialogState
   final Set<String> _dirtyRuleObjectIds = <String>{};
   String? _selectedObjectId;
   String? _batchDomainId;
+  String? _batchServiceId;
   String _filterQuery = '';
   String _rgFilterQuery = '';
   bool _rgOnlyLinked = false;
@@ -100,9 +103,7 @@ class _PromoteBusinessObjectsDialogState
     if (domainId == null || domainId.trim().isEmpty) {
       return const <Microservice>[];
     }
-    return widget.controller.domainCatalog.microservices
-        .where((s) => s.domainId == domainId)
-        .toList(growable: false);
+    return widget.controller.domainCatalog.backendServicesForDomain(domainId);
   }
 
   String? _resolveInitialServiceId({
@@ -112,9 +113,9 @@ class _PromoteBusinessObjectsDialogState
     if (domain == null || entryId == null) return null;
     final rawServiceId = domain.contracts?.details[entryId]?.serviceId;
     if (rawServiceId == null || rawServiceId.trim().isEmpty) return null;
-    final existsInDomain = widget.controller.domainCatalog.microservices.any(
-      (s) => s.id == rawServiceId && s.domainId == domain.id,
-    );
+    final existsInDomain = widget.controller.domainCatalog
+        .backendServicesForDomain(domain.id)
+        .any((s) => s.id == rawServiceId);
     return existsInDomain ? rawServiceId : null;
   }
 
@@ -233,7 +234,7 @@ class _PromoteBusinessObjectsDialogState
           serviceId: entry.value.serviceId,
           applyServiceId: true,
           linkedRuleIds: Set<String>.unmodifiable(entry.value.linkedRuleIds),
-          syncRulesToDomainInvariants: true,
+          syncRulesToDomainInvariants: false,
           conflictResolution: entry.value.conflictResolution,
           autoBumpVersion: _autoBumpVersion,
         ),
@@ -276,7 +277,7 @@ class _PromoteBusinessObjectsDialogState
         serviceId: draft.serviceId,
         applyServiceId: true,
         linkedRuleIds: Set<String>.unmodifiable(draft.linkedRuleIds),
-        syncRulesToDomainInvariants: true,
+        syncRulesToDomainInvariants: false,
         conflictResolution: draft.conflictResolution,
         autoBumpVersion: _autoBumpVersion,
       );
@@ -342,7 +343,12 @@ class _PromoteBusinessObjectsDialogState
         final draft = _drafts[obj.id];
         if (draft == null) continue;
         draft.checked = true;
-        draft.domainId ??= fallbackDomainId;
+        if (draft.domainId == null && fallbackDomainId != null) {
+          draft.domainId = fallbackDomainId;
+          if (_batchDomainId == fallbackDomainId && _batchServiceId != null) {
+            draft.serviceId = _batchServiceId;
+          }
+        }
       }
       _errorMessage = null;
     });
@@ -363,6 +369,12 @@ class _PromoteBusinessObjectsDialogState
   ) {
     final domainId = _batchDomainId;
     if (domainId == null) return;
+    final batchServices = _servicesForDomain(domainId);
+    final resolvedServiceId =
+        _batchServiceId != null &&
+            batchServices.any((s) => s.id == _batchServiceId)
+        ? _batchServiceId
+        : null;
     setState(() {
       final anyChecked = visible.any((o) => _drafts[o.id]?.checked == true);
       for (final obj in visible) {
@@ -370,6 +382,7 @@ class _PromoteBusinessObjectsDialogState
         if (draft == null) continue;
         if (!anyChecked || draft.checked) {
           _assignDomainToDraft(project, obj, draft, domainId);
+          draft.serviceId = resolvedServiceId;
         }
       }
       _errorMessage = null;
@@ -384,6 +397,7 @@ class _PromoteBusinessObjectsDialogState
     if (created == null || !mounted) return;
     setState(() {
       _batchDomainId = created.id;
+      _batchServiceId = null;
       for (final draft in _drafts.values) {
         if (draft.checked && draft.domainId == null) {
           draft.domainId = created.id;
@@ -479,6 +493,12 @@ class _PromoteBusinessObjectsDialogState
         final domainIds = {for (final d in domains) d.id};
         if (_batchDomainId != null && !domainIds.contains(_batchDomainId)) {
           _batchDomainId = null;
+          _batchServiceId = null;
+        } else if (_batchDomainId != null && _batchServiceId != null) {
+          final validBatchServices = _servicesForDomain(_batchDomainId);
+          if (!validBatchServices.any((s) => s.id == _batchServiceId)) {
+            _batchServiceId = null;
+          }
         }
         for (final draft in _drafts.values) {
           if (draft.domainId != null && !domainIds.contains(draft.domainId)) {
@@ -504,10 +524,88 @@ class _PromoteBusinessObjectsDialogState
         final plannedDomains = _plannedDomainByObjectId;
         final previewsByObjectId = _computePreviews(project);
         final readyChoices = _selectedChoices;
+
+        // Contrôle Gouvernance Glossaire avant promotion Spec -> Design.
+        final govCatalog = widget.controller.glossaryGovernance;
+        final promotionViolations = <GlossaryViolation>[];
+        if (govCatalog.policy.enforceOnPromotion &&
+            (govCatalog.activeRulesCount > 0 ||
+                govCatalog.policy.syncWithModelDictionary)) {
+          for (final choice in readyChoices) {
+            final obj = project.businessObjects
+                .where((o) => o.id == choice.objectId)
+                .firstOrNull;
+            if (obj == null) continue;
+            final targetDom = domains
+                .where((d) => d.id == choice.domainId)
+                .firstOrNull;
+            void checkId(
+              String id,
+              GlossaryModelingScope scope,
+              GlossaryTargetKind kind,
+              String loc, {
+              BusinessAttributeType? attributeType,
+            }) {
+              if (id.trim().isEmpty) return;
+              final res = widget.controller.checkGlossaryIdentifier(
+                identifier: id,
+                scope: scope,
+                targetKind: kind,
+                attributeType: attributeType,
+                locationLabel: loc,
+                domainId: targetDom?.id,
+                domainName: targetDom?.name,
+              );
+              promotionViolations.addAll(res.violations);
+            }
+
+            if (obj.technicalName.trim().isNotEmpty) {
+              checkId(
+                obj.technicalName,
+                GlossaryModelingScope.specBusinessObjects,
+                GlossaryTargetKind.specBusinessObjectTechnicalName,
+                obj.name.trim().isNotEmpty &&
+                        GlossaryGovernanceAnalyzer.normalizeText(obj.name) !=
+                            GlossaryGovernanceAnalyzer.normalizeText(
+                              obj.technicalName,
+                            )
+                    ? '${obj.name} (${obj.technicalName})'
+                    : obj.technicalName,
+              );
+            } else {
+              checkId(
+                obj.name,
+                GlossaryModelingScope.specBusinessObjects,
+                GlossaryTargetKind.specBusinessObjectName,
+                obj.name,
+              );
+            }
+            void walkAttrs(List<BusinessAttribute> attrs, String prefix) {
+              for (final a in attrs) {
+                final path = '$prefix.${a.name}';
+                checkId(
+                  a.name,
+                  GlossaryModelingScope.specAttributes,
+                  GlossaryTargetKind.specAttributeName,
+                  path,
+                  attributeType: a.type,
+                );
+                if (a.children.isNotEmpty) walkAttrs(a.children, path);
+              }
+            }
+
+            walkAttrs(obj.attributes, obj.name);
+          }
+        }
+        final blockingPromotionViolations = promotionViolations
+            .where((v) => v.isBlocking)
+            .toList();
+
         final canSubmit =
             !_submitting &&
             readyChoices.isNotEmpty &&
-            !_hasCheckedWithoutDomain;
+            !_hasCheckedWithoutDomain &&
+            blockingPromotionViolations.isEmpty;
 
         final dialogWidth = (screen.width * 0.92).clamp(840.0, 1220.0);
         final dialogHeight = (screen.height * 0.80).clamp(480.0, 660.0);
@@ -555,6 +653,57 @@ class _PromoteBusinessObjectsDialogState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (promotionViolations.isNotEmpty)
+                  Container(
+                    key: ValueKey(
+                      blockingPromotionViolations.isNotEmpty
+                          ? 'promote-glossary-blocking-banner'
+                          : 'promote-glossary-warning-banner',
+                    ),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color:
+                          (blockingPromotionViolations.isNotEmpty
+                                  ? colors.errorContainer
+                                  : colors.tertiaryContainer)
+                              .withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: blockingPromotionViolations.isNotEmpty
+                            ? colors.error
+                            : colors.tertiary,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          blockingPromotionViolations.isNotEmpty
+                              ? Icons.block_rounded
+                              : Icons.warning_amber_rounded,
+                          size: 18,
+                          color: blockingPromotionViolations.isNotEmpty
+                              ? colors.error
+                              : colors.tertiary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            blockingPromotionViolations.isNotEmpty
+                                ? 'Promotion bloquée par la Gouvernance Glossaire : '
+                                      '${blockingPromotionViolations.length} synonyme(s) toxique(s) détecté(s) '
+                                      '(ex. « ${blockingPromotionViolations.first.identifier} » → « ${blockingPromotionViolations.first.suggestedReplacement} »).'
+                                : 'Gouvernance Glossaire : ${promotionViolations.length} synonyme(s) toxique(s) détecté(s) '
+                                      '(ex. « ${promotionViolations.first.identifier} » → « ${promotionViolations.first.suggestedReplacement} »).',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (domains.isEmpty)
                   Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -682,6 +831,12 @@ class _PromoteBusinessObjectsDialogState
     List<FunctionalDomain> domains,
     List<BusinessObjectSpec> visible,
   ) {
+    final batchServices = _servicesForDomain(_batchDomainId);
+    final batchServiceValue = _batchDomainId == null
+        ? null
+        : (batchServices.any((s) => s.id == _batchServiceId)
+              ? _batchServiceId
+              : null);
     return Wrap(
       spacing: 10,
       runSpacing: 8,
@@ -776,7 +931,10 @@ class _PromoteBusinessObjectsDialogState
                       items: [
                         const DropdownMenuItem<String?>(
                           value: null,
-                          child: Text('Choisir un domaine applicatif…'),
+                          child: Text(
+                            'Choisir un domaine applicatif…',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                         for (final domain in domains)
                           DropdownMenuItem<String?>(
@@ -789,7 +947,59 @@ class _PromoteBusinessObjectsDialogState
                       ],
                       onChanged: _submitting
                           ? null
-                          : (value) => setState(() => _batchDomainId = value),
+                          : (value) => setState(() {
+                              if (_batchDomainId != value) {
+                                _batchDomainId = value;
+                                _batchServiceId = null;
+                              }
+                            }),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 215,
+                child: InputDecorator(
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: 'Service / Système cible',
+                    enabled: _batchDomainId != null,
+                    border: const OutlineInputBorder(),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String?>(
+                      key: const ValueKey(
+                        'promote-dialog-batch-service-dropdown',
+                      ),
+                      value: batchServiceValue,
+                      isDense: true,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text(
+                            'Domaine applicatif global (partagé)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        for (final svc in batchServices)
+                          DropdownMenuItem<String?>(
+                            value: svc.id,
+                            child: Text(
+                              svc.isActive
+                                  ? '${svc.name} (${svc.kind.shortLabel})'
+                                  : '${svc.name} (${svc.kind.shortLabel}) [inactif]',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (_submitting || _batchDomainId == null)
+                          ? null
+                          : (value) => setState(() => _batchServiceId = value),
                     ),
                   ),
                 ),
@@ -930,6 +1140,10 @@ class _PromoteBusinessObjectsDialogState
                                   draft,
                                   fallback,
                                 );
+                                if (_batchDomainId == fallback &&
+                                    _batchServiceId != null) {
+                                  draft.serviceId = _batchServiceId;
+                                }
                               }
                             }
                             _errorMessage = null;
@@ -2037,10 +2251,11 @@ class _QuickCreateServiceDialogState extends State<_QuickCreateServiceDialog> {
                   ),
                   items: [
                     for (final kind in DomainSystemKind.values)
-                      DropdownMenuItem<DomainSystemKind>(
-                        value: kind,
-                        child: Text(kind.label),
-                      ),
+                      if (kind.isBackend)
+                        DropdownMenuItem<DomainSystemKind>(
+                          value: kind,
+                          child: Text(kind.label),
+                        ),
                   ],
                   onChanged: (value) {
                     if (value != null) setState(() => _kind = value);

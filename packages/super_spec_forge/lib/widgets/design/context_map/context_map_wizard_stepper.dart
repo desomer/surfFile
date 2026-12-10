@@ -13,12 +13,12 @@ import '../../spec_wizard_stepper.dart' show WizardStepBadge;
 
 /// Étapes ordonnées du continuum d'architecture dans l'atelier Context Map.
 enum ContextMapWizardStage {
-  /// Étape 1 : Business Capabilities L1/L2 (Core / Supporting / Generic).
+  /// Étape 1 : Business Capabilities L1/L2, Fonctions, Produits, Value Streams & Processus.
   capabilityMap(
     stepNumber: 1,
     shortLabel: 'Capability Map',
     agentTitle: 'Business Architect',
-    subtitle: 'Capacités métier L1/L2, maturité & classification stratégique',
+    subtitle: 'Capacités L1/L2, Fonctions, Produits, Value Streams & Processus',
     icon: Icons.grid_view_rounded,
   ),
 
@@ -300,6 +300,10 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
       ? 'l’ensemble du workspace'
       : 'le domaine applicatif « ${focusedDomain.name} » (${focusedDomain.domainCode})';
   final hasCaps = catalog.enterpriseCapabilities.isNotEmpty;
+  final hasFunctionsOrProducts =
+      catalog.businessFunctions.isNotEmpty || catalog.products.isNotEmpty;
+  final hasStreamsOrProcesses =
+      catalog.valueStreams.isNotEmpty || catalog.businessProcesses.isNotEmpty;
   final hasBcs = catalog.boundedContexts.isNotEmpty;
   final hasRels = catalog.contextMapRelations.isNotEmpty;
   final hasC4 = catalog.c4Architecture.containers.isNotEmpty;
@@ -309,14 +313,38 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
       SpecChatQuickAction(
         id: 'cm-qa-cap-discover',
         label: hasCaps
-            ? 'Enrichir les capabilities L1/L2'
-            : 'Proposer la Capability Map',
+            ? 'Enrichir la cartographie métier'
+            : 'Cartographie métier complète',
         tooltip:
-            'Identifier les Business Capabilities L1/L2 stables à partir des domaines, applicatifs et du projet actif',
+            'Proposer ou enrichir la Capability Map (L1/L2), les Fonctions Métier, Chaînes de Valeur, Produits et Processus Métier',
         icon: Icons.grid_view_rounded,
         isPrimary: true,
         onPressed: () => onSendPrompt(
-          'Analyse $domainScope et propose une Capability Map métier structurée (L1 et sous-capabilities L2) avec Owner Team, maturité et classification Core / Supporting / Generic.',
+          'Analyse $domainScope et propose la cartographie métier complète : Capability Map (L1/L2), Fonctions Métier, Chaînes de Valeur (Value Streams), Produits et Processus Métier (avec Owner Team, maturité, classification Core / Supporting / Generic et liens entre couches).',
+        ),
+      ),
+      SpecChatQuickAction(
+        id: 'cm-qa-cap-functions-products',
+        label: hasFunctionsOrProducts
+            ? 'Enrichir Fonctions & Produits'
+            : 'Fonctions & Produits',
+        tooltip:
+            'Qualifier les Fonctions Métier et Produits (Owner Team / Product Owner, classification, maturité) et les relier aux Capabilities et Bounded Contexts',
+        icon: Icons.inventory_2_outlined,
+        onPressed: () => onSendPrompt(
+          'Qualifie les Fonctions Métier (`upsertBusinessFunctions`) et les Produits (`upsertProducts`) sur $domainScope (Owner Team / Product Owner, maturité, classification Core / Supporting / Generic) en les reliant aux Capabilities L1/L2, Domaines, Bounded Contexts et applicatifs.',
+        ),
+      ),
+      SpecChatQuickAction(
+        id: 'cm-qa-cap-value-streams',
+        label: hasStreamsOrProcesses
+            ? 'Enrichir Value Streams & Processus'
+            : 'Value Streams & Processus',
+        tooltip:
+            'Modéliser les Chaînes de Valeur (segment client, étapes, outcomes) et les Processus Métier reliés aux Capabilities et Bounded Contexts',
+        icon: Icons.route_outlined,
+        onPressed: () => onSendPrompt(
+          'Modélise les Chaînes de Valeur (`upsertValueStreams` : segment client, étapes ordonnées et outcomes) et les Processus Métier (`upsertBusinessProcesses` : déclencheur, étapes, résultat) sur $domainScope en les reliant aux Capabilities L1/L2, Bounded Contexts et applicatifs.',
         ),
       ),
       SpecChatQuickAction(
@@ -326,17 +354,17 @@ List<SpecChatQuickAction> buildContextMapStageQuickActions({
             'Challenger la classification stratégique DDD des capabilities pour orienter build vs buy',
         icon: Icons.tune_rounded,
         onPressed: () => onSendPrompt(
-          'Audite la classification Core / Supporting / Generic de nos capabilities sur $domainScope : signale les capacités génériques à acheter/mutualiser et les cœurs métier à investir.',
+          'Audite la classification Core / Supporting / Generic de nos capabilities et produits sur $domainScope : signale les capacités génériques à acheter/mutualiser et les cœurs métier à investir.',
         ),
       ),
       SpecChatQuickAction(
         id: 'cm-qa-cap-align-bc',
         label: 'Relier aux Bounded Contexts',
         tooltip:
-            'Associer chaque Business Capability aux Bounded Contexts qui la réalisent',
+            'Associer Capabilities, Fonctions, Produits, Value Streams et Processus aux Bounded Contexts qui les réalisent',
         icon: Icons.link_rounded,
         onPressed: () => onSendPrompt(
-          'Relie chaque capability de la Capability Map aux Bounded Contexts correspondants sur $domainScope et signale toute capability sans Bounded Context ou portée par plusieurs contextes.',
+          'Relie chaque capability, fonction métier, produit, chaîne de valeur et processus de $domainScope aux Bounded Contexts correspondants et signale tout élément orphelin ou porté par plusieurs contextes.',
         ),
       ),
     ],

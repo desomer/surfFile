@@ -6,15 +6,19 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
+import '../../models/business_object_model_preferences.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/contract_stage.dart';
 import '../../models/domain_catalog.dart';
+import '../../models/glossary_governance.dart';
 import '../../models/json_schema_constraints.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
+import '../../services/glossary_governance_analyzer.dart';
 import '../../services/value_object_primitive_detector.dart';
 import '../workspace/attribute_constraints_editor.dart';
 import 'contract_entry_view.dart' show ContractPhaseStatusStrip;
+import 'glossary_governance_guard_banner.dart';
 
 /// Résultat validé du dialogue de promotion d'un attribut vers un Value Object.
 class PromoteToValueObjectResult {
@@ -43,6 +47,12 @@ Future<ValueObjectSpec?> showValueObjectEditorDialog(
   String? scopeLabel,
   List<Microservice> backendServices = const <Microservice>[],
   String? initialServiceId,
+  GlossaryGovernanceCatalog? glossaryGovernance,
+  BusinessObjectModelPreferences? modelPreferences,
+  String? domainId,
+  String? domainName,
+  String? boundedContextId,
+  String? boundedContextName,
 }) => showDialog<ValueObjectSpec>(
   context: context,
   builder: (_) => _ValueObjectEditorDialog(
@@ -51,6 +61,12 @@ Future<ValueObjectSpec?> showValueObjectEditorDialog(
     scopeLabel: scopeLabel,
     backendServices: backendServices,
     initialServiceId: initialServiceId,
+    glossaryGovernance: glossaryGovernance,
+    modelPreferences: modelPreferences,
+    domainId: domainId,
+    domainName: domainName,
+    boundedContextId: boundedContextId,
+    boundedContextName: boundedContextName,
   ),
 );
 
@@ -80,6 +96,12 @@ class _ValueObjectEditorDialog extends StatefulWidget {
     required this.scopeLabel,
     this.backendServices = const <Microservice>[],
     this.initialServiceId,
+    this.glossaryGovernance,
+    this.modelPreferences,
+    this.domainId,
+    this.domainName,
+    this.boundedContextId,
+    this.boundedContextName,
   });
 
   final ValueObjectSpec? existing;
@@ -87,6 +109,12 @@ class _ValueObjectEditorDialog extends StatefulWidget {
   final String? scopeLabel;
   final List<Microservice> backendServices;
   final String? initialServiceId;
+  final GlossaryGovernanceCatalog? glossaryGovernance;
+  final BusinessObjectModelPreferences? modelPreferences;
+  final String? domainId;
+  final String? domainName;
+  final String? boundedContextId;
+  final String? boundedContextName;
 
   @override
   State<_ValueObjectEditorDialog> createState() =>
@@ -207,6 +235,14 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
       existing: existing,
       isSubAttribute: true,
       availableValueObjects: otherVos,
+      glossaryGovernance: widget.glossaryGovernance,
+      modelPreferences: widget.modelPreferences,
+      governanceScope: GlossaryModelingScope.designValueObjects,
+      governanceTargetKind: GlossaryTargetKind.designValueObjectFieldName,
+      domainId: widget.domainId,
+      domainName: widget.domainName,
+      boundedContextId: widget.boundedContextId,
+      boundedContextName: widget.boundedContextName,
     );
     if (edited == null || !mounted) return;
     setState(() {
@@ -328,10 +364,52 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
     });
   }
 
+  GlossaryIdentifierCheckResult? _checkVoGovernance(
+    String identifier,
+    GlossaryTargetKind kind,
+  ) {
+    final catalog = widget.glossaryGovernance;
+    if (catalog == null ||
+        !catalog.policy.enforceOnCreateAndRename ||
+        catalog.activeRulesCount == 0 ||
+        identifier.trim().isEmpty) {
+      return null;
+    }
+    return GlossaryGovernanceAnalyzer.checkIdentifier(
+      catalog: catalog,
+      identifier: identifier.trim(),
+      scope: GlossaryModelingScope.designValueObjects,
+      targetKind: kind,
+      modelPreferences: widget.modelPreferences,
+      domainId: widget.domainId,
+      domainName: widget.domainName,
+      boundedContextId: widget.boundedContextId,
+      boundedContextName: widget.boundedContextName,
+    );
+  }
+
   void _save() {
     try {
       final tech = _techNameCtrl.text.trim();
       final name = _nameCtrl.text.trim();
+      final techCheck = _checkVoGovernance(
+        tech,
+        GlossaryTargetKind.designValueObjectTechnicalName,
+      );
+      if (techCheck != null && techCheck.hasBlockingViolation) {
+        throw FormatException(
+          'Synonyme toxique bloqué : ${techCheck.violations.first.explanation}',
+        );
+      }
+      final nameCheck = _checkVoGovernance(
+        name,
+        GlossaryTargetKind.designValueObjectName,
+      );
+      if (nameCheck != null && nameCheck.hasBlockingViolation) {
+        throw FormatException(
+          'Synonyme toxique bloqué : ${nameCheck.violations.first.explanation}',
+        );
+      }
       final existingSc =
           widget.existing?.schemaConstraints ?? JsonSchemaConstraints.empty;
       final extra = <String, Object?>{...existingSc.extraKeywords};
@@ -511,6 +589,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                     hintText: 'Ex. EmailAddress, Money, InvoiceNumber',
                     border: OutlineInputBorder(),
                   ),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
               Expanded(
@@ -525,6 +604,21 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
               ),
             ],
           ),
+          if (_checkVoGovernance(
+                _techNameCtrl.text,
+                GlossaryTargetKind.designValueObjectTechnicalName,
+              )
+              case final techCheck?
+              when techCheck.hasViolations ||
+                  techCheck.exemptedViolations.isNotEmpty)
+            GlossaryGovernanceGuardBanner(
+              checkResult: techCheck,
+              compact: true,
+              onApplySuggestion: (suggestion) {
+                _techNameCtrl.text = suggestion;
+                setState(() {});
+              },
+            ),
           Row(
             spacing: 10,
             children: [
@@ -538,6 +632,7 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
                     hintText: 'Ex. Adresse email',
                     border: OutlineInputBorder(),
                   ),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
               Expanded(
@@ -559,6 +654,21 @@ class _ValueObjectEditorDialogState extends State<_ValueObjectEditorDialog> {
               ),
             ],
           ),
+          if (_checkVoGovernance(
+                _nameCtrl.text,
+                GlossaryTargetKind.designValueObjectName,
+              )
+              case final nameCheck?
+              when nameCheck.hasViolations ||
+                  nameCheck.exemptedViolations.isNotEmpty)
+            GlossaryGovernanceGuardBanner(
+              checkResult: nameCheck,
+              compact: true,
+              onApplySuggestion: (suggestion) {
+                _nameCtrl.text = suggestion;
+                setState(() {});
+              },
+            ),
           if (widget.backendServices.isNotEmpty)
             DropdownButtonFormField<String?>(
               key: const ValueKey('vo-editor-service'),

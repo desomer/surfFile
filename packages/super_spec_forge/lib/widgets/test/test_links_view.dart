@@ -19,8 +19,6 @@ class TestLinksView extends StatelessWidget {
     this.environmentsCount = 0,
     this.onLinkTap,
     this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
     super.key,
   });
 
@@ -60,12 +58,6 @@ class TestLinksView extends StatelessWidget {
 
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
-
-  /// Callback optionnelle déclenchée pour ouvrir la plaquette exécutive.
-  final VoidCallback? onOpenExecutiveOnePager;
-
-  /// Callback optionnelle déclenchée pour ouvrir le dossier marketing.
-  final VoidCallback? onOpenMarketingPlaybook;
 
   @override
   Widget build(BuildContext context) {
@@ -145,8 +137,6 @@ class TestLinksView extends StatelessWidget {
       ),
       onLinkTap: onLinkTap,
       onOpenLandingPage: onOpenLandingPage,
-      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
-      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

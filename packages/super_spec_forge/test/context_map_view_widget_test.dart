@@ -360,6 +360,32 @@ void main() {
         findsOneWidget,
       );
 
+      // Étape 1 (Capability Map) : actions rapides étendues (Cartographie complète, Fonctions & Produits, Value Streams & Processus)
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-step-tile-capabilityMap')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('context-map-chat-capabilityMap-quick-actions'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('cm-qa-cap-discover')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('cm-qa-cap-functions-products')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('cm-qa-cap-value-streams')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('cm-qa-cap-discover')));
+      await tester.pumpAndSettle();
+      expect(fakeAi.sentPrompts.last, contains('Fonctions Métier'));
+      expect(fakeAi.sentPrompts.last, contains('Chaînes de Valeur'));
+      expect(fakeAi.sentPrompts.last, contains('Processus Métier'));
+
       // Ouvrir l'aperçu Markdown / Mermaid
       await tester.tap(find.byKey(const ValueKey('context-map-export-md-btn')));
       await tester.pump();
@@ -383,6 +409,106 @@ void main() {
       expect(capturedHtml, contains('flowchart LR'));
       expect(capturedHtml, contains('C4Context'));
       expect(capturedHtml, contains('C4Container'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'ArchitectureContextMapView expose le bouton Aide pré-positionné sur l’étape active et permet de parcourir le guide',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final tempDir = Directory.systemTemp.createTempSync('ctx_map_help_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final controller = SpecForgeController(
+        store: _MemProjectStore(tempDir),
+        glossaryStore: _MemGlossaryStore(tempDir),
+        modelDictionaryStore: _MemModelDictStore(tempDir),
+        domainCatalogStore: _MemDomainStore(DomainCatalog.empty, tempDir),
+        enterpriseRateCardStore: _MemRateCardStore(tempDir),
+        adrCatalogStore: _MemAdrStore(tempDir),
+        aiService: _FakeAiService(),
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ArchitectureContextMapView(
+              controller: controller,
+              initialTabIndex: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final helpBtn = find.byKey(const ValueKey('context-map-help-btn'));
+      expect(helpBtn, findsOneWidget);
+      await tester.tap(helpBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('context-map-notions-help-dialog')),
+        findsOneWidget,
+      );
+      // Pré-positionné sur l'étape active (étape 3 : Context Map)
+      expect(find.textContaining('Étape 3/5 · Context Map'), findsOneWidget);
+
+      // Navigation vers toutes les autres étapes puis Vue d'ensemble
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-help-nav-capabilityMap')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Étape 1/5 · Capability Map'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-help-nav-boundedContexts')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Étape 2/5 · Bounded Contexts'),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-help-nav-applications')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Étape 4/5 · Applicatifs'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-help-nav-c4Model')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Étape 5/5 · Modèle C4'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-help-overview-link-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Comment fonctionne l’atelier Urbanisme & Cartographie SI ?'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('context-map-help-close-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('context-map-notions-help-dialog')),
+        findsNothing,
+      );
+
       expect(tester.takeException(), isNull);
     },
   );

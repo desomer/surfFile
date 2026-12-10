@@ -1516,3 +1516,974 @@ class EnterpriseCapability {
     isActive,
   );
 }
+
+/// Fonction métier d'entreprise ([BusinessFunctionSpec]) positionnée entre une
+/// [EnterpriseCapability] et les [ProductSpec] / [BoundedContext].
+@immutable
+class BusinessFunctionSpec {
+  /// Crée une fonction métier immuable.
+  BusinessFunctionSpec({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.ownerTeam = '',
+    this.capabilityId,
+    List<String> linkedDomainIds = const <String>[],
+    List<String> linkedBoundedContextIds = const <String>[],
+    this.isActive = true,
+  }) : linkedDomainIds = _normalizeStringList(linkedDomainIds),
+       linkedBoundedContextIds = _normalizeStringList(linkedBoundedContextIds);
+
+  /// Identifiant technique unique.
+  final String id;
+
+  /// Code canonique en kebab-case.
+  final String code;
+
+  /// Nom affiché de la fonction métier.
+  final String name;
+
+  /// Description des responsabilités fonctionnelles.
+  final String description;
+
+  /// Équipe ou direction propriétaire.
+  final String ownerTeam;
+
+  /// Identifiant optionnel de la [EnterpriseCapability] parente.
+  final String? capabilityId;
+
+  /// Domaines applicatifs (`FunctionalDomain.id`) associés.
+  final List<String> linkedDomainIds;
+
+  /// Bounded Contexts (`BoundedContext.id`) rattachés.
+  final List<String> linkedBoundedContextIds;
+
+  /// Indique si la fonction métier est active.
+  final bool isActive;
+
+  /// Vérifie les invariants de la fonction métier.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant de fonction métier requis.');
+    }
+    _validateKebabCode(code, 'BusinessFunctionSpec.code');
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’une fonction métier doit contenir 2 à 255 caractères.',
+      );
+    }
+    if (description.length > 2000) {
+      throw const FormatException(
+        'La description de fonction métier dépasse 2000 caractères.',
+      );
+    }
+  }
+
+  /// Copie modifiée.
+  BusinessFunctionSpec copyWith({
+    String? id,
+    String? code,
+    String? name,
+    String? description,
+    String? ownerTeam,
+    String? capabilityId,
+    bool clearCapabilityId = false,
+    List<String>? linkedDomainIds,
+    List<String>? linkedBoundedContextIds,
+    bool? isActive,
+  }) => BusinessFunctionSpec(
+    id: id ?? this.id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    ownerTeam: ownerTeam ?? this.ownerTeam,
+    capabilityId: clearCapabilityId ? null : (capabilityId ?? this.capabilityId),
+    linkedDomainIds: linkedDomainIds ?? this.linkedDomainIds,
+    linkedBoundedContextIds:
+        linkedBoundedContextIds ?? this.linkedBoundedContextIds,
+    isActive: isActive ?? this.isActive,
+  );
+
+  /// Sérialise la fonction métier en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'code': code,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (ownerTeam.trim().isNotEmpty) 'ownerTeam': ownerTeam.trim(),
+    if (capabilityId != null && capabilityId!.trim().isNotEmpty)
+      'capabilityId': capabilityId!.trim(),
+    if (linkedDomainIds.isNotEmpty) 'linkedDomainIds': linkedDomainIds,
+    if (linkedBoundedContextIds.isNotEmpty)
+      'linkedBoundedContextIds': linkedBoundedContextIds,
+    'isActive': isActive,
+  };
+
+  /// Désérialise et valide une fonction métier.
+  factory BusinessFunctionSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Fonction métier invalide.');
+    }
+    final rawCap = (raw['capabilityId'] as String?)?.trim();
+    final item = BusinessFunctionSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      code: (raw['code'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      ownerTeam: (raw['ownerTeam'] as String? ?? '').trim(),
+      capabilityId: (rawCap == null || rawCap.isEmpty) ? null : rawCap,
+      linkedDomainIds: _readStringList(raw['linkedDomainIds']),
+      linkedBoundedContextIds: _readStringList(raw['linkedBoundedContextIds']),
+      isActive: raw['isActive'] as bool? ?? true,
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BusinessFunctionSpec &&
+          other.id == id &&
+          other.code == code &&
+          other.name == name &&
+          other.description == description &&
+          other.ownerTeam == ownerTeam &&
+          other.capabilityId == capabilityId &&
+          listEquals(other.linkedDomainIds, linkedDomainIds) &&
+          listEquals(other.linkedBoundedContextIds, linkedBoundedContextIds) &&
+          other.isActive == isActive;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    code,
+    name,
+    description,
+    ownerTeam,
+    capabilityId,
+    Object.hashAll(linkedDomainIds),
+    Object.hashAll(linkedBoundedContextIds),
+    isActive,
+  );
+}
+
+/// Produit numérique ou offre métier ([ProductSpec]) regroupant des
+/// [BoundedContext] et des applicatifs (`Microservice.id`) sous une
+/// [BusinessFunctionSpec] ou des [EnterpriseCapability].
+@immutable
+class ProductSpec {
+  /// Crée un produit immuable.
+  ProductSpec({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.productOwner = '',
+    this.strategicType = CapabilityStrategicType.core,
+    this.maturity = CapabilityMaturity.existing,
+    this.businessFunctionId,
+    List<String> linkedCapabilityIds = const <String>[],
+    List<String> linkedDomainIds = const <String>[],
+    List<String> linkedBoundedContextIds = const <String>[],
+    List<String> linkedSystemIds = const <String>[],
+    this.isActive = true,
+  }) : linkedCapabilityIds = _normalizeStringList(linkedCapabilityIds),
+       linkedDomainIds = _normalizeStringList(linkedDomainIds),
+       linkedBoundedContextIds = _normalizeStringList(linkedBoundedContextIds),
+       linkedSystemIds = _normalizeStringList(linkedSystemIds);
+
+  /// Identifiant technique unique.
+  final String id;
+
+  /// Code canonique en kebab-case.
+  final String code;
+
+  /// Nom du produit (ex. `Portail Client B2B`, `Suite Facturation`).
+  final String name;
+
+  /// Proposition de valeur ou périmètre du produit.
+  final String description;
+
+  /// Product Owner / responsable produit.
+  final String productOwner;
+
+  /// Classification stratégique DDD (`Core`, `Supporting`, `Generic`).
+  final CapabilityStrategicType strategicType;
+
+  /// Niveau de maturité du produit.
+  final CapabilityMaturity maturity;
+
+  /// Identifiant optionnel de la [BusinessFunctionSpec] parente.
+  final String? businessFunctionId;
+
+  /// Capabilities d'entreprise associées.
+  final List<String> linkedCapabilityIds;
+
+  /// Domaines applicatifs associés.
+  final List<String> linkedDomainIds;
+
+  /// Bounded Contexts composant ce produit.
+  final List<String> linkedBoundedContextIds;
+
+  /// Applicatifs (`Microservice.id`) composant ce produit.
+  final List<String> linkedSystemIds;
+
+  /// Indique si le produit est actif.
+  final bool isActive;
+
+  /// Vérifie les invariants du produit.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant de produit requis.');
+    }
+    _validateKebabCode(code, 'ProductSpec.code');
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’un produit doit contenir 2 à 255 caractères.',
+      );
+    }
+    if (description.length > 2000) {
+      throw const FormatException(
+        'La description d’un produit dépasse 2000 caractères.',
+      );
+    }
+  }
+
+  /// Copie modifiée.
+  ProductSpec copyWith({
+    String? id,
+    String? code,
+    String? name,
+    String? description,
+    String? productOwner,
+    CapabilityStrategicType? strategicType,
+    CapabilityMaturity? maturity,
+    String? businessFunctionId,
+    bool clearBusinessFunctionId = false,
+    List<String>? linkedCapabilityIds,
+    List<String>? linkedDomainIds,
+    List<String>? linkedBoundedContextIds,
+    List<String>? linkedSystemIds,
+    bool? isActive,
+  }) => ProductSpec(
+    id: id ?? this.id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    productOwner: productOwner ?? this.productOwner,
+    strategicType: strategicType ?? this.strategicType,
+    maturity: maturity ?? this.maturity,
+    businessFunctionId: clearBusinessFunctionId
+        ? null
+        : (businessFunctionId ?? this.businessFunctionId),
+    linkedCapabilityIds: linkedCapabilityIds ?? this.linkedCapabilityIds,
+    linkedDomainIds: linkedDomainIds ?? this.linkedDomainIds,
+    linkedBoundedContextIds:
+        linkedBoundedContextIds ?? this.linkedBoundedContextIds,
+    linkedSystemIds: linkedSystemIds ?? this.linkedSystemIds,
+    isActive: isActive ?? this.isActive,
+  );
+
+  /// Sérialise le produit en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'code': code,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (productOwner.trim().isNotEmpty) 'productOwner': productOwner.trim(),
+    'strategicType': strategicType.name,
+    'maturity': maturity.name,
+    if (businessFunctionId != null && businessFunctionId!.trim().isNotEmpty)
+      'businessFunctionId': businessFunctionId!.trim(),
+    if (linkedCapabilityIds.isNotEmpty)
+      'linkedCapabilityIds': linkedCapabilityIds,
+    if (linkedDomainIds.isNotEmpty) 'linkedDomainIds': linkedDomainIds,
+    if (linkedBoundedContextIds.isNotEmpty)
+      'linkedBoundedContextIds': linkedBoundedContextIds,
+    if (linkedSystemIds.isNotEmpty) 'linkedSystemIds': linkedSystemIds,
+    'isActive': isActive,
+  };
+
+  /// Désérialise et valide un produit.
+  factory ProductSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Produit invalide.');
+    }
+    final rawFn = (raw['businessFunctionId'] as String?)?.trim();
+    final item = ProductSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      code: (raw['code'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      productOwner: (raw['productOwner'] as String? ?? '').trim(),
+      strategicType: CapabilityStrategicType.fromJson(
+        raw['strategicType'],
+        defaultValue: CapabilityStrategicType.core,
+      ),
+      maturity: CapabilityMaturity.fromJson(raw['maturity']),
+      businessFunctionId: (rawFn == null || rawFn.isEmpty) ? null : rawFn,
+      linkedCapabilityIds: _readStringList(raw['linkedCapabilityIds']),
+      linkedDomainIds: _readStringList(raw['linkedDomainIds']),
+      linkedBoundedContextIds: _readStringList(raw['linkedBoundedContextIds']),
+      linkedSystemIds: _readStringList(raw['linkedSystemIds']),
+      isActive: raw['isActive'] as bool? ?? true,
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProductSpec &&
+          other.id == id &&
+          other.code == code &&
+          other.name == name &&
+          other.description == description &&
+          other.productOwner == productOwner &&
+          other.strategicType == strategicType &&
+          other.maturity == maturity &&
+          other.businessFunctionId == businessFunctionId &&
+          listEquals(other.linkedCapabilityIds, linkedCapabilityIds) &&
+          listEquals(other.linkedDomainIds, linkedDomainIds) &&
+          listEquals(other.linkedBoundedContextIds, linkedBoundedContextIds) &&
+          listEquals(other.linkedSystemIds, linkedSystemIds) &&
+          other.isActive == isActive;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    code,
+    name,
+    description,
+    productOwner,
+    strategicType,
+    maturity,
+    businessFunctionId,
+    Object.hashAll(linkedCapabilityIds),
+    Object.hashAll(linkedDomainIds),
+    Object.hashAll(linkedBoundedContextIds),
+    Object.hashAll(linkedSystemIds),
+    isActive,
+  );
+}
+
+/// Étape ordonnée d'un [ValueStreamSpec].
+@immutable
+class ValueStreamStepSpec {
+  /// Crée une étape de chaîne de valeur.
+  const ValueStreamStepSpec({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.outcome = '',
+    this.capabilityId,
+    this.boundedContextId,
+  });
+
+  /// Identifiant unique de l'étape.
+  final String id;
+
+  /// Intitulé de l'étape (ex. `Acquisition`, `Commande`, `Livraison`).
+  final String name;
+
+  /// Description des activités clés de l'étape.
+  final String description;
+
+  /// Valeur délivrée à l'issue de cette étape.
+  final String outcome;
+
+  /// Identifiant optionnel de la [EnterpriseCapability] mobilisée.
+  final String? capabilityId;
+
+  /// Identifiant optionnel du [BoundedContext] mobilisé.
+  final String? boundedContextId;
+
+  /// Vérifie les invariants de l'étape.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant d’étape de Value Stream requis.');
+    }
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’une étape de Value Stream doit contenir 2 à 255 caractères.',
+      );
+    }
+  }
+
+  /// Copie modifiée.
+  ValueStreamStepSpec copyWith({
+    String? id,
+    String? name,
+    String? description,
+    String? outcome,
+    String? capabilityId,
+    bool clearCapabilityId = false,
+    String? boundedContextId,
+    bool clearBoundedContextId = false,
+  }) => ValueStreamStepSpec(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    outcome: outcome ?? this.outcome,
+    capabilityId: clearCapabilityId
+        ? null
+        : (capabilityId ?? this.capabilityId),
+    boundedContextId: clearBoundedContextId
+        ? null
+        : (boundedContextId ?? this.boundedContextId),
+  );
+
+  /// Sérialise l'étape en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (outcome.isNotEmpty) 'outcome': outcome,
+    if (capabilityId != null && capabilityId!.trim().isNotEmpty)
+      'capabilityId': capabilityId!.trim(),
+    if (boundedContextId != null && boundedContextId!.trim().isNotEmpty)
+      'boundedContextId': boundedContextId!.trim(),
+  };
+
+  /// Désérialise et valide une étape de Value Stream.
+  factory ValueStreamStepSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Étape de Value Stream invalide.');
+    }
+    String? opt(Object? v) {
+      if (v is! String) return null;
+      final t = v.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final item = ValueStreamStepSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      outcome: raw['outcome'] as String? ?? '',
+      capabilityId: opt(raw['capabilityId']),
+      boundedContextId: opt(raw['boundedContextId']),
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ValueStreamStepSpec &&
+          other.id == id &&
+          other.name == name &&
+          other.description == description &&
+          other.outcome == outcome &&
+          other.capabilityId == capabilityId &&
+          other.boundedContextId == boundedContextId;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, description, outcome, capabilityId, boundedContextId);
+}
+
+/// Chaîne de valeur transverse ([ValueStreamSpec]) modélisant la création de
+/// valeur de bout en bout à travers plusieurs capabilities et Bounded Contexts.
+@immutable
+class ValueStreamSpec {
+  /// Crée un Value Stream immuable.
+  ValueStreamSpec({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.customerSegment = '',
+    this.ownerTeam = '',
+    List<ValueStreamStepSpec> steps = const <ValueStreamStepSpec>[],
+    List<String> linkedCapabilityIds = const <String>[],
+    List<String> linkedBoundedContextIds = const <String>[],
+    this.isActive = true,
+  }) : steps = List<ValueStreamStepSpec>.unmodifiable(steps),
+       linkedCapabilityIds = _normalizeStringList(linkedCapabilityIds),
+       linkedBoundedContextIds = _normalizeStringList(linkedBoundedContextIds);
+
+  /// Identifiant technique unique.
+  final String id;
+
+  /// Code canonique en kebab-case.
+  final String code;
+
+  /// Nom du Value Stream (ex. `Order-to-Cash`, `Onboarding Client`).
+  final String name;
+
+  /// Description métier de la chaîne de valeur.
+  final String description;
+
+  /// Bénéficiaire ou segment client cible.
+  final String customerSegment;
+
+  /// Équipe ou responsable transverse.
+  final String ownerTeam;
+
+  /// Étapes ordonnées délivrant la valeur.
+  final List<ValueStreamStepSpec> steps;
+
+  /// Capabilities associées.
+  final List<String> linkedCapabilityIds;
+
+  /// Bounded Contexts traversés.
+  final List<String> linkedBoundedContextIds;
+
+  /// Indique si le Value Stream est actif.
+  final bool isActive;
+
+  /// Vérifie les invariants du Value Stream.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant de Value Stream requis.');
+    }
+    _validateKebabCode(code, 'ValueStreamSpec.code');
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’un Value Stream doit contenir 2 à 255 caractères.',
+      );
+    }
+    if (description.length > 2000) {
+      throw const FormatException(
+        'La description de Value Stream dépasse 2000 caractères.',
+      );
+    }
+    final stepIds = <String>{};
+    for (final step in steps) {
+      step.validate();
+      if (!stepIds.add(step.id)) {
+        throw FormatException(
+          'Identifiant d’étape de Value Stream dupliqué dans $code : ${step.id}',
+        );
+      }
+    }
+  }
+
+  /// Copie modifiée.
+  ValueStreamSpec copyWith({
+    String? id,
+    String? code,
+    String? name,
+    String? description,
+    String? customerSegment,
+    String? ownerTeam,
+    List<ValueStreamStepSpec>? steps,
+    List<String>? linkedCapabilityIds,
+    List<String>? linkedBoundedContextIds,
+    bool? isActive,
+  }) => ValueStreamSpec(
+    id: id ?? this.id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    customerSegment: customerSegment ?? this.customerSegment,
+    ownerTeam: ownerTeam ?? this.ownerTeam,
+    steps: steps ?? this.steps,
+    linkedCapabilityIds: linkedCapabilityIds ?? this.linkedCapabilityIds,
+    linkedBoundedContextIds:
+        linkedBoundedContextIds ?? this.linkedBoundedContextIds,
+    isActive: isActive ?? this.isActive,
+  );
+
+  /// Sérialise le Value Stream en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'code': code,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (customerSegment.trim().isNotEmpty)
+      'customerSegment': customerSegment.trim(),
+    if (ownerTeam.trim().isNotEmpty) 'ownerTeam': ownerTeam.trim(),
+    if (steps.isNotEmpty) 'steps': [for (final s in steps) s.toJson()],
+    if (linkedCapabilityIds.isNotEmpty)
+      'linkedCapabilityIds': linkedCapabilityIds,
+    if (linkedBoundedContextIds.isNotEmpty)
+      'linkedBoundedContextIds': linkedBoundedContextIds,
+    'isActive': isActive,
+  };
+
+  /// Désérialise et valide un Value Stream.
+  factory ValueStreamSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Value Stream invalide.');
+    }
+    final rawSteps = raw['steps'];
+    final item = ValueStreamSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      code: (raw['code'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      customerSegment: (raw['customerSegment'] as String? ?? '').trim(),
+      ownerTeam: (raw['ownerTeam'] as String? ?? '').trim(),
+      steps: rawSteps is List
+          ? [for (final s in rawSteps) ValueStreamStepSpec.fromJson(s)]
+          : const <ValueStreamStepSpec>[],
+      linkedCapabilityIds: _readStringList(raw['linkedCapabilityIds']),
+      linkedBoundedContextIds: _readStringList(raw['linkedBoundedContextIds']),
+      isActive: raw['isActive'] as bool? ?? true,
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ValueStreamSpec &&
+          other.id == id &&
+          other.code == code &&
+          other.name == name &&
+          other.description == description &&
+          other.customerSegment == customerSegment &&
+          other.ownerTeam == ownerTeam &&
+          listEquals(other.steps, steps) &&
+          listEquals(other.linkedCapabilityIds, linkedCapabilityIds) &&
+          listEquals(other.linkedBoundedContextIds, linkedBoundedContextIds) &&
+          other.isActive == isActive;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    code,
+    name,
+    description,
+    customerSegment,
+    ownerTeam,
+    Object.hashAll(steps),
+    Object.hashAll(linkedCapabilityIds),
+    Object.hashAll(linkedBoundedContextIds),
+    isActive,
+  );
+}
+
+/// Étape d'un processus métier ([BusinessProcessSpec]).
+@immutable
+class BusinessProcessStepSpec {
+  /// Crée une étape de processus métier.
+  const BusinessProcessStepSpec({
+    required this.id,
+    required this.name,
+    this.actorOrRole = '',
+    this.description = '',
+    this.boundedContextId,
+    this.serviceId,
+    this.useCaseRef = '',
+    this.eventOrOutput = '',
+  });
+
+  /// Identifiant unique de l'étape.
+  final String id;
+
+  /// Nom de l'activité métier.
+  final String name;
+
+  /// Rôle ou persona exécutant l'étape.
+  final String actorOrRole;
+
+  /// Description détaillée de l'activité.
+  final String description;
+
+  /// Identifiant optionnel du [BoundedContext] concerné.
+  final String? boundedContextId;
+
+  /// Identifiant optionnel de l'applicatif (`Microservice.id`) exécutant l'étape.
+  final String? serviceId;
+
+  /// Code ou nom du Use Case associé (`ApplicationUseCaseSpec`).
+  final String useCaseRef;
+
+  /// Événement métier ou livrable produit par l'étape.
+  final String eventOrOutput;
+
+  /// Vérifie les invariants de l'étape.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant d’étape de processus requis.');
+    }
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’une étape de processus doit contenir 2 à 255 caractères.',
+      );
+    }
+  }
+
+  /// Copie modifiée.
+  BusinessProcessStepSpec copyWith({
+    String? id,
+    String? name,
+    String? actorOrRole,
+    String? description,
+    String? boundedContextId,
+    bool clearBoundedContextId = false,
+    String? serviceId,
+    bool clearServiceId = false,
+    String? useCaseRef,
+    String? eventOrOutput,
+  }) => BusinessProcessStepSpec(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    actorOrRole: actorOrRole ?? this.actorOrRole,
+    description: description ?? this.description,
+    boundedContextId: clearBoundedContextId
+        ? null
+        : (boundedContextId ?? this.boundedContextId),
+    serviceId: clearServiceId ? null : (serviceId ?? this.serviceId),
+    useCaseRef: useCaseRef ?? this.useCaseRef,
+    eventOrOutput: eventOrOutput ?? this.eventOrOutput,
+  );
+
+  /// Sérialise l'étape en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    if (actorOrRole.trim().isNotEmpty) 'actorOrRole': actorOrRole.trim(),
+    if (description.isNotEmpty) 'description': description,
+    if (boundedContextId != null && boundedContextId!.trim().isNotEmpty)
+      'boundedContextId': boundedContextId!.trim(),
+    if (serviceId != null && serviceId!.trim().isNotEmpty)
+      'serviceId': serviceId!.trim(),
+    if (useCaseRef.trim().isNotEmpty) 'useCaseRef': useCaseRef.trim(),
+    if (eventOrOutput.trim().isNotEmpty) 'eventOrOutput': eventOrOutput.trim(),
+  };
+
+  /// Désérialise et valide une étape de processus.
+  factory BusinessProcessStepSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Étape de processus invalide.');
+    }
+    String? opt(Object? v) {
+      if (v is! String) return null;
+      final t = v.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final item = BusinessProcessStepSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      actorOrRole: (raw['actorOrRole'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      boundedContextId: opt(raw['boundedContextId']),
+      serviceId: opt(raw['serviceId']),
+      useCaseRef: (raw['useCaseRef'] as String? ?? '').trim(),
+      eventOrOutput: (raw['eventOrOutput'] as String? ?? '').trim(),
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BusinessProcessStepSpec &&
+          other.id == id &&
+          other.name == name &&
+          other.actorOrRole == actorOrRole &&
+          other.description == description &&
+          other.boundedContextId == boundedContextId &&
+          other.serviceId == serviceId &&
+          other.useCaseRef == useCaseRef &&
+          other.eventOrOutput == eventOrOutput;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    actorOrRole,
+    description,
+    boundedContextId,
+    serviceId,
+    useCaseRef,
+    eventOrOutput,
+  );
+}
+
+/// Processus métier de bout en bout ([BusinessProcessSpec]) rattachable à un
+/// [ValueStreamSpec] et traversant des [BoundedContext] / applicatifs.
+@immutable
+class BusinessProcessSpec {
+  /// Crée un processus métier immuable.
+  BusinessProcessSpec({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.description = '',
+    this.valueStreamId,
+    this.ownerTeam = '',
+    this.trigger = '',
+    this.outcome = '',
+    List<BusinessProcessStepSpec> steps = const <BusinessProcessStepSpec>[],
+    List<String> linkedBoundedContextIds = const <String>[],
+    this.isActive = true,
+  }) : steps = List<BusinessProcessStepSpec>.unmodifiable(steps),
+       linkedBoundedContextIds = _normalizeStringList(linkedBoundedContextIds);
+
+  /// Identifiant technique unique.
+  final String id;
+
+  /// Code canonique en kebab-case.
+  final String code;
+
+  /// Nom du processus métier.
+  final String name;
+
+  /// Description détaillée du processus.
+  final String description;
+
+  /// Identifiant optionnel du [ValueStreamSpec] parent.
+  final String? valueStreamId;
+
+  /// Équipe propriétaire du processus.
+  final String ownerTeam;
+
+  /// Événement déclencheur du processus.
+  final String trigger;
+
+  /// Résultat attendu à l'issue du processus.
+  final String outcome;
+
+  /// Étapes séquentielles du processus.
+  final List<BusinessProcessStepSpec> steps;
+
+  /// Bounded Contexts impliqués.
+  final List<String> linkedBoundedContextIds;
+
+  /// Indique si le processus est actif.
+  final bool isActive;
+
+  /// Vérifie les invariants du processus métier.
+  void validate() {
+    if (id.trim().isEmpty) {
+      throw const FormatException('Identifiant de processus métier requis.');
+    }
+    _validateKebabCode(code, 'BusinessProcessSpec.code');
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’un processus métier doit contenir 2 à 255 caractères.',
+      );
+    }
+    if (description.length > 2000) {
+      throw const FormatException(
+        'La description de processus métier dépasse 2000 caractères.',
+      );
+    }
+    final stepIds = <String>{};
+    for (final step in steps) {
+      step.validate();
+      if (!stepIds.add(step.id)) {
+        throw FormatException(
+          'Identifiant d’étape de processus dupliqué dans $code : ${step.id}',
+        );
+      }
+    }
+  }
+
+  /// Copie modifiée.
+  BusinessProcessSpec copyWith({
+    String? id,
+    String? code,
+    String? name,
+    String? description,
+    String? valueStreamId,
+    bool clearValueStreamId = false,
+    String? ownerTeam,
+    String? trigger,
+    String? outcome,
+    List<BusinessProcessStepSpec>? steps,
+    List<String>? linkedBoundedContextIds,
+    bool? isActive,
+  }) => BusinessProcessSpec(
+    id: id ?? this.id,
+    code: code ?? this.code,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    valueStreamId: clearValueStreamId
+        ? null
+        : (valueStreamId ?? this.valueStreamId),
+    ownerTeam: ownerTeam ?? this.ownerTeam,
+    trigger: trigger ?? this.trigger,
+    outcome: outcome ?? this.outcome,
+    steps: steps ?? this.steps,
+    linkedBoundedContextIds:
+        linkedBoundedContextIds ?? this.linkedBoundedContextIds,
+    isActive: isActive ?? this.isActive,
+  );
+
+  /// Sérialise le processus en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'code': code,
+    'name': name,
+    if (description.isNotEmpty) 'description': description,
+    if (valueStreamId != null && valueStreamId!.trim().isNotEmpty)
+      'valueStreamId': valueStreamId!.trim(),
+    if (ownerTeam.trim().isNotEmpty) 'ownerTeam': ownerTeam.trim(),
+    if (trigger.trim().isNotEmpty) 'trigger': trigger.trim(),
+    if (outcome.trim().isNotEmpty) 'outcome': outcome.trim(),
+    if (steps.isNotEmpty) 'steps': [for (final s in steps) s.toJson()],
+    if (linkedBoundedContextIds.isNotEmpty)
+      'linkedBoundedContextIds': linkedBoundedContextIds,
+    'isActive': isActive,
+  };
+
+  /// Désérialise et valide un processus métier.
+  factory BusinessProcessSpec.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Processus métier invalide.');
+    }
+    final rawVs = (raw['valueStreamId'] as String?)?.trim();
+    final rawSteps = raw['steps'];
+    final item = BusinessProcessSpec(
+      id: (raw['id'] as String? ?? '').trim(),
+      code: (raw['code'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      description: raw['description'] as String? ?? '',
+      valueStreamId: (rawVs == null || rawVs.isEmpty) ? null : rawVs,
+      ownerTeam: (raw['ownerTeam'] as String? ?? '').trim(),
+      trigger: (raw['trigger'] as String? ?? '').trim(),
+      outcome: (raw['outcome'] as String? ?? '').trim(),
+      steps: rawSteps is List
+          ? [for (final s in rawSteps) BusinessProcessStepSpec.fromJson(s)]
+          : const <BusinessProcessStepSpec>[],
+      linkedBoundedContextIds: _readStringList(raw['linkedBoundedContextIds']),
+      isActive: raw['isActive'] as bool? ?? true,
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BusinessProcessSpec &&
+          other.id == id &&
+          other.code == code &&
+          other.name == name &&
+          other.description == description &&
+          other.valueStreamId == valueStreamId &&
+          other.ownerTeam == ownerTeam &&
+          other.trigger == trigger &&
+          other.outcome == outcome &&
+          listEquals(other.steps, steps) &&
+          listEquals(other.linkedBoundedContextIds, linkedBoundedContextIds) &&
+          other.isActive == isActive;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    code,
+    name,
+    description,
+    valueStreamId,
+    ownerTeam,
+    trigger,
+    outcome,
+    Object.hashAll(steps),
+    Object.hashAll(linkedBoundedContextIds),
+    isActive,
+  );
+}

@@ -33,6 +33,8 @@ class ContractBusinessRulesTab extends StatefulWidget {
     required this.document,
     required this.entry,
     required this.object,
+    this.showSyncToDomainButton = true,
+    this.subtitle,
     super.key,
   });
 
@@ -50,6 +52,12 @@ class ContractBusinessRulesTab extends StatefulWidget {
 
   /// Objet métier associé à [entry].
   final BusinessObjectSpec object;
+
+  /// Affiche le bouton « Sync → Couche Domain » (masqué dans la vue Couche Domain).
+  final bool showSyncToDomainButton;
+
+  /// Sous-titre explicatif optionnel affiché sous l'en-tête.
+  final String? subtitle;
 
   @override
   State<ContractBusinessRulesTab> createState() =>
@@ -379,17 +387,35 @@ class _ContractBusinessRulesTabState extends State<ContractBusinessRulesTab> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
                 children: [
-                  Icon(Icons.gavel_rounded, size: 18, color: colors.primary),
-                  Text(
-                    'Règles de gestion (${filtered.length}/${designRules.length})',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      Icon(
+                        Icons.gavel_rounded,
+                        size: 18,
+                        color: colors.primary,
+                      ),
+                      Text(
+                        'Règles de gestion (${filtered.length}/${designRules.length})',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
+                  if (widget.subtitle != null &&
+                      widget.subtitle!.trim().isNotEmpty)
+                    Text(
+                      widget.subtitle!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
               Wrap(
@@ -413,7 +439,9 @@ class _ContractBusinessRulesTabState extends State<ContractBusinessRulesTab> {
                             : 'Synchroniser Spec',
                       ),
                     ),
-                  if (isDomainLayerEligible && hasActiveRules)
+                  if (widget.showSyncToDomainButton &&
+                      isDomainLayerEligible &&
+                      hasActiveRules)
                     OutlinedButton.icon(
                       key: const ValueKey('contract-model-rg-sync-domain-btn'),
                       onPressed: () => unawaited(_syncToDomainLayer()),

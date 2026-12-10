@@ -111,11 +111,16 @@ enum _AdrScopeFilter { all, workspace, domain }
 
 class _AdrManagementViewState extends State<AdrManagementView> {
   static const double _defaultChatFraction = 0.35;
+  static const double _defaultMasterWidth = 340.0;
+  static const double _minMasterWidth = 230.0;
+  static const double _minDetailWidth = 320.0;
 
   final GlobalKey _splitKey = GlobalKey();
+  final GlobalKey _masterSplitKey = GlobalKey();
   final TextEditingController _searchCtrl = TextEditingController();
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
+  double _masterDragOffset = SpecSplitHandle.width / 2;
 
   _AdrScopeFilter _scopeFilter = _AdrScopeFilter.all;
   String? _domainFilterId;
@@ -904,79 +909,158 @@ class _AdrManagementViewState extends State<AdrManagementView> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                width: 340,
-                child: Container(
-                  color: colors.surfaceContainerLow.withValues(alpha: 0.4),
-                  child: filtered.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              adrCatalog.isEmpty
-                                  ? 'Aucun ADR enregistré.\nUtilisez « Nouvel ADR » ou l’Architecte IA à gauche.'
-                                  : 'Aucun ADR ne correspond aux filtres actifs.',
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                          ),
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: KeyedSubtree(
-                                key: const ValueKey('adr-list'),
-                                child: ListView.builder(
-                                  key: ValueKey('adr-list-page-$currentPage'),
-                                  padding: const EdgeInsets.all(8),
-                                  itemCount: pageRecords.length,
-                                  itemBuilder: (context, index) {
-                                    final adr = pageRecords[index];
-                                    return _buildAdrListTile(
-                                      context,
-                                      adr,
-                                      domainCatalog,
-                                      selected?.id == adr.id,
-                                    );
-                                  },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const dividerWidth = SpecSplitHandle.width;
+              final availableWidth =
+                  (constraints.maxWidth - dividerWidth).clamp(
+                    0.0,
+                    double.infinity,
+                  );
+              final double minMasterWidth;
+              final double maxMasterWidth;
+              if (availableWidth <= _minMasterWidth + _minDetailWidth) {
+                minMasterWidth = availableWidth * 0.25;
+                maxMasterWidth = availableWidth * 0.65;
+              } else {
+                minMasterWidth = _minMasterWidth;
+                maxMasterWidth = availableWidth - _minDetailWidth;
+              }
+              final storedWidth =
+                  widget.controller.panelWidth(
+                    SpecForgeController.adrMasterPanelKey,
+                  ) ??
+                  _defaultMasterWidth;
+              final masterWidth = storedWidth
+                  .clamp(minMasterWidth, maxMasterWidth)
+                  .toDouble();
+
+              return Row(
+                key: _masterSplitKey,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    key: const ValueKey('adr-master-pane'),
+                    width: masterWidth,
+                    child: Container(
+                      color: colors.surfaceContainerLow.withValues(alpha: 0.4),
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Text(
+                                  adrCatalog.isEmpty
+                                      ? 'Aucun ADR enregistré.\nUtilisez « Nouvel ADR » ou l’Architecte IA à gauche.'
+                                      : 'Aucun ADR ne correspond aux filtres actifs.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
                                 ),
                               ),
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: KeyedSubtree(
+                                    key: const ValueKey('adr-list'),
+                                    child: ListView.builder(
+                                      key: ValueKey(
+                                        'adr-list-page-$currentPage',
+                                      ),
+                                      padding: const EdgeInsets.all(8),
+                                      itemCount: pageRecords.length,
+                                      itemBuilder: (context, index) {
+                                        final adr = pageRecords[index];
+                                        return _buildAdrListTile(
+                                          context,
+                                          adr,
+                                          domainCatalog,
+                                          selected?.id == adr.id,
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                _buildPaginationBar(
+                                  context,
+                                  totalCount: filtered.length,
+                                  currentPage: currentPage,
+                                  totalPages: totalPages,
+                                  startIndex: startIndex,
+                                  endIndex: endIndex,
+                                ),
+                              ],
                             ),
-                            _buildPaginationBar(
-                              context,
-                              totalCount: filtered.length,
-                              currentPage: currentPage,
-                              totalPages: totalPages,
-                              startIndex: startIndex,
-                              endIndex: endIndex,
+                    ),
+                  ),
+                  SpecSplitHandle(
+                    key: const ValueKey('adr-master-split-handle'),
+                    onDoubleTap: () => setState(() {
+                      unawaited(
+                        widget.controller.clearPanelWidth(
+                          SpecForgeController.adrMasterPanelKey,
+                        ),
+                      );
+                    }),
+                    onHorizontalDragDown: (details) {
+                      final box =
+                          _masterSplitKey.currentContext?.findRenderObject()
+                              as RenderBox?;
+                      if (box != null) {
+                        final localX = box
+                            .globalToLocal(details.globalPosition)
+                            .dx;
+                        _masterDragOffset = (localX - masterWidth).clamp(
+                          0.0,
+                          SpecSplitHandle.width,
+                        );
+                      } else {
+                        _masterDragOffset = SpecSplitHandle.width / 2;
+                      }
+                    },
+                    onHorizontalDragUpdate: (details) {
+                      final box =
+                          _masterSplitKey.currentContext?.findRenderObject()
+                              as RenderBox?;
+                      if (box == null || availableWidth <= 0) return;
+                      final localX = box
+                          .globalToLocal(details.globalPosition)
+                          .dx;
+                      final nextWidth = (localX - _masterDragOffset)
+                          .clamp(minMasterWidth, maxMasterWidth)
+                          .toDouble();
+                      setState(() {
+                        widget.controller.setPanelWidth(
+                          SpecForgeController.adrMasterPanelKey,
+                          nextWidth,
+                        );
+                      });
+                    },
+                    onHorizontalDragEnd: (_) =>
+                        unawaited(widget.controller.persistPanelWidths()),
+                  ),
+                  Expanded(
+                    child: selected == null
+                        ? Center(
+                            child: Text(
+                              'Sélectionnez ou créez un ADR pour consulter ses détails.',
+                              style: Theme.of(context).textTheme.bodyLarge
+                                  ?.copyWith(color: colors.onSurfaceVariant),
                             ),
-                          ],
-                        ),
-                ),
-              ),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: selected == null
-                    ? Center(
-                        child: Text(
-                          'Sélectionnez ou créez un ADR pour consulter ses détails.',
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(color: colors.onSurfaceVariant),
-                        ),
-                      )
-                    : _buildAdrDetail(
-                        context,
-                        adrCatalog,
-                        domainCatalog,
-                        selected,
-                      ),
-              ),
-            ],
+                          )
+                        : _buildAdrDetail(
+                            context,
+                            adrCatalog,
+                            domainCatalog,
+                            selected,
+                          ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -995,6 +1079,10 @@ class _AdrManagementViewState extends State<AdrManagementView> {
     final colors = theme.colorScheme;
     final canPrev = currentPage > 0;
     final canNext = currentPage < totalPages - 1;
+
+    const compactButtonStyle = ButtonStyle(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
 
     return Container(
       key: const ValueKey('adr-pagination-bar'),
@@ -1019,6 +1107,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           IconButton(
             key: const ValueKey('adr-page-first-btn'),
             tooltip: 'Première page',
+            style: compactButtonStyle,
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             padding: EdgeInsets.zero,
@@ -1029,6 +1118,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           IconButton(
             key: const ValueKey('adr-page-prev-btn'),
             tooltip: 'Page précédente',
+            style: compactButtonStyle,
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             padding: EdgeInsets.zero,
@@ -1051,6 +1141,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           IconButton(
             key: const ValueKey('adr-page-next-btn'),
             tooltip: 'Page suivante',
+            style: compactButtonStyle,
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             padding: EdgeInsets.zero,
@@ -1063,6 +1154,7 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           IconButton(
             key: const ValueKey('adr-page-last-btn'),
             tooltip: 'Dernière page',
+            style: compactButtonStyle,
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             padding: EdgeInsets.zero,

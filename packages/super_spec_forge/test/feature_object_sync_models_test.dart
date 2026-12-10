@@ -288,7 +288,7 @@ void main() {
       await store.saveProject(project);
 
       final projDirPath =
-          '${tempDir.path}${sep}projects${sep}location-vehicules';
+          '${tempDir.path}${sep}projects${sep}proj_single';
       final syncFile = File(
         '$projDirPath${sep}spec${sep}object_sync_baselines.json',
       );
@@ -418,7 +418,7 @@ void main() {
       final store = SpecProjectStore(tempDir);
       await store.saveProject(project);
 
-      final projBase = '${tempDir.path}${sep}projects${sep}mobilite-pro';
+      final projBase = '${tempDir.path}${sep}projects${sep}proj_multi_sync';
       final fleetSyncFile = File(
         '$projBase${sep}initiatives${sep}init-01-socle-operationnel${sep}features${sep}feat-01-parc-vehicules${sep}spec${sep}object_sync_baselines.json',
       );

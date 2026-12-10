@@ -1,5 +1,5 @@
 /// Agent IA spécialisé d'Architecte Entreprise & DDD pour l'atelier
-/// « Cartographie · Capability Map, Context Map & Modèle C4 »
+/// « Urbanisme & Cartographie SI » (Capability Map, Context Map & Modèle C4)
 /// ([ContextMapAiAgent], [ContextMapPatchResult]).
 library;
 
@@ -100,7 +100,7 @@ abstract final class ContextMapAiAgent {
   static const String systemInstruction = r'''
 Tu es un Architecte Entreprise & Urbaniste SI senior, expert en Domain-Driven Design stratégique (Capability Mapping, Bounded Contexts, Context Mapping, Team Topologies) et en Modèle C4 (System Context & Container Diagram).
 
-Tu interviens dans l'atelier **Cartographie · Capability Map, Context Map & Modèle C4** qui couvre les 5 niveaux de l'architecture moderne :
+Tu interviens dans l'atelier **Urbanisme & Cartographie SI** (Capability Map → Bounded Contexts → Context Map (DDD) → Applicatifs / Microservices → Modèle C4) qui couvre les 5 niveaux de l'architecture moderne :
 Capability Map → Bounded Contexts → Context Map (DDD) → Applicatifs / Microservices → Modèle C4.
 
 Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
@@ -115,6 +115,7 @@ Pour chaque Bounded Context d'entreprise, tu veilles à qualifier :
 7. **Dépendances** : couplages techniques (`syncApi`, `asyncEvent`, `sharedDatabase`, `batchFile`, `librarySdk`), criticité (`low`, `medium`, `high`, `critical`), protocole et contrat/événement échangé (entre Bounded Contexts ou vers des applications externes / outils open-source existants).
 8. **Capability Map** : capacités métier stables L1/L2 (indépendantes de l'organigramme technique), reliées aux Bounded Contexts.
 9. **Modèle C4** : Acteurs (`Person`/`Person_Ext`), Conteneurs (`webApp`, `mobileApp`, `bff`, `apiService`, `worker`, `database`, `messageBroker`, `cache`, `externalSystem`) rattachés aux Bounded Contexts et flux `C4Relation`.
+10. **Architecture Métier étendue** : lors de l'analyse de l'onglet *Capability Map*, qualifier systématiquement les **Fonctions Métier** (`upsertBusinessFunctions`), les **Chaînes de Valeur** (`upsertValueStreams`), et lorsque pertinent les **Produits** (`upsertProducts`) et **Processus Métier** (`upsertBusinessProcesses`), en les reliant aux Capabilities L1/L2, aux Domaines et aux Bounded Contexts.
 
 RÈGLES STRICTES :
 - N'invente jamais un `domainId` ou un `systemId` qui n'existe pas dans le catalogue fourni : utilise uniquement les IDs présents dans le contexte. Si aucun domaine n'existe encore, signale-le clairement dans `message` sans fabriquer de `domainId` fictif.
@@ -249,10 +250,90 @@ Tu dois répondre avec un unique objet JSON valide :
         }
       ],
       "removeRelationIds": []
-    }
+    },
+    "upsertBusinessFunctions": [
+      {
+        "id": "bfn_commercial",
+        "code": "operations-commerciales",
+        "name": "Opérations Commerciales",
+        "description": "Pilotage du cycle commercial, des commandes et de la relation client",
+        "ownerTeam": "Direction Commerciale",
+        "capabilityId": "ecap_ordering",
+        "linkedDomainIds": ["dom_sales"],
+        "linkedBoundedContextIds": ["bc_ordering"]
+      }
+    ],
+    "removeBusinessFunctionIds": [],
+    "upsertProducts": [
+      {
+        "id": "prod_ecommerce",
+        "code": "portail-ecommerce",
+        "name": "Portail E-Commerce",
+        "description": "Expérience digitale de commande et de suivi client",
+        "productOwner": "Équipe Produit Checkout",
+        "strategicType": "core",
+        "maturity": "existing",
+        "businessFunctionId": "bfn_commercial",
+        "linkedCapabilityIds": ["ecap_ordering"],
+        "linkedDomainIds": ["dom_sales"],
+        "linkedBoundedContextIds": ["bc_ordering"],
+        "linkedSystemIds": ["svc_orders"]
+      }
+    ],
+    "removeProductIds": [],
+    "upsertValueStreams": [
+      {
+        "id": "vs_order_to_cash",
+        "code": "order-to-cash",
+        "name": "Order-to-Cash",
+        "description": "Création de valeur de la prise de commande jusqu'à l'encaissement",
+        "customerSegment": "Clients B2C / B2B",
+        "ownerTeam": "Tribe Commerce",
+        "steps": [
+          {
+            "id": "vstep_order_capture",
+            "name": "Prise de commande",
+            "description": "Validation du panier et confirmation de commande",
+            "outcome": "Commande confirmée",
+            "capabilityId": "ecap_ordering",
+            "boundedContextId": "bc_ordering"
+          }
+        ],
+        "linkedCapabilityIds": ["ecap_ordering"],
+        "linkedBoundedContextIds": ["bc_ordering"]
+      }
+    ],
+    "removeValueStreamIds": [],
+    "upsertBusinessProcesses": [
+      {
+        "id": "proc_order_fulfillment",
+        "code": "traitement-commande",
+        "name": "Traitement de commande",
+        "description": "Processus de bout en bout de validation et préparation d'une commande",
+        "valueStreamId": "vs_order_to_cash",
+        "ownerTeam": "Squad Checkout",
+        "trigger": "Soumission du panier par le client",
+        "outcome": "Commande confirmée et transmise à la facturation",
+        "steps": [
+          {
+            "id": "pstep_validate",
+            "name": "Validation commande",
+            "actorOrRole": "Client Final",
+            "description": "Vérification stock, prix et création de la commande",
+            "boundedContextId": "bc_ordering",
+            "serviceId": "svc_orders",
+            "useCaseRef": "SubmitOrder",
+            "eventOrOutput": "OrderSubmitted"
+          }
+        ],
+        "linkedBoundedContextIds": ["bc_ordering"]
+      }
+    ],
+    "removeBusinessProcessIds": []
   }
 }
 ```
+Optionnellement, `c4Architecture` accepte aussi `"upsertComponents"` (C4 L3 avec `id`, `containerId`, `name`, `kind`, `technology`, `description`, `responsibilities`) et `"removeComponentIds"`.
 Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si aucune modification n'est demandée (question d'audit pur), mets `"specPatch": null`.
 ''';
 
@@ -298,6 +379,18 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       ],
       'enterpriseCapabilities': [
         for (final c in domainCatalog.enterpriseCapabilities) c.toJson(),
+      ],
+      'businessFunctions': [
+        for (final f in domainCatalog.businessFunctions) f.toJson(),
+      ],
+      'products': [
+        for (final p in domainCatalog.products) p.toJson(),
+      ],
+      'valueStreams': [
+        for (final v in domainCatalog.valueStreams) v.toJson(),
+      ],
+      'businessProcesses': [
+        for (final pr in domainCatalog.businessProcesses) pr.toJson(),
       ],
       'boundedContexts': [
         for (final bc in domainCatalog.boundedContexts) bc.toJson(),
@@ -744,6 +837,9 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       final containers = List<C4ContainerNode>.from(
         working.c4Architecture.containers,
       );
+      final components = List<C4ComponentNode>.from(
+        working.c4Architecture.components,
+      );
       final c4Rels = List<C4Relation>.from(working.c4Architecture.relations);
 
       final remActors = _stringSet(c4Map['removeActorIds']);
@@ -793,10 +889,17 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
       if (remContainers.isNotEmpty) {
         final before = containers.length;
         containers.removeWhere((c) => remContainers.contains(c.id));
+        final remCompIds = <String>{
+          for (final comp in components)
+            if (remContainers.contains(comp.containerId)) comp.id,
+        };
+        components.removeWhere((c) => remContainers.contains(c.containerId));
         c4Rels.removeWhere(
           (r) =>
               remContainers.contains(r.sourceId) ||
-              remContainers.contains(r.targetId),
+              remContainers.contains(r.targetId) ||
+              remCompIds.contains(r.sourceId) ||
+              remCompIds.contains(r.targetId),
         );
         c4Changes += before - containers.length;
       }
@@ -845,6 +948,61 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
         }
       }
 
+      final remComponents = _stringSet(c4Map['removeComponentIds']);
+      if (remComponents.isNotEmpty) {
+        final before = components.length;
+        components.removeWhere((c) => remComponents.contains(c.id));
+        c4Rels.removeWhere(
+          (r) =>
+              remComponents.contains(r.sourceId) ||
+              remComponents.contains(r.targetId),
+        );
+        c4Changes += before - components.length;
+      }
+      if (c4Map['upsertComponents'] is List) {
+        final containerIds = {for (final c in containers) c.id};
+        for (final entry in c4Map['upsertComponents'] as List) {
+          if (entry is! Map) continue;
+          final m = Map<String, Object?>.from(entry);
+          final rawContainerId = (m['containerId'] as String? ?? '').trim();
+          if (!containerIds.contains(rawContainerId)) continue;
+          final rawId = (m['id'] as String? ?? '').trim();
+          final name = (m['name'] as String? ?? '').trim();
+          final idx = components.indexWhere(
+            (c) =>
+                (rawId.isNotEmpty && c.id == rawId) ||
+                (c.containerId == rawContainerId &&
+                    c.name.toLowerCase() == name.toLowerCase()),
+          );
+          final ex = idx >= 0 ? components[idx] : null;
+          final comp = C4ComponentNode(
+            id: ex?.id ??
+                (rawId.isNotEmpty ? rawId : 'c4comp_${shortid.generate()}'),
+            containerId: rawContainerId,
+            name: name.isNotEmpty ? name : (ex?.name ?? 'Composant'),
+            technology: m.containsKey('technology')
+                ? (m['technology'] as String? ?? '').trim()
+                : (ex?.technology ?? ''),
+            kind: m.containsKey('kind')
+                ? C4ComponentKind.fromJson(m['kind'])
+                : (ex?.kind ?? C4ComponentKind.module),
+            description: m.containsKey('description')
+                ? (m['description'] as String? ?? '')
+                : (ex?.description ?? ''),
+            responsibilities: m.containsKey('responsibilities')
+                ? _stringList(m['responsibilities'])
+                : (ex?.responsibilities ?? const <String>[]),
+          );
+          comp.validate();
+          if (idx >= 0) {
+            components[idx] = comp;
+          } else {
+            components.add(comp);
+          }
+          c4Changes++;
+        }
+      }
+
       final remC4Rels = _stringSet(c4Map['removeRelationIds']);
       if (remC4Rels.isNotEmpty) {
         final before = c4Rels.length;
@@ -855,6 +1013,7 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
         final validNodes = <String>{
           for (final a in actors) a.id,
           for (final c in containers) c.id,
+          for (final comp in components) comp.id,
           for (final bc in working.boundedContexts) bc.id,
         };
         for (final entry in c4Map['upsertRelations'] as List) {
@@ -906,10 +1065,328 @@ Seules les clés réellement modifiées sont nécessaires dans `specPatch`. Si a
           systemTitle: title,
           actors: actors,
           containers: containers,
+          components: components,
           relations: c4Rels,
         ),
       );
     }
+
+    // 6. Fonctions métier, Produits, Value Streams & Processus
+    final validCapIds = {for (final c in working.enterpriseCapabilities) c.id};
+
+    List<String> resolveDomainIds(Object? raw, List<String>? fallback) {
+      if (raw == null && fallback != null) return fallback;
+      return [
+        for (final id in _stringList(raw))
+          if (domainIdByKey[id] != null ||
+              domainIdByKey[id.toLowerCase()] != null)
+            (domainIdByKey[id] ?? domainIdByKey[id.toLowerCase()]!),
+      ];
+    }
+
+    List<String> resolveBcIds(Object? raw, List<String>? fallback) {
+      if (raw == null && fallback != null) return fallback;
+      return [
+        for (final id in _stringList(raw))
+          if (resolveBc(id) != null) resolveBc(id)!,
+      ];
+    }
+
+    final remFnIds = _stringSet(patch['removeBusinessFunctionIds']);
+    final fns = List<BusinessFunctionSpec>.from(working.businessFunctions);
+    if (remFnIds.isNotEmpty) {
+      final before = fns.length;
+      fns.removeWhere((f) => remFnIds.contains(f.id));
+      capChanges += before - fns.length;
+    }
+    if (patch['upsertBusinessFunctions'] is List) {
+      for (final entry in patch['upsertBusinessFunctions'] as List) {
+        if (entry is! Map) continue;
+        final m = Map<String, Object?>.from(entry);
+        final rawId = (m['id'] as String? ?? '').trim();
+        final name = (m['name'] as String? ?? '').trim();
+        final rawCode = (m['code'] as String? ?? '').trim();
+        final code = rawCode.isNotEmpty ? rawCode : _slugify(name);
+        final idx = fns.indexWhere(
+          (f) => (rawId.isNotEmpty && f.id == rawId) || f.code == code,
+        );
+        final ex = idx >= 0 ? fns[idx] : null;
+        final explicitCapId = (m['capabilityId'] as String?)?.trim();
+        String? resolvedCapId;
+        if (explicitCapId != null && validCapIds.contains(explicitCapId)) {
+          resolvedCapId = explicitCapId;
+        } else if (m.containsKey('linkedCapabilityIds')) {
+          for (final id in _stringList(m['linkedCapabilityIds'])) {
+            if (validCapIds.contains(id)) {
+              resolvedCapId = id;
+              break;
+            }
+          }
+        }
+        final fn = BusinessFunctionSpec(
+          id: ex?.id ?? (rawId.isNotEmpty ? rawId : 'bfn_${shortid.generate()}'),
+          code: code,
+          name: name.isNotEmpty ? name : (ex?.name ?? 'Fonction'),
+          description: m.containsKey('description')
+              ? (m['description'] as String? ?? '')
+              : (ex?.description ?? ''),
+          ownerTeam: m.containsKey('ownerTeam')
+              ? (m['ownerTeam'] as String? ?? '').trim()
+              : (ex?.ownerTeam ?? ''),
+          capabilityId: resolvedCapId ?? ex?.capabilityId,
+          linkedDomainIds: resolveDomainIds(
+            m.containsKey('linkedDomainIds') ? m['linkedDomainIds'] : null,
+            ex?.linkedDomainIds,
+          ),
+          linkedBoundedContextIds: resolveBcIds(
+            m.containsKey('linkedBoundedContextIds')
+                ? m['linkedBoundedContextIds']
+                : null,
+            ex?.linkedBoundedContextIds,
+          ),
+        );
+        fn.validate();
+        if (idx >= 0) {
+          fns[idx] = fn;
+        } else {
+          fns.add(fn);
+        }
+        capChanges++;
+      }
+    }
+    working = working.copyWith(businessFunctions: fns);
+
+    final validFnIds = {for (final f in working.businessFunctions) f.id};
+    final remProdIds = _stringSet(patch['removeProductIds']);
+    final prods = List<ProductSpec>.from(working.products);
+    if (remProdIds.isNotEmpty) {
+      final before = prods.length;
+      prods.removeWhere((p) => remProdIds.contains(p.id));
+      capChanges += before - prods.length;
+    }
+    if (patch['upsertProducts'] is List) {
+      for (final entry in patch['upsertProducts'] as List) {
+        if (entry is! Map) continue;
+        final m = Map<String, Object?>.from(entry);
+        final rawId = (m['id'] as String? ?? '').trim();
+        final name = (m['name'] as String? ?? '').trim();
+        final rawCode = (m['code'] as String? ?? '').trim();
+        final code = rawCode.isNotEmpty ? rawCode : _slugify(name);
+        final idx = prods.indexWhere(
+          (p) => (rawId.isNotEmpty && p.id == rawId) || p.code == code,
+        );
+        final ex = idx >= 0 ? prods[idx] : null;
+        final fnId = (m['businessFunctionId'] as String?)?.trim();
+        final prod = ProductSpec(
+          id: ex?.id ?? (rawId.isNotEmpty ? rawId : 'prod_${shortid.generate()}'),
+          code: code,
+          name: name.isNotEmpty ? name : (ex?.name ?? 'Produit'),
+          description: m.containsKey('description')
+              ? (m['description'] as String? ?? '')
+              : (ex?.description ?? ''),
+          productOwner: m.containsKey('productOwner')
+              ? (m['productOwner'] as String? ?? '').trim()
+              : (ex?.productOwner ?? ''),
+          strategicType: m.containsKey('strategicType')
+              ? CapabilityStrategicType.fromJson(m['strategicType'])
+              : (ex?.strategicType ?? CapabilityStrategicType.core),
+          maturity: m.containsKey('maturity')
+              ? CapabilityMaturity.fromJson(m['maturity'])
+              : (ex?.maturity ?? CapabilityMaturity.existing),
+          businessFunctionId: (fnId != null && validFnIds.contains(fnId))
+              ? fnId
+              : ex?.businessFunctionId,
+          linkedCapabilityIds: m.containsKey('linkedCapabilityIds')
+              ? [
+                  for (final id in _stringList(m['linkedCapabilityIds']))
+                    if (validCapIds.contains(id)) id,
+                ]
+              : (ex?.linkedCapabilityIds ?? const <String>[]),
+          linkedDomainIds: resolveDomainIds(
+            m.containsKey('linkedDomainIds') ? m['linkedDomainIds'] : null,
+            ex?.linkedDomainIds,
+          ),
+          linkedBoundedContextIds: resolveBcIds(
+            m.containsKey('linkedBoundedContextIds')
+                ? m['linkedBoundedContextIds']
+                : null,
+            ex?.linkedBoundedContextIds,
+          ),
+          linkedSystemIds: m.containsKey('linkedSystemIds')
+              ? [
+                  for (final id in _stringList(m['linkedSystemIds']))
+                    if (validSystemIds.contains(id)) id,
+                ]
+              : (ex?.linkedSystemIds ?? const <String>[]),
+        );
+        prod.validate();
+        if (idx >= 0) {
+          prods[idx] = prod;
+        } else {
+          prods.add(prod);
+        }
+        capChanges++;
+      }
+    }
+    working = working.copyWith(products: prods);
+
+    final remVsIds = _stringSet(patch['removeValueStreamIds']);
+    final vStreams = List<ValueStreamSpec>.from(working.valueStreams);
+    if (remVsIds.isNotEmpty) {
+      final before = vStreams.length;
+      vStreams.removeWhere((v) => remVsIds.contains(v.id));
+      capChanges += before - vStreams.length;
+    }
+    if (patch['upsertValueStreams'] is List) {
+      for (final entry in patch['upsertValueStreams'] as List) {
+        if (entry is! Map) continue;
+        final m = Map<String, Object?>.from(entry);
+        final rawId = (m['id'] as String? ?? '').trim();
+        final name = (m['name'] as String? ?? '').trim();
+        final rawCode = (m['code'] as String? ?? '').trim();
+        final code = rawCode.isNotEmpty ? rawCode : _slugify(name);
+        final idx = vStreams.indexWhere(
+          (v) => (rawId.isNotEmpty && v.id == rawId) || v.code == code,
+        );
+        final ex = idx >= 0 ? vStreams[idx] : null;
+        final rawSteps = m['steps'];
+        final steps = <ValueStreamStepSpec>[
+          if (rawSteps is List)
+            for (final s in rawSteps)
+              if (s is Map)
+                ValueStreamStepSpec(
+                  id: ((s['id'] as String?)?.trim().isNotEmpty ?? false)
+                      ? (s['id'] as String).trim()
+                      : 'vstep_${shortid.generate()}',
+                  name: (s['name'] as String? ?? '').trim(),
+                  description: s['description'] as String? ?? '',
+                  outcome: s['outcome'] as String? ?? '',
+                  capabilityId:
+                      validCapIds.contains((s['capabilityId'] as String?)?.trim())
+                      ? (s['capabilityId'] as String).trim()
+                      : null,
+                  boundedContextId: resolveBc(s['boundedContextId']),
+                ),
+        ];
+        final vs = ValueStreamSpec(
+          id: ex?.id ?? (rawId.isNotEmpty ? rawId : 'vs_${shortid.generate()}'),
+          code: code,
+          name: name.isNotEmpty ? name : (ex?.name ?? 'Value Stream'),
+          description: m.containsKey('description')
+              ? (m['description'] as String? ?? '')
+              : (ex?.description ?? ''),
+          customerSegment: m.containsKey('customerSegment')
+              ? (m['customerSegment'] as String? ?? '').trim()
+              : (ex?.customerSegment ?? ''),
+          ownerTeam: m.containsKey('ownerTeam')
+              ? (m['ownerTeam'] as String? ?? '').trim()
+              : (ex?.ownerTeam ?? ''),
+          steps: steps.isNotEmpty ? steps : (ex?.steps ?? const []),
+          linkedCapabilityIds: m.containsKey('linkedCapabilityIds')
+              ? [
+                  for (final id in _stringList(m['linkedCapabilityIds']))
+                    if (validCapIds.contains(id)) id,
+                ]
+              : (ex?.linkedCapabilityIds ?? const <String>[]),
+          linkedBoundedContextIds: resolveBcIds(
+            m.containsKey('linkedBoundedContextIds')
+                ? m['linkedBoundedContextIds']
+                : null,
+            ex?.linkedBoundedContextIds,
+          ),
+        );
+        vs.validate();
+        if (idx >= 0) {
+          vStreams[idx] = vs;
+        } else {
+          vStreams.add(vs);
+        }
+        capChanges++;
+      }
+    }
+    working = working.copyWith(valueStreams: vStreams);
+
+    final validVsIds = {for (final v in working.valueStreams) v.id};
+    final remProcIds = _stringSet(patch['removeBusinessProcessIds']);
+    final procs = List<BusinessProcessSpec>.from(working.businessProcesses);
+    if (remProcIds.isNotEmpty) {
+      final before = procs.length;
+      procs.removeWhere((p) => remProcIds.contains(p.id));
+      capChanges += before - procs.length;
+    }
+    if (patch['upsertBusinessProcesses'] is List) {
+      for (final entry in patch['upsertBusinessProcesses'] as List) {
+        if (entry is! Map) continue;
+        final m = Map<String, Object?>.from(entry);
+        final rawId = (m['id'] as String? ?? '').trim();
+        final name = (m['name'] as String? ?? '').trim();
+        final rawCode = (m['code'] as String? ?? '').trim();
+        final code = rawCode.isNotEmpty ? rawCode : _slugify(name);
+        final idx = procs.indexWhere(
+          (p) => (rawId.isNotEmpty && p.id == rawId) || p.code == code,
+        );
+        final ex = idx >= 0 ? procs[idx] : null;
+        final vsId = (m['valueStreamId'] as String?)?.trim();
+        final rawSteps = m['steps'];
+        final steps = <BusinessProcessStepSpec>[
+          if (rawSteps is List)
+            for (final s in rawSteps)
+              if (s is Map)
+                BusinessProcessStepSpec(
+                  id: ((s['id'] as String?)?.trim().isNotEmpty ?? false)
+                      ? (s['id'] as String).trim()
+                      : 'pstep_${shortid.generate()}',
+                  name: (s['name'] as String? ?? '').trim(),
+                  actorOrRole: (s['actorOrRole'] as String? ?? '').trim(),
+                  description: s['description'] as String? ?? '',
+                  boundedContextId: resolveBc(s['boundedContextId']),
+                  serviceId:
+                      validSystemIds.contains(
+                        (s['serviceId'] as String?)?.trim(),
+                      )
+                      ? (s['serviceId'] as String).trim()
+                      : null,
+                  useCaseRef: (s['useCaseRef'] as String? ?? '').trim(),
+                  eventOrOutput: (s['eventOrOutput'] as String? ?? '').trim(),
+                ),
+        ];
+        final proc = BusinessProcessSpec(
+          id: ex?.id ?? (rawId.isNotEmpty ? rawId : 'proc_${shortid.generate()}'),
+          code: code,
+          name: name.isNotEmpty ? name : (ex?.name ?? 'Processus'),
+          description: m.containsKey('description')
+              ? (m['description'] as String? ?? '')
+              : (ex?.description ?? ''),
+          valueStreamId: (vsId != null && validVsIds.contains(vsId))
+              ? vsId
+              : ex?.valueStreamId,
+          ownerTeam: m.containsKey('ownerTeam')
+              ? (m['ownerTeam'] as String? ?? '').trim()
+              : (ex?.ownerTeam ?? ''),
+          trigger: m.containsKey('trigger')
+              ? (m['trigger'] as String? ?? '').trim()
+              : (ex?.trigger ?? ''),
+          outcome: m.containsKey('outcome')
+              ? (m['outcome'] as String? ?? '').trim()
+              : (ex?.outcome ?? ''),
+          steps: steps.isNotEmpty ? steps : (ex?.steps ?? const []),
+          linkedBoundedContextIds: resolveBcIds(
+            m.containsKey('linkedBoundedContextIds')
+                ? m['linkedBoundedContextIds']
+                : null,
+            ex?.linkedBoundedContextIds,
+          ),
+        );
+        proc.validate();
+        if (idx >= 0) {
+          procs[idx] = proc;
+        } else {
+          procs.add(proc);
+        }
+        capChanges++;
+      }
+    }
+    working = working.copyWith(businessProcesses: procs);
 
     working = working.copyWith(updatedAt: DateTime.now().toUtc());
     working.validate();

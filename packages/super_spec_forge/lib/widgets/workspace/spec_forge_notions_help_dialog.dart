@@ -1318,7 +1318,7 @@ const Map<SpecForgeStage, _StageGuideData> _stageGuides =
             processImpact:
                 'Les impacts de type Objet métier passés au statut « Validé » alimentent directement l’étape 6 (« Alimenter Objets métiers ») en conservant leurs identifiants et attributs canoniques.',
             bestPractice:
-                'Lancez d’abord le scan automatique puis arbitrez chaque constat (Validé / Écarté) avec l’architecte.',
+                'Sollicitez d’abord l’agent Impact Architect dans le chat IA puis arbitrez chaque constat (Validé / Écarté) avec l’architecte.',
           ),
           _StageNotionGuide(
             title: 'Similitudes d’architecture',

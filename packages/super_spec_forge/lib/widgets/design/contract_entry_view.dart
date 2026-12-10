@@ -15,12 +15,14 @@ import '../../ai/domain_model_ai.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
+import '../../models/glossary_governance.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/business_object_operations.dart';
 import '../../services/design_evolution_analyzer.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
+import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
@@ -510,12 +512,26 @@ class _ContractEntryViewState extends State<ContractEntryView> {
     List<String> parentPath = const <String>[],
     BusinessAttribute? existing,
   }) async {
+    final domain = widget.controller.domainCatalog.domains
+        .where((d) => d.id == widget.domainId)
+        .firstOrNull;
+    final bc = widget.controller.domainCatalog.boundedContexts
+        .where((b) => b.domainId == widget.domainId)
+        .firstOrNull;
     final attribute = await showBusinessAttributeEditorDialog(
       context,
       project: _model.project,
       existing: existing,
       isSubAttribute: parentPath.isNotEmpty,
       availableValueObjects: _resolvedValueObjects,
+      glossaryGovernance: widget.controller.glossaryGovernance,
+      modelPreferences: widget.controller.modelPreferences,
+      governanceScope: GlossaryModelingScope.designContractsModels,
+      governanceTargetKind: GlossaryTargetKind.designContractAttributeName,
+      domainId: widget.domainId,
+      domainName: domain?.name,
+      boundedContextId: bc?.id,
+      boundedContextName: bc?.name,
     );
     if (attribute == null || !mounted) return;
     // Relu après le dialogue : l'IA a pu modifier l'objet entre-temps.

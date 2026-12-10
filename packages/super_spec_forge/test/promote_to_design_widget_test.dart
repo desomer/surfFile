@@ -1296,7 +1296,7 @@ void main() {
         contains('obj_client'),
       );
 
-      // Vérifie Client dans CRM : serviceId, ruleFingerprints et invariant Domain
+      // Vérifie Client dans CRM : serviceId, ruleFingerprints et RG promues (sans polluer Invariants)
       final crmContracts = controller.domainCatalog.domains
           .firstWhere((d) => d.id == 'dom_crm')
           .contracts!;
@@ -1311,8 +1311,12 @@ void main() {
         clientDetails.specOrigin?.ruleFingerprints,
         isNot(contains('RG-001')),
       );
+      expect(
+        crmContracts.businessRulesFor(clientEntry).map((r) => r.code),
+        ['RG-002'],
+      );
       final clientLayer = crmContracts.domainLayerFor(clientEntry);
-      expect(clientLayer.invariants.map((i) => i.code), ['RG-002']);
+      expect(clientLayer.invariants, isEmpty);
 
       // Vérifie Facture dans Facturation : serviceId = Billing API créé inline
       final billContracts = controller.domainCatalog.domains
@@ -1325,6 +1329,223 @@ void main() {
       expect(
         billContracts.details[factureEntry.id]?.serviceId,
         billingService.id,
+      );
+    },
+  );
+
+  testWidgets(
+    'Modale maître-détail : raccourci groupé Service / Système cible appliqué aux cochés et réinitialisé au changement de domaine',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 920));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final projectStore = _MemorySpecProjectStore()
+        ..seed(_sampleReviewProject());
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_crm', domainCode: 'crm', name: 'CRM'),
+            FunctionalDomain(
+              id: 'dom_bill',
+              domainCode: 'facturation',
+              name: 'Facturation',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_crm_api',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-api',
+              name: 'CRM API',
+              kind: DomainSystemKind.microservice,
+            ),
+            Microservice(
+              id: 'svc_crm_front',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-web',
+              name: 'CRM Portail Web',
+              kind: DomainSystemKind.webFront,
+            ),
+            Microservice(
+              id: 'svc_crm_mobile',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-mobile',
+              name: 'CRM App Mobile',
+              kind: DomainSystemKind.mobileApp,
+            ),
+            Microservice(
+              id: 'svc_crm_ext',
+              domainId: 'dom_crm',
+              serviceCode: 'stripe-ext',
+              name: 'Stripe',
+              kind: DomainSystemKind.externalApp,
+            ),
+            Microservice(
+              id: 'svc_crm_oss',
+              domainId: 'dom_crm',
+              serviceCode: 'keycloak',
+              name: 'Keycloak',
+              kind: DomainSystemKind.openSourceTool,
+            ),
+            Microservice(
+              id: 'svc_crm_bff',
+              domainId: 'dom_crm',
+              serviceCode: 'crm-bff',
+              name: 'CRM BFF',
+              kind: DomainSystemKind.bff,
+            ),
+            Microservice(
+              id: 'svc_bill_api',
+              domainId: 'dom_bill',
+              serviceCode: 'billing-api',
+              name: 'Billing API',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: projectStore,
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _NoopSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: true);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Center(
+                child: FilledButton(
+                  key: const ValueKey('open-promote-batch-service-btn'),
+                  onPressed: () => PromoteBusinessObjectsDialog.show(
+                    ctx,
+                    controller: controller,
+                  ),
+                  child: const Text('Ouvrir'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('open-promote-batch-service-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // Sans domaine groupé sélectionné, le sélecteur de système groupé est désactivé
+      final batchServiceFinder = find.byKey(
+        const ValueKey('promote-dialog-batch-service-dropdown'),
+      );
+      expect(batchServiceFinder, findsOneWidget);
+      expect(
+        tester.widget<DropdownButton<String?>>(batchServiceFinder).onChanged,
+        isNull,
+      );
+
+      // Coche Client et Facture
+      await tester.tap(find.byKey(const ValueKey('promote-check-obj_client')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('promote-check-obj_facture')));
+      await tester.pumpAndSettle();
+
+      // Choisit CRM + CRM API dans la barre d'affectation groupée puis applique aux cochés
+      await tester.tap(
+        find.byKey(const ValueKey('promote-dialog-batch-domain-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CRM').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<DropdownButton<String?>>(batchServiceFinder).onChanged,
+        isNotNull,
+      );
+      await tester.tap(batchServiceFinder);
+      await tester.pumpAndSettle();
+      // Seuls les systèmes back (Service, BFF, Monolithe) sont proposés dans la liste
+      expect(find.text('CRM API (Service)'), findsWidgets);
+      expect(find.text('CRM BFF (BFF)'), findsWidgets);
+      expect(find.text('CRM Portail Web (Front Web)'), findsNothing);
+      expect(find.text('CRM App Mobile (App Mobile)'), findsNothing);
+      expect(find.text('Stripe (App externe)'), findsNothing);
+      expect(find.text('Keycloak (Tools openSource)'), findsNothing);
+      await tester.tap(find.text('CRM API (Service)').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('promote-dialog-batch-apply-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // Les puces de la liste maître reflètent le domaine + service pour les 2 cochés
+      expect(find.text('CRM · CRM API'), findsNWidgets(2));
+
+      // Changer le domaine groupé vers Facturation réinitialise le service groupé à global (null)
+      await tester.tap(
+        find.byKey(const ValueKey('promote-dialog-batch-domain-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Facturation').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<String?>>(batchServiceFinder).value,
+        isNull,
+      );
+
+      // Appliquer avec « Domaine applicatif global (partagé) » nettoie le serviceId
+      await tester.tap(
+        find.byKey(const ValueKey('promote-dialog-batch-apply-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('CRM · CRM API'), findsNothing);
+      expect(
+        tester
+            .widget<DropdownButton<String?>>(
+              find.byKey(const ValueKey('promote-service-obj_facture')),
+            )
+            .value,
+        isNull,
+      );
+
+      // Choisit Billing API et applique aux cochés puis promeut
+      await tester.tap(batchServiceFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Billing API (Service)').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('promote-dialog-batch-apply-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Facturation · Billing API'), findsNWidgets(2));
+
+      await tester.tap(find.byKey(const ValueKey('promote-dialog-submit-btn')));
+      await tester.pumpAndSettle();
+
+      final billContracts = controller.domainCatalog.domains
+          .firstWhere((d) => d.id == 'dom_bill')
+          .contracts!;
+      final clientEntry = SpecDesignPromoter.findExistingEntry(
+        billContracts,
+        'Client',
+      )!;
+      final factureEntry = SpecDesignPromoter.findExistingEntry(
+        billContracts,
+        'Facture',
+      )!;
+      expect(billContracts.details[clientEntry.id]?.serviceId, 'svc_bill_api');
+      expect(billContracts.details[factureEntry.id]?.serviceId, 'svc_bill_api');
+      expect(
+        SpecDesignPromoter.findExistingEntry(billContracts, 'NoteInterne'),
+        isNull,
       );
     },
   );

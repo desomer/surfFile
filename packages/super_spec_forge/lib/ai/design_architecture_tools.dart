@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../models/architecture_decision_record.dart';
 import '../models/build_tech_stack_profile.dart';
 import '../models/c4_architecture_spec.dart';
 import '../models/context_map_spec.dart';
@@ -20,6 +21,7 @@ import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/run/run_recurring_task.dart';
+import '../models/run/run_request.dart';
 import '../models/spec_forge_project.dart';
 import '../models/system_capability.dart';
 import '../models/value_object_spec.dart';
@@ -28,7 +30,7 @@ import '../services/context_map_sync_service.dart';
 import '../services/frontend_navigation_diagnostics.dart';
 
 /// Instantané immuable de l'état de navigation et de filtres actifs dans
-/// l'atelier « Context Map, Capabilities & C4 ».
+/// l'atelier « Urbanisme & Cartographie SI ».
 @immutable
 class ContextMapFocusSnapshot {
   /// Construit un instantané de focus Context Map.
@@ -1089,6 +1091,262 @@ abstract final class DesignArchitectureToolExecutor {
     );
   }
 
+  /// Exécute `list_run_requests`.
+  static VibeToolResult executeListRunRequests({
+    required VibeToolCall call,
+    required RunCatalog runCatalog,
+    required DomainCatalog domainCatalog,
+  }) {
+    final typeFilter = (call.arguments['type'] as String?)?.trim();
+    final statusFilter = (call.arguments['status'] as String?)?.trim();
+    final businessImpactFilter =
+        (call.arguments['businessImpact'] as String?)?.trim();
+    final technicalImpactFilter =
+        (call.arguments['technicalImpact'] as String?)?.trim();
+    final complexityFilter = (call.arguments['complexity'] as String?)?.trim();
+    final riskFilter = (call.arguments['risk'] as String?)?.trim();
+    final domainFilter = (call.arguments['domainId'] as String?)?.trim();
+    final serviceFilter = (call.arguments['serviceId'] as String?)?.trim();
+    final onlyBlocked = call.arguments['onlyBlocked'] == true;
+    final onlySlaBreached = call.arguments['onlySlaBreached'] == true;
+    final minStagnantDays = call.arguments['minStagnantDays'] is int
+        ? call.arguments['minStagnantDays'] as int
+        : null;
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+
+    final resolvedDomain = _resolveDomain(domainCatalog, domainFilter);
+    final resolvedService = _resolveService(domainCatalog, serviceFilter);
+
+    final matched = <RunRequest>[];
+    for (final req in runCatalog.requests) {
+      if (onlyBlocked && !runCatalog.isRequestBlocked(req)) continue;
+      if (onlySlaBreached && !req.isSlaBreached()) continue;
+      if (minStagnantDays != null &&
+          minStagnantDays > 0 &&
+          !req.isStagnant(thresholdDays: minStagnantDays)) {
+        continue;
+      }
+      if (typeFilter != null &&
+          typeFilter.isNotEmpty &&
+          req.type != RunRequestType.fromJson(typeFilter)) {
+        continue;
+      }
+      if (statusFilter != null &&
+          statusFilter.isNotEmpty &&
+          req.status != RunRequestStatus.fromJson(statusFilter)) {
+        continue;
+      }
+      if (businessImpactFilter != null &&
+          businessImpactFilter.isNotEmpty &&
+          req.impact.business != RunImpactLevel.fromJson(businessImpactFilter)) {
+        continue;
+      }
+      if (technicalImpactFilter != null &&
+          technicalImpactFilter.isNotEmpty &&
+          req.impact.technical !=
+              RunImpactLevel.fromJson(technicalImpactFilter)) {
+        continue;
+      }
+      if (complexityFilter != null &&
+          complexityFilter.isNotEmpty &&
+          req.complexity != RunRequestLevel.fromJson(complexityFilter)) {
+        continue;
+      }
+      if (riskFilter != null &&
+          riskFilter.isNotEmpty &&
+          req.risk != RunRequestLevel.fromJson(riskFilter)) {
+        continue;
+      }
+      if (domainFilter != null && domainFilter.isNotEmpty) {
+        if (resolvedDomain == null ||
+            !req.scope.domainIds.contains(resolvedDomain.id)) {
+          continue;
+        }
+      }
+      if (serviceFilter != null && serviceFilter.isNotEmpty) {
+        if (resolvedService == null ||
+            !req.scope.serviceIds.contains(resolvedService.id)) {
+          continue;
+        }
+      }
+      if (query.isNotEmpty) {
+        final hay = _fold(
+          '${req.id} ${req.code} ${req.title} ${req.description} '
+          '${req.triageNotes} ${req.requester} ${req.tags.join(' ')}',
+        );
+        if (!hay.contains(query)) continue;
+      }
+      matched.add(req);
+    }
+
+    matched.sort((a, b) => b.priorityScore.compareTo(a.priorityScore));
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'totalCount': runCatalog.requests.length,
+        'openCount': runCatalog.openRequestsCount,
+        'matchedCount': matched.length,
+        'requests': [
+          for (final r in matched)
+            <String, Object?>{
+              'id': r.id,
+              'code': r.code,
+              'title': r.title,
+              'type': r.type.name,
+              'typeLabel': r.type.label,
+              'status': r.status.name,
+              'impact': r.impact.toJson(),
+              'complexity': r.complexity.name,
+              'risk': r.risk.name,
+              'priorityScore': r.priorityScore,
+              'requester': r.requester,
+              'ownerRole': r.ownerRole,
+              'scopeLevel': r.scope.level.name,
+              'isBlocked': runCatalog.isRequestBlocked(r),
+              'isSlaBreached': r.isSlaBreached(),
+              'slaTargetHours': r.effectiveSlaTargetHours,
+              'ageInStatus': RunRequest.formatShortDuration(
+                r.ageInCurrentStatus(),
+              ),
+              'subtasksCompleted': r.completedSubtasksCount,
+              'subtasksTotal': r.subtasks.length,
+              'linkedRunTasksCount': r.links.runTaskIds.length,
+              'linkedAdrsCount': r.links.adrIds.length,
+            },
+        ],
+      },
+    );
+  }
+
+  /// Exécute `inspect_run_request`.
+  static VibeToolResult executeInspectRunRequest({
+    required VibeToolCall call,
+    required RunCatalog runCatalog,
+    required DomainCatalog domainCatalog,
+    AdrCatalog? adrCatalog,
+  }) {
+    final key = (call.arguments['idOrCode'] ?? call.arguments['requestId'])
+        ?.toString()
+        .trim();
+    if (key == null || key.isEmpty) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Paramètre "idOrCode" requis pour inspecter une demande Run.',
+      );
+    }
+    final folded = _fold(key);
+    final req = runCatalog.requests
+            .where(
+              (r) =>
+                  r.id == key ||
+                  r.code.toLowerCase() == key.toLowerCase() ||
+                  _fold(r.title) == folded,
+            )
+            .firstOrNull ??
+        runCatalog.requests
+            .where((r) => _fold(r.title).contains(folded))
+            .firstOrNull;
+    if (req == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Demande Run introuvable : "$key".',
+      );
+    }
+
+    final domainById = <String, FunctionalDomain>{
+      for (final d in domainCatalog.domains) d.id: d,
+    };
+    final envById = <String, LogicalEnvironment>{
+      for (final e in domainCatalog.environments) e.id: e,
+    };
+    final svcById = <String, Microservice>{
+      for (final s in domainCatalog.microservices) s.id: s,
+    };
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'request': req.toJson(),
+        'priorityScore': req.priorityScore,
+        'isBlocked': runCatalog.isRequestBlocked(req),
+        'isSlaBreached': req.isSlaBreached(),
+        'effectiveSlaTargetHours': req.effectiveSlaTargetHours,
+        'ageInStatus': RunRequest.formatShortDuration(req.ageInCurrentStatus()),
+        'resolvedScope': <String, Object?>{
+          'domains': [
+            for (final id in req.scope.domainIds)
+              if (domainById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': domainById[id]!.domainCode,
+                  'name': domainById[id]!.name,
+                },
+          ],
+          'environments': [
+            for (final id in req.scope.environmentIds)
+              if (envById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': envById[id]!.environmentCode,
+                  'name': envById[id]!.name,
+                },
+          ],
+          'services': [
+            for (final id in req.scope.serviceIds)
+              if (svcById[id] != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': svcById[id]!.serviceCode,
+                  'name': svcById[id]!.name,
+                },
+          ],
+        },
+        'resolvedLinks': <String, Object?>{
+          'runTasks': [
+            for (final id in req.links.runTaskIds)
+              if (runCatalog.taskById(id) != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': runCatalog.taskById(id)!.code,
+                  'title': runCatalog.taskById(id)!.title,
+                },
+          ],
+          'adrs': [
+            for (final id in req.links.adrIds)
+              if (adrCatalog?.recordById(id) != null)
+                <String, Object?>{
+                  'id': id,
+                  'code': adrCatalog!.recordById(id)!.code,
+                  'title': adrCatalog.recordById(id)!.title,
+                },
+          ],
+          'relations': [
+            for (final rel in runCatalog.resolvedRelationsFor(req.id))
+              <String, Object?>{
+                'kind': rel.kind.name,
+                'kindLabel': rel.kind.label,
+                'targetId': rel.other.id,
+                'targetCode': rel.other.code,
+                'targetTitle': rel.other.title,
+                'targetStatus': rel.other.status.name,
+                'isIncoming': rel.isIncoming,
+              },
+          ],
+          if (req.links.projectId != null) 'projectId': req.links.projectId,
+          if (req.links.initiativeId != null)
+            'initiativeId': req.links.initiativeId,
+          if (req.links.externalRef.isNotEmpty)
+            'externalRef': req.links.externalRef,
+        },
+      },
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // LOT 3 : Introspection Design fine
   // ---------------------------------------------------------------------------
@@ -1216,7 +1474,14 @@ abstract final class DesignArchitectureToolExecutor {
             if (!match) continue;
             final layer =
                 contracts.domainLayers[entry.id] ?? HexagonalDomainLayerSpec.empty;
-            final fullJson = layer.toJson();
+            final businessRules = contracts.businessRulesFor(entry);
+            final fullJson = <String, Object?>{
+              if (businessRules.isNotEmpty)
+                'businessRules': [
+                  for (final r in businessRules) r.toJson(),
+                ],
+              ...layer.toJson(),
+            };
             return VibeToolResult(
               callId: call.id,
               name: call.name,
@@ -1229,6 +1494,7 @@ abstract final class DesignArchitectureToolExecutor {
                 'title': title.isNotEmpty ? title : entry.name,
                 'type': entry.type,
                 'counts': <String, int>{
+                  'businessRules': businessRules.length,
                   'invariants': layer.invariants.length,
                   'stateChanges': layer.stateChanges.length,
                   'queries': layer.queries.length,
@@ -1996,6 +2262,9 @@ abstract final class DesignArchitectureToolExecutor {
     String tabFilter,
   ) {
     final keyMap = <String, String>{
+      'rg': 'businessRules',
+      'businessrules': 'businessRules',
+      'reglesdegestion': 'businessRules',
       'invariants': 'invariants',
       'statechanging': 'stateChanges',
       'statechanges': 'stateChanges',

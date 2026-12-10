@@ -10,7 +10,7 @@ import '../../../models/c4_architecture_spec.dart';
 import '../../../models/domain_catalog.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 
-enum _C4Level { systemContext, containerDiagram }
+enum _C4Level { systemContext, containerDiagram, componentDiagram }
 
 IconData _iconForC4Kind(C4ContainerKind kind) => switch (kind) {
   C4ContainerKind.webApp => Icons.web_rounded,
@@ -22,6 +22,16 @@ IconData _iconForC4Kind(C4ContainerKind kind) => switch (kind) {
   C4ContainerKind.messageBroker => Icons.stream_rounded,
   C4ContainerKind.cache => Icons.memory_rounded,
   C4ContainerKind.externalSystem => Icons.public_rounded,
+};
+
+IconData _iconForC4ComponentKind(C4ComponentKind kind) => switch (kind) {
+  C4ComponentKind.controller => Icons.api_rounded,
+  C4ComponentKind.useCaseHandler => Icons.check_circle_outline_rounded,
+  C4ComponentKind.domainAggregate => Icons.hexagon_outlined,
+  C4ComponentKind.repositoryPort => Icons.storage_outlined,
+  C4ComponentKind.aclAdapter => Icons.swap_horiz_rounded,
+  C4ComponentKind.uiComponent => Icons.dashboard_customize_outlined,
+  C4ComponentKind.module => Icons.extension_outlined,
 };
 
 /// Onglet de visualisation et d'édition du Modèle C4 (Context & Container).
@@ -108,13 +118,47 @@ class _C4ModelTabState extends State<C4ModelTab> {
   }
 
   Future<void> _deleteContainer(C4ContainerNode container) async {
+    await _saveC4(_c4.withoutContainerReference(container.id));
+  }
+
+  Future<void> _editComponent({C4ComponentNode? existing}) async {
+    if (_c4.containers.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Créez au moins un conteneur C4 (L2) avant d’ajouter un composant L3.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+    final result = await showDialog<C4ComponentNode>(
+      context: context,
+      builder: (_) => _C4ComponentDialog(
+        containers: _c4.containers,
+        existing: existing,
+      ),
+    );
+    if (result == null) return;
+    final list = List<C4ComponentNode>.from(_c4.components);
+    final idx = list.indexWhere((c) => c.id == result.id);
+    if (idx >= 0) {
+      list[idx] = result;
+    } else {
+      list.add(result);
+    }
+    await _saveC4(_c4.copyWith(components: list));
+  }
+
+  Future<void> _deleteComponent(C4ComponentNode comp) async {
     await _saveC4(
       _c4.copyWith(
-        containers: _c4.containers.where((c) => c.id != container.id).toList(),
+        components: _c4.components.where((c) => c.id != comp.id).toList(),
         relations: _c4.relations
-            .where(
-              (r) => r.sourceId != container.id && r.targetId != container.id,
-            )
+            .where((r) => r.sourceId != comp.id && r.targetId != comp.id)
             .toList(),
       ),
     );
@@ -162,6 +206,8 @@ class _C4ModelTabState extends State<C4ModelTab> {
     for (final a in _c4.actors) a.id: 'Acteur : ${a.name}',
     for (final c in _c4.containers)
       c.id: '${c.kind.shortLabel} : ${c.name}',
+    for (final comp in _c4.components)
+      comp.id: 'L3 ${comp.kind.shortLabel} : ${comp.name}',
     for (final bc in widget.catalog.boundedContexts) bc.id: 'BC : ${bc.name}',
   };
 
@@ -196,6 +242,11 @@ class _C4ModelTabState extends State<C4ModelTab> {
                     icon: Icon(Icons.view_in_ar_outlined, size: 16),
                     label: Text('L2 · Container Diagram'),
                   ),
+                  ButtonSegment(
+                    value: _C4Level.componentDiagram,
+                    icon: Icon(Icons.extension_outlined, size: 16),
+                    label: Text('L3 · Component Diagram'),
+                  ),
                 ],
                 selected: {_level},
                 onSelectionChanged: (s) => setState(() => _level = s.first),
@@ -215,6 +266,12 @@ class _C4ModelTabState extends State<C4ModelTab> {
                     onPressed: () => _editContainer(),
                     icon: const Icon(Icons.add_box_outlined, size: 16),
                     label: const Text('Conteneur'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('c4-add-component-btn'),
+                    onPressed: () => _editComponent(),
+                    icon: const Icon(Icons.extension_outlined, size: 16),
+                    label: const Text('Composant L3'),
                   ),
                   FilledButton.icon(
                     key: const ValueKey('c4-add-relation-btn'),
@@ -245,11 +302,13 @@ class _C4ModelTabState extends State<C4ModelTab> {
                 // Bandeau Acteurs (Person / Person_Ext)
                 _buildActorsBand(context, colors),
 
-                // Niveau 1 : Systèmes / Bounded Contexts vs Niveau 2 : Conteneurs regroupés par frontière BC
+                // Niveau 1 : Systèmes / Bounded Contexts, Niveau 2 : Conteneurs, Niveau 3 : Composants
                 if (_level == _C4Level.systemContext)
                   _buildSystemContextBoard(context, colors)
+                else if (_level == _C4Level.containerDiagram)
+                  _buildContainerDiagramBoard(context, colors)
                 else
-                  _buildContainerDiagramBoard(context, colors),
+                  _buildComponentDiagramBoard(context, colors),
 
                 // Systèmes externes
                 _buildExternalSystemsBand(context, colors),
@@ -649,6 +708,166 @@ class _C4ModelTabState extends State<C4ModelTab> {
     );
   }
 
+  Widget _buildComponentDiagramBoard(BuildContext context, ColorScheme colors) {
+    final theme = Theme.of(context);
+    final containers = _c4.containers;
+    if (containers.isEmpty) {
+      return Container(
+        key: const ValueKey('c4-component-board'),
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: Text(
+          'Ajoutez d’abord des conteneurs C4 (L2) pour modéliser leurs composants internes (L3).',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      key: const ValueKey('c4-component-board'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        for (final container in containers)
+          () {
+            final comps = _c4.components
+                .where((c) => c.containerId == container.id)
+                .toList();
+            return Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colors.primary.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        _iconForC4Kind(container.kind),
+                        size: 16,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Container Boundary · ${container.name}'
+                          '${container.technology.isEmpty ? '' : ' [${container.technology}]'}'
+                          ' (${comps.length} composant(s) L3)',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: colors.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (comps.isEmpty)
+                    Text(
+                      'Aucun composant L3 défini dans ce conteneur.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        for (final comp in comps)
+                          SizedBox(
+                            width: 245,
+                            child: Card(
+                              key: ValueKey('c4-component-${comp.id}'),
+                              elevation: 0,
+                              margin: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                side: BorderSide(color: colors.outlineVariant),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  spacing: 4,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          _iconForC4ComponentKind(comp.kind),
+                                          size: 15,
+                                          color: colors.tertiary,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            comp.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 15,
+                                          ),
+                                          onPressed: () =>
+                                              _editComponent(existing: comp),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 15,
+                                          ),
+                                          onPressed: () =>
+                                              _deleteComponent(comp),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      '[${comp.kind.label}${comp.technology.isEmpty ? '' : ' · ${comp.technology}'}]',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: colors.tertiary),
+                                    ),
+                                    if (comp.description.isNotEmpty)
+                                      Text(
+                                        comp.description,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            );
+          }(),
+      ],
+    );
+  }
+
   Widget _buildExternalSystemsBand(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
     final externals = _c4.containers.where((c) => c.kind.isExternal).toList();
@@ -1042,6 +1261,161 @@ class _C4RelationDialogState extends State<_C4RelationDialog> {
               label: _labelCtrl.text.trim(),
               technology: _techCtrl.text.trim(),
               isAsync: _isAsync,
+            ),
+          );
+        },
+        child: const Text('Enregistrer'),
+      ),
+    ],
+  );
+}
+
+class _C4ComponentDialog extends StatefulWidget {
+  const _C4ComponentDialog({required this.containers, this.existing});
+
+  final List<C4ContainerNode> containers;
+  final C4ComponentNode? existing;
+
+  @override
+  State<_C4ComponentDialog> createState() => _C4ComponentDialogState();
+}
+
+class _C4ComponentDialogState extends State<_C4ComponentDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late String _containerId;
+  late C4ComponentKind _kind;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _techCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _respCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final ex = widget.existing;
+    _containerId = ex?.containerId ?? widget.containers.first.id;
+    _kind = ex?.kind ?? C4ComponentKind.module;
+    _nameCtrl = TextEditingController(text: ex?.name ?? '');
+    _techCtrl = TextEditingController(text: ex?.technology ?? '');
+    _descCtrl = TextEditingController(text: ex?.description ?? '');
+    _respCtrl = TextEditingController(
+      text: ex?.responsibilities.join(', ') ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _techCtrl.dispose();
+    _descCtrl.dispose();
+    _respCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(
+      widget.existing == null
+          ? 'Nouveau composant C4 (L3)'
+          : 'Modifier le composant C4 (L3)',
+    ),
+    content: SizedBox(
+      width: 480,
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 12,
+            children: [
+              DropdownButtonFormField<String>(
+                key: const ValueKey('c4-component-container-field'),
+                isExpanded: true,
+                initialValue: widget.containers.any((c) => c.id == _containerId)
+                    ? _containerId
+                    : widget.containers.first.id,
+                decoration: const InputDecoration(
+                  labelText: 'Conteneur C4 parent (L2) *',
+                ),
+                items: [
+                  for (final c in widget.containers)
+                    DropdownMenuItem(value: c.id, child: Text(c.name)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _containerId = v);
+                },
+              ),
+              TextFormField(
+                key: const ValueKey('c4-component-name-field'),
+                controller: _nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nom du composant *',
+                  hintText: 'Ex. OrderController, OrderAggregate',
+                ),
+                validator: (v) => (v == null || v.trim().length < 2)
+                    ? 'Au moins 2 caractères requis.'
+                    : null,
+              ),
+              DropdownButtonFormField<C4ComponentKind>(
+                initialValue: _kind,
+                decoration: const InputDecoration(labelText: 'Catégorie L3'),
+                items: [
+                  for (final k in C4ComponentKind.values)
+                    DropdownMenuItem(value: k, child: Text(k.label)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _kind = v);
+                },
+              ),
+              TextFormField(
+                controller: _techCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Technologie / Pattern',
+                  hintText: 'Ex. NestJS Controller, Hexagonal Aggregate',
+                ),
+              ),
+              TextFormField(
+                controller: _descCtrl,
+                minLines: 2,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Description'),
+              ),
+              TextFormField(
+                controller: _respCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Responsabilités (séparées par des virgules)',
+                  hintText: 'Ex. validateOrder, publishOrderSubmitted',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Annuler'),
+      ),
+      FilledButton(
+        key: const ValueKey('c4-component-save-btn'),
+        onPressed: () {
+          if (!_formKey.currentState!.validate()) return;
+          Navigator.of(context).pop(
+            C4ComponentNode(
+              id: widget.existing?.id ?? 'c4comp_${shortid.generate()}',
+              containerId: _containerId,
+              name: _nameCtrl.text.trim(),
+              technology: _techCtrl.text.trim(),
+              kind: _kind,
+              description: _descCtrl.text.trim(),
+              linkedContractId: widget.existing?.linkedContractId,
+              linkedUseCaseId: widget.existing?.linkedUseCaseId,
+              responsibilities: _respCtrl.text
+                  .split(',')
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toList(),
             ),
           );
         },

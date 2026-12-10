@@ -1,6 +1,6 @@
 /// Page dédiée à la couche Domain (Architecture Hexagonale) d'un objet métier
-/// côté Design : volet de chat IA unifié à gauche et les 7 onglets structurés
-/// (`Invariants`, `State changing`, `Query`, `Policy Services`, `Factory`,
+/// côté Design : volet de chat IA unifié à gauche et les 8 onglets structurés
+/// (`RG`, `Invariants`, `State changing`, `Query`, `Policy Services`, `Factory`,
 /// `Domain events`, `Persistence policy`) avec édition manuelle à droite
 /// ([ContractDomainLayerView]).
 library;
@@ -21,6 +21,7 @@ import '../../models/domain_layer_spec.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
+import 'contract_business_rules_tab.dart';
 import 'contract_domain_layer_chat_pane.dart';
 import 'contract_entry_view.dart' show contractTypeColor;
 import 'pure_js_preview_dialog.dart';
@@ -89,8 +90,18 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
   double _dragOffset = SpecSplitHandle.width / 2;
   late final TabController _tabController;
 
+  DomainContracts get _effectiveDocument =>
+      widget.controller.domainCatalog.domains
+          .where((d) => d.id == widget.domainId)
+          .firstOrNull
+          ?.contracts ??
+      widget.document;
+
+  JsonNode get _effectiveEntry =>
+      _effectiveDocument.entryById(widget.entry.id) ?? widget.entry;
+
   HexagonalDomainLayerSpec get _layer =>
-      widget.document.domainLayerFor(widget.entry);
+      _effectiveDocument.domainLayerFor(_effectiveEntry);
 
   DomainLayerTab get _activeTab => DomainLayerTab.values[_tabController.index];
 
@@ -193,190 +204,221 @@ class _ContractDomainLayerViewState extends State<ContractDomainLayerView>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final details =
-        widget.document.details[widget.entry.id] ?? ContractDetails.defaults;
-    final object = widget.document.objectFor(widget.entry);
-    final layer = _layer;
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final colors = theme.colorScheme;
+        final document = _effectiveDocument;
+        final entry = _effectiveEntry;
+        final details = document.details[entry.id] ?? ContractDetails.defaults;
+        final object = document.objectFor(entry);
+        final businessRules = document.businessRulesFor(entry);
+        final layer = document.domainLayerFor(entry);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildHeader(theme, colors, details, object.totalAttributeCount),
-        const Divider(height: 1, thickness: 1),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              const minLeading = 250.0;
-              const minTrailing = 440.0;
-              final collapsed = _chatFraction <= 0;
-              final available = math.max(
-                0.0,
-                bounds.maxWidth - SpecSplitHandle.width,
-              );
-              final roomy = available > minLeading + minTrailing;
-              final minFrac = roomy ? minLeading / available : 0.2;
-              final maxFrac = roomy
-                  ? (available - minTrailing) / available
-                  : 0.72;
-              final leadingWidth = collapsed
-                  ? 38.0
-                  : available * _chatFraction.clamp(minFrac, maxFrac);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(theme, colors, details, object.totalAttributeCount),
+            const Divider(height: 1, thickness: 1),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, bounds) {
+                  const minLeading = 250.0;
+                  const minTrailing = 440.0;
+                  final collapsed = _chatFraction <= 0;
+                  final available = math.max(
+                    0.0,
+                    bounds.maxWidth - SpecSplitHandle.width,
+                  );
+                  final roomy = available > minLeading + minTrailing;
+                  final minFrac = roomy ? minLeading / available : 0.2;
+                  final maxFrac = roomy
+                      ? (available - minTrailing) / available
+                      : 0.72;
+                  final leadingWidth = collapsed
+                      ? 38.0
+                      : available * _chatFraction.clamp(minFrac, maxFrac);
 
-              return SpecChatSplitRow(
-                key: _splitKey,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (collapsed)
-                    Container(
-                      key: const ValueKey('domain-layer-chat-collapsed'),
-                      width: 38,
-                      color: colors.surfaceContainerLow,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        spacing: 8,
-                        children: [
-                          IconButton(
-                            key: const ValueKey('domain-layer-chat-expand'),
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Afficher le chat IA',
-                            onPressed: () => setState(
-                              () => _chatFraction = _defaultChatFraction,
-                            ),
-                            icon: const Icon(Icons.chevron_right_rounded),
-                          ),
-                          Icon(
-                            Icons.hexagon_outlined,
-                            size: 16,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      key: const ValueKey('domain-layer-chat-pane'),
-                      width: leadingWidth,
-                      child: ContractDomainLayerChatPane(
-                        key: ValueKey(
-                          'domain-layer-chat-${widget.domainId}/${widget.entry.id}',
-                        ),
-                        controller: widget.controller,
-                        domainId: widget.domainId,
-                        entryId: widget.entry.id,
-                        modelName: widget.entry.name,
-                        activeTab: _activeTab,
-                        onCollapse: () => setState(() => _chatFraction = 0),
-                        pickAttachments: widget.pickAttachments,
-                        pasteAttachments: widget.pasteAttachments,
-                        hasClipboardMedia: widget.hasClipboardMedia,
-                        pasteClipboardMedia: widget.pasteClipboardMedia,
-                      ),
-                    ),
-                  SpecSplitHandle(
-                    key: const ValueKey('domain-layer-split-handle'),
-                    onDoubleTap: () =>
-                        setState(() => _chatFraction = _defaultChatFraction),
-                    onHorizontalDragDown: (drag) {
-                      final box =
-                          _splitKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      _dragOffset = box == null || collapsed
-                          ? SpecSplitHandle.width / 2
-                          : (box.globalToLocal(drag.globalPosition).dx -
-                                    leadingWidth)
-                                .clamp(0.0, SpecSplitHandle.width);
-                    },
-                    onHorizontalDragUpdate: (drag) {
-                      final box =
-                          _splitKey.currentContext?.findRenderObject()
-                              as RenderBox?;
-                      if (box == null || available <= 0) return;
-                      final width =
-                          box.globalToLocal(drag.globalPosition).dx -
-                          _dragOffset;
-                      if (collapsed) {
-                        if (width > 60) {
-                          setState(
-                            () => _chatFraction = (width / available).clamp(
-                              minFrac,
-                              maxFrac,
-                            ),
-                          );
-                        }
-                      } else if (width < 140) {
-                        setState(() => _chatFraction = 0);
-                      } else {
-                        setState(
-                          () => _chatFraction = (width / available).clamp(
-                            minFrac,
-                            maxFrac,
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ColoredBox(
+                  return SpecChatSplitRow(
+                    key: _splitKey,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (collapsed)
+                        Container(
+                          key: const ValueKey('domain-layer-chat-collapsed'),
+                          width: 38,
                           color: colors.surfaceContainerLow,
-                          child: TabBar(
-                            controller: _tabController,
-                            isScrollable: true,
-                            tabAlignment: TabAlignment.start,
-                            labelPadding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                            ),
-                            indicatorColor: colors.primary,
-                            indicatorWeight: 3,
-                            tabs: [
-                              for (final tab in DomainLayerTab.values)
-                                Tab(
-                                  key: ValueKey('domain-layer-tab-${tab.name}'),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    spacing: 6,
-                                    children: [
-                                      Text(tab.label),
-                                      if (layer.countForTab(tab) > 0)
-                                        _CountBadge(
-                                          count: layer.countForTab(tab),
-                                          colors: colors,
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: TabBarView(
-                            controller: _tabController,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            spacing: 8,
                             children: [
-                              _buildInvariantsTab(theme, colors, layer),
-                              _buildStateChangingTab(theme, colors, layer),
-                              _buildQueryTab(theme, colors, layer),
-                              _buildPolicyServicesTab(theme, colors, layer),
-                              _buildFactoryTab(theme, colors, layer),
-                              _buildDomainEventsTab(theme, colors, layer),
-                              _buildPersistencePolicyTab(theme, colors, layer),
+                              IconButton(
+                                key: const ValueKey('domain-layer-chat-expand'),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Afficher le chat IA',
+                                onPressed: () => setState(
+                                  () => _chatFraction = _defaultChatFraction,
+                                ),
+                                icon: const Icon(Icons.chevron_right_rounded),
+                              ),
+                              Icon(
+                                Icons.hexagon_outlined,
+                                size: 16,
+                                color: colors.onSurfaceVariant,
+                              ),
                             ],
                           ),
+                        )
+                      else
+                        SizedBox(
+                          key: const ValueKey('domain-layer-chat-pane'),
+                          width: leadingWidth,
+                          child: ContractDomainLayerChatPane(
+                            key: ValueKey(
+                              'domain-layer-chat-${widget.domainId}/${entry.id}',
+                            ),
+                            controller: widget.controller,
+                            domainId: widget.domainId,
+                            entryId: entry.id,
+                            modelName: entry.name,
+                            activeTab: _activeTab,
+                            onCollapse: () => setState(() => _chatFraction = 0),
+                            pickAttachments: widget.pickAttachments,
+                            pasteAttachments: widget.pasteAttachments,
+                            hasClipboardMedia: widget.hasClipboardMedia,
+                            pasteClipboardMedia: widget.pasteClipboardMedia,
+                          ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
+                      SpecSplitHandle(
+                        key: const ValueKey('domain-layer-split-handle'),
+                        onDoubleTap: () =>
+                            setState(() => _chatFraction = _defaultChatFraction),
+                        onHorizontalDragDown: (drag) {
+                          final box =
+                              _splitKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          _dragOffset = box == null || collapsed
+                              ? SpecSplitHandle.width / 2
+                              : (box.globalToLocal(drag.globalPosition).dx -
+                                        leadingWidth)
+                                    .clamp(0.0, SpecSplitHandle.width);
+                        },
+                        onHorizontalDragUpdate: (drag) {
+                          final box =
+                              _splitKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box == null || available <= 0) return;
+                          final width =
+                              box.globalToLocal(drag.globalPosition).dx -
+                              _dragOffset;
+                          if (collapsed) {
+                            if (width > 60) {
+                              setState(
+                                () => _chatFraction = (width / available).clamp(
+                                  minFrac,
+                                  maxFrac,
+                                ),
+                              );
+                            }
+                          } else if (width < 140) {
+                            setState(() => _chatFraction = 0);
+                          } else {
+                            setState(
+                              () => _chatFraction = (width / available).clamp(
+                                minFrac,
+                                maxFrac,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ColoredBox(
+                              color: colors.surfaceContainerLow,
+                              child: TabBar(
+                                controller: _tabController,
+                                isScrollable: true,
+                                tabAlignment: TabAlignment.start,
+                                labelPadding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                ),
+                                indicatorColor: colors.primary,
+                                indicatorWeight: 3,
+                                tabs: [
+                                  for (final tab in DomainLayerTab.values)
+                                    _buildDomainLayerTab(
+                                      colors: colors,
+                                      tab: tab,
+                                      count:
+                                          tab == DomainLayerTab.businessRules
+                                          ? businessRules.length
+                                          : layer.countForTab(tab),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            Expanded(
+                              child: TabBarView(
+                                controller: _tabController,
+                                children: [
+                                  ContractBusinessRulesTab(
+                                    key: const ValueKey('domain-layer-rg-pane'),
+                                    controller: widget.controller,
+                                    domainId: widget.domainId,
+                                    document: document,
+                                    entry: entry,
+                                    object: object,
+                                    showSyncToDomainButton: false,
+                                    subtitle:
+                                        DomainLayerTab.businessRules.subtitle,
+                                  ),
+                                  _buildInvariantsTab(theme, colors, layer),
+                                  _buildStateChangingTab(theme, colors, layer),
+                                  _buildQueryTab(theme, colors, layer),
+                                  _buildPolicyServicesTab(theme, colors, layer),
+                                  _buildFactoryTab(theme, colors, layer),
+                                  _buildDomainEventsTab(theme, colors, layer),
+                                  _buildPersistencePolicyTab(
+                                    theme,
+                                    colors,
+                                    layer,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
+
+  Tab _buildDomainLayerTab({
+    required ColorScheme colors,
+    required DomainLayerTab tab,
+    required int count,
+  }) => Tab(
+    key: ValueKey('domain-layer-tab-${tab.name}'),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Text(tab.label),
+        if (count > 0) _CountBadge(count: count, colors: colors),
+      ],
+    ),
+  );
 
   Widget _buildHeader(
     ThemeData theme,

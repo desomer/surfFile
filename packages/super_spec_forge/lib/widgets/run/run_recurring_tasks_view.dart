@@ -46,6 +46,7 @@ class RunRecurringTasksView extends StatefulWidget {
   /// Crée l'atelier connecté au [controller].
   const RunRecurringTasksView({
     required this.controller,
+    this.initialTaskId,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -55,6 +56,9 @@ class RunRecurringTasksView extends StatefulWidget {
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Identifiant optionnel de la tâche à sélectionner à l'ouverture.
+  final String? initialTaskId;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -92,7 +96,17 @@ class _RunRecurringTasksViewState extends State<RunRecurringTasksView> {
   @override
   void initState() {
     super.initState();
+    _selectedTaskId = widget.initialTaskId;
     _lastKnownAiAffectedTaskId = widget.controller.lastRunAiAffectedTaskId;
+  }
+
+  @override
+  void didUpdateWidget(covariant RunRecurringTasksView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTaskId != null &&
+        widget.initialTaskId != oldWidget.initialTaskId) {
+      _selectedTaskId = widget.initialTaskId;
+    }
   }
 
   @override

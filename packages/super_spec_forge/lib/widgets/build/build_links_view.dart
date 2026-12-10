@@ -8,20 +8,26 @@ import '../design_links_view.dart';
 import '../quote_illustrations.dart';
 
 /// Vue principale de l'onglet Build présentant des cartes-liens vers
-/// la gestion des stacks techniques et la génération des prompts agentiques.
+/// le backlog de build, la gestion des stacks techniques et la génération des
+/// prompts agentiques.
 class BuildLinksView extends StatelessWidget {
   /// Crée la page d'actions Build.
   const BuildLinksView({
     this.techStacksCount = 0,
     this.domainsCount = 0,
+    this.requestsCount = 0,
+    this.openRequestsCount = 0,
+    this.backlogsCount = 1,
     this.onLinkTap,
     this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
     super.key,
   });
 
+  /// Titre de l'en-tête de la section Backlog de build.
+  static const buildBacklogSectionTitle = 'Backlog & Priorisation Build';
+
   /// Libellés partagés par les cartes et la barre d'application.
+  static const buildBacklogLabel = 'Backlog de build';
   static const techStacksLabel = 'Stacks techniques';
   static const agenticPromptsLabel = 'Prompts agentiques';
   static const frontNoCodeLabel = 'Front NoCode';
@@ -43,21 +49,48 @@ class BuildLinksView extends StatelessWidget {
   /// Nombre de domaines fonctionnels définis dans le catalogue.
   final int domainsCount;
 
+  /// Nombre total de demandes enregistrées dans le backlog.
+  final int requestsCount;
+
+  /// Nombre de demandes ouvertes (hors résolues/rejetées) dans le backlog.
+  final int openRequestsCount;
+
+  /// Nombre de backlogs Build actifs.
+  final int backlogsCount;
+
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  /// Callback optionnelle déclenchée pour ouvrir la plaquette exécutive.
-  final VoidCallback? onOpenExecutiveOnePager;
-
-  /// Callback optionnelle déclenchée pour ouvrir le dossier marketing.
-  final VoidCallback? onOpenMarketingPlaybook;
-
   @override
   Widget build(BuildContext context) {
     final sections = <DesignLinkSection>[
+      DesignLinkSection(
+        id: 'build_backlog_management',
+        title: buildBacklogSectionTitle,
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.product,
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'build_backlog',
+            label: buildBacklogLabel,
+            icon: Icons.inbox_rounded,
+            subtitle: requestsCount > 0
+                ? '$openRequestsCount ouverte(s) / $requestsCount'
+                    '${backlogsCount > 1 ? ' · $backlogsCount backlogs' : ' · Impact, complexité & risque'}'
+                : (backlogsCount > 1
+                      ? '$backlogsCount backlogs · Impact, complexité & risque'
+                      : 'Incident, Defect, Product/Tech Enhancement, Debt, Archi & AI'),
+            tooltip:
+                'Qualifier et prioriser le backlog de build (7 types, impact business/technique, complexité, risque, Kanban, matrice et passerelles Spec/ADR)',
+          ),
+        ],
+      ),
       DesignLinkSection(
         id: 'build_workspace',
         title: 'Atelier Build',
@@ -124,8 +157,6 @@ class BuildLinksView extends StatelessWidget {
       ),
       onLinkTap: onLinkTap,
       onOpenLandingPage: onOpenLandingPage,
-      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
-      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

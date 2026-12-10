@@ -5,12 +5,15 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/architecture_decision_record.dart';
+import '../models/business_object_model_preferences.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/feature_object_sync_baseline.dart';
+import '../models/glossary_governance.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_spec.dart';
+import '../services/glossary_governance_analyzer.dart';
 import 'quote_illustrations.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_tooltip.dart';
@@ -27,6 +30,7 @@ class DesignLinkItem {
     this.highlightSubtitle = false,
     this.tooltip,
     this.isComingSoon = false,
+    this.isDisabled = false,
     this.roles = const <SpecForgeRole>{},
     this.minRoleLevel = SpecForgeRoleLevel.intermediate,
     this.minLevel = SpecForgeInfoLevel.light,
@@ -53,6 +57,9 @@ class DesignLinkItem {
 
   /// Indique si la fonctionnalité est encore à venir (carte affichée grisée).
   final bool isComingSoon;
+
+  /// Indique si la carte est temporairement indisponible / grisée (ex. aucun projet actif).
+  final bool isDisabled;
 
   /// Rôles principalement concernés par cette carte (vide = hérite de la section / tous rôles).
   final Set<SpecForgeRole> roles;
@@ -114,8 +121,6 @@ class DesignLinksView extends StatefulWidget {
     this.sections = defaultSections,
     this.onLinkTap,
     this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
     this.keyPrefix = 'design',
     this.header,
     this.showDefaultHeader = true,
@@ -173,11 +178,37 @@ class DesignLinksView extends StatefulWidget {
         ),
         DesignLinkItem(
           id: 'context_map',
-          label: 'Context Map, Capabilities & C4',
+          label: 'Urbanisme & Cartographie SI',
           icon: Icons.account_tree_rounded,
           subtitle: 'Capability Map, Bounded Contexts, Relations DDD & C4',
           tooltip:
               'Cartographier Capability Map → Bounded Contexts (Owner Team, Core/Supporting/Generic, APIs, Events) → Context Map (Relations DDD & Dépendances) → Modèle C4',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.architect,
+            SpecForgeRole.product,
+            SpecForgeRole.dev,
+          },
+        ),
+        DesignLinkItem(
+          id: 'architecture_plan',
+          label: 'Plan',
+          icon: Icons.layers_rounded,
+          subtitle: 'Vue IcePanel en poupées russes · Domaines, BC, Apps & Modèles',
+          tooltip:
+              'Explorer visuellement l’architecture en poupées russes par zoom progressif (Domaines & Capabilities → Bounded Contexts → Applicatifs → Services/APIs → Agrégats & Composants)',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.architect,
+            SpecForgeRole.product,
+            SpecForgeRole.dev,
+          },
+        ),
+        DesignLinkItem(
+          id: 'glossary_governance',
+          label: 'Gouvernance Glossaire',
+          icon: Icons.gpp_good_outlined,
+          subtitle: 'Anti-synonymes toxiques · Contrats & objets',
+          tooltip:
+              'Empêcher les synonymes toxiques dans la modélisation des objets métiers, attributs, contrats DSL et Value Objects (préfixes, suffixes, pluriels, conjugaisons & exceptions Bounded Context)',
           roles: <SpecForgeRole>{
             SpecForgeRole.architect,
             SpecForgeRole.product,
@@ -449,6 +480,8 @@ class DesignLinksView extends StatefulWidget {
   static List<DesignLinkSection> buildDefaultSections({
     DomainCatalog? domainCatalog,
     AdrCatalog? adrCatalog,
+    GlossaryGovernanceCatalog? glossaryGovernance,
+    BusinessObjectModelPreferences? modelPreferences,
     SpecForgeProject? activeProject,
     String? activeDesignDomainId,
     UxForgeSpec? uxSpec,
@@ -631,6 +664,40 @@ class DesignLinksView extends StatefulWidget {
         (bcCount + dddRelCount + entCapCount + c4Count) > 0
         ? '$bcCount BC · $dddRelCount rel. DDD · $entCapCount cap. · $c4Count C4'
         : 'Capability Map, Bounded Contexts, Relations DDD & C4';
+    final planSubtitle = (domainsCount + bcCount + appsCount) > 0
+        ? '$domainsCount dom. · $bcCount BC · $appsCount app. · Poupées russes'
+        : 'Vue IcePanel en poupées russes · Zoom progressif SI';
+
+    final String glossaryGovernanceSubtitle;
+    if (glossaryGovernance != null &&
+        (glossaryGovernance.rules.isNotEmpty ||
+            (glossaryGovernance.policy.syncWithModelDictionary &&
+                modelPreferences != null))) {
+      final modeLabel =
+          glossaryGovernance.policy.enforcementMode ==
+              GlossaryEnforcementMode.block
+          ? 'Blocage'
+          : 'Avert.';
+      final scanReport = GlossaryGovernanceAnalyzer.scanWorkspace(
+        catalog: glossaryGovernance,
+        projects: <SpecForgeProject>[?activeProject],
+        domainCatalog: catalog,
+        modelPreferences: modelPreferences,
+      );
+      final violCount = scanReport.violations.length;
+      if (glossaryGovernance.rules.isNotEmpty) {
+        glossaryGovernanceSubtitle = violCount > 0
+            ? '${glossaryGovernance.activeRulesCount} règle(s) · $violCount violation(s) · $modeLabel'
+            : '${glossaryGovernance.activeRulesCount} règle(s) · Conforme · $modeLabel';
+      } else {
+        glossaryGovernanceSubtitle = violCount > 0
+            ? '$violCount violation(s) dict. tech. · $modeLabel'
+            : 'Anti-synonymes toxiques · Contrats & objets';
+      }
+    } else {
+      glossaryGovernanceSubtitle =
+          'Anti-synonymes toxiques · Contrats & objets';
+    }
 
     final contractsSubtitle = contractsCount > 0
         ? (domainsWithContracts > 1
@@ -818,11 +885,37 @@ class DesignLinksView extends StatefulWidget {
           ),
           DesignLinkItem(
             id: 'context_map',
-            label: 'Context Map, Capabilities & C4',
+            label: 'Urbanisme & Cartographie SI',
             icon: Icons.account_tree_rounded,
             subtitle: contextMapSubtitle,
             tooltip:
                 'Cartographier Capability Map → Bounded Contexts (Owner Team, Core/Supporting/Generic, APIs, Events) → Context Map (Relations DDD & Dépendances) → Modèle C4',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.product,
+              SpecForgeRole.dev,
+            },
+          ),
+          DesignLinkItem(
+            id: 'architecture_plan',
+            label: 'Plan',
+            icon: Icons.layers_rounded,
+            subtitle: planSubtitle,
+            tooltip:
+                'Explorer visuellement l’architecture en poupées russes par zoom progressif (Domaines & Capabilities → Bounded Contexts → Applicatifs → Services/APIs → Agrégats & Composants)',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
+              SpecForgeRole.product,
+              SpecForgeRole.dev,
+            },
+          ),
+          DesignLinkItem(
+            id: 'glossary_governance',
+            label: 'Gouvernance Glossaire',
+            icon: Icons.gpp_good_outlined,
+            subtitle: glossaryGovernanceSubtitle,
+            tooltip:
+                'Empêcher les synonymes toxiques dans la modélisation des objets métiers, attributs, contrats DSL et Value Objects (préfixes, suffixes, pluriels, conjugaisons & exceptions Bounded Context)',
             roles: const <SpecForgeRole>{
               SpecForgeRole.architect,
               SpecForgeRole.product,
@@ -1030,14 +1123,6 @@ class DesignLinksView extends StatefulWidget {
   /// affiché à côté de la bannière de citation.
   final VoidCallback? onOpenLandingPage;
 
-  /// Callback optionnel déclenché pour ouvrir la plaquette exécutive
-  /// (`EXECUTIVE_ONE_PAGER.md`) à côté de la citation.
-  final VoidCallback? onOpenExecutiveOnePager;
-
-  /// Callback optionnel déclenché pour ouvrir le dossier marketing
-  /// (`MARKETING_PLAYBOOK.md`) à côté de la citation.
-  final VoidCallback? onOpenMarketingPlaybook;
-
   /// En-tête optionnel affiché au-dessus de la première section.
   ///
   /// Lorsqu'il est omis et que [showDefaultHeader] vaut `true`, affiche
@@ -1188,9 +1273,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (effectiveHeader != null) ...[
-              if (widget.onOpenLandingPage != null ||
-                  widget.onOpenExecutiveOnePager != null ||
-                  widget.onOpenMarketingPlaybook != null)
+              if (widget.onOpenLandingPage != null)
                 Wrap(
                   spacing: 16,
                   runSpacing: 12,
@@ -1199,9 +1282,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
                     effectiveHeader,
                     _QuoteLandingPageLinkCard(
                       keyPrefix: widget.keyPrefix,
-                      onOpenLandingPage: widget.onOpenLandingPage,
-                      onOpenExecutiveOnePager: widget.onOpenExecutiveOnePager,
-                      onOpenMarketingPlaybook: widget.onOpenMarketingPlaybook,
+                      onOpenLandingPage: widget.onOpenLandingPage!,
                     ),
                   ],
                 )
@@ -1520,8 +1601,10 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isComingSoon = widget.item.isComingSoon;
+    final isDisabled = widget.item.isDisabled;
+    final isMuted = isComingSoon || isDisabled;
 
-    final topColor = isComingSoon
+    final topColor = isMuted
         ? (isDark
               ? colors.surfaceContainer.withValues(alpha: _hovered ? 0.56 : 0.48)
               : colors.surfaceContainerLow.withValues(
@@ -1538,7 +1621,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                   colors.primary,
                   _hovered ? 0.07 : 0.02,
                 )!);
-    final bottomColor = isComingSoon
+    final bottomColor = isMuted
         ? (isDark
               ? colors.surfaceContainerLow.withValues(
                   alpha: _hovered ? 0.62 : 0.54,
@@ -1557,25 +1640,25 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
                   colors.surfaceContainer,
                   _hovered ? 0.25 : 0.55,
                 )!);
-    final borderColor = isComingSoon
+    final borderColor = isMuted
         ? colors.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.55)
         : (isDark
               ? colors.outline.withValues(alpha: _hovered ? 0.85 : 0.55)
               : (_hovered
                     ? colors.primary.withValues(alpha: 0.55)
                     : colors.outlineVariant));
-    final iconColor = isComingSoon
+    final iconColor = isMuted
         ? colors.onSurface.withValues(alpha: 0.38)
         : colors.onSurface;
-    final labelColor = isComingSoon
+    final labelColor = isMuted
         ? colors.onSurface.withValues(alpha: 0.45)
         : colors.onSurface;
-    final subtitleColor = isComingSoon
+    final subtitleColor = isMuted
         ? colors.onSurfaceVariant.withValues(alpha: 0.48)
         : (widget.item.highlightSubtitle
               ? colors.primary
               : colors.onSurfaceVariant);
-    final chevronColor = isComingSoon
+    final chevronColor = isMuted
         ? colors.onSurface.withValues(alpha: 0.28)
         : colors.onSurface.withValues(alpha: 0.85);
 
@@ -1590,7 +1673,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
         : '${widget.item.id} · ${effectiveRoles.map((r) => r.shortLabel).join('/')}';
 
     final card = MouseRegion(
-      cursor: isComingSoon
+      cursor: isMuted
           ? SystemMouseCursors.basic
           : SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1609,7 +1692,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
             colors: [topColor, bottomColor],
           ),
           border: Border.all(color: borderColor, width: 1.15),
-          boxShadow: isComingSoon
+          boxShadow: isMuted
               ? const <BoxShadow>[]
               : [
                   BoxShadow(
@@ -1624,7 +1707,7 @@ class _DesignLinkPillCardState extends State<_DesignLinkPillCard> {
           child: InkWell(
             key: ValueKey('${widget.keyPrefix}-link-${widget.item.id}'),
             borderRadius: BorderRadius.circular(18),
-            onTap: widget.onTap,
+            onTap: isDisabled ? null : widget.onTap,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Row(
@@ -1911,15 +1994,11 @@ class DesignQuoteBanner extends StatelessWidget {
 class _QuoteLandingPageLinkCard extends StatefulWidget {
   const _QuoteLandingPageLinkCard({
     required this.keyPrefix,
-    this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
+    required this.onOpenLandingPage,
   });
 
   final String keyPrefix;
-  final VoidCallback? onOpenLandingPage;
-  final VoidCallback? onOpenExecutiveOnePager;
-  final VoidCallback? onOpenMarketingPlaybook;
+  final VoidCallback onOpenLandingPage;
 
   @override
   State<_QuoteLandingPageLinkCard> createState() =>
@@ -1934,57 +2013,9 @@ class _QuoteLandingPageLinkCardState extends State<_QuoteLandingPageLinkCard> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final hasDocs =
-        widget.onOpenExecutiveOnePager != null ||
-        widget.onOpenMarketingPlaybook != null;
-
-    Widget buildDocLink({
-      required Key linkKey,
-      required IconData icon,
-      required String label,
-      required String tooltipTitle,
-      required String tooltipMessage,
-      required VoidCallback onTap,
-    }) {
-      return Expanded(
-        child: SpecForgeTooltip(
-          title: tooltipTitle,
-          message: tooltipMessage,
-          icon: icon,
-          tone: SpecForgeTooltipTone.accent,
-          child: InkWell(
-            key: linkKey,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 15, color: colors.primary),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
     return MouseRegion(
-      cursor: widget.onOpenLandingPage != null
-          ? SystemMouseCursors.click
-          : SystemMouseCursors.basic,
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
@@ -2020,136 +2051,78 @@ class _QuoteLandingPageLinkCardState extends State<_QuoteLandingPageLinkCard> {
         ),
         child: Material(
           type: MaterialType.transparency,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.onOpenLandingPage != null)
-                SpecForgeTooltip(
-                  title: 'SpecForge · Présentation produit',
-                  message:
-                      'Ouvrir la landing page Flutter présentant les atouts, le parcours 360° et l’architecture de SpecForge.',
-                  icon: Icons.auto_awesome_rounded,
-                  tone: SpecForgeTooltipTone.accent,
-                  child: InkWell(
-                    key: ValueKey('${widget.keyPrefix}-quote-landing-link'),
-                    onTap: widget.onOpenLandingPage,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        14,
-                        16,
-                        hasDocs ? 10 : 16,
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color: colors.primaryContainer,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Icon(
-                                  Icons.auto_awesome_rounded,
-                                  size: 16,
-                                  color: colors.onPrimaryContainer,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'PRÉSENTATION',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.primary,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.7,
-                                  ),
-                                ),
-                              ),
-                              Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 18,
-                                color: colors.primary,
-                              ),
-                            ],
+          child: SpecForgeTooltip(
+            title: 'SpecForge · Présentation produit',
+            message:
+                'Ouvrir la landing page Flutter présentant les atouts, le parcours 360° et l’architecture de SpecForge.',
+            icon: Icons.auto_awesome_rounded,
+            tone: SpecForgeTooltipTone.accent,
+            child: InkWell(
+              key: ValueKey('${widget.keyPrefix}-quote-landing-link'),
+              onTap: widget.onOpenLandingPage,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: colors.primaryContainer,
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Découvrir SpecForge',
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                            color: colors.onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'PRÉSENTATION',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.primary,
                               fontWeight: FontWeight.w700,
-                              color: colors.onSurface,
+                              letterSpacing: 0.7,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Atouts, parcours 360° & architecture',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                        ),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 18,
+                          color: colors.primary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Découvrir SpecForge',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Atouts, parcours 360° & architecture',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-              if (hasDocs) ...[
-                if (widget.onOpenLandingPage != null)
-                  Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: colors.outlineVariant.withValues(alpha: 0.65),
-                  ),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (widget.onOpenExecutiveOnePager != null)
-                        buildDocLink(
-                          linkKey: ValueKey(
-                            '${widget.keyPrefix}-quote-one-pager-link',
-                          ),
-                          icon: Icons.summarize_outlined,
-                          label: 'One-Pager',
-                          tooltipTitle: 'Plaquette Exécutive (One-Pager)',
-                          tooltipMessage:
-                              'Consulter EXECUTIVE_ONE_PAGER.md (synthèse COMEX, ROI, TCO & souveraineté)',
-                          onTap: widget.onOpenExecutiveOnePager!,
-                        ),
-                      if (widget.onOpenExecutiveOnePager != null &&
-                          widget.onOpenMarketingPlaybook != null)
-                        VerticalDivider(
-                          width: 1,
-                          thickness: 1,
-                          color: colors.outlineVariant.withValues(alpha: 0.65),
-                        ),
-                      if (widget.onOpenMarketingPlaybook != null)
-                        buildDocLink(
-                          linkKey: ValueKey(
-                            '${widget.keyPrefix}-quote-playbook-link',
-                          ),
-                          icon: Icons.menu_book_outlined,
-                          label: 'Playbook',
-                          tooltipTitle: 'Dossier Marketing & Playbook',
-                          tooltipMessage:
-                              'Consulter MARKETING_PLAYBOOK.md (pitchs, personas, matrice & objections)',
-                          onTap: widget.onOpenMarketingPlaybook!,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+              ),
+            ),
           ),
         ),
       ),

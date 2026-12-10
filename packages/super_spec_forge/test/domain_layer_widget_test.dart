@@ -272,22 +272,37 @@ void main() {
         contracts,
         'CommandeClient',
       )!;
-      contracts = contracts.withModel(
-        cmdEntry.id,
-        object: BusinessObjectSpec(
-          id: cmdEntry.id,
-          name: 'Commande client',
-          technicalName: 'CommandeClient',
-          attributes: [
-            BusinessAttribute(
-              id: 'attr_montant',
-              name: 'montantHt',
-              type: BusinessAttributeType.number,
-              required: true,
+      contracts = contracts
+          .withModel(
+            cmdEntry.id,
+            object: BusinessObjectSpec(
+              id: cmdEntry.id,
+              name: 'Commande client',
+              technicalName: 'CommandeClient',
+              attributes: [
+                BusinessAttribute(
+                  id: 'attr_montant',
+                  name: 'montantHt',
+                  type: BusinessAttributeType.number,
+                  required: true,
+                ),
+              ],
             ),
-          ],
-        ),
-      );
+          )
+          .withBusinessRules(cmdEntry.id, [
+            BusinessRuleSpec(
+              id: 'rg_cmd_1',
+              code: 'RG-001',
+              title: 'Montant minimum de validation',
+              category: BusinessRuleCategory.validation,
+              priority: BusinessRulePriority.critical,
+              targetObjectIds: [cmdEntry.id],
+              targetAttributes: const ['montantHt'],
+              trigger: 'Confirmation de commande',
+              condition: 'montantHt <= 0',
+              effect: 'Bloquer la confirmation',
+            ),
+          ]);
 
       final fakeAi = _FakeDomainLayerAiService();
       final controller = SpecForgeController(
@@ -306,6 +321,9 @@ void main() {
         ),
         glossaryStore: _MemoryCompanyGlossaryStore(),
         modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(),
+        runCatalogStore: _MemoryRunCatalogStore(),
         aiService: fakeAi,
       );
       addTearDown(controller.dispose);
@@ -358,8 +376,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Vérifie la présence exacte des 7 onglets de la couche Domain
+      // Vérifie la présence exacte des 8 onglets de la couche Domain (RG en premier avant Invariants)
       for (final label in const [
+        'RG',
         'Invariants',
         'State changing',
         'Query',
@@ -370,6 +389,37 @@ void main() {
       ]) {
         expect(find.text(label), findsWidgets);
       }
+      final rgTabLeft = tester
+          .getTopLeft(
+            find.byKey(const ValueKey('domain-layer-tab-businessRules')),
+          )
+          .dx;
+      final invTabLeft = tester
+          .getTopLeft(
+            find.byKey(const ValueKey('domain-layer-tab-invariants')),
+          )
+          .dx;
+      expect(rgTabLeft, lessThan(invTabLeft));
+
+      // 2b. Ouvre l'onglet RG et vérifie que les règles de gestion promues y sont listées proprement
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('domain-layer-tab-businessRules')),
+          matching: find.text('RG'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('domain-layer-rg-pane')), findsOneWidget);
+      expect(find.text('RG-001'), findsOneWidget);
+      expect(find.text('Montant minimum de validation'), findsOneWidget);
+      expect(
+        find.textContaining('Bloquer la confirmation', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('contract-model-rg-sync-domain-btn')),
+        findsNothing,
+      );
 
       // 3. Sélectionne l'onglet "State changing" et envoie un message au chat IA
       await tester.tap(

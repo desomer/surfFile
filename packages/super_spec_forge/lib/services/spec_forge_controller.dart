@@ -13,6 +13,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 import '../ai/adr_architect_ai.dart';
 import '../ai/company_glossary_ai.dart';
 import '../ai/context_map_ai.dart';
+import '../ai/glossary_governance_ai.dart';
 import '../ai/cost_patch_applier.dart';
 import '../ai/cost_prompt_builder.dart';
 import '../ai/cost_stage_agent.dart';
@@ -30,6 +31,9 @@ import '../ai/qa_prompt_builder.dart';
 import '../ai/qa_stage_agent.dart';
 import '../ai/business_rule_detail_ai.dart';
 import '../ai/run_recurring_tasks_ai.dart';
+import '../ai/run_requests_ai.dart';
+import '../ai/three_amigos_ai.dart';
+import '../ai/user_story_slicing_ai.dart';
 import '../ai/spec_ai_service.dart';
 import '../ai/spec_app_tools.dart';
 import '../ai/spec_delta_recovery.dart';
@@ -60,13 +64,20 @@ import '../models/domain_outbound_mappings.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/front_nocode_bridge_config.dart';
+import '../models/glossary_governance.dart';
 import '../models/project_search_filters.dart';
 import '../models/frontend_design_spec.dart';
 import '../models/project_audit_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/run/codebase_source_root.dart';
+import '../models/run/requests_backlog.dart';
 import '../models/run/run_recurring_task.dart';
+import '../models/run/user_story_wizard_models.dart';
+import '../models/run/run_request.dart';
+import '../models/run/run_requests_ui_state.dart';
+import '../models/run/three_amigos_session.dart';
 import '../models/spec_ai_context_snapshot.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
@@ -100,7 +111,10 @@ import 'exporters/qa_tdd_prompt_exporter.dart';
 import 'feature_object_sync_engine.dart';
 import 'frontend_design_promoter.dart';
 import 'frontend_mockup_store.dart';
+import 'glossary_governance_analyzer.dart';
+import 'glossary_governance_store.dart';
 import 'impact_analysis_engine.dart';
+import 'local_codebase_links_store.dart';
 import 'model_dictionary_store.dart';
 import 'project_audit_analyzer.dart';
 import 'qa_coherence_analyzer.dart';
@@ -121,6 +135,10 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Nombre maximal de tours d'appels d'outils par tentative IA.
   static const int maxToolRounds = 6;
+
+  /// Nombre maximal de tours d'appels d'outils lorsque l'inspection d'un code
+  /// source local est active (overview → search → read).
+  static const int maxCodebaseToolRounds = 10;
 
   /// Clé de persistance de la largeur du panneau gauche d'Event Storming.
   static const String eventStormingMasterPanelKey =
@@ -143,15 +161,21 @@ class SpecForgeController extends ChangeNotifier {
   /// Clé de persistance de la largeur du panneau gauche des Écrans UX.
   static const String uxScreensMasterPanelKey = 'ux.screens_master_width';
 
+  /// Clé de persistance de la largeur du panneau liste des ADR.
+  static const String adrMasterPanelKey = 'design.adr_master_width';
+
   /// Crée un contrôleur avec workspace, stores, service IA et registre d'outils injectables.
   SpecForgeController({
     SpecProjectStore? store,
     CompanyGlossaryStore? glossaryStore,
+    GlossaryGovernanceStore? glossaryGovernanceStore,
     ModelDictionaryStore? modelDictionaryStore,
     DomainCatalogStore? domainCatalogStore,
     EnterpriseRateCardStore? enterpriseRateCardStore,
     AdrCatalogStore? adrCatalogStore,
     RunCatalogStore? runCatalogStore,
+    RunCatalogStore? buildBacklogStore,
+    LocalCodebaseLinksStore? localCodebaseLinksStore,
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
@@ -165,27 +189,36 @@ class SpecForgeController extends ChangeNotifier {
   }) : _hasCustomStores =
            store != null ||
            glossaryStore != null ||
+           glossaryGovernanceStore != null ||
            modelDictionaryStore != null ||
            domainCatalogStore != null ||
            enterpriseRateCardStore != null ||
            adrCatalogStore != null ||
-           runCatalogStore != null,
+           runCatalogStore != null ||
+           buildBacklogStore != null ||
+           localCodebaseLinksStore != null,
        _workspaceStore =
            workspaceStore ??
            SpecWorkspaceStore(
              usePreferences:
                  store == null &&
                  glossaryStore == null &&
+                 glossaryGovernanceStore == null &&
                  modelDictionaryStore == null &&
                  domainCatalogStore == null &&
                  enterpriseRateCardStore == null &&
                  adrCatalogStore == null &&
-                 runCatalogStore == null,
+                 runCatalogStore == null &&
+                 buildBacklogStore == null &&
+                 localCodebaseLinksStore == null,
            ),
        _store = store ?? SpecProjectStore(),
        _glossaryStore =
            glossaryStore ??
            CompanyGlossaryStore((store ?? SpecProjectStore()).rootDirectory),
+       _glossaryGovernanceStore =
+           glossaryGovernanceStore ??
+           GlossaryGovernanceStore((store ?? SpecProjectStore()).rootDirectory),
        _modelDictionaryStore =
            modelDictionaryStore ??
            ModelDictionaryStore((store ?? SpecProjectStore()).rootDirectory),
@@ -201,6 +234,14 @@ class SpecForgeController extends ChangeNotifier {
        _runCatalogStore =
            runCatalogStore ??
            RunCatalogStore((store ?? SpecProjectStore()).rootDirectory),
+       _buildBacklogStore =
+           buildBacklogStore ??
+           RunCatalogStore.forBuildBacklog(
+             (store ?? SpecProjectStore()).rootDirectory,
+           ),
+       _localCodebaseLinksStore =
+           localCodebaseLinksStore ??
+           LocalCodebaseLinksStore((store ?? SpecProjectStore()).rootDirectory),
        _customToolRegistry = toolRegistry,
        _aiProvider = initialAiProvider,
        _chatRole = initialChatRole,
@@ -225,11 +266,15 @@ class SpecForgeController extends ChangeNotifier {
   final SpecWorkspaceStore _workspaceStore;
   SpecProjectStore _store;
   CompanyGlossaryStore _glossaryStore;
+  GlossaryGovernanceStore _glossaryGovernanceStore;
   ModelDictionaryStore _modelDictionaryStore;
   DomainCatalogStore _domainCatalogStore;
   EnterpriseRateCardStore _enterpriseRateCardStore;
   AdrCatalogStore _adrStore;
   RunCatalogStore _runCatalogStore;
+  RunCatalogStore _buildBacklogStore;
+  LocalCodebaseLinksStore _localCodebaseLinksStore;
+  LocalCodebaseLinks _localCodebaseLinks = LocalCodebaseLinks.empty;
   late final SpecAiService _aiService;
 
   /// Service IA actif (routeur multi-fournisseur ou service injecté).
@@ -252,18 +297,57 @@ class SpecForgeController extends ChangeNotifier {
   final List<CompanyGlossary> _glossaryUndoStack = <CompanyGlossary>[];
   final List<CompanyGlossary> _glossaryRedoStack = <CompanyGlossary>[];
 
+  GlossaryGovernanceCatalog _glossaryGovernance =
+      GlossaryGovernanceCatalog.empty;
+  List<SpecChatMessage> _glossaryGovernanceChatMessages =
+      const <SpecChatMessage>[];
+  final List<GlossaryGovernanceCatalog> _glossaryGovernanceUndoStack =
+      <GlossaryGovernanceCatalog>[];
+  final List<GlossaryGovernanceCatalog> _glossaryGovernanceRedoStack =
+      <GlossaryGovernanceCatalog>[];
+
   BusinessObjectModelPreferences _modelPreferences =
       BusinessObjectModelPreferences.defaults;
   EnterpriseRateCard _enterpriseRateCard = EnterpriseRateCard.defaults;
   DomainCatalog _domainCatalog = DomainCatalog.empty;
   AdrCatalog _adrCatalog = AdrCatalog.empty;
+  List<RunRecurringTask> _runRecurringTasks = const <RunRecurringTask>[];
+  RequestsBacklogRegistry _runBacklogRegistry =
+      RequestsBacklogRegistry.defaultForScope(RequestsBacklogScope.run);
+  RequestsBacklogRegistry _buildBacklogRegistry =
+      RequestsBacklogRegistry.defaultForScope(RequestsBacklogScope.build);
+  final Map<String, RunCatalog> _runBacklogCatalogsById =
+      <String, RunCatalog>{};
+  final Map<String, RunCatalog> _buildBacklogCatalogsById =
+      <String, RunCatalog>{};
+  final Map<String, List<SpecChatMessage>> _runBacklogChatsById =
+      <String, List<SpecChatMessage>>{};
+  final Map<String, List<SpecChatMessage>> _buildBacklogChatsById =
+      <String, List<SpecChatMessage>>{};
+  final Map<String, RunRequestsUiState> _runBacklogUiStatesById =
+      <String, RunRequestsUiState>{};
+  final Map<String, RunRequestsUiState> _buildBacklogUiStatesById =
+      <String, RunRequestsUiState>{};
+  final Map<String, int> _runBacklogUiRevisionsById = <String, int>{};
+  final Map<String, int> _buildBacklogUiRevisionsById = <String, int>{};
+  final Map<String, String?> _runBacklogLastAiAffectedById =
+      <String, String?>{};
+  final Map<String, String?> _buildBacklogLastAiAffectedById =
+      <String, String?>{};
   RunCatalog _runCatalog = RunCatalog.empty;
+  RunCatalog _buildBacklogCatalog = RunCatalog.empty;
   List<SpecChatMessage> _adrChatMessages = const <SpecChatMessage>[];
   List<SpecChatMessage> _runChatMessages = const <SpecChatMessage>[];
+  List<SpecChatMessage> _runRequestsChatMessages = const <SpecChatMessage>[];
+  List<SpecChatMessage> _buildBacklogChatMessages = const <SpecChatMessage>[];
   List<SpecChatMessage> _projectSearchChatMessages = const <SpecChatMessage>[];
   ProjectSearchFilterState _projectSearchFilters =
       ProjectSearchFilterState.initial;
   int _projectSearchFilterRevision = 0;
+  RunRequestsUiState _runRequestsUiState = RunRequestsUiState.initial;
+  int _runRequestsUiRevision = 0;
+  RunRequestsUiState _buildBacklogUiState = RunRequestsUiState.initial;
+  int _buildBacklogUiRevision = 0;
   int _projectSearchOpenRevision = 0;
   int _portfolioAiUpdateRevision = 0;
   ({String projectId, String destination, int revision})?
@@ -274,6 +358,8 @@ class SpecForgeController extends ChangeNotifier {
   final Map<String, String?> _activeDesignFrontendServiceByDomain =
       <String, String?>{};
   String? _lastRunAiAffectedTaskId;
+  String? _lastRunAiAffectedRequestId;
+  String? _lastBuildBacklogAiAffectedRequestId;
   LexiconAiTurnChanges _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
   final List<BusinessObjectModelPreferences> _modelPrefsUndoStack =
       <BusinessObjectModelPreferences>[];
@@ -289,12 +375,23 @@ class SpecForgeController extends ChangeNotifier {
   bool _isSending = false;
   bool _sendingGlobalQuestion = false;
   bool _sendingGlossary = false;
+  bool _sendingGlossaryGovernance = false;
   bool _sendingPortfolio = false;
   bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
   bool _sendingArchitectureChat = false;
   bool _sendingRun = false;
+  bool _sendingRunRequests = false;
+  bool _sendingBuildBacklog = false;
+  bool _sendingThreeAmigos = false;
   bool _sendingProjectSearch = false;
+  String? _threeAmigosActiveRequestId;
+  String? _threeAmigosActiveSessionId;
+  RequestsBacklogScope? _threeAmigosActiveScope;
+  String _threeAmigosActiveParticipantName = '';
+  String _threeAmigosActiveParticipantRole = '';
+  int _threeAmigosCurrentStep = 0;
+  int _threeAmigosTotalSteps = 0;
 
   /// Identifiant de la règle de gestion dont le chat « Règle détaillée » est
   /// en cours de génération IA.
@@ -503,6 +600,21 @@ class SpecForgeController extends ChangeNotifier {
   /// Vrai lorsqu'un tour IA du glossaire d'entreprise est en cours.
   bool get isSendingGlossary => _isSending && _sendingGlossary;
 
+  /// Magasin disque de la Gouvernance Glossaire Design.
+  GlossaryGovernanceStore get glossaryGovernanceStore =>
+      _glossaryGovernanceStore;
+
+  /// Registre de Gouvernance Glossaire (vocabulaire technique & contrats).
+  GlossaryGovernanceCatalog get glossaryGovernance => _glossaryGovernance;
+
+  /// Historique des échanges IA dédiés à la Gouvernance Glossaire.
+  List<SpecChatMessage> get glossaryGovernanceChatMessages =>
+      _glossaryGovernanceChatMessages;
+
+  /// Vrai lorsqu'un tour IA de Gouvernance Glossaire est en cours.
+  bool get isSendingGlossaryGovernance =>
+      _isSending && _sendingGlossaryGovernance;
+
   /// Magasin disque des Architecture Decision Records (ADR).
   AdrCatalogStore get adrStore => _adrStore;
 
@@ -523,6 +635,228 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Identifiant de la dernière tâche Run créée ou modifiée par l'assistant IA.
   String? get lastRunAiAffectedTaskId => _lastRunAiAffectedTaskId;
+
+  /// Historique des échanges IA dédiés aux demandes Run.
+  List<SpecChatMessage> get runRequestsChatMessages => _runRequestsChatMessages;
+
+  /// Vrai lorsqu'un tour IA de l'assistant Demandes Run est en cours.
+  bool get isSendingRunRequests => _isSending && _sendingRunRequests;
+
+  /// Identifiant de la dernière demande Run créée ou modifiée par l'assistant IA.
+  String? get lastRunAiAffectedRequestId => _lastRunAiAffectedRequestId;
+
+  /// État UI courant de l'atelier Demandes Run (onglet, filtres, tri, sélection, Kanban, Matrice).
+  RunRequestsUiState get runRequestsUiState => _runRequestsUiState;
+
+  /// Révision incrémentée lorsque les outils IA pilotent l'interface Demandes Run.
+  int get runRequestsUiRevision => _runRequestsUiRevision;
+
+  /// Magasin disque dédié au backlog de build (`<workspace>/build_backlog/`).
+  RunCatalogStore get buildBacklogStore => _buildBacklogStore;
+
+  /// Catalogue persistant dédié au backlog de build.
+  RunCatalog get buildBacklogCatalog => _buildBacklogCatalog;
+
+  /// Historique des échanges IA dédiés au backlog de build.
+  List<SpecChatMessage> get buildBacklogChatMessages =>
+      _buildBacklogChatMessages;
+
+  /// Vrai lorsqu'un tour IA de l'assistant Backlog de build est en cours.
+  bool get isSendingBuildBacklog => _isSending && _sendingBuildBacklog;
+
+  /// Identifiant de la dernière demande Build créée ou modifiée par l'IA.
+  String? get lastBuildBacklogAiAffectedRequestId =>
+      _lastBuildBacklogAiAffectedRequestId;
+
+  /// État UI courant de l'atelier Backlog de build.
+  RunRequestsUiState get buildBacklogUiState => _buildBacklogUiState;
+
+  /// Révision incrémentée lorsque les outils IA pilotent l'interface Backlog de build.
+  int get buildBacklogUiRevision => _buildBacklogUiRevision;
+
+  /// Retourne le catalogue de demandes correspondant au [scope] (`run` ou `build`).
+  RunCatalog requestsCatalogFor(RequestsBacklogScope scope) => switch (scope) {
+    RequestsBacklogScope.run => _runCatalog,
+    RequestsBacklogScope.build => _buildBacklogCatalog,
+  };
+
+  /// Retourne l'historique de chat IA correspondant au [scope].
+  List<SpecChatMessage> requestsChatMessagesFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runRequestsChatMessages,
+        RequestsBacklogScope.build => _buildBacklogChatMessages,
+      };
+
+  /// Indique si un tour IA est en cours sur le backlog [scope].
+  bool isSendingRequestsFor(RequestsBacklogScope scope) => switch (scope) {
+    RequestsBacklogScope.run => isSendingRunRequests,
+    RequestsBacklogScope.build => isSendingBuildBacklog,
+  };
+
+  /// Retourne l'identifiant de la dernière demande impactée par l'IA pour [scope].
+  String? lastAiAffectedRequestIdFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _lastRunAiAffectedRequestId,
+        RequestsBacklogScope.build => _lastBuildBacklogAiAffectedRequestId,
+      };
+
+  /// Retourne l'état UI courant de l'atelier pour [scope].
+  RunRequestsUiState requestsUiStateFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runRequestsUiState,
+        RequestsBacklogScope.build => _buildBacklogUiState,
+      };
+
+  /// Retourne la révision UI IA courante de l'atelier pour [scope].
+  int requestsUiRevisionFor(RequestsBacklogScope scope) => switch (scope) {
+    RequestsBacklogScope.run => _runRequestsUiRevision,
+    RequestsBacklogScope.build => _buildBacklogUiRevision,
+  };
+
+  /// Registre des backlogs (actifs et archivés) pour [scope].
+  RequestsBacklogRegistry backlogRegistryFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogRegistry,
+        RequestsBacklogScope.build => _buildBacklogRegistry,
+      };
+
+  /// Liste ordonnée des backlogs pour [scope].
+  List<RequestsBacklogDescriptor> backlogsFor(RequestsBacklogScope scope) =>
+      backlogRegistryFor(scope).backlogs;
+
+  /// Backlog actuellement sélectionné pour [scope].
+  RequestsBacklogDescriptor activeBacklogFor(RequestsBacklogScope scope) =>
+      backlogRegistryFor(scope).effectiveActiveBacklog;
+
+  /// Retourne le [RunCatalog] stocké pour un backlog donné [backlogId] de [scope].
+  RunCatalog catalogForBacklog(
+    RequestsBacklogScope scope,
+    String backlogId,
+  ) => _catalogMapFor(scope)[backlogId] ?? RunCatalog.empty;
+
+  /// Retourne le résumé agrégé (demandes ouvertes / totales, nombre de backlogs
+  /// actifs) pour les tuiles menu de [scope].
+  ({int totalRequests, int openRequests, int activeBacklogsCount})
+  backlogsSummaryFor(RequestsBacklogScope scope) {
+    final active = backlogRegistryFor(scope).activeBacklogs;
+    var total = 0;
+    var open = 0;
+    for (final backlog in active) {
+      final cat = catalogForBacklog(scope, backlog.id);
+      total += cat.requests.length;
+      open += cat.openRequestsCount;
+    }
+    return (
+      totalRequests: total,
+      openRequests: open,
+      activeBacklogsCount: active.length,
+    );
+  }
+
+  RunCatalogStore _storeFor(RequestsBacklogScope scope) => switch (scope) {
+    RequestsBacklogScope.run => _runCatalogStore,
+    RequestsBacklogScope.build => _buildBacklogStore,
+  };
+
+  Map<String, RunCatalog> _catalogMapFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogCatalogsById,
+        RequestsBacklogScope.build => _buildBacklogCatalogsById,
+      };
+
+  Map<String, List<SpecChatMessage>> _chatMapFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogChatsById,
+        RequestsBacklogScope.build => _buildBacklogChatsById,
+      };
+
+  Map<String, RunRequestsUiState> _uiStateMapFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogUiStatesById,
+        RequestsBacklogScope.build => _buildBacklogUiStatesById,
+      };
+
+  Map<String, int> _uiRevisionMapFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogUiRevisionsById,
+        RequestsBacklogScope.build => _buildBacklogUiRevisionsById,
+      };
+
+  Map<String, String?> _lastAiAffectedMapFor(RequestsBacklogScope scope) =>
+      switch (scope) {
+        RequestsBacklogScope.run => _runBacklogLastAiAffectedById,
+        RequestsBacklogScope.build => _buildBacklogLastAiAffectedById,
+      };
+
+  void _setRegistryFor(
+    RequestsBacklogScope scope,
+    RequestsBacklogRegistry registry,
+  ) {
+    switch (scope) {
+      case RequestsBacklogScope.run:
+        _runBacklogRegistry = registry;
+      case RequestsBacklogScope.build:
+        _buildBacklogRegistry = registry;
+    }
+  }
+
+  void _syncActiveBacklogCache(RequestsBacklogScope scope) {
+    final active = activeBacklogFor(scope);
+    final activeCat = _catalogMapFor(scope)[active.id] ?? RunCatalog.empty;
+    final activeChat =
+        _chatMapFor(scope)[active.id] ?? const <SpecChatMessage>[];
+    final activeUi =
+        _uiStateMapFor(scope)[active.id] ?? RunRequestsUiState.initial;
+    final activeRev = _uiRevisionMapFor(scope)[active.id] ?? 0;
+    final activeLastAi = _lastAiAffectedMapFor(scope)[active.id];
+
+    switch (scope) {
+      case RequestsBacklogScope.run:
+        _runCatalog = RunCatalog(
+          tasks: _runRecurringTasks,
+          requests: activeCat.requests,
+          kanbanWipLimits: activeCat.kanbanWipLimits,
+          savedViews: activeCat.savedViews,
+          updatedAt: activeCat.updatedAt,
+        );
+        _runRequestsChatMessages = activeChat;
+        _runRequestsUiState = activeUi;
+        _runRequestsUiRevision = activeRev;
+        _lastRunAiAffectedRequestId = activeLastAi;
+      case RequestsBacklogScope.build:
+        _buildBacklogCatalog = activeCat;
+        _buildBacklogChatMessages = activeChat;
+        _buildBacklogUiState = activeUi;
+        _buildBacklogUiRevision = activeRev;
+        _lastBuildBacklogAiAffectedRequestId = activeLastAi;
+    }
+  }
+
+  /// Vrai lorsqu'une discussion multi-agents « Three Amigos » est en cours.
+  bool get isRunningThreeAmigos => _isSending && _sendingThreeAmigos;
+
+  /// Identifiant du ticket en cours de session Three Amigos.
+  String? get threeAmigosActiveRequestId => _threeAmigosActiveRequestId;
+
+  /// Identifiant de la session Three Amigos en cours d'exécution.
+  String? get threeAmigosActiveSessionId => _threeAmigosActiveSessionId;
+
+  /// Périmètre (`run` ou `build`) de la session Three Amigos en cours.
+  RequestsBacklogScope? get threeAmigosActiveScope => _threeAmigosActiveScope;
+
+  /// Nom de l'intervenant IA actuellement en train de parler.
+  String get threeAmigosActiveParticipantName =>
+      _threeAmigosActiveParticipantName;
+
+  /// Rôle de l'intervenant IA actuellement en train de parler.
+  String get threeAmigosActiveParticipantRole =>
+      _threeAmigosActiveParticipantRole;
+
+  /// Numéro d'étape courante (1-indexé, incluant la synthèse finale).
+  int get threeAmigosCurrentStep => _threeAmigosCurrentStep;
+
+  /// Nombre total d'étapes prévues pour la passe en cours.
+  int get threeAmigosTotalSteps => _threeAmigosTotalSteps;
 
   /// Changements appliqués par l'IA sur le lexique métier au cours du dernier
   /// tour de l'étape Lexique (filtrés sur les éléments encore présents).
@@ -897,6 +1231,12 @@ class SpecForgeController extends ChangeNotifier {
 
   /// Indique si un Redo est disponible sur le glossaire d'entreprise.
   bool get canRedoGlossary => _glossaryRedoStack.isNotEmpty;
+
+  /// Indique si un Undo est disponible sur la Gouvernance Glossaire Design.
+  bool get canUndoGlossaryGovernance => _glossaryGovernanceUndoStack.isNotEmpty;
+
+  /// Indique si un Redo est disponible sur la Gouvernance Glossaire Design.
+  bool get canRedoGlossaryGovernance => _glossaryGovernanceRedoStack.isNotEmpty;
 
   /// Magasin disque du dictionnaire technique global.
   ModelDictionaryStore get modelDictionaryStore => _modelDictionaryStore;
@@ -1680,11 +2020,14 @@ class SpecForgeController extends ChangeNotifier {
   void _bindStoresForDirectory(Directory directory) {
     _store = SpecProjectStore(directory);
     _glossaryStore = CompanyGlossaryStore(directory);
+    _glossaryGovernanceStore = GlossaryGovernanceStore(directory);
     _modelDictionaryStore = ModelDictionaryStore(directory);
     _domainCatalogStore = DomainCatalogStore(directory);
     _enterpriseRateCardStore = EnterpriseRateCardStore(directory);
     _adrStore = AdrCatalogStore(directory);
     _runCatalogStore = RunCatalogStore(directory);
+    _buildBacklogStore = RunCatalogStore.forBuildBacklog(directory);
+    _localCodebaseLinksStore = LocalCodebaseLinksStore(directory);
   }
 
   void _clearProjectFocusState() {
@@ -1728,20 +2071,50 @@ class SpecForgeController extends ChangeNotifier {
     _glossaryChatMessages = const <SpecChatMessage>[];
     _glossaryUndoStack.clear();
     _glossaryRedoStack.clear();
+    _glossaryGovernance = GlossaryGovernanceCatalog.empty;
+    _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
+    _glossaryGovernanceUndoStack.clear();
+    _glossaryGovernanceRedoStack.clear();
     _modelPreferences = BusinessObjectModelPreferences.defaults;
     _enterpriseRateCard = EnterpriseRateCard.defaults;
     _domainCatalog = DomainCatalog.empty;
     _adrCatalog = AdrCatalog.empty;
+    _runRecurringTasks = const <RunRecurringTask>[];
+    _runBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
+      RequestsBacklogScope.run,
+    );
+    _buildBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
+      RequestsBacklogScope.build,
+    );
+    _runBacklogCatalogsById.clear();
+    _buildBacklogCatalogsById.clear();
+    _runBacklogChatsById.clear();
+    _buildBacklogChatsById.clear();
+    _runBacklogUiStatesById.clear();
+    _buildBacklogUiStatesById.clear();
+    _runBacklogUiRevisionsById.clear();
+    _buildBacklogUiRevisionsById.clear();
+    _runBacklogLastAiAffectedById.clear();
+    _buildBacklogLastAiAffectedById.clear();
     _runCatalog = RunCatalog.empty;
+    _buildBacklogCatalog = RunCatalog.empty;
     _adrChatMessages = const <SpecChatMessage>[];
     _runChatMessages = const <SpecChatMessage>[];
+    _runRequestsChatMessages = const <SpecChatMessage>[];
+    _buildBacklogChatMessages = const <SpecChatMessage>[];
     _projectSearchChatMessages = const <SpecChatMessage>[];
     _projectSearchFilters = ProjectSearchFilterState.initial;
     _projectSearchFilterRevision = 0;
+    _runRequestsUiState = RunRequestsUiState.initial;
+    _runRequestsUiRevision = 0;
+    _buildBacklogUiState = RunRequestsUiState.initial;
+    _buildBacklogUiRevision = 0;
     _projectSearchOpenRevision = 0;
     _portfolioAiUpdateRevision = 0;
     _projectSearchOpenRequest = null;
     _lastRunAiAffectedTaskId = null;
+    _lastRunAiAffectedRequestId = null;
+    _lastBuildBacklogAiAffectedRequestId = null;
     _lexiconAiTurnChanges = LexiconAiTurnChanges.empty;
     _focusedAdrId = null;
     _focusedAdrScope = null;
@@ -1776,6 +2149,16 @@ class SpecForgeController extends ChangeNotifier {
     _sendingAdr = false;
     _sendingArchitectureChat = false;
     _sendingRun = false;
+    _sendingRunRequests = false;
+    _sendingBuildBacklog = false;
+    _sendingThreeAmigos = false;
+    _threeAmigosActiveRequestId = null;
+    _threeAmigosActiveSessionId = null;
+    _threeAmigosActiveScope = null;
+    _threeAmigosActiveParticipantName = '';
+    _threeAmigosActiveParticipantRole = '';
+    _threeAmigosCurrentStep = 0;
+    _threeAmigosTotalSteps = 0;
     _sendingProjectSearch = false;
     _sendingRuleDetailId = null;
     _lastError = null;
@@ -1797,6 +2180,14 @@ class SpecForgeController extends ChangeNotifier {
     } catch (_) {
       _companyGlossary = CompanyGlossary.empty;
       _glossaryChatMessages = const <SpecChatMessage>[];
+    }
+    try {
+      _glossaryGovernance = await _glossaryGovernanceStore.loadCatalog();
+      _glossaryGovernanceChatMessages = await _glossaryGovernanceStore
+          .loadChatMessages();
+    } catch (_) {
+      _glossaryGovernance = GlossaryGovernanceCatalog.empty;
+      _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
     }
     try {
       _modelPreferences = await _modelDictionaryStore.load();
@@ -1830,16 +2221,130 @@ class SpecForgeController extends ChangeNotifier {
       _adrChatMessages = const <SpecChatMessage>[];
     }
     try {
-      _runCatalog = await _runCatalogStore.loadCatalog();
+      final rootRunCatalog = await _runCatalogStore.loadCatalog();
+      _runRecurringTasks = rootRunCatalog.tasks;
       _runChatMessages = await _runCatalogStore.loadChatMessages();
-      if (!_runCatalog.isEmpty || _runChatMessages.isNotEmpty) {
+      _runBacklogRegistry = await _runCatalogStore.loadBacklogRegistry(
+        scope: RequestsBacklogScope.run,
+      );
+      _runBacklogCatalogsById.clear();
+      _runBacklogChatsById.clear();
+      for (final backlog in _runBacklogRegistry.backlogs) {
+        final cat = backlog.usesRootStorage
+            ? rootRunCatalog
+            : await _runCatalogStore.loadCatalogForBacklog(backlog);
+        _runBacklogCatalogsById[backlog.id] = cat;
+        _runBacklogChatsById[backlog.id] = await _runCatalogStore
+            .loadRequestsChatMessagesForBacklog(backlog);
+      }
+      _syncActiveBacklogCache(RequestsBacklogScope.run);
+      if (!_runCatalog.isEmpty ||
+          _runChatMessages.isNotEmpty ||
+          _runRequestsChatMessages.isNotEmpty ||
+          _runBacklogRegistry.backlogs.length > 1) {
         notifyListeners();
       }
     } catch (_) {
+      _runRecurringTasks = const <RunRecurringTask>[];
+      _runBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
+        RequestsBacklogScope.run,
+      );
+      _runBacklogCatalogsById.clear();
+      _runBacklogChatsById.clear();
       _runCatalog = RunCatalog.empty;
       _runChatMessages = const <SpecChatMessage>[];
+      _runRequestsChatMessages = const <SpecChatMessage>[];
+    }
+    try {
+      final rootBuildCatalog = await _buildBacklogStore.loadCatalog();
+      _buildBacklogRegistry = await _buildBacklogStore.loadBacklogRegistry(
+        scope: RequestsBacklogScope.build,
+      );
+      _buildBacklogCatalogsById.clear();
+      _buildBacklogChatsById.clear();
+      for (final backlog in _buildBacklogRegistry.backlogs) {
+        final cat = backlog.usesRootStorage
+            ? rootBuildCatalog
+            : await _buildBacklogStore.loadCatalogForBacklog(backlog);
+        _buildBacklogCatalogsById[backlog.id] = cat;
+        _buildBacklogChatsById[backlog.id] = await _buildBacklogStore
+            .loadRequestsChatMessagesForBacklog(backlog);
+      }
+      _syncActiveBacklogCache(RequestsBacklogScope.build);
+      if (!_buildBacklogCatalog.isEmpty ||
+          _buildBacklogChatMessages.isNotEmpty ||
+          _buildBacklogRegistry.backlogs.length > 1) {
+        notifyListeners();
+      }
+    } catch (_) {
+      _buildBacklogRegistry = RequestsBacklogRegistry.defaultForScope(
+        RequestsBacklogScope.build,
+      );
+      _buildBacklogCatalogsById.clear();
+      _buildBacklogChatsById.clear();
+      _buildBacklogCatalog = RunCatalog.empty;
+      _buildBacklogChatMessages = const <SpecChatMessage>[];
+    }
+    try {
+      _localCodebaseLinks = await _localCodebaseLinksStore.load();
+    } catch (_) {
+      _localCodebaseLinks = LocalCodebaseLinks.empty;
     }
   }
+
+  /// Table locale machine (`.local/codebase_links.json`, hors Git) des
+  /// liaisons vers les dossiers de code source.
+  LocalCodebaseLinks get localCodebaseLinks => _localCodebaseLinks;
+
+  /// Retourne le dossier de code source local mappé au service SI [serviceId],
+  /// ou `null`.
+  String? serviceCodeDirectory(String serviceId) =>
+      _localCodebaseLinks.directoryForService(serviceId);
+
+  /// Associe (ou supprime si [path] est vide/`null`) un dossier local de code
+  /// source au service SI [serviceId] dans `.local/codebase_links.json`.
+  Future<void> setServiceCodeDirectory(String serviceId, String? path) async {
+    final next = _localCodebaseLinks.withServiceDirectory(serviceId, path);
+    if (next == _localCodebaseLinks) return;
+    _localCodebaseLinks = next;
+    notifyListeners();
+    try {
+      await _localCodebaseLinksStore.save(next);
+    } catch (_) {}
+  }
+
+  /// Retourne les dossiers de code source explicitement attachés au ticket
+  /// [requestId].
+  List<String> requestCodeDirectories(String requestId) =>
+      _localCodebaseLinks.directoriesForRequest(requestId);
+
+  /// Enregistre les dossiers de code source explicitement attachés au ticket
+  /// [requestId] dans `.local/codebase_links.json`.
+  Future<void> setRequestCodeDirectories(
+    String requestId,
+    List<String> paths,
+  ) async {
+    final next = _localCodebaseLinks.withRequestDirectories(requestId, paths);
+    if (next == _localCodebaseLinks) return;
+    _localCodebaseLinks = next;
+    notifyListeners();
+    try {
+      await _localCodebaseLinksStore.save(next);
+    } catch (_) {}
+  }
+
+  /// Résout la liste dédupliquée des [CodebaseSourceRoot] actives pour
+  /// [request] en combinant le mapping local des services SI du périmètre et
+  /// les dossiers attachés au ticket.
+  List<CodebaseSourceRoot> resolveCodebaseRootsForRequest(
+    RunRequest request, {
+    List<String>? serviceIdsOverride,
+  }) => LocalCodebaseLinksStore.resolveRootsForRequest(
+    request: request,
+    links: _localCodebaseLinks,
+    domainCatalog: _domainCatalog,
+    serviceIdsOverride: serviceIdsOverride,
+  );
 
   /// Valide, persiste et publie le catalogue [updated].
   Future<void> updateDomainCatalog(DomainCatalog updated) async {
@@ -4005,6 +4510,7 @@ class SpecForgeController extends ChangeNotifier {
     return SpecCoherenceAnalyzer.analyze(
       current,
       companyGlossary: _companyGlossary,
+      glossaryGovernance: _glossaryGovernance,
       modelPreferences: _modelPreferences,
     );
   }
@@ -5754,6 +6260,7 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: afterAskUserReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
       companyGlossary: _companyGlossary,
+      glossaryGovernance: _glossaryGovernance,
       domainCatalog: _domainCatalog,
       modelPreferencesOverride: _modelPreferences,
       focusedObjectId: _focusedObjectId,
@@ -6219,6 +6726,9 @@ class SpecForgeController extends ChangeNotifier {
                 !SpecForgeToolRegistry.runToolNames.contains(decl.name) &&
                 !SpecForgeToolRegistry.projectSearchToolNames.contains(
                   decl.name,
+                ) &&
+                !SpecForgeToolRegistry.codebaseReadToolNames.contains(
+                  decl.name,
                 )))
           decl,
     ];
@@ -6244,6 +6754,7 @@ class SpecForgeController extends ChangeNotifier {
     Set<String>? allowedToolNames,
     String? contextScopeKey,
     String? contextTitle,
+    int maxToolRounds = SpecForgeController.maxToolRounds,
   }) async {
     var roundPrompt = prompt;
     final effectiveDeclarations = _resolveEffectiveToolDeclarations(
@@ -6703,6 +7214,897 @@ class SpecForgeController extends ChangeNotifier {
     _lastSentAiContexts.remove(_glossaryContextKey);
     notifyListeners();
     await _glossaryStore.saveChatMessages(_glossaryChatMessages);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gouvernance Glossaire Design (anti-synonymes toxiques contrats & modèles)
+  // ---------------------------------------------------------------------------
+
+  /// Met à jour le registre de Gouvernance Glossaire et le persiste sur disque.
+  Future<void> updateGlossaryGovernance(
+    GlossaryGovernanceCatalog updated, {
+    bool recordUndo = true,
+  }) async {
+    updated.validate();
+    if (updated == _glossaryGovernance) return;
+    if (recordUndo) {
+      _pushGlossaryGovernanceUndo(_glossaryGovernance);
+    }
+    _glossaryGovernance = updated;
+    notifyListeners();
+    await _persistGlossaryGovernance(updated);
+  }
+
+  /// Met à jour la politique et les options morphologiques de la Gouvernance Glossaire.
+  Future<void> updateGlossaryGovernancePolicy(GlossaryGovernancePolicy policy) =>
+      updateGlossaryGovernance(
+        _glossaryGovernance.copyWith(
+          policy: policy,
+          updatedAt: DateTime.now().toUtc(),
+        ),
+      );
+
+  /// Ajoute ou met à jour une règle anti-synonyme toxique.
+  Future<void> upsertGlossaryGovernanceRule(GlossaryToxicSynonymRule rule) =>
+      updateGlossaryGovernance(_glossaryGovernance.upsertRule(rule));
+
+  /// Supprime une règle anti-synonyme toxique par [ruleId].
+  Future<void> deleteGlossaryGovernanceRule(String ruleId) =>
+      updateGlossaryGovernance(_glossaryGovernance.removeRule(ruleId));
+
+  /// Ajoute ou met à jour une exception par Domaine applicatif ou Bounded Context.
+  Future<void> upsertGlossaryGovernanceException(
+    GlossaryContextException exception,
+  ) => updateGlossaryGovernance(_glossaryGovernance.upsertException(exception));
+
+  /// Supprime une exception de contexte par [exceptionId].
+  Future<void> deleteGlossaryGovernanceException(String exceptionId) =>
+      updateGlossaryGovernance(_glossaryGovernance.removeException(exceptionId));
+
+  /// Retire (ignore) une violation spécifique de manière persistée (supporte Undo/Redo).
+  Future<void> dismissGlossaryViolation(String violationId) =>
+      updateGlossaryGovernance(
+        _glossaryGovernance.dismissViolation(violationId),
+      );
+
+  /// Restaure une violation précédemment retirée par [violationId].
+  Future<void> restoreGlossaryViolation(String violationId) =>
+      updateGlossaryGovernance(
+        _glossaryGovernance.restoreDismissedViolation(violationId),
+      );
+
+  /// Restaure toutes les violations retirées.
+  Future<void> restoreAllDismissedGlossaryViolations() =>
+      updateGlossaryGovernance(
+        _glossaryGovernance.clearDismissedViolations(),
+      );
+
+  /// Annule la dernière modification de la Gouvernance Glossaire.
+  Future<void> undoGlossaryGovernance() async {
+    if (_glossaryGovernanceUndoStack.isEmpty) return;
+    final previous = _glossaryGovernanceUndoStack.removeLast();
+    _glossaryGovernanceRedoStack.add(_glossaryGovernance);
+    _glossaryGovernance = previous;
+    notifyListeners();
+    await _persistGlossaryGovernance(previous);
+  }
+
+  /// Rétablit la dernière modification annulée de la Gouvernance Glossaire.
+  Future<void> redoGlossaryGovernance() async {
+    if (_glossaryGovernanceRedoStack.isEmpty) return;
+    final next = _glossaryGovernanceRedoStack.removeLast();
+    _glossaryGovernanceUndoStack.add(_glossaryGovernance);
+    _glossaryGovernance = next;
+    notifyListeners();
+    await _persistGlossaryGovernance(next);
+  }
+
+  /// Exécute le scanner anti-synonymes toxiques sur les projets, le [domainCatalog]
+  /// et les règles du Dictionnaire technique ([modelPreferences]).
+  GlossaryGovernanceReport scanGlossaryGovernanceWorkspace({
+    List<SpecForgeProject>? projects,
+  }) {
+    final effectiveProjects = <SpecForgeProject>[
+      if (projects != null)
+        ...projects
+      else ...<SpecForgeProject>[
+        ?_project,
+        ...cachedWorkspaceProjects,
+      ],
+    ];
+    return GlossaryGovernanceAnalyzer.scanWorkspace(
+      catalog: _glossaryGovernance,
+      projects: effectiveProjects,
+      domainCatalog: _domainCatalog,
+      modelPreferences: _modelPreferences,
+    );
+  }
+
+  /// Contrôle ponctuel d'un identifiant (garde-fou temps réel lors de la modélisation).
+  GlossaryIdentifierCheckResult checkGlossaryIdentifier({
+    required String identifier,
+    required GlossaryModelingScope scope,
+    required GlossaryTargetKind targetKind,
+    BusinessAttributeType? attributeType,
+    String locationLabel = '',
+    String? domainId,
+    String? domainName,
+    String? boundedContextId,
+    String? boundedContextName,
+    bool ignoreScopePolicy = false,
+  }) {
+    var resolvedDomainName = domainName;
+    var resolvedBcId = boundedContextId;
+    var resolvedBcName = boundedContextName;
+    if (domainId != null && domainId.trim().isNotEmpty) {
+      final dom = _domainCatalog.domains
+          .where((d) => d.id == domainId.trim())
+          .firstOrNull;
+      resolvedDomainName ??= dom?.name;
+      if (resolvedBcId == null) {
+        final bc = _domainCatalog.boundedContexts
+            .where((b) => b.domainId == domainId.trim())
+            .firstOrNull;
+        resolvedBcId = bc?.id;
+        resolvedBcName ??= bc?.name;
+      }
+    }
+    return GlossaryGovernanceAnalyzer.checkIdentifier(
+      catalog: _glossaryGovernance,
+      identifier: identifier,
+      scope: scope,
+      targetKind: targetKind,
+      modelPreferences: _modelPreferences,
+      attributeType: attributeType,
+      locationLabel: locationLabel,
+      domainId: domainId,
+      domainName: resolvedDomainName,
+      boundedContextId: resolvedBcId,
+      boundedContextName: resolvedBcName,
+      ignoreScopePolicy: ignoreScopePolicy,
+    );
+  }
+
+  /// Remédie une violation détectée en renommant directement l'élément ciblé
+  /// (Objet Spec, Attribut/Relation Spec, Contrat/Champ DSL Design ou Value Object).
+  ///
+  /// Retourne `true` si la modification a été appliquée et persistée.
+  Future<bool> remediateGlossaryViolation(
+    GlossaryViolation violation, {
+    String? replacementName,
+  }) async {
+    final targetName = (replacementName ?? violation.suggestedReplacement)
+        .trim();
+    if (targetName.isEmpty || targetName == violation.identifier.trim()) {
+      return false;
+    }
+
+    switch (violation.targetKind) {
+      case GlossaryTargetKind.specBusinessObjectName:
+      case GlossaryTargetKind.specBusinessObjectTechnicalName:
+      case GlossaryTargetKind.specAttributeName:
+      case GlossaryTargetKind.specRelationName:
+        return _remediateSpecViolation(violation, targetName);
+      case GlossaryTargetKind.designContractEntryName:
+      case GlossaryTargetKind.designContractEntryTitle:
+      case GlossaryTargetKind.designContractAttributeName:
+      case GlossaryTargetKind.designContractRelationName:
+        return _remediateDesignContractViolation(violation, targetName);
+      case GlossaryTargetKind.designValueObjectTechnicalName:
+      case GlossaryTargetKind.designValueObjectName:
+      case GlossaryTargetKind.designValueObjectFieldName:
+        return _remediateValueObjectViolation(violation, targetName);
+    }
+  }
+
+  /// Remédie en lot toutes les violations auto-remédiables fournies.
+  /// Retourne le nombre de corrections appliquées.
+  Future<int> remediateGlossaryViolationsBatch(
+    List<GlossaryViolation> violations,
+  ) async {
+    var fixed = 0;
+    for (final v in violations) {
+      if (!v.canAutoRemediate) continue;
+      try {
+        final ok = await remediateGlossaryViolation(v);
+        if (ok) fixed++;
+      } catch (_) {
+        // Ignore une cible déjà modifiée ou devenue invalide et continue le lot.
+      }
+    }
+    return fixed;
+  }
+
+  Future<bool> _remediateSpecViolation(
+    GlossaryViolation violation,
+    String targetName,
+  ) async {
+    final projectId = violation.projectId;
+    final objectId = violation.objectId;
+    if (projectId == null || objectId == null) return false;
+
+    final isActive = _project != null && _project!.id == projectId;
+    final SpecForgeProject? project = isActive
+        ? _project
+        : (_workspaceProjectsCache[projectId]?.project ??
+              await _store.loadProject(projectId));
+    if (project == null) return false;
+
+    final targetFeatureId = violation.featureId ?? project.activeFeatureId;
+    var changed = false;
+
+    BusinessObjectSpec transformObject(BusinessObjectSpec obj) {
+      if (obj.id != objectId) return obj;
+      switch (violation.targetKind) {
+        case GlossaryTargetKind.specBusinessObjectName:
+          changed = true;
+          final nextTech =
+              GlossaryGovernanceAnalyzer.normalizeText(obj.technicalName) ==
+                  GlossaryGovernanceAnalyzer.normalizeText(obj.name)
+              ? BusinessAttribute.toPascalCaseDslIdentifier(targetName)
+              : obj.technicalName;
+          return obj.copyWith(name: targetName, technicalName: nextTech);
+        case GlossaryTargetKind.specBusinessObjectTechnicalName:
+          final safeTech = BusinessAttribute.isValidDslIdentifier(targetName)
+              ? targetName
+              : BusinessAttribute.toPascalCaseDslIdentifier(targetName);
+          changed = true;
+          final syncName =
+              GlossaryGovernanceAnalyzer.normalizeText(obj.name) ==
+              GlossaryGovernanceAnalyzer.normalizeText(obj.technicalName);
+          return obj.copyWith(
+            technicalName: safeTech,
+            name: syncName ? safeTech : obj.name,
+          );
+        case GlossaryTargetKind.specAttributeName:
+          if (violation.attributePath.isEmpty) return obj;
+          final safeAttr = BusinessAttribute.isValidDslIdentifier(targetName)
+              ? targetName
+              : BusinessAttribute.normalizeDslIdentifier(targetName);
+          final nextAttrs = _renameAttributeAtPath(
+            obj.attributes,
+            violation.attributePath,
+            safeAttr,
+            onRenamed: () => changed = true,
+          );
+          return obj.copyWith(attributes: nextAttrs);
+        case GlossaryTargetKind.specRelationName:
+          if (violation.relationId == null) return obj;
+          final safeRel = BusinessAttribute.isValidDslIdentifier(targetName)
+              ? targetName
+              : BusinessAttribute.normalizeDslIdentifier(targetName);
+          final nextRels = <BusinessRelation>[
+            for (final rel in obj.relations)
+              if (rel.id == violation.relationId)
+                () {
+                  changed = true;
+                  return BusinessRelation(
+                    id: rel.id,
+                    name: safeRel,
+                    targetObjectId: rel.targetObjectId,
+                    cardinality: rel.cardinality,
+                    description: rel.description,
+                    inverseName: rel.inverseName,
+                    required: rel.required,
+                  );
+                }()
+              else
+                rel,
+          ];
+          return obj.copyWith(relations: nextRels);
+        default:
+          return obj;
+      }
+    }
+
+    final updatedInitiatives = <SpecInitiative>[
+      for (final init in project.initiatives)
+        init.copyWith(
+          features: <SpecFeatureSpec>[
+            for (final feat in init.features)
+              if (feat.id == targetFeatureId)
+                feat.copyWith(
+                  businessObjects: <BusinessObjectSpec>[
+                    for (final obj in feat.businessObjects)
+                      transformObject(obj),
+                  ],
+                )
+              else
+                feat,
+          ],
+        ),
+    ];
+
+    if (!changed) return false;
+    final updatedProject = project.copyWith(
+      initiatives: updatedInitiatives,
+      updatedAt: DateTime.now().toUtc(),
+    );
+
+    if (isActive) {
+      await updateProject(updatedProject);
+    } else {
+      await _store.saveProject(updatedProject);
+      _workspaceProjectsCache[updatedProject.id] = (
+        updatedAt: updatedProject.updatedAt,
+        project: updatedProject,
+      );
+      notifyListeners();
+    }
+    return true;
+  }
+
+  Future<bool> _remediateDesignContractViolation(
+    GlossaryViolation violation,
+    String targetName,
+  ) async {
+    final domainId = violation.domainId;
+    final entryId = violation.contractEntryId;
+    if (domainId == null || entryId == null) return false;
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    final contracts = domain?.contracts;
+    if (contracts == null) return false;
+    final entry = contracts.entryById(entryId);
+    if (entry == null) return false;
+
+    switch (violation.targetKind) {
+      case GlossaryTargetKind.designContractEntryName:
+        final safeName = BusinessAttribute.isValidDslIdentifier(targetName)
+            ? targetName
+            : BusinessAttribute.toPascalCaseDslIdentifier(targetName);
+        final groupName = _groupNameForContractEntry(contracts, entryId);
+        final updatedSource = _renameContractEntryInDslSource(
+          contracts.source,
+          groupName: groupName,
+          oldName: entry.name,
+          newName: safeName,
+        );
+        if (updatedSource == null || updatedSource == contracts.source) {
+          return false;
+        }
+        var nextDoc = contracts.patch(updatedSource);
+        final existingObj = nextDoc.objects[entryId];
+        if (existingObj != null) {
+          nextDoc = nextDoc.withModel(
+            entryId,
+            object: existingObj.copyWith(technicalName: safeName),
+          );
+        }
+        await updateDomainContracts(domainId, nextDoc);
+        return true;
+
+      case GlossaryTargetKind.designContractEntryTitle:
+        final currentDetails =
+            contracts.details[entryId] ?? ContractDetails.defaults;
+        final nextDoc = contracts.edit(
+          entry,
+          entry.type,
+          currentDetails.copyWith(title: targetName),
+        );
+        await updateDomainContracts(domainId, nextDoc);
+        return true;
+
+      case GlossaryTargetKind.designContractAttributeName:
+        if (violation.attributePath.isEmpty) return false;
+        final modelObj = contracts.objectFor(entry);
+        final safeAttr = BusinessAttribute.isValidDslIdentifier(targetName)
+            ? targetName
+            : BusinessAttribute.normalizeDslIdentifier(targetName);
+        var changed = false;
+        final nextAttrs = _renameAttributeAtPath(
+          modelObj.attributes,
+          violation.attributePath,
+          safeAttr,
+          onRenamed: () => changed = true,
+        );
+        if (!changed) return false;
+        final nextDoc = contracts.withModel(
+          entryId,
+          object: modelObj.copyWith(attributes: nextAttrs),
+        );
+        await updateDomainContracts(domainId, nextDoc);
+        return true;
+
+      case GlossaryTargetKind.designContractRelationName:
+        if (violation.relationId == null) return false;
+        final modelObj = contracts.objectFor(entry);
+        final safeRel = BusinessAttribute.isValidDslIdentifier(targetName)
+            ? targetName
+            : BusinessAttribute.normalizeDslIdentifier(targetName);
+        var changed = false;
+        final nextRels = <BusinessRelation>[
+          for (final rel in modelObj.relations)
+            if (rel.id == violation.relationId)
+              () {
+                changed = true;
+                return BusinessRelation(
+                  id: rel.id,
+                  name: safeRel,
+                  targetObjectId: rel.targetObjectId,
+                  cardinality: rel.cardinality,
+                  description: rel.description,
+                  inverseName: rel.inverseName,
+                  required: rel.required,
+                );
+              }()
+            else
+              rel,
+        ];
+        if (!changed) return false;
+        final nextDoc = contracts.withModel(
+          entryId,
+          object: modelObj.copyWith(relations: nextRels),
+        );
+        await updateDomainContracts(domainId, nextDoc);
+        return true;
+
+      default:
+        return false;
+    }
+  }
+
+  Future<bool> _remediateValueObjectViolation(
+    GlossaryViolation violation,
+    String targetName,
+  ) async {
+    final voId = violation.valueObjectId;
+    if (voId == null) return false;
+
+    final scope = violation.isSharedValueObject
+        ? ValueObjectScope.shared
+        : ValueObjectScope.domain;
+    ValueObjectSpec? targetVo;
+    if (scope == ValueObjectScope.shared) {
+      targetVo = _domainCatalog.sharedValueObjects
+          .where((v) => v.id == voId)
+          .firstOrNull;
+    } else if (violation.domainId != null) {
+      final dom = _domainCatalog.domains
+          .where((d) => d.id == violation.domainId)
+          .firstOrNull;
+      targetVo = dom?.valueObjects.where((v) => v.id == voId).firstOrNull;
+    }
+    if (targetVo == null) return false;
+
+    ValueObjectSpec updated;
+    switch (violation.targetKind) {
+      case GlossaryTargetKind.designValueObjectTechnicalName:
+        final safeTech = BusinessAttribute.isValidDslIdentifier(targetName)
+            ? targetName
+            : BusinessAttribute.toPascalCaseDslIdentifier(targetName);
+        final nextName =
+            GlossaryGovernanceAnalyzer.normalizeText(targetVo.name) ==
+                GlossaryGovernanceAnalyzer.normalizeText(targetVo.technicalName)
+            ? safeTech
+            : targetVo.name;
+        updated = targetVo.copyWith(technicalName: safeTech, name: nextName);
+      case GlossaryTargetKind.designValueObjectName:
+        updated = targetVo.copyWith(name: targetName);
+      case GlossaryTargetKind.designValueObjectFieldName:
+        if (violation.attributePath.isEmpty) return false;
+        final safeField = BusinessAttribute.isValidDslIdentifier(targetName)
+            ? targetName
+            : BusinessAttribute.normalizeDslIdentifier(targetName);
+        var changed = false;
+        final nextFields = _renameAttributeAtPath(
+          targetVo.fields,
+          violation.attributePath,
+          safeField,
+          onRenamed: () => changed = true,
+        );
+        if (!changed) return false;
+        updated = targetVo.copyWith(fields: nextFields);
+      default:
+        return false;
+    }
+
+    await upsertValueObject(
+      updated,
+      scope: scope,
+      domainId: violation.domainId,
+    );
+    return true;
+  }
+
+  static List<BusinessAttribute> _renameAttributeAtPath(
+    List<BusinessAttribute> attrs,
+    List<String> idPath,
+    String newName, {
+    required VoidCallback onRenamed,
+  }) {
+    if (idPath.isEmpty) return attrs;
+    final head = idPath.first;
+    final tail = idPath.sublist(1);
+    return <BusinessAttribute>[
+      for (final attr in attrs)
+        if (attr.id == head)
+          tail.isEmpty
+              ? () {
+                  onRenamed();
+                  return attr.copyWith(name: newName);
+                }()
+              : attr.copyWith(
+                  children: _renameAttributeAtPath(
+                    attr.children,
+                    tail,
+                    newName,
+                    onRenamed: onRenamed,
+                  ),
+                )
+        else
+          attr,
+    ];
+  }
+
+  static String? _groupNameForContractEntry(
+    DomainContracts contracts,
+    String entryId,
+  ) {
+    for (final group in contracts.groups) {
+      if (group.children.any((c) => c.id == entryId)) return group.name;
+    }
+    return null;
+  }
+
+  static String? _renameContractEntryInDslSource(
+    String source, {
+    required String? groupName,
+    required String oldName,
+    required String newName,
+  }) {
+    final lines = source.split('\n');
+    String? currentGroup;
+    var replaced = false;
+    final entryPattern = RegExp('^(\\s+)${RegExp.escape(oldName)}(\\s*:.*)\$');
+    final groupPattern = RegExp(r'^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*$');
+
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final rawNoCr = line.endsWith('\r')
+          ? line.substring(0, line.length - 1)
+          : line;
+      final groupMatch = groupPattern.firstMatch(rawNoCr);
+      if (groupMatch != null) {
+        currentGroup = groupMatch.group(1);
+        continue;
+      }
+      if (!replaced && (groupName == null || currentGroup == groupName)) {
+        final m = entryPattern.firstMatch(rawNoCr);
+        if (m != null) {
+          final suffix = line.endsWith('\r') ? '\r' : '';
+          lines[i] = '${m.group(1)}$newName${m.group(2)}$suffix';
+          replaced = true;
+          break;
+        }
+      }
+    }
+    return replaced ? lines.join('\n') : null;
+  }
+
+  /// Envoie un message à l'agent IA d'audit sémantique et de Gouvernance Glossaire.
+  Future<void> sendGlossaryGovernanceMessage(
+    String text, {
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty) return;
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : 'Audite les pièces jointes et les objets du workspace pour détecter les synonymes toxiques.';
+    await _runGlossaryGovernanceTurn(
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      attachments: attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire `VibeAskUserCard` dans le chat de Gouvernance Glossaire.
+  Future<void> submitGlossaryGovernanceAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    bool usedDefaults = false,
+  }) async {
+    if (_isSending) return;
+    final idx = _glossaryGovernanceChatMessages.indexWhere(
+      (m) => m.id == messageId,
+    );
+    if (idx < 0) return;
+    final targetMsg = _glossaryGovernanceChatMessages[idx];
+    final askUser = targetMsg.askUser;
+    if (askUser == null) return;
+
+    final updatedMessages = List<SpecChatMessage>.from(
+      _glossaryGovernanceChatMessages,
+    )..[idx] = targetMsg.copyWith(
+      askUserAnswers: answers,
+      askUserUsedDefaults: usedDefaults,
+    );
+    _glossaryGovernanceChatMessages = List<SpecChatMessage>.unmodifiable(
+      updatedMessages,
+    );
+    notifyListeners();
+
+    final summary =
+        'Arbitrage enregistré :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runGlossaryGovernanceTurn(
+      userDisplayText: summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      afterAskUserReply: true,
+    );
+  }
+
+  /// Ignore un questionnaire dans le chat de Gouvernance Glossaire en appliquant les valeurs par défaut.
+  Future<void> skipGlossaryGovernanceAskUser(String messageId) async {
+    if (_isSending) return;
+    final idx = _glossaryGovernanceChatMessages.indexWhere(
+      (m) => m.id == messageId,
+    );
+    if (idx < 0) return;
+    final targetMsg = _glossaryGovernanceChatMessages[idx];
+    final askUser = targetMsg.askUser;
+    if (askUser == null) return;
+
+    final defaults = askUser.defaultAnswers();
+    final updatedMessages = List<SpecChatMessage>.from(
+      _glossaryGovernanceChatMessages,
+    )..[idx] = targetMsg.copyWith(
+      askUserAnswers: defaults,
+      askUserUsedDefaults: true,
+      askUserDismissed: true,
+    );
+    _glossaryGovernanceChatMessages = List<SpecChatMessage>.unmodifiable(
+      updatedMessages,
+    );
+    notifyListeners();
+
+    final summary =
+        'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}';
+    await _runGlossaryGovernanceTurn(
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput: summary,
+      afterAskUserReply: true,
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat de Gouvernance Glossaire.
+  Future<void> retryLastGlossaryGovernanceTurn() async {
+    if (_isSending) return;
+    var retryText =
+        'La tentative précédente a échoué. Corrige le format JSON et mets à jour la Gouvernance Glossaire.';
+    var lastAttachments = const <VibeChatAttachment>[];
+    for (var i = _glossaryGovernanceChatMessages.length - 1; i >= 0; i--) {
+      if (_glossaryGovernanceChatMessages[i].isUser) {
+        retryText =
+            (_glossaryGovernanceChatMessages[i].promptText ??
+                    _glossaryGovernanceChatMessages[i].text)
+                .trim();
+        lastAttachments = _glossaryGovernanceChatMessages[i].attachments;
+        break;
+      }
+    }
+    await _runGlossaryGovernanceTurn(
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '$retryText\n\nNOTE DE REPRISE : renvoie strictement un JSON valide.',
+      attachments: lastAttachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA dédié à la Gouvernance Glossaire.
+  Future<void> clearGlossaryGovernanceChat() async {
+    if (_isSending) return;
+    _glossaryGovernanceChatMessages = const <SpecChatMessage>[];
+    _lastSentAiContexts.remove(_glossaryGovernanceContextKey);
+    notifyListeners();
+    await _glossaryGovernanceStore.saveChatMessages(
+      _glossaryGovernanceChatMessages,
+    );
+  }
+
+  Future<void> _runGlossaryGovernanceTurn({
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+  }) async {
+    final baseCatalog = _glossaryGovernance;
+    final userMessage = SpecChatMessage(
+      id: 'ggmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+    );
+    _glossaryGovernanceChatMessages = List<SpecChatMessage>.unmodifiable([
+      ..._glossaryGovernanceChatMessages,
+      userMessage,
+    ]);
+    _isSending = true;
+    _sendingGlossaryGovernance = true;
+    _stopRequested = false;
+    _activeTurnUsage = null;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus = 'Audit sémantique des synonymes toxiques…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    final workspaceProjects = await loadAllWorkspaceProjects();
+    final allProjects = <SpecForgeProject>[
+      ?_project,
+      ...workspaceProjects,
+    ];
+    final report = GlossaryGovernanceAnalyzer.scanWorkspace(
+      catalog: baseCatalog,
+      projects: allProjects,
+      domainCatalog: _domainCatalog,
+      modelPreferences: _modelPreferences,
+    );
+    final vocabSample = GlossaryGovernanceAnalyzer.buildWorkspaceVocabularySample(
+      projects: allProjects,
+      domainCatalog: _domainCatalog,
+    );
+
+    var currentPrompt = GlossaryGovernanceAiAgent.buildTurnPrompt(
+      catalog: baseCatalog,
+      report: report,
+      vocabularySample: vocabSample,
+      history: _glossaryGovernanceChatMessages,
+      userInput: promptInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: afterAskUserReply,
+      companyGlossary: _companyGlossary,
+      modelPreferences: _modelPreferences,
+      domainCatalog: _domainCatalog,
+    );
+
+    final turnToolTraces = <VibeToolTrace>[];
+    final effectiveTools = _project != null
+        ? GlossaryGovernanceAiAgent.toolNames
+        : GlossaryGovernanceAiAgent.workspaceToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readWorkspaceProjects: () => _recentProjects,
+          onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: effectiveTools,
+        );
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        if (_stopRequested) break;
+        final parser = SpecStreamParser();
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.businessObjects,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour de la Gouvernance Glossaire…',
+            systemInstructionOverride:
+                GlossaryGovernanceAiAgent.systemInstruction,
+            staticGuideOverride: GlossaryGovernanceAiAgent.staticGuide,
+            allowedToolNames: effectiveTools,
+            contextScopeKey: _glossaryGovernanceContextKey,
+            contextTitle: 'Assistant Gouvernance Glossaire IA',
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            final stoppedMsg = SpecChatMessage(
+              id: 'ggmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text: partial.isNotEmpty
+                  ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                  : 'Réflexion IA interrompue par l’utilisateur.',
+              toolTraces: traces,
+            );
+            _glossaryGovernanceChatMessages =
+                List<SpecChatMessage>.unmodifiable([
+                  ..._glossaryGovernanceChatMessages,
+                  stoppedMsg,
+                ]);
+            await _glossaryGovernanceStore.saveChatMessages(
+              _glossaryGovernanceChatMessages,
+            );
+            return;
+          }
+
+          var patchSummary = '';
+          if (response.specPatch != null && response.specPatch!.isNotEmpty) {
+            final applied = GlossaryGovernanceAiAgent.applyPatch(
+              _glossaryGovernance,
+              response.specPatch!,
+            );
+            if (applied.catalog != _glossaryGovernance) {
+              _pushGlossaryGovernanceUndo(_glossaryGovernance);
+              _glossaryGovernance = applied.catalog;
+              patchSummary = applied.summary;
+              await _persistGlossaryGovernance(_glossaryGovernance);
+            }
+          }
+
+          final assistantMsg = SpecChatMessage(
+            id: 'ggmsg_${shortid.generate()}',
+            isUser: false,
+            usage: _consumeActiveTurnUsage(),
+            text: response.message,
+            askUser: response.askUser,
+            appliedPatchSummary: patchSummary,
+            toolTraces: traces,
+          );
+          _glossaryGovernanceChatMessages = List<SpecChatMessage>.unmodifiable([
+            ..._glossaryGovernanceChatMessages,
+            assistantMsg,
+          ]);
+          await _glossaryGovernanceStore.saveChatMessages(
+            _glossaryGovernanceChatMessages,
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          saveError(
+            '[SpecForge Gouvernance Glossaire IA] Tentative ${attempt + 1} : $cause',
+            stack,
+          );
+          if (attempt == 0 &&
+              (error is FormatException ||
+                  error is ArgumentError ||
+                  error is StateError)) {
+            currentPrompt =
+                '$currentPrompt\n\nErreur JSON précédente ($cause). Renvoie uniquement un objet JSON valide.';
+            continue;
+          }
+          final errMsg = SpecChatMessage(
+            id: 'ggmsg_${shortid.generate()}',
+            isUser: false,
+            usage: _consumeActiveTurnUsage(),
+            text: 'Erreur lors de l’audit sémantique : $cause',
+            failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+          );
+          _glossaryGovernanceChatMessages = List<SpecChatMessage>.unmodifiable([
+            ..._glossaryGovernanceChatMessages,
+            errMsg,
+          ]);
+          _lastError = cause;
+          await _glossaryGovernanceStore.saveChatMessages(
+            _glossaryGovernanceChatMessages,
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _activeTurnUsage = null;
+      _isSending = false;
+      _sendingGlossaryGovernance = false;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
   }
 
   /// Envoie un message utilisateur à l'agent IA de découpage produit (Initiatives & Features).
@@ -7858,6 +9260,7 @@ class SpecForgeController extends ChangeNotifier {
       afterAskUserReply: afterReply,
       forceFollowUpQuestions: forceFollowUpQuestions,
       companyGlossary: _companyGlossary,
+      glossaryGovernance: _glossaryGovernance,
       adrCatalog: _adrCatalog,
       domainCatalog: _domainCatalog,
       valueObjects: _domainCatalog.resolvedValueObjectsForDomain(domainId),
@@ -11626,6 +13029,7 @@ class SpecForgeController extends ChangeNotifier {
         forceFollowUpQuestions: forceFollowUpQuestions,
         activeProject: _project,
         companyGlossary: _companyGlossary,
+        glossaryGovernance: _glossaryGovernance,
       );
     }
 
@@ -12816,6 +14220,30 @@ class SpecForgeController extends ChangeNotifier {
     }
   }
 
+  void _pushGlossaryGovernanceUndo(GlossaryGovernanceCatalog snapshot) {
+    _glossaryGovernanceUndoStack.add(snapshot);
+    if (_glossaryGovernanceUndoStack.length > 40) {
+      _glossaryGovernanceUndoStack.removeAt(0);
+    }
+    _glossaryGovernanceRedoStack.clear();
+  }
+
+  Future<void> _persistGlossaryGovernance(
+    GlossaryGovernanceCatalog catalog,
+  ) async {
+    final gen = ++_saveGeneration;
+    _isSaving = true;
+    notifyListeners();
+    try {
+      await _glossaryGovernanceStore.saveCatalog(catalog);
+    } finally {
+      if (gen == _saveGeneration) {
+        _isSaving = false;
+        notifyListeners();
+      }
+    }
+  }
+
   /// Met à jour les préférences et règles techniques globales puis persiste sur disque.
   Future<void> updateModelPreferences(
     BusinessObjectModelPreferences updated, {
@@ -13063,6 +14491,7 @@ class SpecForgeController extends ChangeNotifier {
   static const String _portfolioContextKey = 'portfolio';
   static const String _projectAuditContextKey = 'project_audit';
   static const String _glossaryContextKey = 'glossary';
+  static const String _glossaryGovernanceContextKey = 'glossary_governance';
   static const String _adrContextKey = 'adr';
   static const String _runContextKey = 'run';
   static const String _projectSearchContextKey = 'project_search';
@@ -13446,6 +14875,51 @@ class SpecForgeController extends ChangeNotifier {
       title: 'Assistant Glossaire IA',
       systemInstruction: CompanyGlossaryAiAgent.systemInstruction,
       staticGuide: CompanyGlossaryAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat Gouvernance Glossaire Design.
+  SpecAiContextInspection inspectGlossaryGovernanceAiContext() {
+    final projects = <SpecForgeProject>[
+      ?_project,
+      ...cachedWorkspaceProjects,
+    ];
+    final report = GlossaryGovernanceAnalyzer.scanWorkspace(
+      catalog: _glossaryGovernance,
+      projects: projects,
+      domainCatalog: _domainCatalog,
+      modelPreferences: _modelPreferences,
+    );
+    final vocabSample = GlossaryGovernanceAnalyzer.buildWorkspaceVocabularySample(
+      projects: projects,
+      domainCatalog: _domainCatalog,
+    );
+    final prompt = GlossaryGovernanceAiAgent.buildTurnPrompt(
+      catalog: _glossaryGovernance,
+      report: report,
+      vocabularySample: vocabSample,
+      history: _glossaryGovernanceChatMessages,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      companyGlossary: _companyGlossary,
+      modelPreferences: _modelPreferences,
+      domainCatalog: _domainCatalog,
+    );
+    final effectiveTools = _project != null
+        ? GlossaryGovernanceAiAgent.toolNames
+        : GlossaryGovernanceAiAgent.workspaceToolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: effectiveTools,
+      allowedToolNames: effectiveTools,
+    );
+    return _buildInspection(
+      scopeKey: _glossaryGovernanceContextKey,
+      title: 'Assistant Gouvernance Glossaire IA',
+      systemInstruction: GlossaryGovernanceAiAgent.systemInstruction,
+      staticGuide: GlossaryGovernanceAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );
@@ -14479,7 +15953,7 @@ class SpecForgeController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Chat IA de l'atelier Cartographie · Capability Map, Context Map & Modèle C4
+  // Chat IA de l'atelier Urbanisme & Cartographie SI
   // ---------------------------------------------------------------------------
 
   static const String _architectureContextKey = 'architecture_context_map';
@@ -14898,14 +16372,62 @@ class SpecForgeController extends ChangeNotifier {
   // Gestion des tâches récurrentes Run & diagrammes d'Ishikawa IT
   // ---------------------------------------------------------------------------
 
-  /// Valide, persiste et publie le catalogue Run [updated].
+  /// Valide, persiste et publie le catalogue Run [updated] (tâches récurrentes
+  /// globales + backlog de demandes Run actif).
   Future<void> updateRunCatalog(RunCatalog updated) async {
     updated.validate();
     if (_runCatalog == updated) return;
-    await _runCatalogStore.saveCatalog(updated);
-    _runCatalog = updated;
+    final active = activeBacklogFor(RequestsBacklogScope.run);
+    final tasksChanged = !listEquals(_runRecurringTasks, updated.tasks);
+    _runRecurringTasks = updated.tasks;
+    _runBacklogCatalogsById[active.id] = updated;
+    if (active.usesRootStorage) {
+      await _runCatalogStore.saveCatalog(updated);
+    } else {
+      if (tasksChanged) {
+        final rootBacklog = _runBacklogRegistry.backlogs
+            .where((b) => b.usesRootStorage)
+            .firstOrNull;
+        final rootCat = rootBacklog == null
+            ? RunCatalog.empty
+            : (_runBacklogCatalogsById[rootBacklog.id] ?? RunCatalog.empty);
+        final rootWithTasks = RunCatalog(
+          tasks: _runRecurringTasks,
+          requests: rootCat.requests,
+          kanbanWipLimits: rootCat.kanbanWipLimits,
+          savedViews: rootCat.savedViews,
+          updatedAt: DateTime.now().toUtc(),
+        );
+        if (rootBacklog != null) {
+          _runBacklogCatalogsById[rootBacklog.id] = rootWithTasks;
+        }
+        await _runCatalogStore.saveCatalog(rootWithTasks);
+      }
+      await _runCatalogStore.saveCatalogForBacklog(active, updated);
+    }
+    _syncActiveBacklogCache(RequestsBacklogScope.run);
     notifyListeners();
   }
+
+  /// Valide, persiste et publie le catalogue Backlog de build [updated]
+  /// (backlog Build actif).
+  Future<void> updateBuildBacklogCatalog(RunCatalog updated) async {
+    updated.validate();
+    if (_buildBacklogCatalog == updated) return;
+    final active = activeBacklogFor(RequestsBacklogScope.build);
+    _buildBacklogCatalogsById[active.id] = updated;
+    await _buildBacklogStore.saveCatalogForBacklog(active, updated);
+    _syncActiveBacklogCache(RequestsBacklogScope.build);
+    notifyListeners();
+  }
+
+  Future<void> _updateRequestsCatalogFor(
+    RequestsBacklogScope scope,
+    RunCatalog updated,
+  ) => switch (scope) {
+    RequestsBacklogScope.run => updateRunCatalog(updated),
+    RequestsBacklogScope.build => updateBuildBacklogCatalog(updated),
+  };
 
   /// Crée ou met à jour une tâche récurrente Run [task] et la persiste.
   Future<RunRecurringTask> upsertRunTask(RunRecurringTask task) async {
@@ -15569,6 +17091,2872 @@ class SpecForgeController extends ChangeNotifier {
       prompt: prompt,
       tools: tools,
     );
+  }
+
+  // ===========================================================================
+  // Gestion des Demandes (`RunRequest`) Run / Build & Chat IA Demandes
+  // ===========================================================================
+
+  /// Ajoute ou met à jour une demande [request] dans le backlog [scope]
+  /// (`run` par défaut ou `build`), en journalisant automatiquement les
+  /// créations, changements de statut et requalifications (`type`, `impact`,
+  /// `complexity`, `risk`).
+  Future<RunRequest> upsertRunRequest(
+    RunRequest request, {
+    String? author,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final effectiveAuthor = (author == null || author.trim().isEmpty)
+        ? scope.defaultAuthor
+        : author.trim();
+    final catalog = requestsCatalogFor(scope);
+    final now = DateTime.now().toUtc();
+    final existing = catalog.requestById(request.id);
+    final effectiveCode = request.code.trim().isNotEmpty
+        ? request.code.trim()
+        : (existing?.code.trim().isNotEmpty == true
+              ? existing!.code
+              : catalog.nextRequestCode());
+
+    final nextActivities = List<RunRequestActivityEntry>.from(
+      request.activities.isNotEmpty
+          ? request.activities
+          : (existing?.activities ?? const <RunRequestActivityEntry>[]),
+    );
+    DateTime nextStatusChangedAt;
+    DateTime? nextResolvedAt = request.resolvedAt;
+
+    if (existing == null) {
+      nextStatusChangedAt = request.statusChangedAt;
+      if (request.status == RunRequestStatus.resolved &&
+          nextResolvedAt == null) {
+        nextResolvedAt = now;
+      }
+      if (nextActivities.isEmpty) {
+        nextActivities.add(
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.created,
+            author: effectiveAuthor,
+            message:
+                'Demande créée (${request.type.label} · Impact B:${request.impact.business.yamlLabel}/T:${request.impact.technical.yamlLabel} · C:${request.complexity.label} · R:${request.risk.label}).',
+            timestamp: now,
+          ),
+        );
+      }
+    } else {
+      final statusChanged = existing.status != request.status;
+      nextStatusChangedAt = statusChanged ? now : existing.statusChangedAt;
+      if (statusChanged) {
+        nextActivities.add(
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.statusChange,
+            author: effectiveAuthor,
+            message:
+                'Statut : « ${existing.status.label} » → « ${request.status.label} ».',
+            timestamp: now,
+          ),
+        );
+        if (request.status == RunRequestStatus.resolved) {
+          nextResolvedAt = now;
+        } else if (request.status.isOpen) {
+          nextResolvedAt = null;
+        }
+      }
+      final qualDiffs = <String>[];
+      if (existing.type != request.type) {
+        qualDiffs.add('Type ${existing.type.label} → ${request.type.label}');
+      }
+      if (existing.impact.business != request.impact.business) {
+        qualDiffs.add(
+          'Impact Business ${existing.impact.business.yamlLabel} → ${request.impact.business.yamlLabel}',
+        );
+      }
+      if (existing.impact.technical != request.impact.technical) {
+        qualDiffs.add(
+          'Impact Technique ${existing.impact.technical.yamlLabel} → ${request.impact.technical.yamlLabel}',
+        );
+      }
+      if (existing.complexity != request.complexity) {
+        qualDiffs.add(
+          'Complexité ${existing.complexity.label} → ${request.complexity.label}',
+        );
+      }
+      if (existing.risk != request.risk) {
+        qualDiffs.add('Risque ${existing.risk.label} → ${request.risk.label}');
+      }
+      if (qualDiffs.isNotEmpty) {
+        nextActivities.add(
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.qualificationChange,
+            author: effectiveAuthor,
+            message: qualDiffs.join(' · '),
+            timestamp: now,
+          ),
+        );
+      }
+    }
+
+    final normalized = request.copyWith(
+      code: effectiveCode,
+      activities: nextActivities,
+      statusChangedAt: nextStatusChangedAt,
+      resolvedAt: nextResolvedAt,
+      clearResolvedAt: nextResolvedAt == null,
+      createdAt: existing?.createdAt ?? request.createdAt,
+      updatedAt: now,
+    );
+    normalized.validate();
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(normalized));
+    return normalized;
+  }
+
+  /// Charge un projet [SpecForgeProject] du workspace courant par son [projectId]
+  /// sans modifier le projet actif ouvert dans les wizards.
+  Future<SpecForgeProject?> loadWorkspaceProjectById(String projectId) async {
+    final trimmed = projectId.trim();
+    if (trimmed.isEmpty) return null;
+    if (_project != null && _project!.id == trimmed) {
+      return _project;
+    }
+    try {
+      return await _store.loadProject(trimmed);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Crée de manière atomique un lot de User Stories ([requests]) dans le backlog
+  /// actif pour [scope] en attribuant des codes uniques si manquants et en
+  /// journalisant leur création.
+  Future<List<RunRequest>> createUserStoriesBatch(
+    List<RunRequest> requests, {
+    RequestsBacklogScope scope = RequestsBacklogScope.build,
+    String? author,
+  }) async {
+    if (requests.isEmpty) return const <RunRequest>[];
+    final effectiveAuthor = (author == null || author.trim().isEmpty)
+        ? 'Wizard User Stories'
+        : author.trim();
+    final now = DateTime.now().toUtc();
+    var workingCatalog = requestsCatalogFor(scope);
+    final saved = <RunRequest>[];
+
+    for (final req in requests) {
+      final existing = workingCatalog.requestById(req.id);
+      final code = req.code.trim().isNotEmpty
+          ? req.code.trim()
+          : (existing?.code.trim().isNotEmpty == true
+                ? existing!.code
+                : workingCatalog.nextRequestCode());
+      final activities = List<RunRequestActivityEntry>.from(req.activities);
+      if (activities.isEmpty) {
+        activities.add(
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.created,
+            author: effectiveAuthor,
+            message:
+                'User Story générée depuis la Feature Spec (${req.links.tracedArtifactsCount} artefact(s) Spec/UX/BDD lié(s)).',
+            timestamp: now,
+          ),
+        );
+      }
+      final normalized = req.copyWith(
+        code: code,
+        activities: activities,
+        createdAt: existing?.createdAt ?? req.createdAt,
+        updatedAt: now,
+      );
+      normalized.validate();
+      workingCatalog = workingCatalog.upsertRequest(normalized);
+      saved.add(normalized);
+    }
+
+    await _updateRequestsCatalogFor(scope, workingCatalog);
+    return saved;
+  }
+
+  /// Exécute un tour de l'agent IA [UserStorySlicingAiAgent] pour affiner le
+  /// découpage SPIDR / INVEST des User Stories d'une Feature validée.
+  Future<UserStorySlicingAiResult> runUserStorySlicingAi({
+    required SpecForgeProject project,
+    required SpecInitiative initiative,
+    required SpecFeatureSpec feature,
+    required UserStorySlicingConfig config,
+    required List<UserStoryDraft> currentDrafts,
+    required String userInstruction,
+    ValueChanged<String>? onStreamMessage,
+  }) async {
+    final prompt = UserStorySlicingAiAgent.buildPrompt(
+      project: project,
+      initiative: initiative,
+      feature: feature,
+      config: config,
+      currentDrafts: currentDrafts,
+      userInstruction: userInstruction,
+    );
+
+    final parser = SpecStreamParser();
+    var accumulated = '';
+    final stream = _aiService.streamTurn(
+      stage: SpecForgeStage.specifications,
+      prompt: prompt,
+      speedMode: _speedMode,
+      enforceJsonResponse: true,
+      systemInstructionOverride: UserStorySlicingAiAgent.systemInstruction,
+      staticGuideOverride: UserStorySlicingAiAgent.patchSchemaGuide,
+    );
+
+    await for (final event in stream) {
+      if (event.deltaText.isNotEmpty) {
+        accumulated += event.deltaText;
+        final snap = parser.addChunk(event.deltaText);
+        if (onStreamMessage != null && snap.message != null) {
+          onStreamMessage(snap.message!);
+        }
+      } else if (event.accumulatedText.isNotEmpty) {
+        accumulated = event.accumulatedText;
+      }
+    }
+
+    final raw = accumulated.trim();
+    if (raw.isEmpty) {
+      throw StateError('Réponse vide de l’assistant IA de découpage.');
+    }
+    final parsed = SpecAgentResponse.parse(raw);
+    return UserStorySlicingAiAgent.applyPatch(
+      feature: feature,
+      currentDrafts: currentDrafts,
+      message: parsed.message,
+      specPatch: parsed.specPatch,
+      askUser: parsed.askUser,
+    );
+  }
+
+  /// Supprime la demande identifiée par [requestId] dans le backlog [scope].
+  Future<void> deleteRunRequest(
+    String requestId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    if (catalog.requestById(requestId) == null) return;
+    await _updateRequestsCatalogFor(scope, catalog.deleteRequest(requestId));
+  }
+
+  /// Met à jour rapidement le statut de cycle de vie de la demande [requestId]
+  /// (avec mise à jour de `statusChangedAt`, `resolvedAt` et journalisation).
+  Future<RunRequest?> updateRunRequestStatus(
+    String requestId,
+    RunRequestStatus status, {
+    String? triageNotes,
+    String? author,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final existing = requestsCatalogFor(scope).requestById(requestId);
+    if (existing == null) return null;
+    if (existing.status == status && triageNotes == null) return existing;
+    return upsertRunRequest(
+      existing.copyWith(
+        status: status,
+        triageNotes: triageNotes ?? existing.triageNotes,
+      ),
+      author: author,
+      scope: scope,
+    );
+  }
+
+  /// Ajoute un commentaire de triage horodaté au fil d'activité de [requestId].
+  Future<RunRequest?> addRunRequestComment(
+    String requestId,
+    String comment, {
+    String? author,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final trimmed = comment.trim();
+    if (trimmed.isEmpty) return null;
+    final catalog = requestsCatalogFor(scope);
+    final existing = catalog.requestById(requestId);
+    if (existing == null) return null;
+    final now = DateTime.now().toUtc();
+    final effectiveAuthor = (author == null || author.trim().isEmpty)
+        ? scope.defaultAuthor
+        : author.trim();
+    final updated = existing.copyWith(
+      activities: <RunRequestActivityEntry>[
+        ...existing.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.comment,
+          author: effectiveAuthor,
+          message: trimmed,
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Ajoute une sous-tâche / item de checklist à la demande [requestId].
+  Future<RunRequest?> addRunRequestSubtask(
+    String requestId,
+    String title, {
+    String owner = '',
+    SpecForgeTaskTarget? wizardTarget,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return null;
+    final catalog = requestsCatalogFor(scope);
+    final existing = catalog.requestById(requestId);
+    if (existing == null) return null;
+    final now = DateTime.now().toUtc();
+    final subtask = RunRequestSubtask(
+      id: 'sub_${shortid.generate()}',
+      title: trimmed,
+      owner: owner.trim(),
+      wizardTarget: wizardTarget,
+    );
+    final updated = existing.copyWith(
+      subtasks: <RunRequestSubtask>[...existing.subtasks, subtask],
+      activities: <RunRequestActivityEntry>[
+        ...existing.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.subtaskChange,
+          message: 'Sous-tâche ajoutée : « $trimmed ».',
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Met à jour l'atelier SpecForge explicitement lié à la sous-tâche [subtaskId].
+  Future<RunRequest?> updateRunRequestSubtaskTarget(
+    String requestId,
+    String subtaskId,
+    SpecForgeTaskTarget? wizardTarget, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final existing = catalog.requestById(requestId);
+    if (existing == null) return null;
+    final idx = existing.subtasks.indexWhere((s) => s.id == subtaskId);
+    if (idx < 0) return existing;
+    final target = existing.subtasks[idx];
+    if (target.wizardTarget == wizardTarget) return existing;
+    final nextSubtasks = List<RunRequestSubtask>.from(existing.subtasks)
+      ..[idx] = wizardTarget == null
+          ? target.copyWith(clearWizardTarget: true)
+          : target.copyWith(wizardTarget: wizardTarget);
+    final updated = existing.copyWith(
+      subtasks: nextSubtasks,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Inverse l'état `done` d'une sous-tâche de [requestId].
+  Future<RunRequest?> toggleRunRequestSubtask(
+    String requestId,
+    String subtaskId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final existing = catalog.requestById(requestId);
+    if (existing == null) return null;
+    final idx = existing.subtasks.indexWhere((s) => s.id == subtaskId);
+    if (idx < 0) return existing;
+    final target = existing.subtasks[idx];
+    final nextDone = !target.done;
+    final nextSubtasks = List<RunRequestSubtask>.from(existing.subtasks)
+      ..[idx] = target.copyWith(done: nextDone);
+    final now = DateTime.now().toUtc();
+    final updated = existing.copyWith(
+      subtasks: nextSubtasks,
+      activities: <RunRequestActivityEntry>[
+        ...existing.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.subtaskChange,
+          message: nextDone
+              ? 'Sous-tâche terminée : « ${target.title} ».'
+              : 'Sous-tâche rouverte : « ${target.title} ».',
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Supprime une sous-tâche de [requestId].
+  Future<RunRequest?> deleteRunRequestSubtask(
+    String requestId,
+    String subtaskId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final existing = catalog.requestById(requestId);
+    if (existing == null) return null;
+    final removed = existing.subtasks
+        .where((s) => s.id == subtaskId)
+        .firstOrNull;
+    if (removed == null) return existing;
+    final now = DateTime.now().toUtc();
+    final updated = existing.copyWith(
+      subtasks: existing.subtasks.where((s) => s.id != subtaskId).toList(),
+      activities: <RunRequestActivityEntry>[
+        ...existing.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.subtaskChange,
+          message: 'Sous-tâche supprimée : « ${removed.title} ».',
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Crée un lien typé ([kind]) entre [sourceRequestId] et [targetRequestId].
+  Future<RunRequest?> addRunRequestRelation(
+    String sourceRequestId,
+    String targetRequestId,
+    RunRequestLinkKind kind, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (sourceRequestId == targetRequestId) return null;
+    final catalog = requestsCatalogFor(scope);
+    final source = catalog.requestById(sourceRequestId);
+    final target = catalog.requestById(targetRequestId);
+    if (source == null || target == null) return null;
+    final relation = RunRequestRelation(
+      targetRequestId: targetRequestId,
+      kind: kind,
+    );
+    if (source.links.relations.contains(relation)) return source;
+    final now = DateTime.now().toUtc();
+    final updated = source.copyWith(
+      links: source.links.copyWith(
+        relations: <RunRequestRelation>[...source.links.relations, relation],
+      ),
+      activities: <RunRequestActivityEntry>[
+        ...source.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.linkChange,
+          message: 'Lien ajouté : ${kind.label} ${target.displayLabel}.',
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updated));
+    return updated;
+  }
+
+  /// Supprime un lien typé entre [sourceRequestId] et [targetRequestId] (dans un sens ou l'autre).
+  Future<void> removeRunRequestRelation(
+    String sourceRequestId,
+    String targetRequestId,
+    RunRequestLinkKind kind, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final now = DateTime.now().toUtc();
+    var catalog = requestsCatalogFor(scope);
+    final source = catalog.requestById(sourceRequestId);
+    final target = catalog.requestById(targetRequestId);
+    if (source != null) {
+      final filtered = source.links.relations
+          .where(
+            (r) => !(r.targetRequestId == targetRequestId && r.kind == kind),
+          )
+          .toList();
+      if (filtered.length != source.links.relations.length) {
+        catalog = catalog.upsertRequest(
+          source.copyWith(
+            links: source.links.copyWith(relations: filtered),
+            updatedAt: now,
+          ),
+        );
+      }
+    }
+    if (target != null) {
+      final inverse = kind.inverse;
+      final filtered = target.links.relations
+          .where(
+            (r) =>
+                !(r.targetRequestId == sourceRequestId && r.kind == inverse),
+          )
+          .toList();
+      if (filtered.length != target.links.relations.length) {
+        catalog = catalog.upsertRequest(
+          target.copyWith(
+            links: target.links.copyWith(relations: filtered),
+            updatedAt: now,
+          ),
+        );
+      }
+    }
+    await _updateRequestsCatalogFor(scope, catalog);
+  }
+
+  /// Met à jour les limites WIP par colonne Kanban dans le catalogue [scope].
+  Future<void> updateRunKanbanWipLimits(
+    Map<RunRequestStatus, int> limits, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) => _updateRequestsCatalogFor(
+    scope,
+    requestsCatalogFor(scope).withKanbanWipLimits(limits),
+  );
+
+  /// Ajoute ou met à jour une vue de filtres sauvegardée dans le catalogue [scope].
+  Future<void> upsertRunRequestSavedView(
+    RunRequestSavedView view, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) => _updateRequestsCatalogFor(
+    scope,
+    requestsCatalogFor(scope).upsertSavedView(view),
+  );
+
+  /// Supprime la vue sauvegardée [viewId] du catalogue [scope].
+  Future<void> deleteRunRequestSavedView(
+    String viewId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) => _updateRequestsCatalogFor(
+    scope,
+    requestsCatalogFor(scope).deleteSavedView(viewId),
+  );
+
+  /// Met à jour l'état UI de l'atelier Demandes pour [scope]
+  /// (onglets, filtres, sélection, Kanban, Matrice).
+  ///
+  /// Lorsque [fromAiTool] vaut `true`, incrémente la révision UI du [scope]
+  /// pour que `RunRequestsView` synchronise immédiatement ses champs et onglets.
+  void updateRunRequestsUiState(
+    RunRequestsUiState next, {
+    bool fromAiTool = false,
+    bool notify = true,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) {
+    final activeId = activeBacklogFor(scope).id;
+    final current = requestsUiStateFor(scope);
+    final changed = current != next;
+    _uiStateMapFor(scope)[activeId] = next;
+    if (fromAiTool) {
+      _uiRevisionMapFor(scope)[activeId] =
+          (_uiRevisionMapFor(scope)[activeId] ?? 0) + 1;
+    }
+    _syncActiveBacklogCache(scope);
+    if (notify && (changed || fromAiTool)) {
+      notifyListeners();
+    }
+  }
+
+  void _setLastAiAffectedRequestId(
+    RequestsBacklogScope scope,
+    String? requestId,
+  ) {
+    final activeId = activeBacklogFor(scope).id;
+    _lastAiAffectedMapFor(scope)[activeId] = requestId;
+    _syncActiveBacklogCache(scope);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cycle de vie multi-backlogs (Run & Build) & déplacement de tickets
+  // ---------------------------------------------------------------------------
+
+  /// Sélectionne le backlog [backlogId] dans l'espace [scope] et persiste le
+  /// choix dans le registre.
+  Future<void> selectBacklog(
+    String backlogId, {
+    required RequestsBacklogScope scope,
+  }) async {
+    final registry = backlogRegistryFor(scope);
+    final target = registry.byId(backlogId);
+    if (target == null || registry.activeBacklogId == target.id) return;
+    final nextRegistry = registry.withActive(target.id);
+    _setRegistryFor(scope, nextRegistry);
+    _syncActiveBacklogCache(scope);
+    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    notifyListeners();
+  }
+
+  /// Crée un nouveau backlog dans l'espace [scope] avec son propre dossier de
+  /// persistance (`<folder>/backlogs/<slug>/`).
+  Future<RequestsBacklogDescriptor> createBacklog({
+    required String name,
+    String description = '',
+    required RequestsBacklogScope scope,
+    bool select = true,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const FormatException('Le nom du backlog est requis.');
+    }
+    final registry = backlogRegistryFor(scope);
+    final existingSlugs = <String>{
+      for (final b in registry.backlogs)
+        if (b.folderSlug != null && b.folderSlug!.isNotEmpty) b.folderSlug!,
+    };
+    final now = DateTime.now().toUtc();
+    final descriptor = RequestsBacklogDescriptor(
+      id: 'bkl_${shortid.generate()}',
+      name: trimmedName,
+      description: description.trim(),
+      status: RequestsBacklogStatus.active,
+      folderSlug: RunCatalogStore.allocateFolderSlug(
+        trimmedName,
+        existingSlugs,
+      ),
+      createdAt: now,
+      updatedAt: now,
+    );
+    descriptor.validate();
+
+    final nextRegistry = registry.upsert(
+      descriptor,
+      nextActiveId: select ? descriptor.id : registry.activeBacklogId,
+    );
+    _catalogMapFor(scope)[descriptor.id] = RunCatalog.empty;
+    _chatMapFor(scope)[descriptor.id] = const <SpecChatMessage>[];
+    _uiStateMapFor(scope)[descriptor.id] = RunRequestsUiState.initial;
+    _setRegistryFor(scope, nextRegistry);
+    _syncActiveBacklogCache(scope);
+
+    final store = _storeFor(scope);
+    await store.saveBacklogRegistry(nextRegistry);
+    await store.saveCatalogForBacklog(
+      descriptor,
+      RunCatalog(updatedAt: now),
+    );
+    notifyListeners();
+    return descriptor;
+  }
+
+  /// Met à jour le nom et la description du backlog [backlogId] de [scope].
+  Future<RequestsBacklogDescriptor?> updateBacklogMetadata({
+    required String backlogId,
+    required String name,
+    String? description,
+    required RequestsBacklogScope scope,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw const FormatException('Le nom du backlog est requis.');
+    }
+    final registry = backlogRegistryFor(scope);
+    final existing = registry.byId(backlogId);
+    if (existing == null) return null;
+    final updated = existing.copyWith(
+      name: trimmedName,
+      description: description != null ? description.trim() : existing.description,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    updated.validate();
+    final nextRegistry = registry.upsert(updated);
+    _setRegistryFor(scope, nextRegistry);
+    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    notifyListeners();
+    return updated;
+  }
+
+  /// Archive le backlog [backlogId] de [scope] (refusé s'il est le dernier actif).
+  Future<RequestsBacklogDescriptor?> archiveBacklog(
+    String backlogId, {
+    required RequestsBacklogScope scope,
+  }) async {
+    final registry = backlogRegistryFor(scope);
+    if (!registry.canArchive(backlogId)) return null;
+    final existing = registry.byId(backlogId)!;
+    final now = DateTime.now().toUtc();
+    final archived = existing.copyWith(
+      status: RequestsBacklogStatus.archived,
+      archivedAt: now,
+      updatedAt: now,
+    );
+    final nextActiveId = registry.activeBacklogId == backlogId
+        ? registry.activeBacklogs
+              .firstWhere((b) => b.id != backlogId)
+              .id
+        : registry.activeBacklogId;
+    final nextRegistry = registry.upsert(
+      archived,
+      nextActiveId: nextActiveId,
+    );
+    _setRegistryFor(scope, nextRegistry);
+    _syncActiveBacklogCache(scope);
+    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    notifyListeners();
+    return archived;
+  }
+
+  /// Restaure (désarchive) le backlog [backlogId] de [scope].
+  Future<RequestsBacklogDescriptor?> restoreBacklog(
+    String backlogId, {
+    required RequestsBacklogScope scope,
+    bool select = false,
+  }) async {
+    final registry = backlogRegistryFor(scope);
+    final existing = registry.byId(backlogId);
+    if (existing == null || existing.isActive) return existing;
+    final now = DateTime.now().toUtc();
+    final restored = existing.copyWith(
+      status: RequestsBacklogStatus.active,
+      clearArchivedAt: true,
+      updatedAt: now,
+    );
+    final nextRegistry = registry.upsert(
+      restored,
+      nextActiveId: select ? restored.id : registry.activeBacklogId,
+    );
+    _setRegistryFor(scope, nextRegistry);
+    _syncActiveBacklogCache(scope);
+    await _storeFor(scope).saveBacklogRegistry(nextRegistry);
+    notifyListeners();
+    return restored;
+  }
+
+  /// Supprime définitivement le backlog [backlogId] et ses fichiers disque dans
+  /// [scope] (refusé s'il est le dernier backlog actif).
+  Future<bool> deleteBacklog(
+    String backlogId, {
+    required RequestsBacklogScope scope,
+  }) async {
+    final registry = backlogRegistryFor(scope);
+    if (!registry.canDelete(backlogId)) return false;
+    final target = registry.byId(backlogId)!;
+    final nextRegistry = registry.remove(backlogId);
+
+    _catalogMapFor(scope).remove(backlogId);
+    _chatMapFor(scope).remove(backlogId);
+    _uiStateMapFor(scope).remove(backlogId);
+    _uiRevisionMapFor(scope).remove(backlogId);
+    _lastAiAffectedMapFor(scope).remove(backlogId);
+    _setRegistryFor(scope, nextRegistry);
+    _syncActiveBacklogCache(scope);
+
+    final store = _storeFor(scope);
+    await store.deleteBacklogStorage(target);
+    await store.saveBacklogRegistry(nextRegistry);
+    notifyListeners();
+    return true;
+  }
+
+  /// Déplace le ticket [requestId] du backlog actif de [scope] vers le backlog
+  /// cible [targetBacklogId] du même espace, en évitant les collisions de code
+  /// et en journalisant le transfert.
+  Future<RunRequest?> moveRunRequestToBacklog({
+    required String requestId,
+    required String targetBacklogId,
+    required RequestsBacklogScope scope,
+  }) async {
+    final registry = backlogRegistryFor(scope);
+    final source = registry.effectiveActiveBacklog;
+    final target = registry.byId(targetBacklogId);
+    if (target == null || target.id == source.id) return null;
+
+    final sourceCat = _catalogMapFor(scope)[source.id] ?? requestsCatalogFor(scope);
+    final existing = sourceCat.requestById(requestId);
+    if (existing == null) return null;
+
+    final targetCat = _catalogMapFor(scope)[target.id] ?? RunCatalog.empty;
+    final targetCodes = <String>{
+      for (final r in targetCat.requests) r.code.trim().toUpperCase(),
+    };
+    final targetIds = <String>{for (final r in targetCat.requests) r.id};
+    final nextCode =
+        existing.code.trim().isEmpty ||
+            targetCodes.contains(existing.code.trim().toUpperCase())
+        ? targetCat.nextRequestCode()
+        : existing.code;
+
+    // Retire les relations pointant vers des demandes qui ne sont pas dans le backlog cible.
+    final keptRelations = existing.links.relations
+        .where((rel) => targetIds.contains(rel.targetRequestId))
+        .toList();
+    final now = DateTime.now().toUtc();
+    final moved = existing.copyWith(
+      code: nextCode,
+      links: existing.links.copyWith(relations: keptRelations),
+      activities: <RunRequestActivityEntry>[
+        ...existing.activities,
+        RunRequestActivityEntry(
+          id: 'act_${shortid.generate()}',
+          kind: RunRequestActivityKind.linkChange,
+          author: scope.defaultAuthor,
+          message:
+              'Déplacé depuis « ${source.name} » vers « ${target.name} »'
+              '${nextCode != existing.code ? ' (nouveau code : $nextCode)' : ''}.',
+          timestamp: now,
+        ),
+      ],
+      updatedAt: now,
+    );
+    moved.validate();
+
+    final nextSourceCat = sourceCat.deleteRequest(existing.id);
+    final nextTargetCat = targetCat.upsertRequest(moved);
+
+    _catalogMapFor(scope)[source.id] = nextSourceCat;
+    _catalogMapFor(scope)[target.id] = nextTargetCat;
+
+    final store = _storeFor(scope);
+    if (scope == RequestsBacklogScope.run && source.usesRootStorage) {
+      await store.saveCatalog(
+        RunCatalog(
+          tasks: _runRecurringTasks,
+          requests: nextSourceCat.requests,
+          kanbanWipLimits: nextSourceCat.kanbanWipLimits,
+          savedViews: nextSourceCat.savedViews,
+          updatedAt: now,
+        ),
+      );
+    } else {
+      await store.saveCatalogForBacklog(source, nextSourceCat);
+    }
+    if (scope == RequestsBacklogScope.run && target.usesRootStorage) {
+      await store.saveCatalog(
+        RunCatalog(
+          tasks: _runRecurringTasks,
+          requests: nextTargetCat.requests,
+          kanbanWipLimits: nextTargetCat.kanbanWipLimits,
+          savedViews: nextTargetCat.savedViews,
+          updatedAt: now,
+        ),
+      );
+    } else {
+      await store.saveCatalogForBacklog(target, nextTargetCat);
+    }
+
+    _syncActiveBacklogCache(scope);
+    notifyListeners();
+    return moved;
+  }
+
+  /// Sauvegarde une image ou un document dans `<backlog>/attachments/` du
+  /// backlog actif de [scope] (dédupliqué par hash, versionné dans Git).
+  Future<BacklogStoredAttachment> saveBacklogAttachment({
+    required RequestsBacklogScope scope,
+    required Uint8List bytes,
+    required String fileName,
+    String mimeType = '',
+  }) => _storeFor(scope).saveAttachmentForBacklog(
+    activeBacklogFor(scope),
+    bytes: bytes,
+    fileName: fileName,
+    mimeType: mimeType,
+  );
+
+  /// Convertit un [VibeChatAttachment] (issu du sélecteur de fichiers ou du
+  /// presse-papiers) en pièce jointe persistée dans `<backlog>/attachments/`.
+  Future<BacklogStoredAttachment> saveBacklogVibeAttachment({
+    required RequestsBacklogScope scope,
+    required VibeChatAttachment attachment,
+  }) async {
+    var bytes = attachment.bytes;
+    if (bytes.isEmpty &&
+        attachment.path != null &&
+        attachment.path!.trim().isNotEmpty) {
+      final file = File(attachment.path!.trim());
+      if (await file.exists()) {
+        bytes = await file.readAsBytes();
+      }
+    }
+    if (bytes.isEmpty) {
+      throw FormatException(
+        'Impossible de lire le contenu de « ${attachment.name} ».',
+      );
+    }
+    return saveBacklogAttachment(
+      scope: scope,
+      bytes: bytes,
+      fileName: attachment.name,
+      mimeType: attachment.mimeType,
+    );
+  }
+
+  /// Résout de manière sécurisée un lien relatif `attachments/...` du backlog
+  /// actif de [scope] vers son [File] local, ou `null` si invalide.
+  File? resolveBacklogAttachmentFile({
+    required RequestsBacklogScope scope,
+    required String href,
+  }) => _storeFor(scope).resolveAttachmentForBacklog(
+    activeBacklogFor(scope),
+    href,
+  );
+
+  /// Ouvre un lien Markdown cliqué (document local `attachments/...` avec
+  /// l'application système par défaut ou URL `http(s)://` dans le navigateur).
+  Future<bool> openBacklogMarkdownLink({
+    required RequestsBacklogScope scope,
+    required String href,
+    Future<bool> Function(String target, {required bool isLocalFile})? launcher,
+  }) async {
+    final trimmed = href.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    final effectiveLauncher = launcher ?? _defaultSystemOpen;
+
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return effectiveLauncher(trimmed, isLocalFile: false);
+    }
+    final file = resolveBacklogAttachmentFile(scope: scope, href: trimmed);
+    if (file == null || !await file.exists()) return false;
+    return effectiveLauncher(file.path, isLocalFile: true);
+  }
+
+  static Future<bool> _defaultSystemOpen(
+    String target, {
+    required bool isLocalFile,
+  }) async {
+    try {
+      if (Platform.isWindows) {
+        final result = await Process.run('cmd', <String>[
+          '/c',
+          'start',
+          '',
+          target,
+        ], runInShell: false);
+        return result.exitCode == 0;
+      }
+      if (Platform.isMacOS) {
+        final result = await Process.run('open', <String>[target]);
+        return result.exitCode == 0;
+      }
+      if (Platform.isLinux) {
+        final result = await Process.run('xdg-open', <String>[target]);
+        return result.exitCode == 0;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Construit le jeu de callbacks exclusivement dédiés aux demandes du backlog
+  /// [scope] pour les outils IA (`RunRequestsToolExecutor`).
+  RunRequestsToolActions buildRunRequestsToolActions({
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) => RunRequestsToolActions(
+    readRunCatalog: () => requestsCatalogFor(scope),
+    readUiState: () => requestsUiStateFor(scope),
+    onUpdateUiState: (next) =>
+        updateRunRequestsUiState(next, fromAiTool: true, scope: scope),
+    onUpsertRequest: (req, {String author = 'Assistant IA'}) async {
+      final saved = await upsertRunRequest(req, author: author, scope: scope);
+      _setLastAiAffectedRequestId(scope, saved.id);
+      return saved;
+    },
+    onDeleteRequest: (id) => deleteRunRequest(id, scope: scope),
+    onUpdateStatus:
+        (id, status, {String? triageNotes, String author = 'Assistant IA'}) =>
+            updateRunRequestStatus(
+              id,
+              status,
+              triageNotes: triageNotes,
+              author: author,
+              scope: scope,
+            ),
+    onAddComment: (id, comment, {String author = 'Assistant IA'}) =>
+        addRunRequestComment(id, comment, author: author, scope: scope),
+    onAddSubtask: (id, title, {String owner = ''}) =>
+        addRunRequestSubtask(id, title, owner: owner, scope: scope),
+    onToggleSubtask: (id, subId) =>
+        toggleRunRequestSubtask(id, subId, scope: scope),
+    onDeleteSubtask: (id, subId) =>
+        deleteRunRequestSubtask(id, subId, scope: scope),
+    onAddRelation: (src, tgt, kind) =>
+        addRunRequestRelation(src, tgt, kind, scope: scope),
+    onRemoveRelation: (src, tgt, kind) =>
+        removeRunRequestRelation(src, tgt, kind, scope: scope),
+    onUpdateWipLimits: (limits) =>
+        updateRunKanbanWipLimits(limits, scope: scope),
+    onUpsertSavedView: (view) =>
+        upsertRunRequestSavedView(view, scope: scope),
+    onDeleteSavedView: (viewId) =>
+        deleteRunRequestSavedView(viewId, scope: scope),
+    onSeedDefaults: () => seedDefaultRunRequests(scope: scope),
+  );
+
+  /// Crée une [SpecInitiative] dans le projet Spec actif (ou [targetProjectId])
+  /// à partir de la demande [requestId] du backlog [scope] et enregistre le lien.
+  Future<SpecInitiative?> promoteRunRequestToInitiative(
+    String requestId, {
+    String? targetProjectId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    if (req == null) return null;
+    if (targetProjectId != null &&
+        targetProjectId.trim().isNotEmpty &&
+        _project?.id != targetProjectId) {
+      await openProject(targetProjectId);
+    }
+    final activeProject = _project;
+    if (activeProject == null) return null;
+
+    final priority = switch (req.impact.business) {
+      RunImpactLevel.critical || RunImpactLevel.high =>
+        RequirementPriority.must,
+      RunImpactLevel.medium => RequirementPriority.should,
+      RunImpactLevel.low => RequirementPriority.could,
+    };
+    final descBuffer = StringBuffer()
+      ..writeln(
+        'Origine ${scope.shortLabel} : ${req.code} (${req.type.label}) · '
+        'Impact Business=${req.impact.business.yamlLabel}, '
+        'Technique=${req.impact.technical.yamlLabel} · '
+        'Complexité=${req.complexity.label} · Risque=${req.risk.label}.',
+      );
+    if (req.description.trim().isNotEmpty) {
+      descBuffer
+        ..writeln()
+        ..writeln(req.description.trim());
+    }
+    if (req.acceptanceCriteria.trim().isNotEmpty) {
+      descBuffer
+        ..writeln()
+        ..writeln('Critères attendus : ${req.acceptanceCriteria.trim()}');
+    }
+
+    final created = await addInitiative(
+      name: req.title,
+      description: descBuffer.toString().trim(),
+      owner: req.ownerRole,
+      priority: priority,
+      status: SpecPortfolioStatus.draft,
+    );
+    if (created == null) return null;
+
+    final updated = req.copyWith(
+      status: req.status == RunRequestStatus.newRequest ||
+              req.status == RunRequestStatus.triage
+          ? RunRequestStatus.planned
+          : req.status,
+      links: req.links.copyWith(
+        projectId: activeProject.id,
+        initiativeId: created.id,
+      ),
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _updateRequestsCatalogFor(
+      scope,
+      requestsCatalogFor(scope).upsertRequest(updated),
+    );
+    return created;
+  }
+
+  /// Crée un nouveau projet Spec à partir de la demande [requestId] du backlog [scope]
+  /// et lie la demande.
+  Future<SpecForgeProject?> promoteRunRequestToProject(
+    String requestId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    if (req == null) return null;
+    final ideaBuffer = StringBuffer()
+      ..writeln('${req.code} [${req.type.label}] — ${req.title}')
+      ..writeln(
+        'Impact Business: ${req.impact.business.yamlLabel} | '
+        'Impact Technique: ${req.impact.technical.yamlLabel} | '
+        'Complexité: ${req.complexity.label} | Risque: ${req.risk.label}',
+      );
+    if (req.description.trim().isNotEmpty) {
+      ideaBuffer
+        ..writeln()
+        ..writeln(req.description.trim());
+    }
+    if (req.acceptanceCriteria.trim().isNotEmpty) {
+      ideaBuffer
+        ..writeln()
+        ..writeln('Critères de succès : ${req.acceptanceCriteria.trim()}');
+    }
+
+    await createProjectFromIdea(
+      name: req.title,
+      idea: ideaBuffer.toString().trim(),
+      autoKickoff: false,
+    );
+    final created = _project;
+    if (created == null) return null;
+
+    final updated = req.copyWith(
+      status: req.status == RunRequestStatus.newRequest ||
+              req.status == RunRequestStatus.triage
+          ? RunRequestStatus.planned
+          : req.status,
+      links: req.links.copyWith(
+        projectId: created.id,
+        initiativeId: created.initiatives.firstOrNull?.id,
+      ),
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _updateRequestsCatalogFor(
+      scope,
+      requestsCatalogFor(scope).upsertRequest(updated),
+    );
+    return created;
+  }
+
+  /// Crée un [ArchitectureDecisionRecord] pré-rempli depuis la demande [requestId]
+  /// du backlog [scope] et enregistre son identifiant dans `links.adrIds`.
+  Future<ArchitectureDecisionRecord?> promoteRunRequestToAdr(
+    String requestId, {
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    if (req == null) return null;
+    final now = DateTime.now().toUtc();
+    final primaryDomainId = req.scope.domainIds.firstOrNull;
+    final category = switch (req.type) {
+      RunRequestType.architecture => AdrCategory.architecture,
+      RunRequestType.aiInitiative => AdrCategory.architecture,
+      RunRequestType.incident || RunRequestType.technicalEnhancement =>
+        AdrCategory.infrastructure,
+      RunRequestType.technicalDebt => AdrCategory.stack,
+      _ => AdrCategory.architecture,
+    };
+
+    final contextBuf = StringBuffer()
+      ..writeln(
+        'Issu de la demande ${scope.shortLabel} ${req.code} (${req.type.label}) · '
+        'Impact Business=${req.impact.business.yamlLabel}, '
+        'Technique=${req.impact.technical.yamlLabel}, '
+        'Complexité=${req.complexity.label}, Risque=${req.risk.label}.',
+      );
+    if (req.description.trim().isNotEmpty) {
+      contextBuf
+        ..writeln()
+        ..writeln(req.description.trim());
+    }
+    if (req.triageNotes.trim().isNotEmpty) {
+      contextBuf
+        ..writeln()
+        ..writeln('Notes de triage : ${req.triageNotes.trim()}');
+    }
+
+    final created = await upsertAdr(
+      ArchitectureDecisionRecord(
+        id: 'adr_${shortid.generate()}',
+        number: _adrCatalog.nextNumber,
+        title: req.title,
+        status: AdrStatus.proposed,
+        scope: primaryDomainId != null ? AdrScope.domain : AdrScope.workspace,
+        domainId: primaryDomainId,
+        kind: req.type == RunRequestType.technicalDebt ||
+                scope == RequestsBacklogScope.build
+            ? AdrKind.build
+            : AdrKind.functional,
+        category: category,
+        context: contextBuf.toString().trim(),
+        decision: req.acceptanceCriteria.trim().isNotEmpty
+            ? req.acceptanceCriteria.trim()
+            : 'À statuer suite au cadrage de la demande ${req.code}.',
+        risks: <String>[
+          'Risque évalué : ${req.risk.label} (${req.risk.labelFr})',
+        ],
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    final nextAdrIds = <String>[
+      ...req.links.adrIds,
+      if (!req.links.adrIds.contains(created.id)) created.id,
+    ];
+    final updated = req.copyWith(
+      links: req.links.copyWith(adrIds: nextAdrIds),
+      updatedAt: now,
+    );
+    await _updateRequestsCatalogFor(
+      scope,
+      requestsCatalogFor(scope).upsertRequest(updated),
+    );
+    return created;
+  }
+
+  /// Pré-remplit des demandes réalistes couvrant les 7 typologies dans le backlog
+  /// [scope] si absentes.
+  Future<int> seedDefaultRunRequests({
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final currentCatalog = requestsCatalogFor(scope);
+    final existingCodes = {
+      for (final req in currentCatalog.requests) req.code.trim().toUpperCase(),
+    };
+    final now = DateTime.now().toUtc();
+    final firstDomainId = _domainCatalog.domains.firstOrNull?.id;
+    final firstEnvId = _domainCatalog.environments.firstOrNull?.id;
+    final firstServiceId = _domainCatalog.microservices.firstOrNull?.id;
+    final firstTaskId = scope == RequestsBacklogScope.run
+        ? _runCatalog.tasks.firstOrNull?.id
+        : null;
+    final idReq1 = 'runreq_${shortid.generate()}';
+    final idReq2 = 'runreq_${shortid.generate()}';
+    final idReq3 = 'runreq_${shortid.generate()}';
+    final idReq4 = 'runreq_${shortid.generate()}';
+    final idReq5 = 'runreq_${shortid.generate()}';
+    final idReq6 = 'runreq_${shortid.generate()}';
+
+    final templates = <RunRequest>[
+      RunRequest(
+        id: idReq1,
+        code: 'REQ-001',
+        title: 'Timeout intermittent sur le paiement 3DS en période de pic',
+        description:
+            'Entre 12h et 13h30, 3,4 % des appels au prestataire 3DS expirent au-delà de 5 secondes, provoquant des abandons panier.',
+        type: RunRequestType.incident,
+        status: RunRequestStatus.inProgress,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.critical,
+          technical: RunImpactLevel.high,
+        ),
+        complexity: RunRequestLevel.medium,
+        risk: RunRequestLevel.high,
+        requester: 'Support N2 / Ops Paiement',
+        ownerRole: 'SRE / Backend',
+        acceptanceCriteria:
+            'Taux d’erreur 3DS < 0,2 % et mise en place d’un circuit-breaker avec fallback propre.',
+        triageNotes:
+            'Incident prioritaire : forte perte de conversion. Corréler avec le pool de connexions sortantes.',
+        tags: const <String>['paiement', 'slo', 'incident'],
+        scope: RunTaskScope(
+          level: firstServiceId != null
+              ? RunTaskScopeLevel.service
+              : RunTaskScopeLevel.global,
+          domainIds: firstDomainId != null ? [firstDomainId] : const <String>[],
+          environmentIds: firstEnvId != null ? [firstEnvId] : const <String>[],
+          serviceIds:
+              firstServiceId != null ? [firstServiceId] : const <String>[],
+          itLayers: const <ItScopeLayer>[
+            ItScopeLayer.backend,
+            ItScopeLayer.network,
+            ItScopeLayer.observability,
+          ],
+          scopeNotes: 'Production · pics horaires midi',
+        ),
+        links: RunRequestLinks(
+          runTaskIds: firstTaskId != null ? [firstTaskId] : const <String>[],
+          externalRef: 'INC-2026-0412',
+        ),
+        subtasks: <RunRequestSubtask>[
+          RunRequestSubtask(
+            id: 'sub_${shortid.generate()}',
+            title: 'Analyser les traces P99 du prestataire 3DS',
+            done: true,
+            owner: 'SRE',
+          ),
+          RunRequestSubtask(
+            id: 'sub_${shortid.generate()}',
+            title: 'Augmenter le pool HTTP sortant et activer le circuit-breaker',
+            done: false,
+            owner: 'Backend',
+          ),
+        ],
+        typeDetails: RunRequestTypeDetails(
+          incidentSeverity: 'SEV1',
+          incidentStartedAt: now.subtract(const Duration(hours: 6)),
+          affectedUsers: '3,4 % des paiements carte en pic midi',
+          workaround: 'Retry automatique sur le second nœud PSP',
+          rootCause: 'Saturation du pool de sockets sortants sous pic',
+        ),
+        slaTargetHours: 4,
+        activities: <RunRequestActivityEntry>[
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.created,
+            author: 'Alerte APM',
+            message: 'Incident détecté et créé automatiquement.',
+            timestamp: now.subtract(const Duration(hours: 6)),
+          ),
+          RunRequestActivityEntry(
+            id: 'act_${shortid.generate()}',
+            kind: RunRequestActivityKind.comment,
+            author: 'SRE On-Call',
+            message: 'Workaround actif, correctif circuit-breaker en cours de revue.',
+            timestamp: now.subtract(const Duration(hours: 2)),
+          ),
+        ],
+        statusChangedAt: now.subtract(const Duration(hours: 5)),
+        createdAt: now.subtract(const Duration(hours: 6)),
+        updatedAt: now,
+      ),
+      RunRequest(
+        id: idReq2,
+        code: 'REQ-002',
+        title: 'Export CSV tronqué au-delà de 10 000 lignes dans le back-office',
+        description:
+            'Les gestionnaires ne reçoivent que les 10 000 premières lignes lors d’un export comptable mensuel sans message d’avertissement.',
+        type: RunRequestType.defect,
+        status: RunRequestStatus.qualified,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.high,
+          technical: RunImpactLevel.low,
+        ),
+        complexity: RunRequestLevel.low,
+        risk: RunRequestLevel.low,
+        requester: 'Équipe Finance',
+        ownerRole: 'Dev Backend',
+        acceptanceCriteria:
+            'Streaming paginé complet jusqu’à 250 000 lignes avec indicateur de progression.',
+        triageNotes: 'Quick win clair : pagination hardcodée côté contrôleur.',
+        tags: const <String>['export', 'backoffice'],
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const <ItScopeLayer>[
+            ItScopeLayer.backend,
+            ItScopeLayer.frontend,
+          ],
+        ),
+        typeDetails: const RunRequestTypeDetails(
+          affectedVersion: 'v3.14.2',
+          reproductionSteps: 'Back-office > Exports > Période > 3 mois > Télécharger CSV',
+          expectedBehavior: 'Export complet avec toutes les écritures comptables',
+          actualBehavior: 'Fichier arrêté silencieusement à la ligne 10 000',
+        ),
+        statusChangedAt: now.subtract(const Duration(days: 2)),
+        createdAt: now.subtract(const Duration(days: 3)),
+        updatedAt: now,
+      ),
+      RunRequest(
+        id: idReq3,
+        code: 'REQ-003',
+        title: 'Notifications proactives clients en cas de retard de livraison',
+        description:
+            'Alerter automatiquement les clients par email/push dès qu’un transporteur signale un dépassement de créneau > 2h.',
+        type: RunRequestType.productEnhancement,
+        status: RunRequestStatus.planned,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.high,
+          technical: RunImpactLevel.medium,
+        ),
+        complexity: RunRequestLevel.medium,
+        risk: RunRequestLevel.low,
+        requester: 'Product Management',
+        ownerRole: 'Product / Squad Livraison',
+        acceptanceCriteria:
+            'Baisse de 30 % des appels entrants au service client liés aux retards.',
+        triageNotes: 'Candidat idéal pour promotion en Initiative Spec.',
+        tags: const <String>['produit', 'notifications'],
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const <ItScopeLayer>[
+            ItScopeLayer.messaging,
+            ItScopeLayer.backend,
+          ],
+        ),
+        links: RunRequestLinks(
+          relations: <RunRequestRelation>[
+            RunRequestRelation(
+              targetRequestId: idReq5,
+              kind: RunRequestLinkKind.isBlockedBy,
+            ),
+          ],
+        ),
+        typeDetails: const RunRequestTypeDetails(
+          businessValue: '-30 % de tickets support WISMO (Where Is My Order)',
+          targetUsers: 'Clients B2C et service client',
+          successMetrics: 'Taux d’ouverture > 65 %, réduction appels -30 %',
+        ),
+        statusChangedAt: now.subtract(const Duration(days: 4)),
+        createdAt: now.subtract(const Duration(days: 6)),
+        updatedAt: now,
+      ),
+      RunRequest(
+        id: idReq4,
+        code: 'REQ-004',
+        title: 'Résorption de la dette sur l’ancien moteur de règles synchrone',
+        description:
+            'Découpler le module legacy de validation tarification qui bloque les montées de version SDK et double le temps de build CI.',
+        type: RunRequestType.technicalDebt,
+        status: RunRequestStatus.triage,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.medium,
+          technical: RunImpactLevel.high,
+        ),
+        complexity: RunRequestLevel.high,
+        risk: RunRequestLevel.medium,
+        requester: 'Lead Tech',
+        ownerRole: 'Architect / Dev',
+        acceptanceCriteria:
+            'Suppression du package legacy et couverture de non-régression >= 90 %.',
+        triageNotes: 'À séquencer en 2 lots pour maîtriser le risque.',
+        tags: const <String>['legacy', 'refactoring'],
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const <ItScopeLayer>[ItScopeLayer.backend],
+        ),
+        links: RunRequestLinks(
+          relations: <RunRequestRelation>[
+            RunRequestRelation(
+              targetRequestId: idReq1,
+              kind: RunRequestLinkKind.causes,
+            ),
+          ],
+        ),
+        typeDetails: const RunRequestTypeDetails(
+          currentPainPoint: 'Couplage synchrone fort et temps de build CI x2',
+          targetApproach: 'Extraction en module pur testable + façade anti-corruption',
+          estimatedEffortDays: 12,
+        ),
+        statusChangedAt: now.subtract(const Duration(days: 10)),
+        createdAt: now.subtract(const Duration(days: 12)),
+        updatedAt: now,
+      ),
+      RunRequest(
+        id: idReq5,
+        code: 'REQ-005',
+        title: 'Passage à un bus événementiel Outbox pour la synchronisation ERP',
+        description:
+            'Remplacer les appels synchrones fragiles vers l’ERP par un pattern Transactional Outbox + reprise idempotente.',
+        type: RunRequestType.architecture,
+        status: RunRequestStatus.qualified,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.high,
+          technical: RunImpactLevel.critical,
+        ),
+        complexity: RunRequestLevel.high,
+        risk: RunRequestLevel.high,
+        requester: 'Comité Architecture',
+        ownerRole: 'Architect',
+        acceptanceCriteria:
+            'Zéro perte de commande lors des maintenances ERP et ADR validé.',
+        triageNotes: 'Nécessite un ADR dédié avant conception détaillée.',
+        tags: const <String>['outbox', 'erp', 'adr'],
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const <ItScopeLayer>[
+            ItScopeLayer.database,
+            ItScopeLayer.messaging,
+            ItScopeLayer.backend,
+          ],
+        ),
+        typeDetails: const RunRequestTypeDetails(
+          architecturalDrivers: 'Résilience, zéro perte de commande, découplage ERP',
+          impactedContracts: 'OrderConfirmed v2, ErpSyncEvent',
+          migrationStrategy: 'Dual-write contrôlé puis bascule progressive par pays',
+        ),
+        statusChangedAt: now.subtract(const Duration(days: 5)),
+        createdAt: now.subtract(const Duration(days: 8)),
+        updatedAt: now,
+      ),
+      RunRequest(
+        id: idReq6,
+        code: 'REQ-006',
+        title: 'Assistant IA de pré-triage et corrélation des tickets support N1/N2',
+        description:
+            'Classifier automatiquement les tickets entrants, détecter les doublons d’incidents et suggérer le runbook Ishikawa associé.',
+        type: RunRequestType.aiInitiative,
+        status: RunRequestStatus.newRequest,
+        impact: const RunRequestImpact(
+          business: RunImpactLevel.high,
+          technical: RunImpactLevel.medium,
+        ),
+        complexity: RunRequestLevel.medium,
+        risk: RunRequestLevel.medium,
+        requester: 'Direction Opérations & IA',
+        ownerRole: 'AI / SRE',
+        acceptanceCriteria:
+            'Précision de classification > 85 % avec validation humaine sur les incidents critiques.',
+        triageNotes: 'Vérifier la gouvernance des données PII avant pilote.',
+        tags: const <String>['ia', 'triage', 'support'],
+        scope: RunTaskScope(
+          level: RunTaskScopeLevel.global,
+          itLayers: const <ItScopeLayer>[
+            ItScopeLayer.observability,
+            ItScopeLayer.security,
+          ],
+        ),
+        typeDetails: const RunRequestTypeDetails(
+          aiUseCase: 'Pré-classification, détection de doublons et suggestion de runbook',
+          dataPrivacyPii: 'Anonymisation des emails/noms clients avant envoi LLM',
+          humanInTheLoop: true,
+          evaluationMetrics: 'F1-score > 0.85 sur jeu de 500 tickets historiques',
+        ),
+        statusChangedAt: now.subtract(const Duration(days: 1)),
+        createdAt: now.subtract(const Duration(days: 1)),
+        updatedAt: now,
+      ),
+    ];
+
+    var nextCatalog = currentCatalog;
+    var added = 0;
+    for (final template in templates) {
+      if (existingCodes.contains(template.code.toUpperCase())) continue;
+      nextCatalog = nextCatalog.upsertRequest(template);
+      added++;
+    }
+    if (added > 0) {
+      await _updateRequestsCatalogFor(scope, nextCatalog);
+    }
+    return added;
+  }
+
+  Future<void> _setRequestsChatMessagesFor(
+    RequestsBacklogScope scope,
+    List<SpecChatMessage> next,
+  ) async {
+    final frozen = List<SpecChatMessage>.unmodifiable(next);
+    final active = activeBacklogFor(scope);
+    _chatMapFor(scope)[active.id] = frozen;
+    await _storeFor(scope).saveRequestsChatMessagesForBacklog(active, frozen);
+    _syncActiveBacklogCache(scope);
+    notifyListeners();
+  }
+
+  /// Envoie un message à l'Assistant Demandes / Backlog pour [scope].
+  Future<void> sendRunRequestsMessage(
+    String text, {
+    String? focusedRequestId,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool requestsMoreQuestions = false,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (_isSending) return;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && attachments.isEmpty && !requestsMoreQuestions) {
+      return;
+    }
+    final effectiveText = trimmed.isNotEmpty
+        ? trimmed
+        : (requestsMoreQuestions
+              ? 'Pose-moi des questions complémentaires pour qualifier le type, l’impact, la complexité et le risque de la demande.'
+              : 'Analyse les pièces jointes et crée ou mets à jour les demandes ${scope.shortLabel} correspondantes.');
+    await _runRunRequestsTurn(
+      scope: scope,
+      userDisplayText: effectiveText,
+      promptInput: effectiveText,
+      focusedRequestId: focusedRequestId,
+      attachments: attachments,
+      afterAskUserReply: false,
+      forceFollowUpQuestions: requestsMoreQuestions,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire du chat Demandes pour [scope].
+  Future<void> submitRunRequestsAskUserAnswers(
+    String messageId,
+    Map<String, Object?> answers, {
+    String? focusedRequestId,
+    bool usedDefaults = false,
+    bool askMore = false,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (_isSending) return;
+    final target = requestsChatMessagesFor(scope)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final summary =
+        'Réponses enregistrées :\n${askUser.formatDisplaySummary(answers, usedDefaults: usedDefaults)}';
+    await _runRunRequestsTurn(
+      scope: scope,
+      userDisplayText: askMore
+          ? '$summary\n(+ questions complémentaires demandées)'
+          : summary,
+      promptInput: _buildAskUserPromptInput(summary, answers),
+      focusedRequestId: focusedRequestId,
+      afterAskUserReply: !askMore,
+      forceFollowUpQuestions: askMore,
+      answered: target.copyWith(
+        askUserAnswers: answers,
+        askUserUsedDefaults: usedDefaults,
+        askUserRequestedMore: askMore,
+      ),
+    );
+  }
+
+  /// Ignore un questionnaire du chat Demandes avec les valeurs par défaut.
+  Future<void> skipRunRequestsAskUser(
+    String messageId, {
+    String? focusedRequestId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (_isSending) return;
+    final target = requestsChatMessagesFor(scope)
+        .where((m) => m.id == messageId)
+        .firstOrNull;
+    final askUser = target?.askUser;
+    if (target == null || askUser == null) return;
+    final defaults = askUser.defaultAnswers();
+    await _runRunRequestsTurn(
+      scope: scope,
+      userDisplayText: 'Valeurs par défaut appliquées.',
+      promptInput:
+          'Valeurs par défaut retenues :\n${askUser.formatDisplaySummary(defaults, usedDefaults: true)}',
+      focusedRequestId: focusedRequestId,
+      afterAskUserReply: true,
+      answered: target.copyWith(
+        askUserAnswers: defaults,
+        askUserUsedDefaults: true,
+        askUserDismissed: true,
+      ),
+    );
+  }
+
+  /// Relance le dernier tour en erreur du chat Demandes pour [scope].
+  Future<void> retryLastRunRequestsTurn({
+    String? focusedRequestId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (_isSending) return;
+    final lastUser = requestsChatMessagesFor(scope).lastWhere(
+      (m) => m.isUser,
+      orElse: () => SpecChatMessage(
+        id: '',
+        isUser: true,
+        text:
+            'La tentative précédente a échoué. Corrige le format JSON et mets à jour les demandes ${scope.shortLabel}.',
+      ),
+    );
+    await _runRunRequestsTurn(
+      scope: scope,
+      userDisplayText: 'Reprise de la génération suite à erreur…',
+      promptInput:
+          '${(lastUser.promptText ?? lastUser.text).trim()}\n\nNOTE DE REPRISE : corrige l’erreur précédente et renvoie strictement un JSON valide.',
+      focusedRequestId: focusedRequestId,
+      attachments: lastUser.attachments,
+      afterAskUserReply: false,
+    );
+  }
+
+  /// Efface l'historique du chat IA Demandes pour [scope].
+  Future<void> clearRunRequestsChat({
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    if (_isSending) return;
+    _lastSentAiContexts.remove(scope.contextKey);
+    await _setRequestsChatMessagesFor(scope, const <SpecChatMessage>[]);
+  }
+
+  Future<void> _runRunRequestsTurn({
+    required RequestsBacklogScope scope,
+    required String userDisplayText,
+    required String promptInput,
+    required bool afterAskUserReply,
+    String? focusedRequestId,
+    bool forceFollowUpQuestions = false,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    SpecChatMessage? answered,
+  }) async {
+    String buildPrompt({required bool afterReply}) =>
+        RunRequestsAiAgent.buildTurnPrompt(
+          runCatalog: requestsCatalogFor(scope),
+          domainCatalog: _domainCatalog,
+          adrCatalog: _adrCatalog,
+          history: requestsChatMessagesFor(scope),
+          userInput: promptInput,
+          questioningLevel: _questioningLevel,
+          afterAskUserReply: afterReply,
+          focusedRequestId:
+              focusedRequestId ?? requestsUiStateFor(scope).selectedRequestId,
+          uiState: requestsUiStateFor(scope),
+          forceFollowUpQuestions: forceFollowUpQuestions,
+          activeProject: _project,
+          recentProjects: _recentProjects,
+          companyGlossary: _companyGlossary,
+        );
+
+    var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final userMessage = SpecChatMessage(
+      id: 'runreqmsg_${shortid.generate()}',
+      isUser: true,
+      text: userDisplayText,
+      promptText: promptInput,
+      attachments: attachments,
+      requestsMoreQuestions: forceFollowUpQuestions,
+    );
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+    Future<void> append(SpecChatMessage message) =>
+        _setRequestsChatMessagesFor(scope, [
+          ...requestsChatMessagesFor(scope),
+          message,
+        ]);
+
+    final activeProject = _project;
+    final allowedTools = activeProject != null
+        ? RunRequestsAiAgent.toolNames
+        : RunRequestsAiAgent.workspaceToolNames;
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readRunCatalog: () => requestsCatalogFor(scope),
+          runRequestsActions: buildRunRequestsToolActions(scope: scope),
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: allowedTools,
+        );
+
+    _isSending = true;
+    switch (scope) {
+      case RequestsBacklogScope.run:
+        _sendingRunRequests = true;
+      case RequestsBacklogScope.build:
+        _sendingBuildBacklog = true;
+    }
+    _stopRequested = false;
+    _activeTurnUsage = null;
+    _sendingStage = null;
+    _streamingMessage = null;
+    _streamingStatus =
+        'Qualification et triage de la demande ${scope.shortLabel}…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _setRequestsChatMessagesFor(scope, [
+        for (final message in requestsChatMessagesFor(scope))
+          if (message.id == answered?.id) answered! else message,
+        userMessage,
+      ]);
+
+      for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+        if (_stopRequested) break;
+        if (attempt > 0) {
+          _streamingMessage = null;
+          _streamingStatus =
+              'Reprise automatique (${attempt + 1}/$maxRecoveryAttempts)…';
+          notifyListeners();
+        }
+        final parser = SpecStreamParser();
+        SpecAgentResponse? parsedResponse;
+        try {
+          final response = await _streamAgentResponse(
+            parser: parser,
+            stage: SpecForgeStage.specifications,
+            prompt: currentPrompt,
+            attachments: attachments,
+            registry: registry,
+            toolTraces: turnToolTraces,
+            patchStatus: 'Mise à jour du backlog ${scope.shortLabel}…',
+            systemInstructionOverride: RunRequestsAiAgent.systemInstruction,
+            staticGuideOverride: RunRequestsAiAgent.staticGuide,
+            allowedToolNames: allowedTools,
+            contextScopeKey: scope.contextKey,
+            contextTitle: scope.contextTitle,
+          );
+          final traces = List<VibeToolTrace>.unmodifiable(turnToolTraces);
+          if (response == null) {
+            final partial = parser.snapshot().message?.trim() ?? '';
+            await append(
+              SpecChatMessage(
+                id: 'runreqmsg_${shortid.generate()}',
+                isUser: false,
+                usage: _consumeActiveTurnUsage(),
+                text: partial.isNotEmpty
+                    ? '$partial\n\n[Réflexion IA interrompue par l’utilisateur.]'
+                    : 'Réflexion IA interrompue par l’utilisateur.',
+                toolTraces: traces,
+              ),
+            );
+            return;
+          }
+          parsedResponse = response;
+
+          var patchSummary = '';
+          final patch = response.specPatch;
+          if (patch != null && patch.isNotEmpty) {
+            final applied = RunRequestsAiAgent.applyPatch(
+              requestsCatalogFor(scope),
+              domainCatalog: _domainCatalog,
+              adrCatalog: _adrCatalog,
+              patch: patch,
+            );
+            if (applied.lastAffectedRequestId != null) {
+              _setLastAiAffectedRequestId(scope, applied.lastAffectedRequestId);
+            }
+            await _updateRequestsCatalogFor(scope, applied.catalog);
+            patchSummary = applied.summary;
+          }
+          await append(
+            SpecChatMessage(
+              id: 'runreqmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text: response.message,
+              toolTraces: traces,
+              askUser: response.askUser,
+              appliedPatchSummary: patchSummary,
+            ),
+          );
+          return;
+        } catch (error, stack) {
+          final cause = _describeErrorCause(error);
+          priorCauses.add(
+            'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+          );
+          saveError(
+            '[SpecForge ${scope.shortLabel} Requests IA] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+            stack,
+          );
+          final isValidationError =
+              error is FormatException ||
+              error is ArgumentError ||
+              error is StateError;
+          if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+            final retryProject =
+                _project ??
+                SpecForgeProject.fromIdea(
+                  idea: '${scope.shortLabel} Requests',
+                  name: scope.shortLabel,
+                  id: '${scope.id}_requests_retry',
+                );
+            currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+              refreshedTurnPrompt: buildPrompt(afterReply: afterAskUserReply),
+              priorCauses: priorCauses,
+              salvage: SpecSalvageOutcome.none(
+                retryProject,
+                wasTruncated: parsedResponse == null,
+              ),
+              rawFailedResponse: parser.rawText,
+            );
+            continue;
+          }
+          _lastError = cause;
+          await append(
+            SpecChatMessage(
+              id: 'runreqmsg_${shortid.generate()}',
+              isUser: false,
+              usage: _consumeActiveTurnUsage(),
+              text:
+                  'Erreur lors de l’appel à ${scope.assistantTitle} '
+                  '(${attempt + 1}/$maxRecoveryAttempts tentative(s)) :\n'
+                  '${priorCauses.length > 1 ? priorCauses.join('\n') : cause}',
+              toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
+              failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
+            ),
+          );
+          return;
+        } finally {
+          _activeStreamSubscription = null;
+          _activeStreamCompleter = null;
+        }
+      }
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _activeTurnUsage = null;
+      _isSending = false;
+      switch (scope) {
+        case RequestsBacklogScope.run:
+          _sendingRunRequests = false;
+        case RequestsBacklogScope.build:
+          _sendingBuildBacklog = false;
+      }
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  /// Inspecte le contexte IA complet du chat Demandes / Backlog pour [scope].
+  SpecAiContextInspection inspectRunRequestsAiContext({
+    String? focusedRequestId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) {
+    final allowedTools = _project != null
+        ? RunRequestsAiAgent.toolNames
+        : RunRequestsAiAgent.workspaceToolNames;
+    final uiState = requestsUiStateFor(scope);
+    final prompt = RunRequestsAiAgent.buildTurnPrompt(
+      runCatalog: requestsCatalogFor(scope),
+      domainCatalog: _domainCatalog,
+      adrCatalog: _adrCatalog,
+      history: requestsChatMessagesFor(scope),
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      focusedRequestId: focusedRequestId ?? uiState.selectedRequestId,
+      uiState: uiState,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      recentProjects: _recentProjects,
+      companyGlossary: _companyGlossary,
+    );
+    final tools = _previewToolDeclarations(
+      toolNames: allowedTools,
+      allowedToolNames: allowedTools,
+    );
+    return _buildInspection(
+      scopeKey: scope.contextKey,
+      title: scope.contextTitle,
+      systemInstruction: RunRequestsAiAgent.systemInstruction,
+      staticGuide: RunRequestsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  // ===========================================================================
+  // Atelier multi-agents « Three Amigos » (Run & Build)
+  // ===========================================================================
+
+  Future<ThreeAmigosSession?> _saveThreeAmigosSession({
+    required String requestId,
+    required RequestsBacklogScope scope,
+    required ThreeAmigosSession session,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final req = catalog.requestById(requestId);
+    if (req == null) return null;
+    final nextSessions = <ThreeAmigosSession>[
+      for (final item in req.threeAmigosSessions)
+        if (item.id == session.id) session else item,
+      if (req.threeAmigosSessionById(session.id) == null) session,
+    ];
+    final updatedReq = req.copyWith(
+      threeAmigosSessions: nextSessions,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updatedReq));
+    return session;
+  }
+
+  /// Lance une nouvelle discussion « Three Amigos » sur le ticket [requestId]
+  /// du backlog [scope] en faisant intervenir successivement chaque
+  /// [ThreeAmigosParticipant] sélectionné sur [roundsCount] tour(s), puis un
+  /// Facilitateur qui produit la proposition de brief [ThreeAmigosBriefProposal].
+  Future<ThreeAmigosSession?> runThreeAmigosDiscussion({
+    required String requestId,
+    required List<ThreeAmigosParticipant> participants,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    int roundsCount = 1,
+    String goalNotes = '',
+    bool allowInteractiveQuestions = true,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    if (_isSending || participants.isEmpty) return null;
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    if (req == null) return null;
+
+    final effectiveRoots =
+        codebaseRoots ?? resolveCodebaseRootsForRequest(req);
+    final validRootLabels = <String>[
+      for (final root in effectiveRoots)
+        if (root.existsOnDisk) root.label,
+    ];
+
+    final clampedRounds = roundsCount.clamp(1, 3);
+    final now = DateTime.now().toUtc();
+    final initialSession = ThreeAmigosSession(
+      id: 'amigos_${shortid.generate()}',
+      participants: participants,
+      roundsCount: clampedRounds,
+      goalNotes: goalNotes.trim(),
+      allowInteractiveQuestions: allowInteractiveQuestions,
+      codebaseLabels: validRootLabels,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await _saveThreeAmigosSession(
+      requestId: requestId,
+      scope: scope,
+      session: initialSession,
+    );
+
+    return _executeThreeAmigosRounds(
+      requestId: requestId,
+      scope: scope,
+      session: initialSession,
+      participantsForRound: participants,
+      startRound: 1,
+      endRound: clampedRounds,
+      codebaseRoots: effectiveRoots,
+    );
+  }
+
+  /// Injecte une précision / réponse humaine dans la session [sessionId] puis
+  /// relance un tour de table des intervenants suivi d'une nouvelle synthèse.
+  Future<ThreeAmigosSession?> continueThreeAmigosDiscussion({
+    required String requestId,
+    required String sessionId,
+    required String humanNote,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    List<ThreeAmigosParticipant>? participants,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    if (_isSending) return null;
+    final trimmed = humanNote.trim();
+    if (trimmed.isEmpty) return null;
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    final existing = req?.threeAmigosSessionById(sessionId);
+    if (req == null || existing == null) return null;
+
+    final effectiveRoots =
+        codebaseRoots ?? resolveCodebaseRootsForRequest(req);
+    final validRootLabels = <String>[
+      for (final root in effectiveRoots)
+        if (root.existsOnDisk) root.label,
+    ];
+    final mergedLabels = <String>[
+      ...existing.codebaseLabels,
+      for (final label in validRootLabels)
+        if (!existing.codebaseLabels.contains(label)) label,
+    ];
+
+    final effectiveParticipants =
+        (participants != null && participants.isNotEmpty)
+        ? participants
+        : existing.participants;
+    final nextRound = existing.latestRoundNumber + 1;
+    final now = DateTime.now().toUtc();
+    final humanTurn = ThreeAmigosTurn(
+      id: 'amigosturn_${shortid.generate()}',
+      roundNumber: nextRound,
+      participantId: 'human',
+      participantName: 'Précision utilisateur',
+      participantRole: 'Participant humain',
+      iconId: 'human',
+      isHumanNote: true,
+      message: trimmed,
+      timestamp: now,
+    );
+    final dismissedTurns = <ThreeAmigosTurn>[
+      for (final t in existing.turns)
+        if (t.hasPendingAskUser) t.copyWith(askUserDismissed: true) else t,
+    ];
+    final updatedSession = existing.copyWith(
+      participants: effectiveParticipants,
+      roundsCount: nextRound,
+      clearPause: true,
+      turns: <ThreeAmigosTurn>[...dismissedTurns, humanTurn],
+      codebaseLabels: mergedLabels,
+      updatedAt: now,
+    );
+    await _saveThreeAmigosSession(
+      requestId: requestId,
+      scope: scope,
+      session: updatedSession,
+    );
+
+    return _executeThreeAmigosRounds(
+      requestId: requestId,
+      scope: scope,
+      session: updatedSession,
+      participantsForRound: effectiveParticipants,
+      startRound: nextRound,
+      endRound: nextRound,
+      codebaseRoots: effectiveRoots,
+    );
+  }
+
+  /// Soumet les réponses d'un questionnaire `VibeAskUserCard` posé par un
+  /// intervenant ou le Facilitateur dans la session Three Amigos [sessionId],
+  /// puis reprend la table ronde (ou demande des questions complémentaires si
+  /// [askMore] vaut `true`).
+  Future<ThreeAmigosSession?> submitThreeAmigosAskUserAnswers({
+    required String requestId,
+    required String sessionId,
+    required String turnId,
+    required Map<String, Object?> answers,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    bool usedDefaults = false,
+    bool askMore = false,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    return _resolveThreeAmigosAskUser(
+      requestId: requestId,
+      sessionId: sessionId,
+      turnId: turnId,
+      scope: scope,
+      answers: answers,
+      dismissed: false,
+      usedDefaults: usedDefaults,
+      askMore: askMore,
+      codebaseRoots: codebaseRoots,
+    );
+  }
+
+  /// Ignore un questionnaire `VibeAskUserCard` de la session Three Amigos
+  /// [sessionId] en appliquant les valeurs par défaut, puis reprend la table
+  /// ronde ou la synthèse.
+  Future<ThreeAmigosSession?> skipThreeAmigosAskUser({
+    required String requestId,
+    required String sessionId,
+    required String turnId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    final existing = req?.threeAmigosSessionById(sessionId);
+    final targetTurn = existing?.turns.where((t) => t.id == turnId).firstOrNull;
+    final askUser = targetTurn?.askUser;
+    if (req == null || existing == null || targetTurn == null || askUser == null) {
+      return null;
+    }
+    return _resolveThreeAmigosAskUser(
+      requestId: requestId,
+      sessionId: sessionId,
+      turnId: turnId,
+      scope: scope,
+      answers: askUser.defaultAnswers(),
+      dismissed: true,
+      usedDefaults: true,
+      askMore: false,
+      codebaseRoots: codebaseRoots,
+    );
+  }
+
+  /// Demande explicitement au Facilitateur Three Amigos de consolider les zones
+  /// d'ombre restantes sous forme de questionnaire interactif `VibeAskUserCard`.
+  Future<ThreeAmigosSession?> requestThreeAmigosInteractiveQuestions({
+    required String requestId,
+    required String sessionId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    if (_isSending) return null;
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    final existing = req?.threeAmigosSessionById(sessionId);
+    if (req == null || existing == null) return null;
+    final effectiveRoots =
+        codebaseRoots ?? resolveCodebaseRootsForRequest(req);
+    final round = existing.latestRoundNumber > 0
+        ? existing.latestRoundNumber
+        : 1;
+    return _executeThreeAmigosRounds(
+      requestId: requestId,
+      scope: scope,
+      session: existing,
+      participantsForRound: existing.participants,
+      startRound: round,
+      endRound: round,
+      skipParticipants: true,
+      forceFollowUpQuestions: true,
+      codebaseRoots: effectiveRoots,
+    );
+  }
+
+  Future<ThreeAmigosSession?> _resolveThreeAmigosAskUser({
+    required String requestId,
+    required String sessionId,
+    required String turnId,
+    required RequestsBacklogScope scope,
+    required Map<String, Object?> answers,
+    required bool dismissed,
+    required bool usedDefaults,
+    required bool askMore,
+    List<CodebaseSourceRoot>? codebaseRoots,
+  }) async {
+    if (_isSending) return null;
+    final req = requestsCatalogFor(scope).requestById(requestId);
+    final existing = req?.threeAmigosSessionById(sessionId);
+    if (req == null || existing == null) return null;
+    final turnIdx = existing.turns.indexWhere((t) => t.id == turnId);
+    if (turnIdx < 0) return null;
+    final targetTurn = existing.turns[turnIdx];
+    final askUser = targetTurn.askUser;
+    if (askUser == null) return null;
+
+    final now = DateTime.now().toUtc();
+    final formattedSummary = askUser.formatDisplaySummary(
+      answers,
+      usedDefaults: usedDefaults,
+    );
+    final header = dismissed
+        ? 'Valeurs par défaut appliquées (${targetTurn.participantName}) :'
+        : 'Réponses enregistrées (${targetTurn.participantName}) :';
+    final rawSummary = '$header\n$formattedSummary';
+    final promptSummary = _buildAskUserPromptInput(rawSummary, answers);
+    final humanTurnMessage = askMore
+        ? '$promptSummary\n(+ questions complémentaires demandées)'
+        : promptSummary;
+
+    final updatedTarget = targetTurn.copyWith(
+      askUserAnswers: answers,
+      askUserDismissed: dismissed,
+      askUserUsedDefaults: usedDefaults,
+      askUserRequestedMore: askMore,
+    );
+    final updatedTurns = List<ThreeAmigosTurn>.from(existing.turns)
+      ..[turnIdx] = updatedTarget
+      ..add(
+        ThreeAmigosTurn(
+          id: 'amigosturn_${shortid.generate()}',
+          roundNumber: targetTurn.roundNumber,
+          participantId: 'human',
+          participantName: dismissed
+              ? 'Valeurs par défaut'
+              : 'Réponses utilisateur',
+          participantRole: 'Arbitrage humain',
+          iconId: 'human',
+          isHumanNote: true,
+          message: humanTurnMessage,
+          timestamp: now,
+        ),
+      );
+
+    final updatedSession = existing.copyWith(
+      turns: updatedTurns,
+      clearPause: true,
+      updatedAt: now,
+    );
+    await _saveThreeAmigosSession(
+      requestId: requestId,
+      scope: scope,
+      session: updatedSession,
+    );
+
+    final effectiveRoots =
+        codebaseRoots ?? resolveCodebaseRootsForRequest(req);
+
+    if (targetTurn.isSynthesis) {
+      return _executeThreeAmigosRounds(
+        requestId: requestId,
+        scope: scope,
+        session: updatedSession,
+        participantsForRound: existing.participants,
+        startRound: targetTurn.roundNumber,
+        endRound: targetTurn.roundNumber,
+        skipParticipants: true,
+        afterAskUserReply: !askMore,
+        forceFollowUpQuestions: askMore,
+        codebaseRoots: effectiveRoots,
+      );
+    }
+
+    final pausedRound = existing.pausedAtRound ?? targetTurn.roundNumber;
+    final rawIdx =
+        existing.pausedAtParticipantIndex ??
+        existing.participants.indexWhere(
+          (p) => p.id == targetTurn.participantId,
+        );
+    final pausedIdx = rawIdx < 0 ? 0 : rawIdx;
+    final endRound = existing.roundsCount < pausedRound
+        ? pausedRound
+        : existing.roundsCount;
+
+    if (askMore) {
+      return _executeThreeAmigosRounds(
+        requestId: requestId,
+        scope: scope,
+        session: updatedSession,
+        participantsForRound: existing.participants,
+        startRound: pausedRound,
+        endRound: endRound,
+        startParticipantIndex: pausedIdx.clamp(
+          0,
+          existing.participants.length - 1,
+        ),
+        forceFollowUpQuestions: true,
+        codebaseRoots: effectiveRoots,
+      );
+    }
+
+    if (pausedIdx + 1 < existing.participants.length) {
+      return _executeThreeAmigosRounds(
+        requestId: requestId,
+        scope: scope,
+        session: updatedSession,
+        participantsForRound: existing.participants,
+        startRound: pausedRound,
+        endRound: endRound,
+        startParticipantIndex: pausedIdx + 1,
+        codebaseRoots: effectiveRoots,
+      );
+    }
+    if (pausedRound < endRound) {
+      return _executeThreeAmigosRounds(
+        requestId: requestId,
+        scope: scope,
+        session: updatedSession,
+        participantsForRound: existing.participants,
+        startRound: pausedRound + 1,
+        endRound: endRound,
+        startParticipantIndex: 0,
+        codebaseRoots: effectiveRoots,
+      );
+    }
+    return _executeThreeAmigosRounds(
+      requestId: requestId,
+      scope: scope,
+      session: updatedSession,
+      participantsForRound: existing.participants,
+      startRound: pausedRound,
+      endRound: endRound,
+      skipParticipants: true,
+      codebaseRoots: effectiveRoots,
+    );
+  }
+
+  Future<ThreeAmigosSession?> _executeThreeAmigosRounds({
+    required String requestId,
+    required RequestsBacklogScope scope,
+    required ThreeAmigosSession session,
+    required List<ThreeAmigosParticipant> participantsForRound,
+    required int startRound,
+    required int endRound,
+    int startParticipantIndex = 0,
+    bool skipParticipants = false,
+    bool afterAskUserReply = false,
+    bool forceFollowUpQuestions = false,
+    List<CodebaseSourceRoot> codebaseRoots = const <CodebaseSourceRoot>[],
+  }) async {
+    final totalSteps = skipParticipants
+        ? 1
+        : ((participantsForRound.length - startParticipantIndex).clamp(
+                0,
+                participantsForRound.length,
+              ) +
+              (endRound - startRound).clamp(0, 10) *
+                  participantsForRound.length +
+              1); // +1 synthèse Facilitateur
+
+    final validCodebaseRoots = codebaseRoots
+        .where((r) => r.existsOnDisk)
+        .toList(growable: false);
+    final hasValidCodebase = validCodebaseRoots.isNotEmpty;
+    final hasGitRoot = validCodebaseRoots.any((r) => r.isGitRepo);
+    final baseAllowedTools = _project != null
+        ? ThreeAmigosAiAgent.toolNames
+        : ThreeAmigosAiAgent.workspaceReadToolNames;
+    final registryToolNames = <String>{
+      ...baseAllowedTools,
+      if (hasValidCodebase) ...SpecForgeToolRegistry.codebaseFileToolNames,
+      if (hasValidCodebase && hasGitRoot)
+        ...SpecForgeToolRegistry.codebaseGitToolNames,
+    };
+    final registry =
+        _customToolRegistry ??
+        SpecForgeToolRegistry.build(
+          readProject: () => _project,
+          readCompanyGlossary: () => _companyGlossary,
+          readDomainCatalog: () => _domainCatalog,
+          readModelPreferences: () => _modelPreferences,
+          readAdrCatalog: () => _adrCatalog,
+          readRunCatalog: () => requestsCatalogFor(scope),
+          codebaseRoots: validCodebaseRoots,
+          onUpdateProject: (_) async {},
+          onNavigateStage: (_) async {},
+          toolNames: registryToolNames,
+        );
+
+    var workingSession = session;
+    var currentStep = 0;
+
+    _isSending = true;
+    _sendingThreeAmigos = true;
+    _stopRequested = false;
+    _activeTurnUsage = null;
+    _sendingStage = null;
+    _threeAmigosActiveRequestId = requestId;
+    _threeAmigosActiveSessionId = session.id;
+    _threeAmigosActiveScope = scope;
+    _threeAmigosCurrentStep = 0;
+    _threeAmigosTotalSteps = totalSteps;
+    _streamingMessage = null;
+    _streamingStatus = 'Démarrage de la table ronde Three Amigos…';
+    _streamingToolTraces = const <VibeToolTrace>[];
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      if (!skipParticipants) {
+        for (var round = startRound; round <= endRound; round++) {
+          final firstIdx = (round == startRound) ? startParticipantIndex : 0;
+          for (var i = firstIdx; i < participantsForRound.length; i++) {
+            if (_stopRequested) return workingSession;
+            final participant = participantsForRound[i];
+            final isFirstStep = round == startRound && i == firstIdx;
+            final isForceForStep = forceFollowUpQuestions && isFirstStep;
+            final isAfterReplyForStep = afterAskUserReply && isFirstStep;
+
+            currentStep++;
+            _threeAmigosCurrentStep = currentStep;
+            _threeAmigosActiveParticipantName = participant.name;
+            _threeAmigosActiveParticipantRole = participant.role;
+            _streamingMessage = null;
+            _streamingStatus =
+                'Tour $round/$endRound · ${participant.name} ($currentStep/$totalSteps)…';
+            _streamingToolTraces = const <VibeToolTrace>[];
+            _activeTurnUsage = null;
+            notifyListeners();
+
+            final liveReq = requestsCatalogFor(scope).requestById(requestId);
+            if (liveReq == null) return workingSession;
+
+            final participantTools = ThreeAmigosAiAgent.toolNamesForParticipant(
+              participant: participant,
+              hasActiveProject: _project != null,
+              codebaseRoots: validCodebaseRoots,
+            );
+            final hasCodebaseForTurn =
+                hasValidCodebase &&
+                ThreeAmigosAiAgent.participantHasCodebaseAccess(participant);
+
+            final prompt = ThreeAmigosAiAgent.buildParticipantTurnPrompt(
+              request: liveReq,
+              scope: scope,
+              participant: participant,
+              allParticipants: participantsForRound,
+              roundNumber: round,
+              totalRounds: endRound,
+              participantPosition: i + 1,
+              previousTurns: workingSession.turns,
+              goalNotes: workingSession.goalNotes,
+              domainCatalog: _domainCatalog,
+              adrCatalog: _adrCatalog,
+              activeProject: _project,
+              recentProjects: _recentProjects,
+              companyGlossary: _companyGlossary,
+              codebaseRoots: validCodebaseRoots,
+              allowInteractiveQuestions:
+                  workingSession.allowInteractiveQuestions,
+              afterAskUserReply: isAfterReplyForStep,
+              forceFollowUpQuestions: isForceForStep,
+            );
+            final systemInstruction =
+                ThreeAmigosAiAgent.buildParticipantSystemInstruction(
+                  participant,
+                  scope: scope,
+                  codebaseRoots: validCodebaseRoots,
+                );
+
+            final response = await _runSingleThreeAmigosAgentStep(
+              prompt: prompt,
+              systemInstruction: systemInstruction,
+              staticGuide: ThreeAmigosAiAgent.participantStaticGuideFor(
+                participantTools,
+              ),
+              registry: registry,
+              allowedTools: participantTools,
+              contextScopeKey: 'three_amigos:${scope.id}:${participant.id}',
+              contextTitle: 'Three Amigos · ${participant.name}',
+              patchStatus: 'Structuration des points de ${participant.name}…',
+              errorLabel: participant.name,
+              maxToolRounds: hasCodebaseForTurn
+                  ? maxCodebaseToolRounds
+                  : maxToolRounds,
+            );
+
+            if (_stopRequested || response == null) {
+              return workingSession;
+            }
+
+            final draft = ThreeAmigosAiAgent.parseParticipantResponse(response);
+            final effectiveAskUser =
+                (draft.askUser != null &&
+                    draft.askUser!.questions.isNotEmpty &&
+                    (workingSession.allowInteractiveQuestions ||
+                        isForceForStep))
+                ? draft.askUser
+                : null;
+            final turn = ThreeAmigosTurn(
+              id: 'amigosturn_${shortid.generate()}',
+              roundNumber: round,
+              participantId: participant.id,
+              participantName: participant.name,
+              participantRole: participant.role,
+              iconId: participant.iconId,
+              message: draft.message,
+              keyPoints: draft.keyPoints,
+              openQuestions: draft.openQuestions,
+              risksIdentified: draft.risksIdentified,
+              askUser: effectiveAskUser,
+              usage: _consumeActiveTurnUsage(),
+              timestamp: DateTime.now().toUtc(),
+            );
+            workingSession = workingSession.copyWith(
+              turns: <ThreeAmigosTurn>[...workingSession.turns, turn],
+              pausedAtRound: effectiveAskUser != null ? round : null,
+              pausedAtParticipantIndex: effectiveAskUser != null ? i : null,
+              clearPause: effectiveAskUser == null,
+              updatedAt: DateTime.now().toUtc(),
+            );
+            await _saveThreeAmigosSession(
+              requestId: requestId,
+              scope: scope,
+              session: workingSession,
+            );
+
+            if (effectiveAskUser != null) {
+              return workingSession;
+            }
+          }
+        }
+      }
+
+      if (_stopRequested) return workingSession;
+
+      // Étape finale : Facilitateur / Synthèse du brief (s'appuie sur le
+      // transcript enrichi des citations fichier:ligne sans ré-explorer le code).
+      currentStep++;
+      _threeAmigosCurrentStep = currentStep;
+      _threeAmigosActiveParticipantName = 'Facilitateur Three Amigos';
+      _threeAmigosActiveParticipantRole = 'Synthèse & Proposition de brief';
+      _streamingMessage = null;
+      _streamingStatus =
+          'Synthèse finale du brief ($currentStep/$totalSteps)…';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      _activeTurnUsage = null;
+      notifyListeners();
+
+      final liveReq = requestsCatalogFor(scope).requestById(requestId);
+      if (liveReq == null) return workingSession;
+
+      final isForceForSynth = skipParticipants && forceFollowUpQuestions;
+      final isAfterReplyForSynth =
+          skipParticipants && afterAskUserReply && !forceFollowUpQuestions;
+
+      final synthesisPrompt = ThreeAmigosAiAgent.buildSynthesisTurnPrompt(
+        request: liveReq,
+        scope: scope,
+        allParticipants: workingSession.participants,
+        allTurns: workingSession.turns,
+        goalNotes: workingSession.goalNotes,
+        domainCatalog: _domainCatalog,
+        adrCatalog: _adrCatalog,
+        activeProject: _project,
+        recentProjects: _recentProjects,
+        companyGlossary: _companyGlossary,
+        allowInteractiveQuestions: workingSession.allowInteractiveQuestions,
+        afterAskUserReply: isAfterReplyForSynth,
+        forceFollowUpQuestions: isForceForSynth,
+      );
+      final synthesisSystem =
+          ThreeAmigosAiAgent.buildSynthesisSystemInstruction(scope: scope);
+
+      final synthesisResponse = await _runSingleThreeAmigosAgentStep(
+        prompt: synthesisPrompt,
+        systemInstruction: synthesisSystem,
+        staticGuide: ThreeAmigosAiAgent.synthesisStaticGuideFor(
+          baseAllowedTools,
+        ),
+        registry: registry,
+        allowedTools: baseAllowedTools,
+        contextScopeKey: 'three_amigos:${scope.id}:facilitator',
+        contextTitle: 'Three Amigos · Facilitateur (Synthèse)',
+        patchStatus: 'Consolidation de la proposition de brief…',
+        errorLabel: 'Facilitateur',
+      );
+
+      if (_stopRequested || synthesisResponse == null) {
+        return workingSession;
+      }
+
+      final parsed = ThreeAmigosAiAgent.parseSynthesisResponse(
+        synthesisResponse,
+      );
+      final effectiveSynthAskUser =
+          (parsed.askUser != null &&
+              parsed.askUser!.questions.isNotEmpty &&
+              (workingSession.allowInteractiveQuestions || isForceForSynth))
+          ? parsed.askUser
+          : null;
+      final synthTurn = ThreeAmigosTurn(
+        id: 'amigosturn_${shortid.generate()}',
+        roundNumber: endRound,
+        participantId: 'facilitator',
+        participantName: 'Facilitateur Three Amigos',
+        participantRole: effectiveSynthAskUser != null
+            ? 'Questions d’arbitrage'
+            : 'Synthèse consolidée',
+        iconId: 'facilitator',
+        isSynthesis: true,
+        message: parsed.message,
+        openQuestions: parsed.proposal.openQuestions,
+        askUser: effectiveSynthAskUser,
+        usage: _consumeActiveTurnUsage(),
+        timestamp: DateTime.now().toUtc(),
+      );
+      final shouldUpdateProposal =
+          effectiveSynthAskUser == null || parsed.proposal.hasChanges;
+      workingSession = workingSession.copyWith(
+        turns: <ThreeAmigosTurn>[...workingSession.turns, synthTurn],
+        proposal: shouldUpdateProposal
+            ? parsed.proposal
+            : workingSession.proposal,
+        clearPause: true,
+        clearAppliedAt: shouldUpdateProposal,
+        clearSplitAppliedAt: shouldUpdateProposal,
+        updatedAt: DateTime.now().toUtc(),
+      );
+      await _saveThreeAmigosSession(
+        requestId: requestId,
+        scope: scope,
+        session: workingSession,
+      );
+      return workingSession;
+    } finally {
+      _activeStreamSubscription = null;
+      _activeStreamCompleter = null;
+      _stopRequested = false;
+      _activeTurnUsage = null;
+      _isSending = false;
+      _sendingThreeAmigos = false;
+      _threeAmigosActiveRequestId = null;
+      _threeAmigosActiveSessionId = null;
+      _threeAmigosActiveScope = null;
+      _threeAmigosActiveParticipantName = '';
+      _threeAmigosActiveParticipantRole = '';
+      _threeAmigosCurrentStep = 0;
+      _threeAmigosTotalSteps = 0;
+      _sendingStage = null;
+      _streamingMessage = null;
+      _streamingStatus = '';
+      _streamingToolTraces = const <VibeToolTrace>[];
+      notifyListeners();
+    }
+  }
+
+  Future<SpecAgentResponse?> _runSingleThreeAmigosAgentStep({
+    required String prompt,
+    required String systemInstruction,
+    required String staticGuide,
+    required VibeAppToolRegistry registry,
+    required Set<String> allowedTools,
+    required String contextScopeKey,
+    required String contextTitle,
+    required String patchStatus,
+    required String errorLabel,
+    int maxToolRounds = SpecForgeController.maxToolRounds,
+  }) async {
+    var currentPrompt = prompt;
+    final turnToolTraces = <VibeToolTrace>[];
+    final priorCauses = <String>[];
+
+    for (var attempt = 0; attempt < maxRecoveryAttempts; attempt++) {
+      if (_stopRequested) return null;
+      if (attempt > 0) {
+        _streamingMessage = null;
+        _streamingStatus =
+            'Reprise automatique $errorLabel (${attempt + 1}/$maxRecoveryAttempts)…';
+        notifyListeners();
+      }
+      final parser = SpecStreamParser();
+      SpecAgentResponse? parsedResponse;
+      try {
+        final response = await _streamAgentResponse(
+          parser: parser,
+          stage: SpecForgeStage.specifications,
+          prompt: currentPrompt,
+          attachments: const <VibeChatAttachment>[],
+          registry: registry,
+          toolTraces: turnToolTraces,
+          patchStatus: patchStatus,
+          systemInstructionOverride: systemInstruction,
+          staticGuideOverride: staticGuide,
+          allowedToolNames: allowedTools,
+          contextScopeKey: contextScopeKey,
+          contextTitle: contextTitle,
+          maxToolRounds: maxToolRounds,
+        );
+        if (response == null) return null;
+        parsedResponse = response;
+        return response;
+      } catch (error, stack) {
+        final cause = _describeErrorCause(error);
+        priorCauses.add(
+          'Tentative ${attempt + 1} (${error.runtimeType}) : $cause',
+        );
+        saveError(
+          '[SpecForge Three Amigos IA · $errorLabel] Tentative ${attempt + 1}/$maxRecoveryAttempts : $cause',
+          stack,
+        );
+        final isValidationError =
+            error is FormatException ||
+            error is ArgumentError ||
+            error is StateError;
+        if (attempt < maxRecoveryAttempts - 1 && isValidationError) {
+          final retryProject =
+              _project ??
+              SpecForgeProject.fromIdea(
+                idea: 'Three Amigos',
+                name: 'Three Amigos',
+                id: 'three_amigos_retry',
+              );
+          currentPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+            refreshedTurnPrompt: prompt,
+            priorCauses: priorCauses,
+            salvage: SpecSalvageOutcome.none(
+              retryProject,
+              wasTruncated: parsedResponse == null,
+            ),
+            rawFailedResponse: parser.rawText,
+          );
+          continue;
+        }
+        _lastError = cause;
+        return null;
+      } finally {
+        _activeStreamSubscription = null;
+        _activeStreamCompleter = null;
+      }
+    }
+    return null;
+  }
+
+  /// Applique les sections [selectedSections] (ou toutes les sections
+  /// disponibles par défaut) de la proposition Three Amigos [sessionId] sur
+  /// le ticket [requestId] du backlog [scope], puis journalise l'opération.
+  Future<RunRequest?> applyThreeAmigosProposal({
+    required String requestId,
+    required String sessionId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    Set<String>? selectedSections,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final req = catalog.requestById(requestId);
+    final session = req?.threeAmigosSessionById(sessionId);
+    final proposal = session?.proposal;
+    if (req == null || session == null || proposal == null) return null;
+
+    final effectiveSections =
+        selectedSections ?? proposal.availableSections;
+    if (effectiveSections.isEmpty) return req;
+
+    final now = DateTime.now().toUtc();
+    final merged = ThreeAmigosAiAgent.applyProposalToRequest(
+      req,
+      proposal,
+      selectedSections: effectiveSections,
+      domainCatalog: _domainCatalog,
+    );
+    final appliedSession = session.copyWith(
+      appliedAt: now,
+      updatedAt: now,
+    );
+    final nextSessions = <ThreeAmigosSession>[
+      for (final item in merged.threeAmigosSessions)
+        if (item.id == sessionId) appliedSession else item,
+    ];
+    final participantNames = session.participants
+        .map((p) => p.name)
+        .join(', ');
+    final summaryText = proposal.summary.trim().isNotEmpty
+        ? ' — ${proposal.summary.trim()}'
+        : '';
+    final activity = RunRequestActivityEntry(
+      id: 'act_${shortid.generate()}',
+      kind: RunRequestActivityKind.threeAmigos,
+      author: 'Three Amigos ($participantNames)',
+      message:
+          'Brief enrichi suite à l’atelier Three Amigos (${effectiveSections.length} section(s) appliquée(s))$summaryText',
+      timestamp: now,
+    );
+
+    final finalReq = merged.copyWith(
+      threeAmigosSessions: nextSessions,
+      activities: <RunRequestActivityEntry>[...merged.activities, activity],
+      updatedAt: now,
+    );
+    finalReq.validate();
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(finalReq));
+    return finalReq;
+  }
+
+  /// Exécute la proposition de découpage multi-tickets de la session Three
+  /// Amigos [sessionId] sur le ticket [requestId] du backlog [scope].
+  ///
+  /// Crée les nouveaux tickets sélectionnés ([selectedTempIds], ou tous les
+  /// tickets de la proposition par défaut), câble leurs relations vers le
+  /// ticket parent et entre eux (`dependsOn` → `isBlockedBy`), applique
+  /// [parentAction] sur le ticket d'origine et enregistre les identifiants créés
+  /// sur la session.
+  Future<({RunRequest parent, List<RunRequest> created})?>
+  applyThreeAmigosSplitProposal({
+    required String requestId,
+    required String sessionId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+    Set<String>? selectedTempIds,
+    ThreeAmigosSplitParentAction? parentAction,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final req = catalog.requestById(requestId);
+    final session = req?.threeAmigosSessionById(sessionId);
+    final splitProposal = session?.proposal?.splitProposal;
+    if (req == null ||
+        session == null ||
+        splitProposal == null ||
+        splitProposal.tickets.isEmpty) {
+      return null;
+    }
+
+    final effectiveTempIds =
+        selectedTempIds ??
+        <String>{for (final t in splitProposal.tickets) t.tempId};
+    if (effectiveTempIds.isEmpty) return null;
+
+    final effectiveAction = parentAction ?? splitProposal.suggestedParentAction;
+    final now = DateTime.now().toUtc();
+    final participantNames = session.participants.map((p) => p.name).join(', ');
+    final author = 'Three Amigos ($participantNames)';
+
+    final built = ThreeAmigosAiAgent.buildSplitRequests(
+      catalog: catalog,
+      parentRequest: req,
+      splitProposal: splitProposal,
+      selectedTempIds: effectiveTempIds,
+      domainCatalog: _domainCatalog,
+      parentAction: effectiveAction,
+      author: author,
+      now: now,
+    );
+    if (built.created.isEmpty) return null;
+
+    final createdIds = <String>[
+      ...session.createdSplitRequestIds,
+      for (final createdReq in built.created)
+        if (!session.createdSplitRequestIds.contains(createdReq.id))
+          createdReq.id,
+    ];
+    final updatedSession = session.copyWith(
+      splitAppliedAt: now,
+      createdSplitRequestIds: createdIds,
+      updatedAt: now,
+    );
+    final nextSessions = <ThreeAmigosSession>[
+      for (final item in built.parent.threeAmigosSessions)
+        if (item.id == sessionId) updatedSession else item,
+    ];
+    final finalParent = built.parent.copyWith(
+      threeAmigosSessions: nextSessions,
+      updatedAt: now,
+    );
+    finalParent.validate();
+    final finalCatalog = built.catalog.upsertRequest(finalParent);
+    await _updateRequestsCatalogFor(scope, finalCatalog);
+    return (parent: finalParent, created: built.created);
+  }
+
+  /// Supprime une session Three Amigos [sessionId] du ticket [requestId].
+  Future<void> deleteThreeAmigosSession({
+    required String requestId,
+    required String sessionId,
+    RequestsBacklogScope scope = RequestsBacklogScope.run,
+  }) async {
+    final catalog = requestsCatalogFor(scope);
+    final req = catalog.requestById(requestId);
+    if (req == null || req.threeAmigosSessionById(sessionId) == null) return;
+    final updatedReq = req.copyWith(
+      threeAmigosSessions: req.threeAmigosSessions
+          .where((s) => s.id != sessionId)
+          .toList(),
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _updateRequestsCatalogFor(scope, catalog.upsertRequest(updatedReq));
   }
 
   // ===========================================================================

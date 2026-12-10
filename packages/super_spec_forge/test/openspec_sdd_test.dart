@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/main.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
+import 'package:yaml/yaml.dart';
 
 class _MemorySpecProjectStore extends SpecProjectStore {
   _MemorySpecProjectStore() : super(Directory('memory_openspec_store'));
@@ -77,50 +78,53 @@ class _MemoryAdrCatalogStore extends AdrCatalogStore {
 
 void main() {
   group('buildOpenSpecCodebasePrompt & OpenSpecSddExporter', () {
-    test('génère le prompt Codebase avec arborescence specs/ et ADR acceptés', () {
-      const orderDomain = FunctionalDomain(
-        id: 'dom_order',
-        domainCode: 'order',
-        name: 'Commandes',
-      );
-      final adrCatalog = AdrCatalog(
-        records: <ArchitectureDecisionRecord>[
-          ArchitectureDecisionRecord(
-            id: 'adr_1',
-            number: 1,
-            title: 'Architecture Hexagonale stricte',
-            scope: AdrScope.workspace,
-            status: AdrStatus.accepted,
-            decision: 'Séparer Domain, Application et Infrastructure.',
-          ),
-        ],
-      );
+    test(
+      'génère le prompt Codebase avec arborescence specs/ et ADR acceptés',
+      () {
+        const orderDomain = FunctionalDomain(
+          id: 'dom_order',
+          domainCode: 'order',
+          name: 'Commandes',
+        );
+        final adrCatalog = AdrCatalog(
+          records: <ArchitectureDecisionRecord>[
+            ArchitectureDecisionRecord(
+              id: 'adr_1',
+              number: 1,
+              title: 'Architecture Hexagonale stricte',
+              scope: AdrScope.workspace,
+              status: AdrStatus.accepted,
+              decision: 'Séparer Domain, Application et Infrastructure.',
+            ),
+          ],
+        );
 
-      final prompt = buildOpenSpecCodebasePrompt(
-        mode: OpenSpecCodebaseMode.syncFromCodebase,
-        specsRootPath: 'specs',
-        includedPaths: 'lib/\npackages/core/',
-        excludedPaths: '.git\nbuild',
-        instructions: 'Priorité au module order',
-        domains: const <FunctionalDomain>[orderDomain],
-        adrCatalog: adrCatalog,
-      );
+        final prompt = buildOpenSpecCodebasePrompt(
+          mode: OpenSpecCodebaseMode.syncFromCodebase,
+          specsRootPath: 'specs',
+          includedPaths: 'lib/\npackages/core/',
+          excludedPaths: '.git\nbuild',
+          instructions: 'Priorité au module order',
+          domains: const <FunctionalDomain>[orderDomain],
+          adrCatalog: adrCatalog,
+        );
 
-      expect(prompt, contains('specs/'));
-      expect(prompt, contains('domains/'));
-      expect(prompt, contains('use-cases/'));
-      expect(prompt, contains('contracts/'));
-      expect(prompt, contains('openapi-'));
-      expect(prompt, contains('asyncapi.yaml'));
-      expect(prompt, contains('infrastructure/'));
-      expect(prompt, contains('architecture/'));
-      expect(prompt, contains('context.md'));
-      expect(prompt, contains('containers.md'));
-      expect(prompt, contains('components.md'));
-      expect(prompt, contains('adr/'));
-      expect(prompt, contains('ADR-0001'));
-      expect(prompt, contains('Priorité au module order'));
-    });
+        expect(prompt, contains('specs/'));
+        expect(prompt, contains('domains/'));
+        expect(prompt, contains('use-cases/'));
+        expect(prompt, contains('contracts/'));
+        expect(prompt, contains('openapi-'));
+        expect(prompt, contains('asyncapi.yaml'));
+        expect(prompt, contains('infrastructure/'));
+        expect(prompt, contains('architecture/'));
+        expect(prompt, contains('context.md'));
+        expect(prompt, contains('containers.md'));
+        expect(prompt, contains('components.md'));
+        expect(prompt, contains('adr/'));
+        expect(prompt, contains('ADR-0001'));
+        expect(prompt, contains('Priorité au module order'));
+      },
+    );
 
     test('génère un dossier par modèle sous specs/domains/<model-slug>/spec.md, specs/use-cases/, specs/infrastructure/ et specs/architecture/', () {
       var orderContracts = DomainContracts.parse(
@@ -165,10 +169,7 @@ void main() {
         outboundCall.id,
         OutboundCallDetails(
           outboundPortName: 'ErpSyncPort',
-          resilience: OutboundResiliencePolicy(
-            timeoutMs: 3000,
-            maxRetries: 3,
-          ),
+          resilience: OutboundResiliencePolicy(timeoutMs: 3000, maxRetries: 3),
         ),
       );
 
@@ -289,7 +290,9 @@ void main() {
       final paths = bundle.files.map((f) => f.relativePath).toList();
       expect(paths, <String>[
         'specs/domains/analytical-node/spec.md',
+        'specs/domains/analytical-node/schemas.yaml',
         'specs/domains/budget-exercise/spec.md',
+        'specs/domains/budget-exercise/schemas.yaml',
         'specs/domains/customer/spec.md',
         'specs/domains/billing/spec.md',
         'specs/use-cases/create-order/spec.md',
@@ -298,8 +301,6 @@ void main() {
         'specs/contracts/rest/openapi-order.yaml',
         'specs/contracts/rest/openapi-customer.yaml',
         'specs/contracts/rest/openapi-billing.yaml',
-        'specs/contracts/events/order-created.yaml',
-        'specs/contracts/events/order-cancelled.yaml',
         'specs/contracts/asyncapi/asyncapi.yaml',
         'specs/infrastructure/inbound/spec.md',
         'specs/infrastructure/outbound/spec.md',
@@ -314,7 +315,7 @@ void main() {
 
       expect(bundle.domainsCount, 4);
       expect(bundle.useCasesCount, 3);
-      expect(bundle.contractsCount, 6);
+      expect(bundle.contractsCount, 4);
       expect(bundle.infrastructureCount, 4);
       expect(bundle.adrCount, 1);
 
@@ -324,19 +325,13 @@ void main() {
       expect(openApiOrder, contains('openapi: 3.0.3'));
       expect(openApiOrder, contains("'/orders':"));
 
-      final orderCreatedEvent = bundle.files
-          .firstWhere((f) => f.id == 'contract_event_order-created')
-          .content;
-      expect(orderCreatedEvent, contains('event: OrderCreated'));
-      expect(orderCreatedEvent, contains('domain: order'));
-
       final asyncApiYaml = bundle.files
           .firstWhere((f) => f.id == 'contract_asyncapi')
           .content;
       expect(asyncApiYaml, contains('asyncapi:'));
       expect(asyncApiYaml, contains('3.0.0'));
-      expect(asyncApiYaml, contains('OrderCreated'));
-      expect(asyncApiYaml, contains('OrderCancelled'));
+      expect(asyncApiYaml, isNot(contains('OrderCreated')));
+      expect(asyncApiYaml, isNot(contains('OrderCancelled')));
       // 2 tasks/model (4, 2 done) + 2 tasks/useCase (6, 2 done) + 1 inbound (0 done) + 1 outbound (0 done) + 1 persistence (1 done) = 13 total, 5 done.
       expect(bundle.tasksDone, 5);
       expect(bundle.tasksTotal, 13);
@@ -391,6 +386,135 @@ void main() {
       expect(componentsMd, contains('POST /orders'));
     });
 
+    test('exporte dans specs/contracts/events/ uniquement les messages AsyncAPI (entrants et sortants)', () {
+      var contracts = DomainContracts.parse(
+        'models:\n'
+        '  Direction: model\n',
+      );
+      final dirEntry = contracts.groups.expand((g) => g.children).single;
+      contracts = contracts.withDomainLayer(
+        dirEntry.id,
+        layer: HexagonalDomainLayerSpec(
+          domainEvents: <DomainEventSpec>[
+            DomainEventSpec(
+              id: 'evt_domain_layer',
+              name: 'publishDirectionCreated',
+              title: 'Publication Direction créée',
+            ),
+          ],
+        ),
+      );
+
+      var inboundDoc = DomainInboundEndpoints.parse(
+        'events:\n'
+        '  SUBSCRIBE budget.direction.archived:\n',
+      );
+      final inboundAsync = inboundDoc.endpoints.single;
+      inboundDoc = inboundDoc.withDetails(
+        inboundAsync.id,
+        EndpointDetails(
+          title: 'Archivage direction reçu',
+          description: 'Consomme l’événement d’archivage.',
+          asyncProtocol: 'kafka',
+          messageName: 'DirectionArchivedEvent',
+          requestSource:
+              'payload:\n'
+              '  directionId: string!\n'
+              '  archivedAt: date-time!\n',
+        ),
+      );
+
+      var outboundDoc = DomainOutboundMappings.parse(
+        'events:\n'
+        '  PUBLISH budget.direction.created:\n',
+      );
+      final outboundAsync = outboundDoc.calls.single;
+      outboundDoc = outboundDoc.withDetails(
+        outboundAsync.id,
+        OutboundCallDetails(
+          title: 'Direction créée publiée',
+          description: 'Publie la création d’une direction.',
+          asyncProtocol: 'kafka',
+          messageName: 'DirectionCreatedEvent',
+          requestSource:
+              'payload:\n'
+              '  directionId: string!\n'
+              '  code: string!\n',
+        ),
+      );
+
+      final domain = FunctionalDomain(
+        id: 'dom_budget',
+        domainCode: 'budget',
+        name: 'Budget',
+        contracts: contracts,
+        useCaseOrchestration: UseCaseOrchestrationSpec(
+          useCases: <ApplicationUseCaseSpec>[
+            ApplicationUseCaseSpec(
+              id: 'uc_create_dir',
+              code: 'UC-001',
+              name: 'CreateDirection',
+              emittedEvents: const <String>['DirectionCreated'],
+            ),
+          ],
+        ),
+        inboundEndpoints: inboundDoc,
+        outboundMappings: outboundDoc,
+      );
+
+      final catalog = DomainCatalog(
+        domains: <FunctionalDomain>[domain],
+        boundedContexts: <BoundedContext>[
+          BoundedContext(
+            id: 'bc_budget',
+            code: 'budget-ref',
+            name: 'Référentiel Budget',
+            domainId: domain.id,
+            publishedEvents: <PublishedEventSpec>[
+              PublishedEventSpec(
+                id: 'pub_dir',
+                name: 'DirectionCreeeContextMap',
+                channel: 'budget.referentiel.events.v1',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final bundle = OpenSpecSddExporter.buildBundle(
+        domain: domain,
+        catalog: catalog,
+        scope: OpenSpecScope.domain,
+        generatedAt: DateTime.utc(2026, 12, 9),
+      );
+
+      final eventFiles = bundle.files
+          .where((f) => f.folderGroup == 'contracts/events')
+          .toList();
+      expect(eventFiles.map((f) => f.relativePath).toList(), <String>[
+        'specs/contracts/events/direction-archived-event.yaml',
+        'specs/contracts/events/direction-created-event.yaml',
+      ]);
+
+      final createdYaml = eventFiles
+          .firstWhere(
+            (f) => f.relativePath.endsWith('direction-created-event.yaml'),
+          )
+          .content;
+      expect(createdYaml, contains('event: DirectionCreatedEvent'));
+      expect(createdYaml, contains('channel: budget.direction.created'));
+      expect(createdYaml, contains('directionId:'));
+      expect(createdYaml, contains('code:'));
+
+      final asyncApiYaml = bundle.files
+          .firstWhere((f) => f.id == 'contract_asyncapi')
+          .content;
+      expect(asyncApiYaml, contains('DirectionArchivedEvent'));
+      expect(asyncApiYaml, contains('DirectionCreatedEvent'));
+      expect(asyncApiYaml, isNot(contains('publishDirectionCreated')));
+      expect(asyncApiYaml, isNot(contains('DirectionCreeeContextMap')));
+    });
+
     test('exportToDirectory écrit l’arborescence specs/ et évite specs/specs si le dossier cible se nomme specs', () async {
       final tempRoot = await Directory.systemTemp.createTemp('openspec_specs_');
       addTearDown(() async {
@@ -406,7 +530,9 @@ void main() {
       );
       final bundle = OpenSpecSddExporter.buildBundle(domain: domain);
 
-      final repoDir = Directory('${tempRoot.path}${Platform.pathSeparator}repo');
+      final repoDir = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}repo',
+      );
       await OpenSpecSddExporter.exportToDirectory(
         bundle: bundle,
         outputDirectory: repoDir,
@@ -444,9 +570,8 @@ void main() {
         isTrue,
       );
       expect(
-        Directory(
-          '${directSpecsDir.path}${Platform.pathSeparator}specs',
-        ).existsSync(),
+        Directory('${directSpecsDir.path}${Platform.pathSeparator}specs')
+            .existsSync(),
         isFalse,
       );
     });
@@ -565,8 +690,14 @@ void main() {
       ]);
 
       expect(dossier.fullMarkdown, contains('Sommaire des étapes de Design'));
-      expect(dossier.fullMarkdown, contains('## 1. Domaines applicatifs & Environnements'));
-      expect(dossier.fullMarkdown, contains('## 2. Applicatifs & Capabilities'));
+      expect(
+        dossier.fullMarkdown,
+        contains('## 1. Domaines applicatifs & Environnements'),
+      );
+      expect(
+        dossier.fullMarkdown,
+        contains('## 2. Applicatifs & Capabilities'),
+      );
       expect(dossier.fullMarkdown, contains('ADR-0001'));
       expect(dossier.fullMarkdown, contains('## 5. Modèles & Contrats'));
       expect(dossier.fullMarkdown, contains('Money'));
@@ -581,6 +712,368 @@ void main() {
         isNot(contains('top_secret_value_never_in_dossier')),
       );
     });
+
+    test('exporte les attributs, sous-attributs, Value Objects, références et relations des modèles dans OpenSpecSddExporter et TechnicalDossierExporter', () {
+      var contracts = DomainContracts.parse(
+        'models:\n'
+        '  CostCenter: model\n'
+        '  Direction: model\n',
+      );
+      final entries = contracts.groups.expand((g) => g.children).toList();
+      final costCenterNode = entries[0];
+      final directionNode = entries[1];
+
+      contracts = contracts.withModel(
+        costCenterNode.id,
+        object: BusinessObjectSpec(
+          id: costCenterNode.id,
+          name: 'Centre de coûts',
+          technicalName: 'CostCenter',
+          description: 'Unité analytique de suivi budgétaire.',
+          attributes: <BusinessAttribute>[
+            BusinessAttribute(
+              id: 'attr_code',
+              name: 'code',
+              type: BusinessAttributeType.valueObject,
+              valueObjectId: 'vo_cc_code',
+              required: true,
+              unique: true,
+              description: 'Identifiant métier du centre',
+            ),
+            BusinessAttribute(
+              id: 'attr_direction',
+              name: 'directionId',
+              type: BusinessAttributeType.reference,
+              referenceObjectId: directionNode.id,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'attr_metadata',
+              name: 'metadata',
+              type: BusinessAttributeType.object,
+              children: <BusinessAttribute>[
+                BusinessAttribute(
+                  id: 'attr_owner',
+                  name: 'ownerEmail',
+                  type: BusinessAttributeType.email,
+                  nullable: true,
+                ),
+              ],
+            ),
+          ],
+          relations: <BusinessRelation>[
+            BusinessRelation(
+              id: 'rel_dir',
+              name: 'direction',
+              targetObjectId: directionNode.id,
+              cardinality: BusinessRelationCardinality.oneToOne,
+              required: true,
+              description: 'Direction de rattachement',
+            ),
+          ],
+        ),
+      );
+
+      final domain = FunctionalDomain(
+        id: 'dom_cc',
+        domainCode: 'cost-center',
+        name: 'Centres de coûts',
+        contracts: contracts,
+        valueObjects: <ValueObjectSpec>[
+          ValueObjectSpec(
+            id: 'vo_cc_code',
+            technicalName: 'CostCenterCode',
+            name: 'Code centre de coûts',
+          ),
+        ],
+      );
+      final catalog = DomainCatalog(domains: <FunctionalDomain>[domain]);
+
+      final bundle = OpenSpecSddExporter.buildBundle(
+        domain: domain,
+        catalog: catalog,
+        generatedAt: DateTime.utc(2026, 12, 7),
+      );
+
+      final costCenterMd = bundle.files
+          .firstWhere(
+            (f) => f.relativePath == 'specs/domains/cost-center/spec.md',
+          )
+          .content;
+      expect(costCenterMd, contains('Unité analytique de suivi budgétaire.'));
+      expect(
+        costCenterMd,
+        contains(
+          '- `code` : `vo:CostCenterCode` (requis ; unique) — Identifiant métier du centre',
+        ),
+      );
+      expect(
+        costCenterMd,
+        contains('- `directionId` : `ref:Direction` (requis)'),
+      );
+      expect(costCenterMd, contains('- `metadata` : `object`'));
+      expect(costCenterMd, contains('  - `ownerEmail` : `email` (nullable)'));
+      expect(
+        costCenterMd,
+        contains(
+          '- **Relation** `direction` → `Direction` (1:1, requis) — Direction de rattachement',
+        ),
+      );
+      expect(costCenterMd, isNot(contains('Aucun attribut défini')));
+
+      final directionMd = bundle.files
+          .firstWhere(
+            (f) => f.relativePath == 'specs/domains/direction/spec.md',
+          )
+          .content;
+      expect(directionMd, contains('- Aucun attribut défini dans le modèle.'));
+
+      final costCenterSchemasEntry = bundle.files.firstWhere(
+        (f) => f.relativePath == 'specs/domains/cost-center/schemas.yaml',
+      );
+      expect(costCenterSchemasEntry.kind, OpenSpecFileKind.domainSchemas);
+      final parsedYaml = loadYaml(costCenterSchemasEntry.content) as YamlMap;
+      expect(
+        parsedYaml[r'$schema'],
+        'https://json-schema.org/draft/2020-12/schema',
+      );
+      expect(parsedYaml['title'], 'CostCenter');
+      expect(parsedYaml['type'], 'object');
+      final yamlProps = parsedYaml['properties'] as YamlMap;
+      expect(
+        (yamlProps['code'] as YamlMap)['x-value-object'],
+        'CostCenterCode',
+      );
+      expect((yamlProps['directionId'] as YamlMap)['x-reference'], 'Direction');
+      final metadataProps =
+          (yamlProps['metadata'] as YamlMap)['properties'] as YamlMap;
+      expect((metadataProps['ownerEmail'] as YamlMap)['format'], 'email');
+      expect((yamlProps['direction'] as YamlMap)['type'], 'object');
+
+      final dossier = TechnicalDossierExporter.buildDossier(
+        domain: domain,
+        catalog: catalog,
+        generatedAt: DateTime.utc(2026, 12, 7),
+      );
+      expect(
+        dossier.fullMarkdown,
+        contains(
+          '| `code` | `vo:CostCenterCode` | Oui | unique | Identifiant métier du centre |',
+        ),
+      );
+      expect(
+        dossier.fullMarkdown,
+        contains('| `directionId` | `ref:Direction` | Oui | — | — |'),
+      );
+      expect(
+        dossier.fullMarkdown,
+        contains('| `metadata.ownerEmail` | `email` | Non | nullable | — |'),
+      );
+      expect(
+        dossier.fullMarkdown,
+        contains(
+          '- `direction` → `Direction` (1:1 · requis) — Direction de rattachement',
+        ),
+      );
+    });
+
+    test(
+      'émet des puces OpenSpec GIVEN / WHEN / THEN / AND distinctes pour les Use Cases, modèles et infrastructure',
+      () {
+        var contracts = DomainContracts.parse(
+          'models:\n'
+          '  ForecastBudget: model\n'
+          '  AuditEntry: model\n',
+        );
+        final entries = contracts.groups.expand((g) => g.children).toList();
+        final budgetEntry = entries[0];
+        contracts = contracts
+            .withBusinessRules(budgetEntry.id, <BusinessRuleSpec>[
+              BusinessRuleSpec(
+                id: 'rg_return_reason',
+                code: 'RG-001',
+                title: 'Motif de renvoi obligatoire',
+                trigger: 'un renvoi en révision est demandé par la DSI',
+                condition: 'le motif de renvoi est vide',
+                effect: 'la transition vers revision_requested est refusée',
+                errorMessage: 'MissingArbitrationReason',
+              ),
+            ])
+            .withDomainLayer(
+              budgetEntry.id,
+              layer: HexagonalDomainLayerSpec(
+                persistencePolicy: DomainPersistencePolicySpec(
+                  repositoryPortName: 'ForecastBudgetRepository',
+                  aggregateBoundary: 'ForecastBudget',
+                ),
+              ),
+            );
+
+        final outboundDoc = DomainOutboundMappings.parse(
+          'external:\n'
+          '  POST /notifications/send:\n',
+        );
+        final outboundCall = outboundDoc.calls.single;
+        final patchedOutbound = outboundDoc.withDetails(
+          outboundCall.id,
+          OutboundCallDetails(
+            outboundPortName: 'NotificationPort',
+            resilience: OutboundResiliencePolicy(timeoutMs: 2000, maxRetries: 2),
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_budget',
+          domainCode: 'budget',
+          name: 'Budget',
+          contracts: contracts,
+          useCaseOrchestration: UseCaseOrchestrationSpec(
+            useCases: <ApplicationUseCaseSpec>[
+              ApplicationUseCaseSpec(
+                id: 'uc_return',
+                code: 'UC-010',
+                name: 'ReturnDirectionForRevision',
+                title: 'Renvoyer une direction en révision',
+                scenarios: <UseCaseScenarioSpec>[
+                  UseCaseScenarioSpec(
+                    id: 'scn_nominal',
+                    name: 'Scénario nominal : Renvoi pour révision par la DSI',
+                    given: const <String>[
+                      'le budget prévisionnel de la Direction RH est à l’état submitted_v0',
+                      'l’utilisateur authentifié dispose du rôle DSI',
+                    ],
+                    when: const <String>[
+                      'la DSI déclenche le renvoi avec le motif Justification insuffisante',
+                      'la commande porte l’identifiant du budget cible',
+                    ],
+                    then: const <String>[
+                      'le budget passe à revision_requested et réouvre la saisie',
+                      'l’événement DirectionReturnedForRevision est publié',
+                    ],
+                  ),
+                ],
+              ),
+              ApplicationUseCaseSpec(
+                id: 'uc_freeze',
+                code: 'UC-011',
+                name: 'FreezeFiscalYearBudget',
+                title: 'Geler le budget annuel',
+                emittedEvents: const <String>['FiscalYearBudgetFrozen'],
+              ),
+            ],
+          ),
+          inboundEndpoints: DomainInboundEndpoints.parse(
+            'rest:\n'
+            '  POST /budgets/{id}/return:\n',
+          ),
+          outboundMappings: patchedOutbound,
+        );
+
+        final bundle = OpenSpecSddExporter.buildBundle(
+          domain: domain,
+          generatedAt: DateTime.utc(2026, 12, 9),
+        );
+
+        final ucReturnMd = bundle.files
+            .firstWhere((f) => f.id == 'uc_return-direction-for-revision')
+            .content;
+        expect(
+          ucReturnMd,
+          contains(
+            '#### Scenario: Scénario nominal : Renvoi pour révision par la DSI\n'
+            '- **GIVEN** le budget prévisionnel de la Direction RH est à l’état submitted_v0\n'
+            '- **AND** l’utilisateur authentifié dispose du rôle DSI\n'
+            '- **WHEN** la DSI déclenche le renvoi avec le motif Justification insuffisante\n'
+            '- **AND** la commande porte l’identifiant du budget cible\n'
+            '- **THEN** le budget passe à revision_requested et réouvre la saisie\n'
+            '- **AND** l’événement DirectionReturnedForRevision est publié',
+          ),
+        );
+        expect(ucReturnMd, isNot(contains('*(Given:')));
+        expect(ucReturnMd, isNot(contains(' saisie AND ')));
+
+        final ucFreezeMd = bundle.files
+            .firstWhere((f) => f.id == 'uc_freeze-fiscal-year-budget')
+            .content;
+        expect(
+          ucFreezeMd,
+          contains(
+            '- **WHEN** valid `FreezeFiscalYearBudget` input is submitted\n'
+            '- **THEN** expected `FreezeFiscalYearBudget` output is produced\n'
+            '- **AND** domain events `FiscalYearBudgetFrozen` are emitted',
+          ),
+        );
+
+        final budgetModelMd = bundle.files
+            .firstWhere((f) => f.id == 'domain_forecast-budget')
+            .content;
+        expect(
+          budgetModelMd,
+          contains(
+            '#### Scenario: RG-001 — Motif de renvoi obligatoire\n'
+            '- **WHEN** un renvoi en révision est demandé par la DSI\n'
+            '- **AND** le motif de renvoi est vide\n'
+            '- **THEN** la transition vers revision_requested est refusée\n'
+            '- **AND** error message `MissingArbitrationReason` is returned on violation',
+          ),
+        );
+
+        final auditModelMd = bundle.files
+            .firstWhere((f) => f.id == 'domain_audit-entry')
+            .content;
+        expect(
+          auditModelMd,
+          contains(
+            '- **WHEN** a `AuditEntry` payload is validated\n'
+            '- **THEN** schema constraints hold\n'
+            '- **AND** domain invariants are satisfied',
+          ),
+        );
+
+        final inboundMd = bundle.files
+            .firstWhere((f) => f.id == 'infra_inbound')
+            .content;
+        expect(
+          inboundMd,
+          contains(
+            '- **WHEN** a request or message arrives on `POST /budgets/{id}/return`\n'
+            '- **THEN** input DTO validation is enforced\n'
+            '- **AND** security policy (`default`) is verified\n'
+            '- **AND** the request is delegated to the target Use Case',
+          ),
+        );
+
+        final outboundMd = bundle.files
+            .firstWhere((f) => f.id == 'infra_outbound')
+            .content;
+        expect(
+          outboundMd,
+          contains(
+            '- **WHEN** the domain invokes `NotificationPort`\n'
+            '- **THEN** domain DTOs are translated through the Anti-Corruption Layer\n'
+            '- **AND** the call is protected by timeout (`2000 ms`), retries (`2`) and circuit-breaker (`on`)',
+          ),
+        );
+
+        final persistenceMd = bundle.files
+            .firstWhere((f) => f.id == 'infra_persistence')
+            .content;
+        expect(
+          persistenceMd,
+          contains(
+            '- **WHEN** `ForecastBudgetRepository` persists or loads `ForecastBudget`\n'
+            '- **THEN** concurrency strategy (`optimisticVersion`) is enforced\n'
+            '- **AND** deletion strategy (`softDelete`) is respected',
+          ),
+        );
+
+        final prompt = buildOpenSpecCodebasePrompt(
+          domains: <FunctionalDomain>[domain],
+        );
+        expect(prompt, contains('- **GIVEN**'));
+        expect(prompt, contains('- **AND**'));
+      },
+    );
   });
 
   group('OpenSpecSddView & SpecForgeShell', () {
@@ -727,7 +1220,9 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byKey(const ValueKey('openspec-dossier-section-models_contracts')),
+          find.byKey(
+            const ValueKey('openspec-dossier-section-models_contracts'),
+          ),
           findsOneWidget,
         );
         expect(
@@ -865,9 +1360,7 @@ void main() {
         );
 
         // Choisir le dossier via pickDirectory puis exporter.
-        final browseBtn = find.byKey(
-          const ValueKey('openspec-browse-dir-btn'),
-        );
+        final browseBtn = find.byKey(const ValueKey('openspec-browse-dir-btn'));
         await tester.ensureVisible(browseBtn);
         await tester.pumpAndSettle();
         await tester.tap(browseBtn);
@@ -1054,7 +1547,9 @@ components:
         expect(find.text('totalAmount'), findsWidgets);
 
         // Filtrage par méthode POST -> masque GET /orders/{orderId}.
-        await tester.tap(find.byKey(const ValueKey('api-contract-filter-POST')));
+        await tester.tap(
+          find.byKey(const ValueKey('api-contract-filter-POST')),
+        );
         await tester.pumpAndSettle();
         expect(find.text('/orders/{orderId}'), findsNothing);
         expect(find.text('/orders'), findsOneWidget);
@@ -1116,6 +1611,121 @@ components:
         expect(find.text('order.created.v1'), findsOneWidget);
         expect(find.text('OrderCreated'), findsWidgets);
         expect(find.text('orderId'), findsWidgets);
+      },
+    );
+  });
+
+  group('MarkdownRulesPreview', () {
+    testWidgets(
+      'rend les tableaux GFM (alignements, pipes échappés, <br>, inline) et les citations',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1200, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const md = '''
+## 3. Décisions d'architecture (ADR)
+
+> Généré par **SuperSpecForge** · _Aperçu technique_
+
+| Code | Titre | Statut | Score |
+| :--- | :--- | :---: | ---: |
+| `ADR-0001` | Utiliser MongoDB Atlas sur GCP | Accepté | 95 |
+| [ADR-0002](./ADR-0002.md) | Bus GCP (`Pub\\|Sub`) & `a|b`<br>Région UE | **Validé** | 100 |
+
+##### Sous-section niveau 5
+
+Variable `snake_case_name` et _note italique_ avec ~~obsolète~~.
+
+---
+''';
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MarkdownRulesPreview(
+                markdown: md,
+                label: '3. Décisions d’architecture (ADR)',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Le tableau GFM est rendu via un widget Table (et non en texte brut `| :--- |`).
+        final tableFinder = find.byType(Table);
+        expect(tableFinder, findsOneWidget);
+        expect(find.textContaining(':---'), findsNothing);
+        expect(find.textContaining('#####'), findsNothing);
+        expect(find.textContaining('./ADR-0002.md'), findsNothing);
+
+        final table = tester.widget<Table>(tableFinder);
+        // 1 ligne d'en-tête + 2 lignes de données.
+        expect(table.children.length, 3);
+        expect(table.children.first.children.length, 4);
+
+        // Vérifie les alignements de colonnes (:--- left, :---: center, ---: right).
+        final headerCells = table.children.first.children
+            .map((cell) => (cell as Padding).child! as Text)
+            .toList();
+        expect(headerCells[0].textAlign, TextAlign.left);
+        expect(headerCells[2].textAlign, TextAlign.center);
+        expect(headerCells[3].textAlign, TextAlign.right);
+
+        // Vérifie le texte rendu (pipes échappés, <br>, lien Markdown, inline code).
+        expect(
+          find.textContaining('ADR-0001', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            'Bus GCP (Pub|Sub) & a|b\nRégion UE',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Sous-section niveau 5', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('snake_case_name', findRichText: true),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'active le défilement horizontal sur un tableau large sans erreur de débordement',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(360, 600));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const wideTableMd = '''
+| Colonne A | Colonne B | Colonne C | Colonne D | Colonne E | Description longue |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| VAL-001 | Service Alpha | Production | Actif | Europe | Description détaillée du service applicatif déployé en région UE |
+''';
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MarkdownRulesPreview(
+                markdown: wideTableMd,
+                label: 'Tableau large',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(Table), findsOneWidget);
+        final horizontalScroll = find.byWidgetPredicate(
+          (w) =>
+              w is SingleChildScrollView &&
+              w.scrollDirection == Axis.horizontal,
+        );
+        expect(horizontalScroll, findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

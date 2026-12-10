@@ -40,6 +40,15 @@ abstract final class ContextMapMarkdownExporter {
       ..writeln(
         '| Conteneurs C4 | ${catalog.c4Architecture.containers.length} |',
       )
+      ..writeln(
+        '| Composants C4 L3 | ${catalog.c4Architecture.components.length} |',
+      )
+      ..writeln(
+        '| Fonctions métier & Produits | ${catalog.businessFunctions.length + catalog.products.length} |',
+      )
+      ..writeln(
+        '| Value Streams & Processus | ${catalog.valueStreams.length + catalog.businessProcesses.length} |',
+      )
       ..writeln();
 
     // 1. Capability Map
@@ -224,7 +233,72 @@ abstract final class ContextMapMarkdownExporter {
       ..writeln('```')
       ..writeln();
 
+    // 6. Modèle C4 — Component Diagram (L3)
+    if (catalog.c4Architecture.components.isNotEmpty) {
+      b
+        ..writeln('## 6. Modèle C4 — Niveau 3 : Component Diagram')
+        ..writeln()
+        ..writeln('```mermaid')
+        ..writeln(buildC4ComponentMermaid(catalog))
+        ..writeln('```')
+        ..writeln();
+    }
+
+    // 7. Fonctions métier, Produits, Value Streams & Processus
+    if (catalog.businessFunctions.isNotEmpty ||
+        catalog.products.isNotEmpty ||
+        catalog.valueStreams.isNotEmpty ||
+        catalog.businessProcesses.isNotEmpty) {
+      b
+        ..writeln('## 7. Architecture d’entreprise — Fonctions, Produits, Value Streams & Processus')
+        ..writeln();
+      for (final fn in catalog.businessFunctions) {
+        b.writeln('- **Fonction métier** : ${_md(fn.name)} (`${fn.code}`)');
+      }
+      for (final prod in catalog.products) {
+        b.writeln(
+          '- **Produit** : ${_md(prod.name)} (`${prod.code}` · ${prod.strategicType.label})',
+        );
+      }
+      for (final vs in catalog.valueStreams) {
+        final steps = vs.steps.map((s) => s.name).join(' → ');
+        b.writeln(
+          '- **Value Stream** : ${_md(vs.name)} (`${vs.code}`)'
+          '${steps.isEmpty ? '' : ' — $steps'}',
+        );
+      }
+      for (final proc in catalog.businessProcesses) {
+        final steps = proc.steps.map((s) => s.name).join(' → ');
+        b.writeln(
+          '- **Processus** : ${_md(proc.name)} (`${proc.code}`)'
+          '${steps.isEmpty ? '' : ' — $steps'}',
+        );
+      }
+      b.writeln();
+    }
+
     return b.toString();
+  }
+
+  /// Construit le diagramme Mermaid `C4Component` (Niveau 3).
+  static String buildC4ComponentMermaid(DomainCatalog catalog) {
+    final b = StringBuffer()..writeln('C4Component');
+    for (final container in catalog.c4Architecture.containers) {
+      final comps = catalog.c4Architecture.components
+          .where((c) => c.containerId == container.id)
+          .toList();
+      if (comps.isEmpty) continue;
+      b.writeln(
+        '  Container_Boundary(${_mermaidId('c4', container.id)}, "${_mermaidText(container.name)}") {',
+      );
+      for (final comp in comps) {
+        b.writeln(
+          '    Component(${_mermaidId('c4c', comp.id)}, "${_mermaidText(comp.name)}", "${_mermaidText(comp.technology.isEmpty ? comp.kind.label : comp.technology)}", "${_mermaidText(comp.description)}")',
+        );
+      }
+      b.writeln('  }');
+    }
+    return b.toString().trimRight();
   }
 
   /// Construit le diagramme Mermaid de la Capability Map groupée par

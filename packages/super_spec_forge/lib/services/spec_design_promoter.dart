@@ -48,7 +48,7 @@ class ObjectPromotionChoice {
     this.serviceId,
     this.applyServiceId = false,
     this.linkedRuleIds,
-    this.syncRulesToDomainInvariants = true,
+    this.syncRulesToDomainInvariants = false,
     this.conflictResolution = PromotionConflictResolution.smartMerge,
     this.autoBumpVersion = false,
   });
@@ -1513,16 +1513,28 @@ abstract final class SpecDesignPromoter {
           );
         }
 
-        if (item.choice.syncRulesToDomainInvariants &&
-            HexagonalDomainLayerSpec.isEligibleType(entry.type)) {
+        if (HexagonalDomainLayerSpec.isEligibleType(entry.type)) {
           final currentLayer = document.domainLayerFor(entry);
-          final nextLayer = syncRulesIntoDomainLayer(
-            currentLayer: currentLayer,
-            specObject: targetObject,
-            linkedRules: linkedRules,
-          );
-          if (nextLayer != currentLayer) {
-            document = document.withDomainLayer(entry.id, layer: nextLayer);
+          if (item.choice.syncRulesToDomainInvariants) {
+            final nextLayer = syncRulesIntoDomainLayer(
+              currentLayer: currentLayer,
+              specObject: targetObject,
+              linkedRules: linkedRules,
+            );
+            if (nextLayer != currentLayer) {
+              document = document.withDomainLayer(entry.id, layer: nextLayer);
+            }
+          } else {
+            final cleanedInvariants = <DomainInvariantSpec>[
+              for (final inv in currentLayer.invariants)
+                if (!inv.id.startsWith(specRuleInvariantIdPrefix)) inv,
+            ];
+            if (cleanedInvariants.length != currentLayer.invariants.length) {
+              document = document.withDomainLayer(
+                entry.id,
+                layer: currentLayer.copyWith(invariants: cleanedInvariants),
+              );
+            }
           }
         }
       }

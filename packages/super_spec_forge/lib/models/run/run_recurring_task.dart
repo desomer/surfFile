@@ -5,6 +5,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import 'run_request.dart';
+
 /// Cadence d'exécution d'une tâche récurrente Run.
 enum RunTaskCadence {
   /// Exécution continue ou déclenchée par flux temps réel.
@@ -956,14 +958,29 @@ class RunRecurringTask {
   );
 }
 
-/// Catalogue workspace des tâches récurrentes Run ([RunCatalog]).
+/// Catalogue workspace des tâches récurrentes et des demandes Run ([RunCatalog]).
 @immutable
 class RunCatalog {
+  /// Limites WIP Kanban par défaut (Triage = 5, En cours = 3).
+  static const Map<RunRequestStatus, int> defaultKanbanWipLimits =
+      <RunRequestStatus, int>{
+        RunRequestStatus.triage: 5,
+        RunRequestStatus.inProgress: 3,
+      };
+
   /// Crée un catalogue Run.
   RunCatalog({
     List<RunRecurringTask> tasks = const <RunRecurringTask>[],
+    List<RunRequest> requests = const <RunRequest>[],
+    Map<RunRequestStatus, int>? kanbanWipLimits,
+    List<RunRequestSavedView> savedViews = const <RunRequestSavedView>[],
     this.updatedAt,
-  }) : tasks = List<RunRecurringTask>.unmodifiable(tasks);
+  }) : tasks = List<RunRecurringTask>.unmodifiable(tasks),
+       requests = List<RunRequest>.unmodifiable(requests),
+       kanbanWipLimits = Map<RunRequestStatus, int>.unmodifiable(
+         kanbanWipLimits ?? defaultKanbanWipLimits,
+       ),
+       savedViews = List<RunRequestSavedView>.unmodifiable(savedViews);
 
   /// Catalogue vide.
   static final RunCatalog empty = RunCatalog();
@@ -971,11 +988,20 @@ class RunCatalog {
   /// Tâches récurrentes enregistrées dans le workspace.
   final List<RunRecurringTask> tasks;
 
+  /// Demandes Run qualifiées enregistrées dans le workspace.
+  final List<RunRequest> requests;
+
+  /// Limites WIP (Work In Progress) par colonne Kanban (`> 0` = limite active).
+  final Map<RunRequestStatus, int> kanbanWipLimits;
+
+  /// Vues de filtres personnalisées sauvegardées par l'utilisateur.
+  final List<RunRequestSavedView> savedViews;
+
   /// Date UTC de dernière mise à jour du catalogue.
   final DateTime? updatedAt;
 
-  /// Vrai lorsqu'aucune tâche n'est enregistrée.
-  bool get isEmpty => tasks.isEmpty;
+  /// Vrai lorsqu'aucune tâche ni demande n'est enregistrée.
+  bool get isEmpty => tasks.isEmpty && requests.isEmpty;
 
   /// Nombre total d'actions Ishikawa définies sur l'ensemble des tâches.
   int get totalIshikawaActionsCount =>
@@ -984,6 +1010,16 @@ class RunCatalog {
   /// Nombre de tâches actives.
   int get activeTasksCount => tasks.where((task) => task.enabled).length;
 
+  /// Nombre de demandes ouvertes (hors `resolved` et `rejected`).
+  int get openRequestsCount =>
+      requests.where((request) => request.status.isOpen).length;
+
+  /// Retourne la limite WIP configurée pour [status] (`null` si illimitée).
+  int? wipLimitFor(RunRequestStatus status) {
+    final limit = kanbanWipLimits[status];
+    return (limit != null && limit > 0) ? limit : null;
+  }
+
   /// Retourne une tâche par [id], ou `null`.
   RunRecurringTask? taskById(String? id) {
     if (id == null || id.trim().isEmpty) return null;
@@ -991,6 +1027,55 @@ class RunCatalog {
       if (task.id == id) return task;
     }
     return null;
+  }
+
+  /// Retourne une demande par [id], ou `null`.
+  RunRequest? requestById(String? id) {
+    if (id == null || id.trim().isEmpty) return null;
+    for (final request in requests) {
+      if (request.id == id) return request;
+    }
+    return null;
+  }
+
+  /// Retourne toutes les relations typées impliquant [requestId] (sortantes et inverses).
+  List<({RunRequestLinkKind kind, RunRequest other, bool isIncoming})>
+  resolvedRelationsFor(String requestId) {
+    final source = requestById(requestId);
+    if (source == null) return const [];
+    final out = <({RunRequestLinkKind kind, RunRequest other, bool isIncoming})>[];
+    final seen = <String>{};
+
+    for (final rel in source.links.relations) {
+      final target = requestById(rel.targetRequestId);
+      if (target == null || target.id == requestId) continue;
+      final key = '${rel.kind.name}:${target.id}';
+      if (seen.add(key)) {
+        out.add((kind: rel.kind, other: target, isIncoming: false));
+      }
+    }
+    for (final candidate in requests) {
+      if (candidate.id == requestId) continue;
+      for (final rel in candidate.links.relations) {
+        if (rel.targetRequestId != requestId) continue;
+        final inverseKind = rel.kind.inverse;
+        final key = '${inverseKind.name}:${candidate.id}';
+        if (seen.add(key)) {
+          out.add((kind: inverseKind, other: candidate, isIncoming: true));
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Indique si [request] est actuellement bloquée par au moins une autre demande ouverte.
+  bool isRequestBlocked(RunRequest request) {
+    for (final rel in resolvedRelationsFor(request.id)) {
+      if (rel.kind == RunRequestLinkKind.isBlockedBy && rel.other.status.isOpen) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Calcule le prochain code `RUN-XXX` non utilisé.
@@ -1010,6 +1095,23 @@ class RunCatalog {
     return 'RUN-${next.toString().padLeft(3, '0')}';
   }
 
+  /// Calcule le prochain code `REQ-XXX` non utilisé.
+  String nextRequestCode() {
+    var maxNum = 0;
+    final regex = RegExp(r'^REQ-(\d+)$', caseSensitive: false);
+    for (final request in requests) {
+      final match = regex.firstMatch(request.code.trim());
+      if (match != null) {
+        final numVal = int.tryParse(match.group(1) ?? '');
+        if (numVal != null && numVal > maxNum) {
+          maxNum = numVal;
+        }
+      }
+    }
+    final next = maxNum + 1;
+    return 'REQ-${next.toString().padLeft(3, '0')}';
+  }
+
   /// Retourne un nouveau catalogue avec [task] ajoutée ou mise à jour.
   RunCatalog upsertTask(RunRecurringTask task) {
     final nextTasks = List<RunRecurringTask>.from(tasks);
@@ -1019,22 +1121,133 @@ class RunCatalog {
     } else {
       nextTasks.add(task);
     }
-    return RunCatalog(tasks: nextTasks, updatedAt: DateTime.now().toUtc());
+    return RunCatalog(
+      tasks: nextTasks,
+      requests: requests,
+      kanbanWipLimits: kanbanWipLimits,
+      savedViews: savedViews,
+      updatedAt: DateTime.now().toUtc(),
+    );
   }
 
   /// Retourne un nouveau catalogue sans la tâche [taskId].
   RunCatalog deleteTask(String taskId) => RunCatalog(
     tasks: tasks.where((item) => item.id != taskId).toList(),
+    requests: requests,
+    kanbanWipLimits: kanbanWipLimits,
+    savedViews: savedViews,
+    updatedAt: DateTime.now().toUtc(),
+  );
+
+  /// Retourne un nouveau catalogue avec [request] ajoutée ou mise à jour.
+  RunCatalog upsertRequest(RunRequest request) {
+    final nextRequests = List<RunRequest>.from(requests);
+    final idx = nextRequests.indexWhere((item) => item.id == request.id);
+    if (idx >= 0) {
+      nextRequests[idx] = request;
+    } else {
+      nextRequests.add(request);
+    }
+    return RunCatalog(
+      tasks: tasks,
+      requests: nextRequests,
+      kanbanWipLimits: kanbanWipLimits,
+      savedViews: savedViews,
+      updatedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Retourne un nouveau catalogue sans la demande [requestId] (et nettoie les liens orphelins).
+  RunCatalog deleteRequest(String requestId) {
+    final remaining = <RunRequest>[];
+    for (final item in requests) {
+      if (item.id == requestId) continue;
+      final cleanedRelations = item.links.relations
+          .where((r) => r.targetRequestId != requestId)
+          .toList();
+      remaining.add(
+        cleanedRelations.length == item.links.relations.length
+            ? item
+            : item.copyWith(
+                links: item.links.copyWith(relations: cleanedRelations),
+              ),
+      );
+    }
+    return RunCatalog(
+      tasks: tasks,
+      requests: remaining,
+      kanbanWipLimits: kanbanWipLimits,
+      savedViews: savedViews,
+      updatedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Retourne un nouveau catalogue avec les limites WIP Kanban mises à jour.
+  RunCatalog withKanbanWipLimits(Map<RunRequestStatus, int> limits) =>
+      RunCatalog(
+        tasks: tasks,
+        requests: requests,
+        kanbanWipLimits: <RunRequestStatus, int>{
+          for (final e in limits.entries)
+            if (e.value > 0) e.key: e.value,
+        },
+        savedViews: savedViews,
+        updatedAt: DateTime.now().toUtc(),
+      );
+
+  /// Retourne un nouveau catalogue avec la vue sauvegardée [view] ajoutée ou mise à jour.
+  RunCatalog upsertSavedView(RunRequestSavedView view) {
+    view.validate();
+    final nextViews = List<RunRequestSavedView>.from(savedViews);
+    final idx = nextViews.indexWhere((v) => v.id == view.id);
+    if (idx >= 0) {
+      nextViews[idx] = view;
+    } else {
+      nextViews.add(view);
+    }
+    return RunCatalog(
+      tasks: tasks,
+      requests: requests,
+      kanbanWipLimits: kanbanWipLimits,
+      savedViews: nextViews,
+      updatedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  /// Retourne un nouveau catalogue sans la vue sauvegardée [viewId].
+  RunCatalog deleteSavedView(String viewId) => RunCatalog(
+    tasks: tasks,
+    requests: requests,
+    kanbanWipLimits: kanbanWipLimits,
+    savedViews: savedViews.where((v) => v.id != viewId).toList(),
     updatedAt: DateTime.now().toUtc(),
   );
 
   /// Valide les invariants du catalogue.
   void validate() {
-    final ids = <String>{};
+    final taskIds = <String>{};
     for (final task in tasks) {
       task.validate();
-      if (!ids.add(task.id)) {
+      if (!taskIds.add(task.id)) {
         throw FormatException('Doublon d’identifiant de tâche Run : ${task.id}');
+      }
+    }
+    final requestIds = <String>{};
+    for (final request in requests) {
+      request.validate();
+      if (!requestIds.add(request.id)) {
+        throw FormatException(
+          'Doublon d’identifiant de demande Run : ${request.id}',
+        );
+      }
+    }
+    final viewIds = <String>{};
+    for (final view in savedViews) {
+      view.validate();
+      if (!viewIds.add(view.id)) {
+        throw FormatException(
+          'Doublon d’identifiant de vue sauvegardée : ${view.id}',
+        );
       }
     }
   }
@@ -1042,6 +1255,12 @@ class RunCatalog {
   /// Sérialise en JSON.
   Map<String, Object?> toJson() => <String, Object?>{
     'tasks': [for (final task in tasks) task.toJson()],
+    'requests': [for (final request in requests) request.toJson()],
+    'kanbanWipLimits': <String, int>{
+      for (final e in kanbanWipLimits.entries) e.key.name: e.value,
+    },
+    if (savedViews.isNotEmpty)
+      'savedViews': [for (final v in savedViews) v.toJson()],
     'updatedAt': updatedAt?.toUtc().toIso8601String(),
   };
 
@@ -1049,23 +1268,54 @@ class RunCatalog {
   factory RunCatalog.fromJson(Object? raw) {
     if (raw is! Map) return RunCatalog.empty;
     final rawTasks = raw['tasks'] as List? ?? const <Object?>[];
+    final rawRequests = raw['requests'] as List? ?? const <Object?>[];
+    final rawViews = raw['savedViews'] as List? ?? const <Object?>[];
     final rawUpdatedAt = raw['updatedAt'];
     return RunCatalog(
       tasks: [for (final item in rawTasks) RunRecurringTask.fromJson(item)],
+      requests: [for (final item in rawRequests) RunRequest.fromJson(item)],
+      kanbanWipLimits: parseWipLimits(raw['kanbanWipLimits']),
+      savedViews: [
+        for (final item in rawViews)
+          if (item is Map) RunRequestSavedView.fromJson(item),
+      ],
       updatedAt: rawUpdatedAt is String && rawUpdatedAt.trim().isNotEmpty
           ? DateTime.tryParse(rawUpdatedAt)?.toUtc()
           : null,
     );
   }
 
+  /// Parse une map JSON de limites WIP (retourne `null` si absent pour utiliser les valeurs par défaut).
+  static Map<RunRequestStatus, int>? parseWipLimits(Object? raw) {
+    if (raw is! Map) return null;
+    final result = <RunRequestStatus, int>{};
+    for (final entry in raw.entries) {
+      if (entry.key is! String) continue;
+      final limit = entry.value;
+      if (limit is int && limit > 0) {
+        result[RunRequestStatus.fromJson(entry.key)] = limit;
+      }
+    }
+    return result;
+  }
+
   @override
   bool operator ==(Object other) =>
       other is RunCatalog &&
       listEquals(other.tasks, tasks) &&
+      listEquals(other.requests, requests) &&
+      mapEquals(other.kanbanWipLimits, kanbanWipLimits) &&
+      listEquals(other.savedViews, savedViews) &&
       other.updatedAt == updatedAt;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(tasks), updatedAt);
+  int get hashCode => Object.hash(
+    Object.hashAll(tasks),
+    Object.hashAll(requests),
+    Object.hashAllUnordered(kanbanWipLimits.entries),
+    Object.hashAll(savedViews),
+    updatedAt,
+  );
 }
 
 List<String> _stringList(Object? raw) {

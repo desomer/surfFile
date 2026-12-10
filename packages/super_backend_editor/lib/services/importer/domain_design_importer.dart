@@ -313,17 +313,18 @@ class DomainDesignImporter {
     return parseBundleJsonString(content);
   }
 
-  /// Inspecte un espace de travail `super_spec_forge` (`<dir>/domains/catalog.json`
+  /// Inspecte un espace de travail `super_spec_forge` (`<dir>/domains/`
   /// ou `<dir>/catalog.json`) et retourne les domaines disponibles avec leurs jalons.
   Future<List<SpecForgeCatalogDomainSummary>> inspectSpecForgeWorkspace(
     Directory workspaceOrDomainsDir,
   ) async {
-    final catalogFile = await _resolveCatalogFile(workspaceOrDomainsDir);
-    if (catalogFile == null) {
+    final catalogMap = await _loadCatalogMapFromWorkspace(
+      workspaceOrDomainsDir,
+    );
+    if (catalogMap == null) {
       return const <SpecForgeCatalogDomainSummary>[];
     }
-    final rawMap = await _readCatalogMapFromFile(catalogFile);
-    return inspectCatalogMap(rawMap);
+    return inspectCatalogMap(catalogMap);
   }
 
   /// Extrait les résumés de domaines et jalons depuis la structure JSON brute de `catalog.json`.
@@ -379,7 +380,7 @@ class DomainDesignImporter {
   }
 
   /// Importe directement une [DomainDesignSpec] depuis le dossier d'un espace
-  /// de travail `super_spec_forge` (`<workspaceDirectory>/domains/catalog.json`
+  /// de travail `super_spec_forge` (`<workspaceDirectory>/domains/`
   /// ou `<workspaceDirectory>/catalog.json`).
   Future<DomainDesignSpec> importFromSpecForgeWorkspace({
     required Directory workspaceDirectory,
@@ -387,14 +388,13 @@ class DomainDesignImporter {
     String? snapshotId,
     DateTime? importedAt,
   }) async {
-    final catalogFile = await _resolveCatalogFile(workspaceDirectory);
-    if (catalogFile == null) {
+    final rawMap = await _loadCatalogMapFromWorkspace(workspaceDirectory);
+    if (rawMap == null) {
       throw FileSystemException(
-        'Fichier domains/catalog.json introuvable dans le workspace',
+        'Catalogue domains/ introuvable dans le workspace',
         workspaceDirectory.path,
       );
     }
-    final rawMap = await _readCatalogMapFromFile(catalogFile);
     return importFromCatalogMap(
       rawMap,
       domainIdOrCode: domainIdOrCode,
@@ -564,18 +564,345 @@ class DomainDesignImporter {
     return spec;
   }
 
-  static Future<File?> _resolveCatalogFile(Directory dir) async {
+  static Future<Map<String, Object?>?> _loadCatalogMapFromWorkspace(
+    Directory dir,
+  ) async {
     final sep = Platform.pathSeparator;
     final directAsFile = File(dir.path);
     if (dir.path.toLowerCase().endsWith('.json') &&
         await directAsFile.exists()) {
-      return directAsFile;
+      return _readCatalogMapFromFile(directAsFile);
     }
-    final nested = File('${dir.path}${sep}domains${sep}catalog.json');
-    if (await nested.exists()) return nested;
-    final flat = File('${dir.path}${sep}catalog.json');
-    if (await flat.exists()) return flat;
-    return null;
+
+    final nestedDomainsDir = Directory('${dir.path}${sep}domains');
+    final domainsDir = await _looksLikeDomainsDir(nestedDomainsDir)
+        ? nestedDomainsDir
+        : (await _looksLikeDomainsDir(dir) ? dir : null);
+    if (domainsDir == null) return null;
+
+    final catalogFile = File('${domainsDir.path}${sep}catalog.json');
+    Map<String, Object?>? rootCatalogMap;
+    if (await catalogFile.exists()) {
+      rootCatalogMap = await _readCatalogMapFromFile(catalogFile);
+      final rootData = _unwrapCatalogData(rootCatalogMap);
+      if (rootData['domains'] is List &&
+          !await Directory('${domainsDir.path}${sep}items').exists()) {
+        return rootCatalogMap;
+      }
+    }
+
+    return _assembleSplitDomainsCatalogMap(
+      domainsDir,
+      rootCatalogMap: rootCatalogMap,
+    );
+  }
+
+  static Future<bool> _looksLikeDomainsDir(Directory dir) async {
+    if (!await dir.exists()) return false;
+    final sep = Platform.pathSeparator;
+    return await File('${dir.path}${sep}catalog.json').exists() ||
+        await Directory('${dir.path}${sep}items').exists() ||
+        await Directory('${dir.path}${sep}tech_stacks').exists() ||
+        await Directory('${dir.path}${sep}architecture').exists();
+  }
+
+  static Future<Map<String, Object?>> _assembleSplitDomainsCatalogMap(
+    Directory domainsDir, {
+    Map<String, Object?>? rootCatalogMap,
+  }) async {
+    final sep = Platform.pathSeparator;
+    final rootData = rootCatalogMap != null
+        ? _unwrapCatalogData(rootCatalogMap)
+        : const <String, Object?>{};
+
+    final techStacks = await _loadOrderedSplitEntities(
+      Directory('${domainsDir.path}${sep}tech_stacks'),
+    );
+    final sharedValueObjects = await _loadOrderedSplitEntities(
+      Directory('${domainsDir.path}${sep}shared_value_objects'),
+    );
+
+    final archDir = Directory('${domainsDir.path}${sep}architecture');
+    final boundedContexts = await _loadOrderedSplitEntities(
+      Directory('${archDir.path}${sep}bounded_contexts'),
+    );
+    final contextMapRelations = await _loadItemsFile(
+      File('${archDir.path}${sep}context_map_relations.json'),
+    );
+    final contextDependencies = await _loadItemsFile(
+      File('${archDir.path}${sep}context_dependencies.json'),
+    );
+
+    final itemsDir = Directory('${domainsDir.path}${sep}items');
+    final domains = <Map<String, Object?>>[];
+    final environments = <Map<String, Object?>>[];
+    final microservices = <Map<String, Object?>>[];
+    final configurations = <Map<String, Object?>>[];
+
+    if (await itemsDir.exists()) {
+      final domainDirs = <Directory>[];
+      await for (final entity in itemsDir.list(followLinks: false)) {
+        if (entity is Directory &&
+            await File('${entity.path}${sep}domain.json').exists()) {
+          domainDirs.add(entity);
+        }
+      }
+      domainDirs.sort(
+        (a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()),
+      );
+
+      final loadedDomains =
+          <
+            ({
+              String id,
+              Map<String, Object?> domain,
+              List<Map<String, Object?>> envs,
+              List<Map<String, Object?>> services,
+              List<Map<String, Object?>> configs,
+            })
+          >[];
+
+      for (final domDir in domainDirs) {
+        final domWrapper = await _readCatalogMapFromFile(
+          File('${domDir.path}${sep}domain.json'),
+        );
+        final domMeta = domWrapper['data'] is Map
+            ? freezeJsonMap(domWrapper['data'] as Map)
+            : domWrapper;
+        final domId = (domMeta['id'] as String?)?.trim() ?? '';
+        if (domId.isEmpty) continue;
+
+        final contracts = await _assembleDomainContracts(
+          Directory('${domDir.path}${sep}contracts'),
+        );
+        final inbound = await _readOptionalDataSection(
+          File('${domDir.path}${sep}inbound_endpoints.json'),
+        );
+        final outbound = await _readOptionalDataSection(
+          File('${domDir.path}${sep}outbound_mappings.json'),
+        );
+        final useCases = await _assembleDomainUseCases(
+          Directory('${domDir.path}${sep}use_cases'),
+        );
+        final vos = await _loadOrderedSplitEntities(
+          Directory('${domDir.path}${sep}value_objects'),
+        );
+        final snapshots = await _loadOrderedSplitEntities(
+          Directory('${domDir.path}${sep}iteration_snapshots'),
+        );
+
+        loadedDomains.add((
+          id: domId,
+          domain: <String, Object?>{
+            ...domMeta,
+            'contracts': ?contracts,
+            'inboundEndpoints': ?inbound,
+            'outboundMappings': ?outbound,
+            'useCaseOrchestration': ?useCases,
+            if (vos.isNotEmpty) 'valueObjects': vos,
+            if (snapshots.isNotEmpty) 'iterationSnapshots': snapshots,
+          },
+          envs: await _loadOrderedSplitEntities(
+            Directory('${domDir.path}${sep}environments'),
+          ),
+          services: await _loadOrderedSplitEntities(
+            Directory('${domDir.path}${sep}microservices'),
+          ),
+          configs: await _loadOrderedSplitEntities(
+            Directory('${domDir.path}${sep}configurations'),
+          ),
+        ));
+      }
+
+      final ordered = await _orderMapsByOrderFile(
+        itemsDir,
+        loadedDomains,
+        idOf: (e) => e.id,
+      );
+      for (final entry in ordered) {
+        domains.add(entry.domain);
+        environments.addAll(entry.envs);
+        microservices.addAll(entry.services);
+        configurations.addAll(entry.configs);
+      }
+    }
+
+    return <String, Object?>{
+      'format': specForgeCatalogFormat,
+      'version': 2,
+      'data': <String, Object?>{
+        'domains': domains,
+        'environments': environments,
+        'microservices': microservices,
+        'configurationEntries': configurations,
+        if (techStacks.isNotEmpty ||
+            await Directory('${domainsDir.path}${sep}tech_stacks').exists())
+          'techStacks': techStacks,
+        if (sharedValueObjects.isNotEmpty)
+          'sharedValueObjects': sharedValueObjects,
+        if (boundedContexts.isNotEmpty) 'boundedContexts': boundedContexts,
+        if (contextMapRelations.isNotEmpty)
+          'contextMapRelations': contextMapRelations,
+        if (contextDependencies.isNotEmpty)
+          'contextDependencies': contextDependencies,
+        if (rootData['updatedAt'] != null) 'updatedAt': rootData['updatedAt'],
+      },
+    };
+  }
+
+  static Future<Map<String, Object?>?> _assembleDomainContracts(
+    Directory dir,
+  ) async {
+    if (!await dir.exists()) return null;
+    final sep = Platform.pathSeparator;
+    final treeFile = File('${dir.path}${sep}contracts.json');
+    if (!await treeFile.exists()) return null;
+    final treeWrapper = await _readCatalogMapFromFile(treeFile);
+    final treeData = treeWrapper['data'] is Map
+        ? freezeJsonMap(treeWrapper['data'] as Map)
+        : treeWrapper;
+
+    final details = <String, Object?>{};
+    final objects = <String, Object?>{};
+    final domainLayers = <String, Object?>{};
+    final entriesDir = Directory('${dir.path}${sep}entries');
+    if (await entriesDir.exists()) {
+      await for (final entity in entriesDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.path.split(sep).last;
+        if (name.contains('.tmp.') || !name.toLowerCase().endsWith('.json')) {
+          continue;
+        }
+        final entryWrapper = await _readCatalogMapFromFile(entity);
+        final entry = entryWrapper['data'] is Map
+            ? freezeJsonMap(entryWrapper['data'] as Map)
+            : entryWrapper;
+        final id = (entry['id'] as String?)?.trim() ?? '';
+        if (id.isEmpty) continue;
+        if (entry['details'] != null) details[id] = entry['details'];
+        if (entry['object'] != null) objects[id] = entry['object'];
+        if (entry['domainLayer'] != null) {
+          domainLayers[id] = entry['domainLayer'];
+        }
+      }
+    }
+
+    return <String, Object?>{
+      ...treeData,
+      'details': details,
+      if (objects.isNotEmpty) 'objects': objects,
+      if (domainLayers.isNotEmpty) 'domainLayers': domainLayers,
+    };
+  }
+
+  static Future<Map<String, Object?>?> _assembleDomainUseCases(
+    Directory dir,
+  ) async {
+    if (!await dir.exists()) return null;
+    final sep = Platform.pathSeparator;
+    final meta = await _readOptionalDataSection(File('${dir.path}${sep}meta.json'));
+    final items = await _loadOrderedSplitEntities(
+      Directory('${dir.path}${sep}items'),
+    );
+    final sagas = await _loadOrderedSplitEntities(
+      Directory('${dir.path}${sep}sagas'),
+    );
+    if (meta == null && items.isEmpty && sagas.isEmpty) return null;
+    return <String, Object?>{
+      if (meta?['cartography'] != null) 'cartography': meta!['cartography'],
+      if (items.isNotEmpty) 'useCases': items,
+      if (sagas.isNotEmpty) 'sagas': sagas,
+      if (meta?['chatMessages'] != null) 'chatMessages': meta!['chatMessages'],
+    };
+  }
+
+  static Future<Map<String, Object?>?> _readOptionalDataSection(
+    File file,
+  ) async {
+    if (!await file.exists()) return null;
+    final wrapper = await _readCatalogMapFromFile(file);
+    return wrapper['data'] is Map
+        ? freezeJsonMap(wrapper['data'] as Map)
+        : wrapper;
+  }
+
+  static Future<List<Map<String, Object?>>> _loadItemsFile(File file) async {
+    if (!await file.exists()) return const <Map<String, Object?>>[];
+    final wrapper = await _readCatalogMapFromFile(file);
+    final items = wrapper['items'];
+    if (items is! List) return const <Map<String, Object?>>[];
+    return <Map<String, Object?>>[
+      for (final item in items)
+        if (item is Map) freezeJsonMap(item),
+    ];
+  }
+
+  static Future<List<Map<String, Object?>>> _loadOrderedSplitEntities(
+    Directory dir,
+  ) async {
+    if (!await dir.exists()) return const <Map<String, Object?>>[];
+    final sep = Platform.pathSeparator;
+    final files = <File>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = entity.path.split(sep).last;
+      if (name.contains('.tmp.') ||
+          name == '_order.json' ||
+          name == 'chat.json' ||
+          !name.toLowerCase().endsWith('.json')) {
+        continue;
+      }
+      files.add(entity);
+    }
+    if (files.isEmpty) return const <Map<String, Object?>>[];
+    files.sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+
+    final items = <Map<String, Object?>>[];
+    for (final file in files) {
+      final wrapper = await _readCatalogMapFromFile(file);
+      final payload = wrapper['data'] is Map
+          ? freezeJsonMap(wrapper['data'] as Map)
+          : wrapper;
+      items.add(payload);
+    }
+    return _orderMapsByOrderFile<Map<String, Object?>>(
+      dir,
+      items,
+      idOf: (m) => (m['id'] as String?)?.trim() ?? '',
+    );
+  }
+
+  static Future<List<T>> _orderMapsByOrderFile<T>(
+    Directory dir,
+    List<T> items, {
+    required String Function(T item) idOf,
+  }) async {
+    if (items.length <= 1) return items;
+    final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
+    if (!await orderFile.exists()) return items;
+    try {
+      final orderMap = await _readCatalogMapFromFile(orderFile);
+      final ids = orderMap['ids'];
+      if (ids is! List) return items;
+      final byId = <String, T>{for (final item in items) idOf(item): item};
+      final ordered = <T>[];
+      final placed = <String>{};
+      for (final rawId in ids) {
+        if (rawId is! String) continue;
+        final item = byId[rawId];
+        if (item != null && placed.add(rawId)) {
+          ordered.add(item);
+        }
+      }
+      for (final item in items) {
+        if (placed.add(idOf(item))) {
+          ordered.add(item);
+        }
+      }
+      return ordered;
+    } catch (_) {
+      return items;
+    }
   }
 
   static Future<Map<String, Object?>> _readCatalogMapFromFile(File file) async {

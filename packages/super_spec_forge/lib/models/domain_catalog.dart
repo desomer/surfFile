@@ -1288,6 +1288,12 @@ class DomainCatalog {
     List<ContextDependency> contextDependencies = const <ContextDependency>[],
     List<EnterpriseCapability> enterpriseCapabilities =
         const <EnterpriseCapability>[],
+    List<BusinessFunctionSpec> businessFunctions =
+        const <BusinessFunctionSpec>[],
+    List<ProductSpec> products = const <ProductSpec>[],
+    List<ValueStreamSpec> valueStreams = const <ValueStreamSpec>[],
+    List<BusinessProcessSpec> businessProcesses =
+        const <BusinessProcessSpec>[],
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
     DateTime? updatedAt,
@@ -1316,6 +1322,14 @@ class DomainCatalog {
        ),
        enterpriseCapabilities = List<EnterpriseCapability>.unmodifiable(
          enterpriseCapabilities,
+       ),
+       businessFunctions = List<BusinessFunctionSpec>.unmodifiable(
+         businessFunctions,
+       ),
+       products = List<ProductSpec>.unmodifiable(products),
+       valueStreams = List<ValueStreamSpec>.unmodifiable(valueStreams),
+       businessProcesses = List<BusinessProcessSpec>.unmodifiable(
+         businessProcesses,
        ),
        c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
        architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
@@ -1360,7 +1374,19 @@ class DomainCatalog {
   /// Capability Map d'entreprise (capabilities métier L1/L2 reliées aux Bounded Contexts).
   final List<EnterpriseCapability> enterpriseCapabilities;
 
-  /// Modèle C4 du workspace (acteurs, conteneurs et flux C4 Context/Container).
+  /// Fonctions métier d'entreprise positionnées entre Capabilities et Produits/BC.
+  final List<BusinessFunctionSpec> businessFunctions;
+
+  /// Produits regroupant des Bounded Contexts et applicatifs.
+  final List<ProductSpec> products;
+
+  /// Chaînes de valeur transverses (`ValueStreamSpec`).
+  final List<ValueStreamSpec> valueStreams;
+
+  /// Processus métier de bout en bout (`BusinessProcessSpec`).
+  final List<BusinessProcessSpec> businessProcesses;
+
+  /// Modèle C4 du workspace (acteurs, conteneurs, composants L3 et flux C4).
   final C4ArchitectureSpec c4Architecture;
 
   /// Historique de conversation IA de l'atelier d'urbanisme (Capability Map / Context Map / C4).
@@ -1530,6 +1556,29 @@ class DomainCatalog {
     c4Architecture: c4Architecture.withoutMicroserviceReference(
       removedServiceId,
     ),
+    products: [
+      for (final prod in products)
+        prod.linkedSystemIds.contains(removedServiceId)
+            ? prod.copyWith(
+                linkedSystemIds: prod.linkedSystemIds
+                    .where((id) => id != removedServiceId)
+                    .toList(),
+              )
+            : prod,
+    ],
+    businessProcesses: [
+      for (final proc in businessProcesses)
+        proc.steps.any((s) => s.serviceId == removedServiceId)
+            ? proc.copyWith(
+                steps: [
+                  for (final step in proc.steps)
+                    step.serviceId == removedServiceId
+                        ? step.copyWith(clearServiceId: true)
+                        : step,
+                ],
+              )
+            : proc,
+    ],
   );
 
   /// Retourne une copie du catalogue après suppression d'un Bounded Context
@@ -1562,6 +1611,60 @@ class DomainCatalog {
               )
             : cap,
     ],
+    businessFunctions: [
+      for (final fn in businessFunctions)
+        fn.linkedBoundedContextIds.contains(removedBcId)
+            ? fn.copyWith(
+                linkedBoundedContextIds: fn.linkedBoundedContextIds
+                    .where((id) => id != removedBcId)
+                    .toList(),
+              )
+            : fn,
+    ],
+    products: [
+      for (final prod in products)
+        prod.linkedBoundedContextIds.contains(removedBcId)
+            ? prod.copyWith(
+                linkedBoundedContextIds: prod.linkedBoundedContextIds
+                    .where((id) => id != removedBcId)
+                    .toList(),
+              )
+            : prod,
+    ],
+    valueStreams: [
+      for (final vs in valueStreams)
+        (vs.linkedBoundedContextIds.contains(removedBcId) ||
+                vs.steps.any((s) => s.boundedContextId == removedBcId))
+            ? vs.copyWith(
+                linkedBoundedContextIds: vs.linkedBoundedContextIds
+                    .where((id) => id != removedBcId)
+                    .toList(),
+                steps: [
+                  for (final step in vs.steps)
+                    step.boundedContextId == removedBcId
+                        ? step.copyWith(clearBoundedContextId: true)
+                        : step,
+                ],
+              )
+            : vs,
+    ],
+    businessProcesses: [
+      for (final proc in businessProcesses)
+        (proc.linkedBoundedContextIds.contains(removedBcId) ||
+                proc.steps.any((s) => s.boundedContextId == removedBcId))
+            ? proc.copyWith(
+                linkedBoundedContextIds: proc.linkedBoundedContextIds
+                    .where((id) => id != removedBcId)
+                    .toList(),
+                steps: [
+                  for (final step in proc.steps)
+                    step.boundedContextId == removedBcId
+                        ? step.copyWith(clearBoundedContextId: true)
+                        : step,
+                ],
+              )
+            : proc,
+    ],
     c4Architecture: c4Architecture.withoutBoundedContextReference(removedBcId),
   );
 
@@ -1583,6 +1686,26 @@ class DomainCatalog {
                       .toList(),
                 )
               : cap,
+      ],
+      businessFunctions: [
+        for (final fn in next.businessFunctions)
+          fn.linkedDomainIds.contains(removedDomainId)
+              ? fn.copyWith(
+                  linkedDomainIds: fn.linkedDomainIds
+                      .where((id) => id != removedDomainId)
+                      .toList(),
+                )
+              : fn,
+      ],
+      products: [
+        for (final prod in next.products)
+          prod.linkedDomainIds.contains(removedDomainId)
+              ? prod.copyWith(
+                  linkedDomainIds: prod.linkedDomainIds
+                      .where((id) => id != removedDomainId)
+                      .toList(),
+                )
+              : prod,
       ],
     );
   }
@@ -1841,6 +1964,160 @@ class DomainCatalog {
       }
     }
     EnterpriseCapability.validateNoCycles(enterpriseCapabilities);
+    final capIds = {for (final c in enterpriseCapabilities) c.id};
+
+    _validateUniqueIds(
+      businessFunctions.map((f) => f.id),
+      'fonction métier',
+    );
+    _validateUniqueBy(
+      businessFunctions,
+      (f) => f.code.toLowerCase(),
+      'Code de fonction métier dupliqué',
+    );
+    for (final fn in businessFunctions) {
+      fn.validate();
+      if (fn.capabilityId != null && !capIds.contains(fn.capabilityId)) {
+        throw FormatException(
+          'Capability introuvable pour la fonction métier ${fn.code} : ${fn.capabilityId}',
+        );
+      }
+      for (final dId in fn.linkedDomainIds) {
+        if (!domainIds.contains(dId)) {
+          throw FormatException(
+            'Domaine introuvable pour la fonction métier ${fn.code} : $dId',
+          );
+        }
+      }
+      for (final bcId in fn.linkedBoundedContextIds) {
+        if (!bcById.containsKey(bcId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour la fonction métier ${fn.code} : $bcId',
+          );
+        }
+      }
+    }
+    final fnIds = {for (final f in businessFunctions) f.id};
+
+    _validateUniqueIds(products.map((p) => p.id), 'produit');
+    _validateUniqueBy(
+      products,
+      (p) => p.code.toLowerCase(),
+      'Code de produit dupliqué',
+    );
+    for (final prod in products) {
+      prod.validate();
+      if (prod.businessFunctionId != null &&
+          !fnIds.contains(prod.businessFunctionId)) {
+        throw FormatException(
+          'Fonction métier introuvable pour le produit ${prod.code} : ${prod.businessFunctionId}',
+        );
+      }
+      for (final cId in prod.linkedCapabilityIds) {
+        if (!capIds.contains(cId)) {
+          throw FormatException(
+            'Capability introuvable pour le produit ${prod.code} : $cId',
+          );
+        }
+      }
+      for (final dId in prod.linkedDomainIds) {
+        if (!domainIds.contains(dId)) {
+          throw FormatException(
+            'Domaine introuvable pour le produit ${prod.code} : $dId',
+          );
+        }
+      }
+      for (final bcId in prod.linkedBoundedContextIds) {
+        if (!bcById.containsKey(bcId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour le produit ${prod.code} : $bcId',
+          );
+        }
+      }
+      for (final sysId in prod.linkedSystemIds) {
+        if (!serviceById.containsKey(sysId)) {
+          throw FormatException(
+            'Applicatif introuvable pour le produit ${prod.code} : $sysId',
+          );
+        }
+      }
+    }
+
+    _validateUniqueIds(valueStreams.map((v) => v.id), 'Value Stream');
+    _validateUniqueBy(
+      valueStreams,
+      (v) => v.code.toLowerCase(),
+      'Code de Value Stream dupliqué',
+    );
+    for (final vs in valueStreams) {
+      vs.validate();
+      for (final cId in vs.linkedCapabilityIds) {
+        if (!capIds.contains(cId)) {
+          throw FormatException(
+            'Capability introuvable pour le Value Stream ${vs.code} : $cId',
+          );
+        }
+      }
+      for (final bcId in vs.linkedBoundedContextIds) {
+        if (!bcById.containsKey(bcId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour le Value Stream ${vs.code} : $bcId',
+          );
+        }
+      }
+      for (final step in vs.steps) {
+        if (step.capabilityId != null && !capIds.contains(step.capabilityId)) {
+          throw FormatException(
+            'Capability introuvable pour l’étape ${step.name} du Value Stream ${vs.code} : ${step.capabilityId}',
+          );
+        }
+        if (step.boundedContextId != null &&
+            !bcById.containsKey(step.boundedContextId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour l’étape ${step.name} du Value Stream ${vs.code} : ${step.boundedContextId}',
+          );
+        }
+      }
+    }
+    final vsIds = {for (final v in valueStreams) v.id};
+
+    _validateUniqueIds(
+      businessProcesses.map((p) => p.id),
+      'processus métier',
+    );
+    _validateUniqueBy(
+      businessProcesses,
+      (p) => p.code.toLowerCase(),
+      'Code de processus métier dupliqué',
+    );
+    for (final proc in businessProcesses) {
+      proc.validate();
+      if (proc.valueStreamId != null && !vsIds.contains(proc.valueStreamId)) {
+        throw FormatException(
+          'Value Stream introuvable pour le processus ${proc.code} : ${proc.valueStreamId}',
+        );
+      }
+      for (final bcId in proc.linkedBoundedContextIds) {
+        if (!bcById.containsKey(bcId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour le processus ${proc.code} : $bcId',
+          );
+        }
+      }
+      for (final step in proc.steps) {
+        if (step.boundedContextId != null &&
+            !bcById.containsKey(step.boundedContextId)) {
+          throw FormatException(
+            'Bounded Context introuvable pour l’étape ${step.name} du processus ${proc.code} : ${step.boundedContextId}',
+          );
+        }
+        if (step.serviceId != null && !serviceById.containsKey(step.serviceId)) {
+          throw FormatException(
+            'Applicatif introuvable pour l’étape ${step.name} du processus ${proc.code} : ${step.serviceId}',
+          );
+        }
+      }
+    }
 
     c4Architecture.validate(validBoundedContextIds: bcById.keys.toSet());
   }
@@ -1879,6 +2156,10 @@ class DomainCatalog {
     List<ContextMapRelation>? contextMapRelations,
     List<ContextDependency>? contextDependencies,
     List<EnterpriseCapability>? enterpriseCapabilities,
+    List<BusinessFunctionSpec>? businessFunctions,
+    List<ProductSpec>? products,
+    List<ValueStreamSpec>? valueStreams,
+    List<BusinessProcessSpec>? businessProcesses,
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage>? architectureChat,
     DateTime? updatedAt,
@@ -1897,6 +2178,10 @@ class DomainCatalog {
     contextDependencies: contextDependencies ?? this.contextDependencies,
     enterpriseCapabilities:
         enterpriseCapabilities ?? this.enterpriseCapabilities,
+    businessFunctions: businessFunctions ?? this.businessFunctions,
+    products: products ?? this.products,
+    valueStreams: valueStreams ?? this.valueStreams,
+    businessProcesses: businessProcesses ?? this.businessProcesses,
     c4Architecture: c4Architecture ?? this.c4Architecture,
     architectureChat: architectureChat ?? this.architectureChat,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -1934,6 +2219,18 @@ class DomainCatalog {
       'enterpriseCapabilities': [
         for (final item in enterpriseCapabilities) item.toJson(),
       ],
+    if (businessFunctions.isNotEmpty)
+      'businessFunctions': [
+        for (final item in businessFunctions) item.toJson(),
+      ],
+    if (products.isNotEmpty)
+      'products': [for (final item in products) item.toJson()],
+    if (valueStreams.isNotEmpty)
+      'valueStreams': [for (final item in valueStreams) item.toJson()],
+    if (businessProcesses.isNotEmpty)
+      'businessProcesses': [
+        for (final item in businessProcesses) item.toJson(),
+      ],
     if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
     if (architectureChat.isNotEmpty)
       'architectureChat': [for (final msg in architectureChat) msg.toJson()],
@@ -1958,6 +2255,10 @@ class DomainCatalog {
     final rawRelations = raw['contextMapRelations'];
     final rawDependencies = raw['contextDependencies'];
     final rawEnterpriseCapabilities = raw['enterpriseCapabilities'];
+    final rawBusinessFunctions = raw['businessFunctions'];
+    final rawProducts = raw['products'];
+    final rawValueStreams = raw['valueStreams'];
+    final rawBusinessProcesses = raw['businessProcesses'];
     final rawC4 = raw['c4Architecture'];
     final rawArchChat = raw['architectureChat'];
     final catalog = DomainCatalog(
@@ -2022,6 +2323,29 @@ class DomainCatalog {
                 EnterpriseCapability.fromJson(item),
             ]
           : const <EnterpriseCapability>[],
+      businessFunctions: rawBusinessFunctions is List
+          ? <BusinessFunctionSpec>[
+              for (final item in rawBusinessFunctions)
+                BusinessFunctionSpec.fromJson(item),
+            ]
+          : const <BusinessFunctionSpec>[],
+      products: rawProducts is List
+          ? <ProductSpec>[
+              for (final item in rawProducts) ProductSpec.fromJson(item),
+            ]
+          : const <ProductSpec>[],
+      valueStreams: rawValueStreams is List
+          ? <ValueStreamSpec>[
+              for (final item in rawValueStreams)
+                ValueStreamSpec.fromJson(item),
+            ]
+          : const <ValueStreamSpec>[],
+      businessProcesses: rawBusinessProcesses is List
+          ? <BusinessProcessSpec>[
+              for (final item in rawBusinessProcesses)
+                BusinessProcessSpec.fromJson(item),
+            ]
+          : const <BusinessProcessSpec>[],
       c4Architecture: rawC4 == null
           ? C4ArchitectureSpec.empty
           : C4ArchitectureSpec.fromJson(rawC4),

@@ -1778,6 +1778,24 @@ Facture:
         tester.getTopLeft(buildIllustrationFinder).dx,
         greaterThan(tester.getTopLeft(find.text(BuildLinksView.quoteText)).dx),
       );
+      final buildBacklogHeaderFinder = find.byKey(
+        const ValueKey('build-section-header-build_backlog_management'),
+      );
+      final buildWorkspaceHeaderFinder = find.byKey(
+        const ValueKey('build-section-header-build_workspace'),
+      );
+      expect(buildBacklogHeaderFinder, findsOneWidget);
+      expect(find.text(BuildLinksView.buildBacklogSectionTitle), findsOneWidget);
+      expect(buildWorkspaceHeaderFinder, findsOneWidget);
+      expect(
+        tester.getTopLeft(buildBacklogHeaderFinder).dy,
+        lessThan(tester.getTopLeft(buildWorkspaceHeaderFinder).dy),
+      );
+      expect(
+        find.byKey(const ValueKey('build-link-build_backlog')),
+        findsOneWidget,
+      );
+      expect(find.text(BuildLinksView.buildBacklogLabel), findsOneWidget);
       expect(
         find.byKey(const ValueKey('build-link-tech_stacks')),
         findsOneWidget,
@@ -1804,6 +1822,28 @@ Facture:
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsNothing,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('build-link-build_backlog')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-build-backlog-view')),
+        findsOneWidget,
+      );
+      expect(find.byType(RunRequestsView), findsOneWidget);
+      expect(
+        _appBarText('Build › ${BuildLinksView.buildBacklogLabel}'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('spec-forge-appbar-back-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-build-menu-view')),
+        findsOneWidget,
       );
 
       await tester.tap(find.byKey(const ValueKey('build-link-front_nocode')));
@@ -3153,8 +3193,16 @@ Facture:
       expect(htmlContent, contains('erDiagram'));
       expect(htmlContent, contains('ssf-mermaid-card'));
       expect(htmlContent, contains('renderMathInElement'));
+      expect(htmlContent, contains('window.print()'));
 
-      // Toggle Sommaire (TOC), Thème, Impression PDF et Navigateur.
+      // Toggle Sommaire (TOC), Thème, présence du bouton Résumer (à la place
+      // d'Imprimer / PDF déjà embarqué dans la WebView) et Navigateur.
+      expect(find.byKey(const ValueKey('spec-md-viewer-print')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('spec-md-viewer-summarize')),
+        findsOneWidget,
+      );
+
       await tester.tap(find.byKey(const ValueKey('spec-md-viewer-toggle-toc')));
       await tester.pumpAndSettle();
       expect(executedJs.last, contains('setTocVisible(false)'));
@@ -3164,10 +3212,6 @@ Facture:
       );
       await tester.pumpAndSettle();
       expect(executedJs.last, contains("setTheme('dark')"));
-
-      await tester.tap(find.byKey(const ValueKey('spec-md-viewer-print')));
-      await tester.pumpAndSettle();
-      expect(executedJs.last, 'window.print();');
 
       await tester.tap(
         find.byKey(const ValueKey('spec-md-viewer-open-browser')),

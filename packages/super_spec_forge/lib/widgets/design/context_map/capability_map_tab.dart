@@ -10,8 +10,15 @@ import 'package:shortid/shortid.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../models/system_capability.dart';
+import 'business_architecture_subviews.dart';
 
 final RegExp _capCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
+
+enum _CapabilitySubView {
+  capabilities,
+  functionsProducts,
+  valueStreamsProcesses,
+}
 
 /// Couleur sémantique associée à une classification stratégique DDD.
 Color strategicTypeColor(CapabilityStrategicType type, ColorScheme colors) =>
@@ -21,8 +28,9 @@ Color strategicTypeColor(CapabilityStrategicType type, ColorScheme colors) =>
       CapabilityStrategicType.generic => colors.outline,
     };
 
-/// Onglet visuel et CRUD de la Capability Map d'entreprise.
-class CapabilityMapTab extends StatelessWidget {
+/// Onglet visuel et CRUD de la Capability Map d'entreprise, des Fonctions &
+/// Produits ainsi que des Value Streams & Processus métier.
+class CapabilityMapTab extends StatefulWidget {
   /// Crée l'onglet Capability Map.
   const CapabilityMapTab({
     required this.catalog,
@@ -51,6 +59,23 @@ class CapabilityMapTab extends StatelessWidget {
 
   /// Navigation vers un Bounded Context dans l'onglet dédié.
   final ValueChanged<String>? onSelectBoundedContext;
+
+  @override
+  State<CapabilityMapTab> createState() => _CapabilityMapTabState();
+}
+
+class _CapabilityMapTabState extends State<CapabilityMapTab> {
+  _CapabilitySubView _subView = _CapabilitySubView.capabilities;
+
+  DomainCatalog get catalog => widget.catalog;
+  Future<void> Function(DomainCatalog next) get onCatalogChanged =>
+      widget.onCatalogChanged;
+  String? get filterDomainId => widget.filterDomainId;
+  CapabilityStrategicType? get filterStrategicType =>
+      widget.filterStrategicType;
+  String get searchQuery => widget.searchQuery;
+  ValueChanged<String>? get onSelectBoundedContext =>
+      widget.onSelectBoundedContext;
 
   bool _matches(EnterpriseCapability cap) {
     if (filterStrategicType != null &&
@@ -200,82 +225,109 @@ class CapabilityMapTab extends StatelessWidget {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Capability Map d’entreprise (L1 / L2)',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+              SegmentedButton<_CapabilitySubView>(
+                key: const ValueKey('capability-subview-toggle'),
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                segments: [
+                  ButtonSegment(
+                    value: _CapabilitySubView.capabilities,
+                    icon: const Icon(Icons.grid_view_rounded, size: 15),
+                    label: Text(
+                      'Capabilities (${catalog.enterpriseCapabilities.length})',
                     ),
                   ),
-                  Text(
-                    'Savoir-faire métier stables en amont des Bounded Contexts, '
-                    'classés Core / Supporting / Generic.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                  ButtonSegment(
+                    value: _CapabilitySubView.functionsProducts,
+                    icon: const Icon(Icons.inventory_2_outlined, size: 15),
+                    label: Text(
+                      'Fonctions & Produits (${catalog.businessFunctions.length + catalog.products.length})',
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: _CapabilitySubView.valueStreamsProcesses,
+                    icon: const Icon(Icons.route_outlined, size: 15),
+                    label: Text(
+                      'Value Streams & Processus (${catalog.valueStreams.length + catalog.businessProcesses.length})',
                     ),
                   ),
                 ],
+                selected: {_subView},
+                onSelectionChanged: (s) => setState(() => _subView = s.first),
               ),
-              FilledButton.icon(
-                key: const ValueKey('capability-map-add-btn'),
-                onPressed: () => _editCapability(context),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('Nouvelle capability'),
-              ),
+              if (_subView == _CapabilitySubView.capabilities)
+                FilledButton.icon(
+                  key: const ValueKey('capability-map-add-btn'),
+                  onPressed: () => _editCapability(context),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Nouvelle capability'),
+                ),
             ],
           ),
         ),
         const Divider(height: 1),
         Expanded(
-          child: displayedRoots.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 10,
-                      children: [
-                        Icon(
-                          Icons.grid_view_rounded,
-                          size: 40,
-                          color: colors.outline,
-                        ),
-                        Text(
-                          'Aucune capability d’entreprise déclarée.',
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        Text(
-                          'Ajoutez vos capacités métier ou cliquez sur « Synchroniser » '
-                          'en haut pour importer celles déjà définies sur vos applicatifs.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+          child: switch (_subView) {
+            _CapabilitySubView.functionsProducts => FunctionsAndProductsSubView(
+              catalog: catalog,
+              onCatalogChanged: onCatalogChanged,
+              searchQuery: searchQuery,
+            ),
+            _CapabilitySubView.valueStreamsProcesses =>
+              ValueStreamsAndProcessesSubView(
+                catalog: catalog,
+                onCatalogChanged: onCatalogChanged,
+                searchQuery: searchQuery,
+              ),
+            _CapabilitySubView.capabilities => displayedRoots.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 10,
+                        children: [
+                          Icon(
+                            Icons.grid_view_rounded,
+                            size: 40,
+                            color: colors.outline,
                           ),
-                        ),
+                          Text(
+                            'Aucune capability d’entreprise déclarée.',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            'Ajoutez vos capacités métier ou cliquez sur « Synchroniser » '
+                            'en haut pour importer celles déjà définies sur vos applicatifs.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [
+                        for (final type in CapabilityStrategicType.values)
+                          _buildStrategicBand(
+                            context,
+                            type,
+                            displayedRoots
+                                .where((c) => c.strategicType == type)
+                                .toList(),
+                            childrenByParent,
+                          ),
                       ],
                     ),
                   ),
-                )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: 16,
-                    children: [
-                      for (final type in CapabilityStrategicType.values)
-                        _buildStrategicBand(
-                          context,
-                          type,
-                          displayedRoots
-                              .where((c) => c.strategicType == type)
-                              .toList(),
-                          childrenByParent,
-                        ),
-                    ],
-                  ),
-                ),
+          },
         ),
       ],
     );

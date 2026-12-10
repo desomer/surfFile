@@ -11,6 +11,7 @@ import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
+import '../models/glossary_governance.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/value_object_spec.dart';
@@ -181,6 +182,7 @@ Règles de fusion :
     bool forceFollowUpQuestions = false,
     SpecForgeProject? activeProject,
     CompanyGlossary? companyGlossary,
+    GlossaryGovernanceCatalog? glossaryGovernance,
     int maxHistoryEntries = 10,
   }) {
     final targetVos = scope == ValueObjectScope.shared
@@ -217,6 +219,14 @@ Règles de fusion :
       buf
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+    final governanceBlock = SpecPromptBuilder.glossaryGovernanceBlock(
+      glossaryGovernance,
+    );
+    if (governanceBlock.isNotEmpty) {
+      buf
+        ..writeln()
+        ..writeln(governanceBlock);
     }
 
     if (scope == ValueObjectScope.domain && domain != null) {

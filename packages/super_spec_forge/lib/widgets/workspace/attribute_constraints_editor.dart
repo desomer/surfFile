@@ -8,11 +8,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/business_object_model_preferences.dart';
 import '../../models/business_object_spec.dart';
+import '../../models/glossary_governance.dart';
 import '../../models/json_schema_constraints.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/exporters/spec_super_designer_exporter.dart';
+import '../../services/glossary_governance_analyzer.dart';
+import '../design/glossary_governance_guard_banner.dart';
 
 /// Ouvre la boîte de dialogue multi-onglets d'édition d'un [BusinessAttribute]
 /// incluant toutes les contraintes du standard JSON Schema.
@@ -24,6 +28,15 @@ Future<BusinessAttribute?> showBusinessAttributeEditorDialog(
   List<ResolvedValueObject> availableValueObjects =
       const <ResolvedValueObject>[],
   bool showTechnicalInfo = true,
+  GlossaryGovernanceCatalog? glossaryGovernance,
+  BusinessObjectModelPreferences? modelPreferences,
+  GlossaryModelingScope governanceScope = GlossaryModelingScope.specAttributes,
+  GlossaryTargetKind governanceTargetKind =
+      GlossaryTargetKind.specAttributeName,
+  String? domainId,
+  String? domainName,
+  String? boundedContextId,
+  String? boundedContextName,
 }) => showDialog<BusinessAttribute>(
   context: context,
   builder: (ctx) => _BusinessAttributeEditorDialog(
@@ -32,6 +45,14 @@ Future<BusinessAttribute?> showBusinessAttributeEditorDialog(
     isSubAttribute: isSubAttribute,
     availableValueObjects: availableValueObjects,
     showTechnicalInfo: showTechnicalInfo,
+    glossaryGovernance: glossaryGovernance,
+    modelPreferences: modelPreferences,
+    governanceScope: governanceScope,
+    governanceTargetKind: governanceTargetKind,
+    domainId: domainId,
+    domainName: domainName,
+    boundedContextId: boundedContextId,
+    boundedContextName: boundedContextName,
   ),
 );
 
@@ -168,6 +189,14 @@ class _BusinessAttributeEditorDialog extends StatefulWidget {
     required this.isSubAttribute,
     required this.availableValueObjects,
     required this.showTechnicalInfo,
+    this.glossaryGovernance,
+    this.modelPreferences,
+    this.governanceScope = GlossaryModelingScope.specAttributes,
+    this.governanceTargetKind = GlossaryTargetKind.specAttributeName,
+    this.domainId,
+    this.domainName,
+    this.boundedContextId,
+    this.boundedContextName,
   });
 
   final SpecForgeProject project;
@@ -175,6 +204,14 @@ class _BusinessAttributeEditorDialog extends StatefulWidget {
   final bool isSubAttribute;
   final List<ResolvedValueObject> availableValueObjects;
   final bool showTechnicalInfo;
+  final GlossaryGovernanceCatalog? glossaryGovernance;
+  final BusinessObjectModelPreferences? modelPreferences;
+  final GlossaryModelingScope governanceScope;
+  final GlossaryTargetKind governanceTargetKind;
+  final String? domainId;
+  final String? domainName;
+  final String? boundedContextId;
+  final String? boundedContextName;
 
   @override
   State<_BusinessAttributeEditorDialog> createState() =>
@@ -405,10 +442,42 @@ class _BusinessAttributeEditorDialogState
     super.dispose();
   }
 
+  GlossaryIdentifierCheckResult? _checkGovernanceName() {
+    final catalog = widget.glossaryGovernance;
+    if (catalog == null || !catalog.policy.enforceOnCreateAndRename) {
+      return null;
+    }
+    final hasDictSync =
+        catalog.policy.syncWithModelDictionary &&
+        widget.modelPreferences != null;
+    if (catalog.activeRulesCount == 0 && !hasDictSync) {
+      return null;
+    }
+    return GlossaryGovernanceAnalyzer.checkIdentifier(
+      catalog: catalog,
+      identifier: _nameCtrl.text.trim(),
+      scope: widget.governanceScope,
+      targetKind: widget.governanceTargetKind,
+      modelPreferences: widget.modelPreferences,
+      attributeType: _type,
+      domainId: widget.domainId,
+      domainName: widget.domainName,
+      boundedContextId: widget.boundedContextId,
+      boundedContextName: widget.boundedContextName,
+    );
+  }
+
   BusinessAttribute _buildAndValidateAttribute() {
     final rawName = _nameCtrl.text.trim();
     if (rawName.isEmpty) {
       throw const FormatException('Le nom de l’attribut est obligatoire.');
+    }
+    final govCheck = _checkGovernanceName();
+    if (govCheck != null && govCheck.hasBlockingViolation) {
+      final first = govCheck.violations.first;
+      throw FormatException(
+        'Synonyme toxique bloqué par la Gouvernance Glossaire : ${first.explanation}',
+      );
     }
     final cleanedName = widget.showTechnicalInfo
         ? rawName
@@ -705,7 +774,19 @@ class _BusinessAttributeEditorDialogState
                   : 'Nom du champ *',
               border: const OutlineInputBorder(),
             ),
+            onChanged: (_) => setState(() {}),
           ),
+          if (_checkGovernanceName() case final govCheck?
+              when govCheck.hasViolations ||
+                  govCheck.exemptedViolations.isNotEmpty)
+            GlossaryGovernanceGuardBanner(
+              checkResult: govCheck,
+              compact: true,
+              onApplySuggestion: (suggestion) {
+                _nameCtrl.text = suggestion;
+                setState(() {});
+              },
+            ),
           const SizedBox(height: 10),
           DropdownButtonFormField<BusinessAttributeType>(
             key: const ValueKey('spec-attr-type-dropdown'),

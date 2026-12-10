@@ -262,7 +262,7 @@ void main() {
 
         await store.saveProject(project);
 
-        final projPath = '${tempDir.path}${sep}projects${sep}b2b-orders';
+        final projPath = '${tempDir.path}${sep}projects$sep${project.id}';
         expect(await File('$projPath${sep}project.json').exists(), isTrue);
         expect(await File('$projPath${sep}manifest.json').exists(), isFalse);
         expect(
@@ -339,7 +339,7 @@ void main() {
         final list = await store.listProjects();
         expect(list.length, 1);
         expect(list.single.name, 'B2B Orders');
-        expect(list.single.folderName, 'b2b-orders');
+        expect(list.single.folderName, project.id);
         expect(list.single.objectCount, 1);
         expect(list.single.ruleCount, 1);
 

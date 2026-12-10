@@ -10,6 +10,7 @@ import '../models/business_object_spec.dart';
 import '../models/company_glossary.dart';
 import '../models/domain_catalog.dart';
 import '../models/event_storming_spec.dart';
+import '../models/glossary_governance.dart';
 import '../models/impact_analysis_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
@@ -490,6 +491,7 @@ abstract final class SpecPromptBuilder {
     bool forceFollowUpQuestions = false,
     int maxHistoryEntries = 10,
     CompanyGlossary? companyGlossary,
+    GlossaryGovernanceCatalog? glossaryGovernance,
     DomainCatalog? domainCatalog,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     String? focusedObjectId,
@@ -554,6 +556,13 @@ abstract final class SpecPromptBuilder {
       buffer
         ..writeln()
         ..writeln(glossaryBlock);
+    }
+
+    final governanceBlock = glossaryGovernanceBlock(glossaryGovernance);
+    if (governanceBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(governanceBlock);
     }
 
     if (stage == SpecForgeStage.eventStorming ||
@@ -673,6 +682,16 @@ abstract final class SpecPromptBuilder {
         .convert(companyGlossary.toPromptContextJson());
     return 'GLOSSAIRE D’ENTREPRISE (RÉFÉRENTIEL PRIORITAIRE — respecte les termes validés et évite les "forbiddenTerms") :\n'
         '$glossaryJson';
+  }
+
+  /// Bloc « GOUVERNANCE GLOSSAIRE (ANTI-SYNONYMES TOXIQUES) » destiné aux agents
+  /// de modélisation d'objets métiers, contrats et Value Objects.
+  static String glossaryGovernanceBlock(GlossaryGovernanceCatalog? catalog) {
+    if (catalog == null || catalog.activeRulesCount == 0) return '';
+    final json = const JsonEncoder.withIndent('  ')
+        .convert(catalog.toPromptContextJson());
+    return 'GOUVERNANCE GLOSSAIRE CONTRATS & OBJETS MÉTIERS (STRICT — n’utilise JAMAIS les "forbiddenSynonyms" ni leurs dérivés/préfixes/pluriels/conjugaisons ; emploie le terme "canonical") :\n'
+        '$json';
   }
 
   /// Construit le bloc prioritaire listant les objets métiers DÉJÀ présents ou

@@ -15,14 +15,16 @@ class RunLinksView extends StatelessWidget {
     this.environmentsCount = 0,
     this.servicesCount = 0,
     this.recurringTasksCount = 0,
+    this.requestsCount = 0,
+    this.openRequestsCount = 0,
+    this.backlogsCount = 1,
     this.onLinkTap,
     this.onOpenLandingPage,
-    this.onOpenExecutiveOnePager,
-    this.onOpenMarketingPlaybook,
     super.key,
   });
 
   /// Libellés partagés des cartes Run.
+  static const requestsLabel = 'Demandes & Triage Run';
   static const recurringTasksLabel = 'Tâches récurrentes & Ishikawa IT';
   static const environmentsDeployLabel = 'Environnements & Déploiements';
   static const localSandboxLabel = 'Bac à sable & Exécution locale';
@@ -48,21 +50,48 @@ class RunLinksView extends StatelessWidget {
   /// Nombre de tâches récurrentes configurées dans le catalogue Run.
   final int recurringTasksCount;
 
+  /// Nombre total de demandes Run enregistrées dans le catalogue.
+  final int requestsCount;
+
+  /// Nombre de demandes Run ouvertes (hors résolues/rejetées).
+  final int openRequestsCount;
+
+  /// Nombre de backlogs Run actifs.
+  final int backlogsCount;
+
   /// Callback déclenchée lors du clic sur une carte.
   final ValueChanged<DesignLinkItem>? onLinkTap;
 
   /// Callback optionnelle déclenchée pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
-  /// Callback optionnelle déclenchée pour ouvrir la plaquette exécutive.
-  final VoidCallback? onOpenExecutiveOnePager;
-
-  /// Callback optionnelle déclenchée pour ouvrir le dossier marketing.
-  final VoidCallback? onOpenMarketingPlaybook;
-
   @override
   Widget build(BuildContext context) {
     final sections = <DesignLinkSection>[
+      DesignLinkSection(
+        id: 'run_requests_management',
+        title: 'Demandes, Triage & Priorisation Run',
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.product,
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'run_requests',
+            label: requestsLabel,
+            icon: Icons.inbox_rounded,
+            subtitle: requestsCount > 0
+                ? '$openRequestsCount ouverte(s) / $requestsCount'
+                    '${backlogsCount > 1 ? ' · $backlogsCount backlogs' : ' · Impact, complexité & risque'}'
+                : (backlogsCount > 1
+                      ? '$backlogsCount backlogs · Impact, complexité & risque'
+                      : 'Incident, Defect, Product/Tech Enhancement, Debt, Archi & AI'),
+            tooltip:
+                'Qualifier et prioriser les demandes Run (7 types, impact business/technique, complexité, risque, Kanban, matrice et passerelles Spec/ADR)',
+          ),
+        ],
+      ),
       DesignLinkSection(
         id: 'run_operations_tasks',
         title: 'Tâches récurrentes & Résolution IT',
@@ -162,8 +191,6 @@ class RunLinksView extends StatelessWidget {
       ),
       onLinkTap: onLinkTap,
       onOpenLandingPage: onOpenLandingPage,
-      onOpenExecutiveOnePager: onOpenExecutiveOnePager,
-      onOpenMarketingPlaybook: onOpenMarketingPlaybook,
     );
   }
 }

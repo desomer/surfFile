@@ -1,9 +1,94 @@
-/// Modèles immuables du Modèle C4 (Niveau 1 System Context & Niveau 2
-/// Container Diagram) intégrés au catalogue de domaines ([C4ArchitectureSpec],
-/// [C4Actor], [C4ContainerNode], [C4Relation], [C4ContainerKind]).
+/// Modèles immuables du Modèle C4 (Niveau 1 System Context, Niveau 2
+/// Container Diagram & Niveau 3 Component Diagram) intégrés au catalogue de
+/// domaines ([C4ArchitectureSpec], [C4Actor], [C4ContainerNode],
+/// [C4ComponentNode], [C4Relation], [C4ContainerKind], [C4ComponentKind]).
 library;
 
 import 'package:flutter/foundation.dart';
+
+/// Catégorie technique d'un composant C4 (Niveau 3 Component Diagram).
+enum C4ComponentKind {
+  /// Contrôleur REST/GraphQL/gRPC ou listener d'événements.
+  controller('Contrôleur / Endpoint', 'API'),
+
+  /// Service applicatif ou handler de Use Case CQRS.
+  useCaseHandler('Use Case / Service', 'UseCase'),
+
+  /// Agrégat, entité ou service de la couche Domain.
+  domainAggregate('Agrégat / Domaine', 'Domaine'),
+
+  /// Port sortant ou Repository de persistance.
+  repositoryPort('Port / Repository', 'Repo'),
+
+  /// Adaptateur technique ou Anti-Corruption Layer.
+  aclAdapter('Adaptateur / ACL', 'Adapter'),
+
+  /// Écran ou composant d'interface utilisateur.
+  uiComponent('Composant UI / Écran', 'UI'),
+
+  /// Module ou composant interne générique.
+  module('Module / Composant', 'Module');
+
+  /// Construit une catégorie de composant C4.
+  const C4ComponentKind(this.label, this.shortLabel);
+
+  /// Libellé complet.
+  final String label;
+
+  /// Libellé court pour badges.
+  final String shortLabel;
+
+  /// Désérialise une catégorie de composant C4 (`module` par défaut).
+  static C4ComponentKind fromJson(Object? raw) {
+    if (raw == null) return C4ComponentKind.module;
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return C4ComponentKind.module;
+      for (final value in values) {
+        if (trimmed == value.name) return value;
+      }
+      final norm = trimmed.toLowerCase().replaceAll(RegExp(r'[\s\-/]+'), '_');
+      switch (norm) {
+        case 'controller':
+        case 'api':
+        case 'endpoint':
+          return C4ComponentKind.controller;
+        case 'usecase':
+        case 'use_case':
+        case 'usecasehandler':
+        case 'use_case_handler':
+        case 'handler':
+        case 'service':
+          return C4ComponentKind.useCaseHandler;
+        case 'domain':
+        case 'aggregate':
+        case 'domainaggregate':
+        case 'domain_aggregate':
+          return C4ComponentKind.domainAggregate;
+        case 'repo':
+        case 'repository':
+        case 'port':
+        case 'repositoryport':
+        case 'repository_port':
+          return C4ComponentKind.repositoryPort;
+        case 'adapter':
+        case 'acl':
+        case 'acladapter':
+        case 'acl_adapter':
+          return C4ComponentKind.aclAdapter;
+        case 'ui':
+        case 'uicomponent':
+        case 'ui_component':
+        case 'screen':
+          return C4ComponentKind.uiComponent;
+        case 'module':
+        case 'component':
+          return C4ComponentKind.module;
+      }
+    }
+    throw FormatException('Type de composant C4 inconnu : $raw');
+  }
+}
 
 /// Catégorie technique d'un conteneur C4 (Niveau 2 Container Diagram).
 enum C4ContainerKind {
@@ -464,7 +549,176 @@ class C4Relation {
       Object.hash(id, sourceId, targetId, label, technology, isAsync);
 }
 
-/// Spécification C4 complète du workspace (acteurs, conteneurs et flux C4).
+/// Composant applicatif interne d'un [C4ContainerNode] (Modèle C4 Niveau 3).
+@immutable
+class C4ComponentNode {
+  /// Crée un composant C4 L3.
+  C4ComponentNode({
+    required this.id,
+    required this.containerId,
+    required this.name,
+    this.technology = '',
+    this.kind = C4ComponentKind.module,
+    this.description = '',
+    this.linkedContractId,
+    this.linkedUseCaseId,
+    List<String> responsibilities = const <String>[],
+  }) : responsibilities = List<String>.unmodifiable([
+         for (final r in responsibilities)
+           if (r.trim().isNotEmpty) r.trim(),
+       ]);
+
+  /// Identifiant technique unique.
+  final String id;
+
+  /// Identifiant du [C4ContainerNode] parent contenant ce composant.
+  final String containerId;
+
+  /// Nom du composant (ex. `OrderController`, `OrderAggregate`).
+  final String name;
+
+  /// Technologie ou pattern d'implémentation (ex. `NestJS Controller`, `Hexagonal Aggregate`).
+  final String technology;
+
+  /// Catégorie C4 L3 du composant.
+  final C4ComponentKind kind;
+
+  /// Responsabilité fonctionnelle ou technique.
+  final String description;
+
+  /// Identifiant optionnel d'un contrat / modèle (`DomainContracts`) lié.
+  final String? linkedContractId;
+
+  /// Identifiant optionnel d'un Use Case (`ApplicationUseCaseSpec`) lié.
+  final String? linkedUseCaseId;
+
+  /// Liste concise des responsabilités ou méthodes clés du composant.
+  final List<String> responsibilities;
+
+  /// Vérifie les invariants du composant C4 L3.
+  void validate() {
+    if (id.trim().isEmpty || containerId.trim().isEmpty) {
+      throw const FormatException(
+        'Identifiants de composant C4 et de conteneur parent requis.',
+      );
+    }
+    if (name.trim().length < 2 || name.trim().length > 255) {
+      throw const FormatException(
+        'Le nom d’un composant C4 doit contenir 2 à 255 caractères.',
+      );
+    }
+    if (description.length > 2000) {
+      throw const FormatException(
+        'La description d’un composant C4 dépasse 2000 caractères.',
+      );
+    }
+  }
+
+  /// Copie modifiée.
+  C4ComponentNode copyWith({
+    String? id,
+    String? containerId,
+    String? name,
+    String? technology,
+    C4ComponentKind? kind,
+    String? description,
+    String? linkedContractId,
+    bool clearLinkedContractId = false,
+    String? linkedUseCaseId,
+    bool clearLinkedUseCaseId = false,
+    List<String>? responsibilities,
+  }) => C4ComponentNode(
+    id: id ?? this.id,
+    containerId: containerId ?? this.containerId,
+    name: name ?? this.name,
+    technology: technology ?? this.technology,
+    kind: kind ?? this.kind,
+    description: description ?? this.description,
+    linkedContractId: clearLinkedContractId
+        ? null
+        : (linkedContractId ?? this.linkedContractId),
+    linkedUseCaseId: clearLinkedUseCaseId
+        ? null
+        : (linkedUseCaseId ?? this.linkedUseCaseId),
+    responsibilities: responsibilities ?? this.responsibilities,
+  );
+
+  /// Sérialise le composant C4 L3 en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'containerId': containerId,
+    'name': name,
+    if (technology.trim().isNotEmpty) 'technology': technology.trim(),
+    'kind': kind.name,
+    if (description.isNotEmpty) 'description': description,
+    if (linkedContractId != null && linkedContractId!.trim().isNotEmpty)
+      'linkedContractId': linkedContractId!.trim(),
+    if (linkedUseCaseId != null && linkedUseCaseId!.trim().isNotEmpty)
+      'linkedUseCaseId': linkedUseCaseId!.trim(),
+    if (responsibilities.isNotEmpty) 'responsibilities': responsibilities,
+  };
+
+  /// Désérialise et valide un composant C4 L3.
+  factory C4ComponentNode.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Composant C4 invalide.');
+    }
+    String? nonEmpty(Object? v) {
+      if (v is! String) return null;
+      final t = v.trim();
+      return t.isEmpty ? null : t;
+    }
+
+    final rawResp = raw['responsibilities'];
+    final item = C4ComponentNode(
+      id: (raw['id'] as String? ?? '').trim(),
+      containerId: (raw['containerId'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      technology: (raw['technology'] as String? ?? '').trim(),
+      kind: C4ComponentKind.fromJson(raw['kind']),
+      description: raw['description'] as String? ?? '',
+      linkedContractId: nonEmpty(raw['linkedContractId']),
+      linkedUseCaseId: nonEmpty(raw['linkedUseCaseId']),
+      responsibilities: rawResp is List
+          ? [
+              for (final r in rawResp)
+                if (r is String && r.trim().isNotEmpty) r.trim(),
+            ]
+          : const <String>[],
+    );
+    item.validate();
+    return item;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is C4ComponentNode &&
+          other.id == id &&
+          other.containerId == containerId &&
+          other.name == name &&
+          other.technology == technology &&
+          other.kind == kind &&
+          other.description == description &&
+          other.linkedContractId == linkedContractId &&
+          other.linkedUseCaseId == linkedUseCaseId &&
+          listEquals(other.responsibilities, responsibilities);
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    containerId,
+    name,
+    technology,
+    kind,
+    description,
+    linkedContractId,
+    linkedUseCaseId,
+    Object.hashAll(responsibilities),
+  );
+}
+
+/// Spécification C4 complète du workspace (acteurs, conteneurs, composants L3 et flux C4).
 @immutable
 class C4ArchitectureSpec {
   /// Crée une spécification C4 immuable.
@@ -472,9 +726,11 @@ class C4ArchitectureSpec {
     this.systemTitle = '',
     List<C4Actor> actors = const <C4Actor>[],
     List<C4ContainerNode> containers = const <C4ContainerNode>[],
+    List<C4ComponentNode> components = const <C4ComponentNode>[],
     List<C4Relation> relations = const <C4Relation>[],
   }) : actors = List<C4Actor>.unmodifiable(actors),
        containers = List<C4ContainerNode>.unmodifiable(containers),
+       components = List<C4ComponentNode>.unmodifiable(components),
        relations = List<C4Relation>.unmodifiable(relations);
 
   /// Spécification C4 vide.
@@ -489,7 +745,10 @@ class C4ArchitectureSpec {
   /// Conteneurs applicatifs et d'infrastructure (Fronts, BFF, Services, DB, Broker…).
   final List<C4ContainerNode> containers;
 
-  /// Flux orientés entre acteurs, conteneurs et Bounded Contexts.
+  /// Composants internes de niveau L3 rattachés à un [C4ContainerNode].
+  final List<C4ComponentNode> components;
+
+  /// Flux orientés entre acteurs, conteneurs, composants et Bounded Contexts.
   final List<C4Relation> relations;
 
   /// Vrai lorsqu'aucun élément C4 n'est défini.
@@ -497,6 +756,7 @@ class C4ArchitectureSpec {
       systemTitle.trim().isEmpty &&
       actors.isEmpty &&
       containers.isEmpty &&
+      components.isEmpty &&
       relations.isEmpty;
 
   /// Retourne une copie nettoyée des références vers un microservice supprimé.
@@ -512,6 +772,31 @@ class C4ArchitectureSpec {
               ? c.copyWith(clearLinkedMicroserviceId: true)
               : c,
       ],
+    );
+  }
+
+  /// Retourne une copie nettoyée des références vers un conteneur C4 supprimé.
+  C4ArchitectureSpec withoutContainerReference(String removedContainerId) {
+    final removedComponentIds = <String>{
+      for (final comp in components)
+        if (comp.containerId == removedContainerId) comp.id,
+    };
+    return copyWith(
+      containers: containers
+          .where((c) => c.id != removedContainerId)
+          .toList(),
+      components: components
+          .where((c) => c.containerId != removedContainerId)
+          .toList(),
+      relations: relations
+          .where(
+            (r) =>
+                r.sourceId != removedContainerId &&
+                r.targetId != removedContainerId &&
+                !removedComponentIds.contains(r.sourceId) &&
+                !removedComponentIds.contains(r.targetId),
+          )
+          .toList(),
     );
   }
 
@@ -572,9 +857,30 @@ class C4ArchitectureSpec {
         );
       }
     }
+    final componentIds = <String>{};
+    for (final component in components) {
+      component.validate();
+      if (!componentIds.add(component.id)) {
+        throw FormatException(
+          'Identifiant de composant C4 dupliqué : ${component.id}',
+        );
+      }
+      if (actorIds.contains(component.id) ||
+          containerIds.contains(component.id)) {
+        throw FormatException(
+          'Collision d’identifiant C4 sur le composant : ${component.id}',
+        );
+      }
+      if (!containerIds.contains(component.containerId)) {
+        throw FormatException(
+          'Conteneur C4 introuvable pour le composant ${component.name} : ${component.containerId}',
+        );
+      }
+    }
     final validNodeIds = <String>{
       ...actorIds,
       ...containerIds,
+      ...componentIds,
       ...validBoundedContextIds,
     };
     final relIds = <String>{};
@@ -601,11 +907,13 @@ class C4ArchitectureSpec {
     String? systemTitle,
     List<C4Actor>? actors,
     List<C4ContainerNode>? containers,
+    List<C4ComponentNode>? components,
     List<C4Relation>? relations,
   }) => C4ArchitectureSpec(
     systemTitle: systemTitle ?? this.systemTitle,
     actors: actors ?? this.actors,
     containers: containers ?? this.containers,
+    components: components ?? this.components,
     relations: relations ?? this.relations,
   );
 
@@ -615,6 +923,8 @@ class C4ArchitectureSpec {
     if (actors.isNotEmpty) 'actors': [for (final a in actors) a.toJson()],
     if (containers.isNotEmpty)
       'containers': [for (final c in containers) c.toJson()],
+    if (components.isNotEmpty)
+      'components': [for (final c in components) c.toJson()],
     if (relations.isNotEmpty)
       'relations': [for (final r in relations) r.toJson()],
   };
@@ -627,6 +937,7 @@ class C4ArchitectureSpec {
     }
     final rawActors = raw['actors'];
     final rawContainers = raw['containers'];
+    final rawComponents = raw['components'];
     final rawRelations = raw['relations'];
     return C4ArchitectureSpec(
       systemTitle: (raw['systemTitle'] as String? ?? '').trim(),
@@ -636,6 +947,9 @@ class C4ArchitectureSpec {
       containers: rawContainers is List
           ? [for (final c in rawContainers) C4ContainerNode.fromJson(c)]
           : const <C4ContainerNode>[],
+      components: rawComponents is List
+          ? [for (final c in rawComponents) C4ComponentNode.fromJson(c)]
+          : const <C4ComponentNode>[],
       relations: rawRelations is List
           ? [for (final r in rawRelations) C4Relation.fromJson(r)]
           : const <C4Relation>[],
@@ -649,6 +963,7 @@ class C4ArchitectureSpec {
           other.systemTitle == systemTitle &&
           listEquals(other.actors, actors) &&
           listEquals(other.containers, containers) &&
+          listEquals(other.components, components) &&
           listEquals(other.relations, relations);
 
   @override
@@ -656,6 +971,7 @@ class C4ArchitectureSpec {
     systemTitle,
     Object.hashAll(actors),
     Object.hashAll(containers),
+    Object.hashAll(components),
     Object.hashAll(relations),
   );
 }
