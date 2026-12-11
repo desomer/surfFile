@@ -228,6 +228,7 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
                         keyPrefix: projectAuditChatKeyPrefix,
                         message: msg,
                         sending: sending,
+                        aiService: widget.controller.aiService,
                         onSubmitAskUser: (answers) => widget.controller
                             .submitProjectAuditAskUserAnswers(msg.id, answers),
                         onAskMore: (answers) async {

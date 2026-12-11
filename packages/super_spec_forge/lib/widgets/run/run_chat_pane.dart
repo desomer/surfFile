@@ -261,6 +261,7 @@ class _RunChatPaneState extends State<RunChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitRunAskUserAnswers(
                             message.id,

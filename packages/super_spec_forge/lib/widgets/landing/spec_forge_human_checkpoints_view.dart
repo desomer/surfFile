@@ -38,7 +38,7 @@ class HumanCheckpointItem {
     required this.action,
   });
 
-  /// Code séquentiel stable (`PC-01`..`PC-10`).
+  /// Code séquentiel stable (`PC-01`..`PC-11`).
   final String code;
 
   /// Étape du cycle (`Spec`, `Design`, `Test`, `Build`, `Run`).
@@ -67,7 +67,7 @@ class HumanCheckpointItem {
 }
 
 /// Vue Flutter de l'onglet « Points de contrôle » présentant les risques d'une IA
-/// non cadrée et les 10 jalons humains impératifs de bout en bout.
+/// non cadrée et les 11 jalons humains impératifs de bout en bout.
 class SpecForgeHumanCheckpointsView extends StatefulWidget {
   /// Crée la vue « Points de contrôle ».
   const SpecForgeHumanCheckpointsView({
@@ -78,7 +78,7 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
   /// Callback optionnel déclenché lorsqu'un raccourci d'action est cliqué.
   final ValueChanged<SpecForgeSolutionDestination>? onOpenDestination;
 
-  /// Liste ordonnée des 10 points de contrôle humains impératifs.
+  /// Liste ordonnée des 11 points de contrôle humains impératifs.
   static const List<HumanCheckpointItem> checkpoints = <HumanCheckpointItem>[
     HumanCheckpointItem(
       code: 'PC-01',
@@ -246,6 +246,28 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
     ),
     HumanCheckpointItem(
       code: 'PC-09',
+      phase: 'Spec → Build',
+      title: 'Arbitrer le découpage User Stories (SPIDR / INVEST) & Couverture 100 %',
+      personas: <SolutionPersonaLane>[
+        SolutionPersonaLane.product,
+        SolutionPersonaLane.engineer,
+      ],
+      humanDecision:
+          'Valider la granularité verticale de chaque User Story (INVEST), vérifier qu’aucune exigence EXF, règle RG-xxx, écran SCR ou scénario Gherkin SCN ne reste orphelin, et trancher entre mise à jour d’un ticket existant (`REQ-xxx`) ou création.',
+      specForgeSupport:
+          'Wizard User Stories en 5 étapes (pré-découpage déterministe, raffinement IA, détection d’orphelins et cycles, atelier Three Amigos intégré et réconciliation 1-pour-1 avec le backlog).',
+      riskIfSkipped:
+          'Des stories trop grosses ou purement techniques partent en sprint, des règles métier critiques sont oubliées et des tickets en doublon polluent le backlog.',
+      icon: Icons.playlist_add_check_rounded,
+      action: SolutionQuickAction(
+        label: 'Wizard User Stories',
+        destination: SpecForgeSolutionDestination.specUserStoryWizard,
+        icon: Icons.playlist_add_check_rounded,
+        primary: true,
+      ),
+    ),
+    HumanCheckpointItem(
+      code: 'PC-10',
       phase: 'Build',
       title: 'Qualifier les Issues, Cadrer les Stacks & Relire le Code (Day 2)',
       personas: <SolutionPersonaLane>[SolutionPersonaLane.engineer],
@@ -264,7 +286,7 @@ class SpecForgeHumanCheckpointsView extends StatefulWidget {
       ),
     ),
     HumanCheckpointItem(
-      code: 'PC-10',
+      code: 'PC-11',
       phase: 'Run',
       title: 'Contrôler les Secrets, les Tâches SRE & l’Analyse Ishikawa IT',
       personas: <SolutionPersonaLane>[
@@ -455,7 +477,7 @@ class _SpecForgeHumanCheckpointsViewState
           ),
           const SizedBox(height: 10),
           Text(
-            'Dans un SI d’entreprise, déléguer aveuglément les décisions métier, d’architecture et de sécurité à des agents autonomes fabrique une dette silencieuse irréversible. SpecForge matérialise 10 points de contrôle humains impératifs — rapides, visuels et outillés — pour garder la pleine maîtrise de l’idée jusqu’au Run.',
+            'Dans un SI d’entreprise, déléguer aveuglément les décisions métier, d’architecture et de sécurité à des agents autonomes fabrique une dette silencieuse irréversible. SpecForge matérialise ${SpecForgeHumanCheckpointsView.checkpoints.length} points de contrôle humains impératifs — rapides, visuels et outillés — pour garder la pleine maîtrise de l’idée jusqu’au Run.',
             style: theme.textTheme.bodyMedium?.copyWith(
               height: 1.5,
               color: colors.onSurfaceVariant,
@@ -595,7 +617,7 @@ class _SpecForgeHumanCheckpointsViewState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'LES 10 POINTS DE CONTRÔLE IMPÉRATIFS DE L’HUMAIN',
+              'LES ${SpecForgeHumanCheckpointsView.checkpoints.length} POINTS DE CONTRÔLE IMPÉRATIFS DE L’HUMAIN',
               style: theme.textTheme.labelMedium?.copyWith(
                 color: colors.primary,
                 fontWeight: FontWeight.w700,

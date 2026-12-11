@@ -5976,6 +5976,60 @@ Facture:
   );
 
   testWidgets(
+    'SpecForgeShell AppBar : affiche le nom du projet sélectionné sur le menu Spec comme sur Design',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final controller = SpecForgeController(
+        store: _MemorySpecProjectStore(),
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      // Sans projet sélectionné : titre « Spec » seul.
+      expect(_appBarText('Spec'), findsOneWidget);
+
+      // Avec un projet sélectionné : titre « Spec — <nom du projet> ».
+      await controller.createProjectFromIdea(
+        idea: 'Budget',
+        name: 'Gestion de budget IT',
+        autoKickoff: false,
+      );
+      await tester.pumpAndSettle();
+      expect(_appBarText('Spec — Gestion de budget IT'), findsOneWidget);
+
+      // Cohérence avec l'onglet Design.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationRail),
+          matching: find.text('Design'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_appBarText('Design — Gestion de budget IT'), findsOneWidget);
+
+      // Retour sur Spec : le titre conserve « Spec — <nom du projet> ».
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationRail),
+          matching: find.text('Spec'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(_appBarText('Spec — Gestion de budget IT'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Revue & Export : bouton dédié de clôture / réouverture et icône Check dans SpecWizardStepper même actif',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1400, 900));

@@ -98,6 +98,7 @@ class GherkinStep {
     required this.id,
     this.keyword = GherkinStepKeyword.given,
     required this.text,
+    this.stepCatalogId = '',
     List<List<String>> dataTable = const <List<String>>[],
     this.docString = '',
   }) : dataTable = _freezeStringMatrix(dataTable);
@@ -110,6 +111,9 @@ class GherkinStep {
 
   /// Énoncé de l'étape sans le mot-clé initial (peut contenir des variables `<var>`).
   final String text;
+
+  /// Identifiant optionnel de l'entrée du catalogue d'étapes BDD (`BddStepCatalogEntry.id`).
+  final String stepCatalogId;
 
   /// Table de données Gherkin en ligne optionnelle (lignes de cellules texte).
   final List<List<String>> dataTable;
@@ -132,12 +136,14 @@ class GherkinStep {
     String? id,
     GherkinStepKeyword? keyword,
     String? text,
+    String? stepCatalogId,
     List<List<String>>? dataTable,
     String? docString,
   }) => GherkinStep(
     id: id ?? this.id,
     keyword: keyword ?? this.keyword,
     text: text ?? this.text,
+    stepCatalogId: stepCatalogId ?? this.stepCatalogId,
     dataTable: dataTable ?? this.dataTable,
     docString: docString ?? this.docString,
   );
@@ -147,6 +153,7 @@ class GherkinStep {
     'id': id,
     'keyword': keyword.name,
     'text': text,
+    if (stepCatalogId.trim().isNotEmpty) 'stepCatalogId': stepCatalogId.trim(),
     'dataTable': dataTable,
     'docString': docString,
   };
@@ -178,6 +185,7 @@ class GherkinStep {
       id: rawId.isEmpty ? 'step_${text.hashCode.abs()}' : rawId,
       keyword: keyword,
       text: text,
+      stepCatalogId: (raw['stepCatalogId'] as String?)?.trim() ?? '',
       dataTable: parsedTable,
       docString: (raw['docString'] as String?) ?? '',
     );
@@ -192,6 +200,7 @@ class GherkinStep {
           other.id == id &&
           other.keyword == keyword &&
           other.text == text &&
+          other.stepCatalogId == stepCatalogId &&
           _stringMatrixEquals(other.dataTable, dataTable) &&
           other.docString == docString;
 
@@ -200,6 +209,7 @@ class GherkinStep {
     id,
     keyword,
     text,
+    stepCatalogId,
     _stringMatrixHash(dataTable),
     docString,
   );

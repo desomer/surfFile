@@ -317,6 +317,7 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
                       keyPrefix: prefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitFrontendDesignAskUserAnswers(
                             domainId: widget.domain.id,

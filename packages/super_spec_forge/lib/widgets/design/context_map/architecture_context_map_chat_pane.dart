@@ -283,6 +283,7 @@ class _ArchitectureContextMapChatPaneState
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitArchitectureAskUserAnswers(
                             message.id,

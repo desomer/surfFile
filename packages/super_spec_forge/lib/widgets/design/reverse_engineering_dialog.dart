@@ -1,188 +1,414 @@
-/// Dialogue et page de préparation et de copie d'un prompt d'audit métier du code source.
+/// Wizard guidé en 3 étapes (Stepper) de reverse engineering :
+/// 1. Préparation et copie du prompt d'audit IA multi-fichiers,
+/// 2. Chargement des JSON (`index.json`, `bounded-contexts/*.json`, `bdd/*.json`)
+///    et sélection des Bounded Contexts,
+/// 3. Structuration Projet / Initiatives / Features assistée par IA et import
+///    dans les wizards d'initialisation du projet ([ReverseEngineeringView],
+///    [showReverseEngineeringDialog]).
 library;
+
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show
+        ApplicationSelectorDialog,
+        DirectoryPickerCallback,
+        VibeChatAttachment;
 
 import '../../ai/reverse_engineering_prompt.dart';
+import '../../models/reverse_spec_bundle.dart';
+import '../../services/reverse_spec_bundle_loader.dart';
+import '../../services/reverse_spec_design_importer.dart';
+import '../../services/reverse_spec_project_importer.dart';
+import '../../services/spec_forge_controller.dart';
+import 'reverse_engineering_import_steps.dart';
 
 const String _reverseEngineeringTitle =
     'Reverse engineering · Préparer un audit';
 
-/// Ouvre le préparateur, sans accès au dépôt ni appel à un service IA.
-Future<void> showReverseEngineeringDialog(BuildContext context) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => const _ReverseEngineeringDialog(),
-    );
+/// Signature de callback invoquée lorsqu'un projet a été créé ou enrichi par
+/// l'étape d'import du wizard Reverse Engineering.
+typedef ReverseEngineeringImportCallback =
+    void Function(
+      ReverseSpecImportResult result, {
+      required bool openInitiatives,
+    });
 
-/// Page dédiée de préparation et de copie du prompt d'audit métier, partageant
-/// le même contenu que le dialogue ouvert depuis Design.
+/// Ouvre le wizard Reverse Engineering dans un dialogue modal.
+Future<void> showReverseEngineeringDialog(
+  BuildContext context, {
+  SpecForgeController? controller,
+  DirectoryPickerCallback? pickDirectory,
+  Future<List<VibeChatAttachment>> Function()? pickAttachments,
+  ReverseEngineeringImportCallback? onProjectImported,
+  ReverseSpecBundle? initialBundle,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _ReverseEngineeringDialog(
+    controller: controller,
+    pickDirectory: pickDirectory,
+    pickAttachments: pickAttachments,
+    onProjectImported: onProjectImported,
+    initialBundle: initialBundle,
+  ),
+);
+
+/// Page dédiée du wizard Reverse Engineering (Stepper 3 étapes : Prompt IA →
+/// Import & Bounded Contexts → Projet, Initiatives & Import).
 class ReverseEngineeringView extends StatelessWidget {
-  /// Crée la page de préparation d'un audit métier par reverse engineering.
-  const ReverseEngineeringView({super.key});
+  /// Crée la page du wizard Reverse Engineering.
+  const ReverseEngineeringView({
+    this.controller,
+    this.pickDirectory,
+    this.pickAttachments,
+    this.onProjectImported,
+    this.initialBundle,
+    super.key,
+  });
+
+  /// Contrôleur principal (requis pour l'assistance IA et la persistance projet).
+  final SpecForgeController? controller;
+
+  /// Sélecteur natif de dossier (injectable en test).
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Sélecteur multi-fichiers JSON (injectable en test).
+  final Future<List<VibeChatAttachment>> Function()? pickAttachments;
+
+  /// Callback appelée après création/enrichissement réussi du projet.
+  final ReverseEngineeringImportCallback? onProjectImported;
+
+  /// Bundle pré-chargé optionnel (utile en test ou lors d'un ré-import).
+  final ReverseSpecBundle? initialBundle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return _ReverseEngineeringPromptHost(
-      builder: (context, formContent, feedback, copyButton) => Align(
-        alignment: Alignment.topCenter,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 960),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(14),
+    return _ReverseEngineeringWizardHost(
+      controller: controller,
+      pickDirectory: pickDirectory,
+      pickAttachments: pickAttachments,
+      onProjectImported: onProjectImported,
+      initialBundle: initialBundle,
+      builder: (context, stepper, stepContent, feedback, footerActions) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          stepper,
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 32,
+                  vertical: 24,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1040),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.manage_search_rounded,
+                              color: colors.onPrimaryContainer,
+                              size: 26,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Text(
+                              _reverseEngineeringTitle,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      child: Icon(
-                        Icons.manage_search_rounded,
-                        color: colors.onPrimaryContainer,
-                        size: 26,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        _reverseEngineeringTitle,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                      const SizedBox(height: 20),
+                      Card(
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: colors.outlineVariant),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              stepContent,
+                              const SizedBox(height: 20),
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  ?feedback,
+                                  ...footerActions,
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                Card(
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        formContent,
-                        const SizedBox(height: 20),
-                        Wrap(
-                          alignment: WrapAlignment.end,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 12,
-                          runSpacing: 8,
-                          children: [
-                            ?feedback,
-                            copyButton,
-                          ],
-                        ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
 class _ReverseEngineeringDialog extends StatelessWidget {
-  const _ReverseEngineeringDialog();
+  const _ReverseEngineeringDialog({
+    this.controller,
+    this.pickDirectory,
+    this.pickAttachments,
+    this.onProjectImported,
+    this.initialBundle,
+  });
+
+  final SpecForgeController? controller;
+  final DirectoryPickerCallback? pickDirectory;
+  final Future<List<VibeChatAttachment>> Function()? pickAttachments;
+  final ReverseEngineeringImportCallback? onProjectImported;
+  final ReverseSpecBundle? initialBundle;
 
   @override
-  Widget build(BuildContext context) => _ReverseEngineeringPromptHost(
-    builder: (context, formContent, feedback, copyButton) => AlertDialog(
-      key: const ValueKey('reverse-engineering-dialog'),
-      title: const Text(_reverseEngineeringTitle),
-      content: SizedBox(
-        width: 900,
-        height: 620,
-        child: SingleChildScrollView(child: formContent),
-      ),
-      actions: [
-        ?feedback,
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Fermer'),
+  Widget build(BuildContext context) => _ReverseEngineeringWizardHost(
+    controller: controller,
+    pickDirectory: pickDirectory,
+    pickAttachments: pickAttachments,
+    onProjectImported: (result, {required openInitiatives}) {
+      Navigator.of(context).pop();
+      onProjectImported?.call(result, openInitiatives: openInitiatives);
+    },
+    initialBundle: initialBundle,
+    builder: (context, stepper, stepContent, feedback, footerActions) =>
+        AlertDialog(
+          key: const ValueKey('reverse-engineering-dialog'),
+          title: const Text(_reverseEngineeringTitle),
+          content: SizedBox(
+            width: 960,
+            height: 660,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                stepper,
+                const SizedBox(height: 12),
+                Expanded(child: SingleChildScrollView(child: stepContent)),
+              ],
+            ),
+          ),
+          actions: [
+            ?feedback,
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Fermer'),
+            ),
+            ...footerActions,
+          ],
         ),
-        copyButton,
-      ],
-    ),
   );
 }
 
-class _ReverseEngineeringPromptHost extends StatefulWidget {
-  const _ReverseEngineeringPromptHost({required this.builder});
+class _ReverseEngineeringWizardHost extends StatefulWidget {
+  const _ReverseEngineeringWizardHost({
+    required this.builder,
+    this.controller,
+    this.pickDirectory,
+    this.pickAttachments,
+    this.onProjectImported,
+    this.initialBundle,
+  });
+
+  final SpecForgeController? controller;
+  final DirectoryPickerCallback? pickDirectory;
+  final Future<List<VibeChatAttachment>> Function()? pickAttachments;
+  final ReverseEngineeringImportCallback? onProjectImported;
+  final ReverseSpecBundle? initialBundle;
 
   final Widget Function(
     BuildContext context,
-    Widget formContent,
+    Widget stepper,
+    Widget stepContent,
     Widget? feedback,
-    Widget copyButton,
+    List<Widget> footerActions,
   )
   builder;
 
   @override
-  State<_ReverseEngineeringPromptHost> createState() =>
-      _ReverseEngineeringPromptHostState();
+  State<_ReverseEngineeringWizardHost> createState() =>
+      _ReverseEngineeringWizardHostState();
 }
 
-class _ReverseEngineeringPromptHostState
-    extends State<_ReverseEngineeringPromptHost> {
+class _ReverseEngineeringWizardHostState
+    extends State<_ReverseEngineeringWizardHost> {
+  // Étape 1 : Prompt IA
   final _formKey = GlobalKey<FormState>();
+  final _outputDirectory = TextEditingController(
+    text: defaultReverseEngineeringOutputDirectory,
+  );
   final _includedPaths = TextEditingController();
   final _excludedPaths = TextEditingController(
     text: '.git\nnode_modules\nvendor\nbuild\ndist\n.dart_tool',
   );
   final _instructions = TextEditingController();
   bool _copying = false;
+  bool _promptCopied = false;
   String? _feedback;
-  bool _copyFailed = false;
+  bool _feedbackIsError = false;
+
+  // Navigation Stepper
+  ReverseEngineeringWizardStep _currentStep =
+      ReverseEngineeringWizardStep.prompt;
+
+  // Étape 2 : Import & sélection Bounded Contexts
+  final _importPathController = TextEditingController();
+  bool _loadingBundle = false;
+  String? _loadError;
+  ReverseSpecBundle? _bundle;
+  Set<String> _selectedBcIds = <String>{};
+
+  // Étape 3 : Plan Projet / Initiatives / Features + IA + Import
+  ReverseSpecImportPlan? _plan;
+  int _planVersion = 0;
+  ReverseSpecImportOptions _options = const ReverseSpecImportOptions();
+  final _aiGuidanceController = TextEditingController();
+  bool _runningAi = false;
+  String _aiLiveMessage = '';
+  String? _aiError;
+  bool _importing = false;
+  bool _openInitiativesAfterImport = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final preloaded = widget.initialBundle;
+    if (preloaded != null) {
+      _bundle = preloaded;
+      _importPathController.text = preloaded.sourceLocation;
+      _selectedBcIds = preloaded.boundedContexts.map((b) => b.id).toSet();
+      _rebuildDefaultPlan(incrementVersion: true);
+    }
+  }
 
   @override
   void dispose() {
+    _outputDirectory.dispose();
     _includedPaths.dispose();
     _excludedPaths.dispose();
     _instructions.dispose();
+    _importPathController.dispose();
+    _aiGuidanceController.dispose();
     super.dispose();
   }
 
+  String get _normalizedOutputDirectory =>
+      normalizeReverseEngineeringOutputDirectory(_outputDirectory.text);
+
+  String? _validateOutputDirectory(String? value) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    final normalized = trimmed.replaceAll(r'\', '/');
+    if (normalized.startsWith('/') ||
+        RegExp(r'^[a-zA-Z]:').hasMatch(normalized)) {
+      return 'Utilisez un chemin relatif au dépôt (ex. reverse-spec).';
+    }
+    final segments = normalized.split('/');
+    if (segments.any((segment) => segment == '..')) {
+      return 'Le dossier de sortie ne doit pas remonter hors du dépôt (..).';
+    }
+    return null;
+  }
+
   String get _prompt => buildReverseEngineeringPrompt(
+    outputDirectory: _outputDirectory.text,
     includedPaths: _includedPaths.text,
     excludedPaths: _excludedPaths.text,
     instructions: _instructions.text,
   );
 
-  Future<void> _copy() async {
+  int _itemCountForStep(ReverseEngineeringWizardStep step) => switch (step) {
+    ReverseEngineeringWizardStep.prompt => _promptCopied ? 1 : 0,
+    ReverseEngineeringWizardStep.importSelection => _selectedBcIds.length,
+    ReverseEngineeringWizardStep.projectMapping =>
+      _plan?.totalFeaturesCount ?? 0,
+  };
+
+  void _rebuildDefaultPlan({bool incrementVersion = true}) {
+    final b = _bundle;
+    if (b == null || _selectedBcIds.isEmpty) {
+      _plan = null;
+      return;
+    }
+    _plan = ReverseSpecProjectImporter.buildDefaultPlan(
+      b,
+      selectedBoundedContextIds: _selectedBcIds,
+    );
+    _aiLiveMessage = '';
+    _aiError = null;
+    if (incrementVersion) _planVersion++;
+  }
+
+  void _selectStep(ReverseEngineeringWizardStep target) {
+    if (target == ReverseEngineeringWizardStep.projectMapping) {
+      if (_bundle == null || _selectedBcIds.isEmpty) {
+        setState(() {
+          _feedbackIsError = true;
+          _feedback =
+              'Chargez un audit et sélectionnez au moins un Bounded Context avant l’étape 3.';
+        });
+        return;
+      }
+      if (_plan == null ||
+          !_setEquals(_plan!.selectedBoundedContextIds, _selectedBcIds)) {
+        _rebuildDefaultPlan(incrementVersion: true);
+      }
+    }
+    setState(() {
+      _currentStep = target;
+      _feedback = null;
+      _feedbackIsError = false;
+    });
+  }
+
+  Future<void> _copyPrompt() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _copying = true;
       _feedback = null;
+      _feedbackIsError = false;
     });
     try {
       await Clipboard.setData(ClipboardData(text: _prompt));
       if (!mounted) return;
       setState(() {
-        _copyFailed = false;
+        _promptCopied = true;
+        _feedbackIsError = false;
         _feedback = 'Prompt copié dans le presse-papiers.';
       });
     } on PlatformException catch (error) {
       if (!mounted) return;
       setState(() {
-        _copyFailed = true;
+        _feedbackIsError = true;
         _feedback = 'Copie impossible : ${error.message ?? error.code}';
       });
     } finally {
@@ -190,10 +416,295 @@ class _ReverseEngineeringPromptHostState
     }
   }
 
+  Future<void> _browseDirectory() async {
+    final picker =
+        widget.pickDirectory ?? ApplicationSelectorDialog.pickDirectoryNative;
+    final picked = await picker(
+      _importPathController.text.trim().isNotEmpty
+          ? _importPathController.text.trim()
+          : null,
+    );
+    if (!mounted || picked == null || picked.trim().isEmpty) return;
+    _importPathController.text = picked.trim();
+    await _loadBundleFromPath();
+  }
+
+  Future<void> _loadBundleFromPath() async {
+    setState(() {
+      _loadingBundle = true;
+      _loadError = null;
+      _feedback = null;
+    });
+    try {
+      final loaded = await ReverseSpecBundleLoader.loadFromPath(
+        _importPathController.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _bundle = loaded;
+        _selectedBcIds = loaded.boundedContexts.map((b) => b.id).toSet();
+        _rebuildDefaultPlan(incrementVersion: true);
+        _feedbackIsError = false;
+        _feedback =
+            '${loaded.boundedContexts.length} Bounded Context(s) chargé(s).';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error is FormatException
+            ? error.message
+            : error.toString();
+      });
+    } finally {
+      if (mounted) setState(() => _loadingBundle = false);
+    }
+  }
+
+  Future<void> _pickJsonFiles() async {
+    final picker = widget.pickAttachments ?? VibeChatAttachment.pickFiles;
+    setState(() {
+      _loadingBundle = true;
+      _loadError = null;
+      _feedback = null;
+    });
+    try {
+      final files = await picker();
+      if (!mounted) return;
+      if (files.isEmpty) {
+        setState(() => _loadingBundle = false);
+        return;
+      }
+      final filesByRelPath = <String, String>{};
+      for (final file in files) {
+        if (!file.name.toLowerCase().endsWith('.json')) continue;
+        final text = utf8.decode(file.bytes, allowMalformed: false);
+        final relKey = _inferRelativePathForPickedJson(file.name, text);
+        filesByRelPath[relKey] = text;
+      }
+      final loaded = ReverseSpecBundleLoader.loadFromInMemoryFiles(
+        filesByRelPath,
+        sourceLocation: '${filesByRelPath.length} fichier(s) JSON sélectionné(s)',
+      );
+      if (!mounted) return;
+      setState(() {
+        _bundle = loaded;
+        _selectedBcIds = loaded.boundedContexts.map((b) => b.id).toSet();
+        _rebuildDefaultPlan(incrementVersion: true);
+        _feedbackIsError = false;
+        _feedback =
+            '${loaded.boundedContexts.length} Bounded Context(s) chargé(s) depuis les fichiers JSON.';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error is FormatException
+            ? error.message
+            : error.toString();
+      });
+    } finally {
+      if (mounted) setState(() => _loadingBundle = false);
+    }
+  }
+
+  Future<void> _runAiStructuring() async {
+    final controller = widget.controller;
+    final bundle = _bundle;
+    final currentPlan = _plan;
+    if (controller == null || bundle == null || currentPlan == null) return;
+    setState(() {
+      _runningAi = true;
+      _aiLiveMessage = '';
+      _aiError = null;
+      _feedback = null;
+    });
+    try {
+      final result = await controller.refineReverseSpecImportWithAi(
+        bundle: bundle,
+        currentPlan: currentPlan,
+        userInstruction: _aiGuidanceController.text,
+        onStreamMessage: (msg) {
+          if (mounted) setState(() => _aiLiveMessage = msg);
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _plan = result.plan;
+        _planVersion++;
+        _aiLiveMessage = result.message;
+        _feedbackIsError = false;
+        _feedback =
+            'Proposition IA appliquée (${result.plan.initiatives.length} initiative(s), '
+            '${result.plan.totalFeaturesCount} feature(s)).';
+      });
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _aiError = 'Structuration IA impossible : $error';
+      });
+    } finally {
+      if (mounted) setState(() => _runningAi = false);
+    }
+  }
+
+  Future<void> _executeImport() async {
+    final controller = widget.controller;
+    final bundle = _bundle;
+    final currentPlan = _plan;
+    if (controller == null || bundle == null || currentPlan == null) return;
+
+    setState(() {
+      _importing = true;
+      _feedback = null;
+      _feedbackIsError = false;
+    });
+    try {
+      final result = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: currentPlan,
+        options: _options,
+        existingProject: controller.project,
+      );
+      final persisted = await controller.importReverseSpecProject(
+        result.project,
+      );
+      var designAddedSummary = '';
+      if (_options.importDesignCatalog) {
+        final designResult = ReverseSpecDesignImporter.mergeIntoCatalog(
+          existing: controller.domainCatalog,
+          bundle: bundle,
+          selectedBoundedContextIds: currentPlan.selectedBoundedContextIds,
+        );
+        if (designResult.stats.totalAdded > 0) {
+          await controller.importReverseSpecDesignCatalog(designResult.catalog);
+          designAddedSummary =
+              ' · Urbanisme Design : +${designResult.stats.boundedContextsAdded} BC, '
+              '+${designResult.stats.systemsAdded} applicatif(s), '
+              '+${designResult.stats.c4ContainersAdded} conteneur(s) C4';
+        }
+      }
+      if (!mounted) return;
+      final finalResult = ReverseSpecImportResult(
+        project: persisted,
+        stats: result.stats,
+      );
+      setState(() {
+        _feedbackIsError = false;
+        _feedback =
+            'Projet « ${persisted.name} » initialisé : '
+            '${result.stats.initiativesCount} initiative(s), '
+            '${result.stats.featuresCount} feature(s), '
+            '${result.stats.businessObjectsCount} objet(s), '
+            '${result.stats.businessRulesCount} RG, '
+            '${result.stats.openQuestionsCount} question(s), '
+            '${result.stats.gherkinScenariosCount} scénario(s) BDD'
+            '$designAddedSummary.';
+      });
+      widget.onProjectImported?.call(
+        finalResult,
+        openInitiatives: _openInitiativesAfterImport,
+      );
+    } on Object catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _feedbackIsError = true;
+        _feedback = 'Import impossible : $error';
+      });
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final formContent = Form(
+    final colors = theme.colorScheme;
+    final stepper = ReverseEngineeringWizardStepper(
+      currentStep: _currentStep,
+      onSelectStep: _selectStep,
+      itemCountForStep: _itemCountForStep,
+      disabled: _loadingBundle || _runningAi || _importing,
+    );
+
+    final Widget stepContent = switch (_currentStep) {
+      ReverseEngineeringWizardStep.prompt => _buildPromptStep(theme, colors),
+      ReverseEngineeringWizardStep.importSelection =>
+        ReverseEngineeringImportSelectionStep(
+          pathController: _importPathController,
+          loading: _loadingBundle,
+          loadError: _loadError,
+          bundle: _bundle,
+          selectedBcIds: _selectedBcIds,
+          onBrowseDirectory: _browseDirectory,
+          onPickJsonFiles: _pickJsonFiles,
+          onLoadFromPath: _loadBundleFromPath,
+          onToggleBc: (id) {
+            setState(() {
+              final next = Set<String>.from(_selectedBcIds);
+              if (!next.remove(id)) next.add(id);
+              _selectedBcIds = next;
+              _feedback = null;
+            });
+          },
+          onSelectAll: () {
+            final b = _bundle;
+            if (b == null) return;
+            setState(() {
+              _selectedBcIds = b.boundedContexts.map((e) => e.id).toSet();
+            });
+          },
+          onClearSelection: () => setState(() => _selectedBcIds = <String>{}),
+        ),
+      ReverseEngineeringWizardStep.projectMapping =>
+        _bundle != null && _plan != null
+            ? ReverseEngineeringProjectMappingStep(
+                bundle: _bundle!,
+                plan: _plan!,
+                planVersion: _planVersion,
+                options: _options,
+                activeProject: widget.controller?.project,
+                canUseAi: widget.controller != null,
+                canPersistImport: widget.controller != null,
+                aiGuidanceController: _aiGuidanceController,
+                runningAi: _runningAi,
+                aiLiveMessage: _aiLiveMessage,
+                aiError: _aiError,
+                importing: _importing,
+                openInitiativesAfterImport: _openInitiativesAfterImport,
+                onOptionsChanged: (next) => setState(() => _options = next),
+                onPlanChanged: (next) => setState(() => _plan = next),
+                onRunAiStructuring: _runAiStructuring,
+                onResetAutoPlan: () => setState(
+                  () => _rebuildDefaultPlan(incrementVersion: true),
+                ),
+                onOpenInitiativesChanged: (v) =>
+                    setState(() => _openInitiativesAfterImport = v),
+              )
+            : const Text(
+                'Chargez un audit et sélectionnez au moins un Bounded Context à l’étape 2.',
+              ),
+    };
+
+    final feedback = _feedback == null
+        ? null
+        : Text(
+            _feedback!,
+            key: const ValueKey('reverse-engineering-feedback'),
+            style: TextStyle(color: _feedbackIsError ? colors.error : null),
+          );
+
+    final footerActions = _buildFooterActions();
+    return widget.builder(
+      context,
+      stepper,
+      stepContent,
+      feedback,
+      footerActions,
+    );
+  }
+
+  Widget _buildPromptStep(ThemeData theme, ColorScheme colors) {
+    final outputDir = _normalizedOutputDirectory;
+    return Form(
       key: _formKey,
       onChanged: () => setState(() => _feedback = null),
       child: Column(
@@ -205,15 +716,45 @@ class _ReverseEngineeringPromptHostState
             'initiatives et features, personas et rôles, Capability Map, '
             'Bounded Contexts, Context Map DDD (Owner Team, Core/Supporting/Generic, '
             'API exposées, Events publiés, relations DDD, dépendances), Modèle C4, '
-            'RG macro/micro, objets métier et parcours Event Storming légers '
-            '(commande → événement(s)), avec preuves source. '
-            'Le résultat inclut aussi un JSON détaillé par Bounded Context. '
-            'L’IA est invitée à travailler avec des sous-agents spécialisés '
-            'par Bounded Context et par tâche, puis à consolider.\n'
-            'Copiez ce prompt dans une IA ayant accès au dépôt. '
-            'Aucun audit ni import n’est lancé ici. '
-            'Les JSON intermédiaires préparent un futur import SuperSpecForge ; '
-            'les parcours ne sont pas directement au DSL natif.',
+            'RG macro/micro, objets métier, parcours Event Storming légers '
+            '(commande → événement(s)) et spécifications BDD (glossaire métier FR/EN, '
+            'catalogue d’étapes réutilisables, exigences comportementales sans UI et '
+            'scénarios GIVEN/WHEN/THEN), avec preuves source.\n'
+            'L’IA travaille avec des sous-agents spécialisés (par Bounded Context, '
+            'transverses, Glossaire & BDD et vérificateur) et crée les fichiers JSON '
+            'uniquement dans le dossier de sortie configuré (le reste du dépôt reste '
+            'en lecture seule). Passez ensuite à l’étape 2 pour importer les JSON.',
+          ),
+          Container(
+            key: const ValueKey('reverse-engineering-output-tree'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: SelectableText(
+              '$outputDir/\n'
+              '├── index.json                      (index global, manifeste, Context Map DDD & C4)\n'
+              '├── bounded-contexts/<slug-bc>.json (1 fichier JSON détaillé par Bounded Context)\n'
+              '└── bdd/\n'
+              '    ├── glossary.json               (glossaire métier unique concepts + actions FR/EN)\n'
+              '    ├── step-catalog.json           (catalogue d’étapes BDD réutilisables)\n'
+              '    └── <slug-bc>.bdd.json          (capacités, exigences sans UI & scénarios GIVEN/WHEN/THEN)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'monospace',
+              ),
+            ),
+          ),
+          TextFormField(
+            key: const ValueKey('reverse-engineering-output-directory'),
+            controller: _outputDirectory,
+            validator: _validateOutputDirectory,
+            decoration: const InputDecoration(
+              labelText: 'Dossier de sortie des JSON',
+              helperText:
+                  'Chemin relatif créé par l’IA (défaut : reverse-spec). Le reste du dépôt reste en lecture seule.',
+            ),
           ),
           TextFormField(
             key: const ValueKey('reverse-engineering-included-paths'),
@@ -248,7 +789,7 @@ class _ReverseEngineeringPromptHostState
           ExpansionTile(
             key: const ValueKey('reverse-engineering-preview'),
             tilePadding: EdgeInsets.zero,
-            title: const Text('Aperçu du prompt et du contrat JSON'),
+            title: const Text('Aperçu du prompt et des contrats JSON'),
             children: [
               Align(
                 alignment: Alignment.centerLeft,
@@ -264,21 +805,115 @@ class _ReverseEngineeringPromptHostState
         ],
       ),
     );
-    final feedback = _feedback == null
-        ? null
-        : Text(
-            _feedback!,
-            key: const ValueKey('reverse-engineering-feedback'),
-            style: TextStyle(
-              color: _copyFailed ? theme.colorScheme.error : null,
-            ),
-          );
-    final copyButton = FilledButton.icon(
-      key: const ValueKey('reverse-engineering-copy'),
-      onPressed: _copying ? null : _copy,
-      icon: const Icon(Icons.copy_rounded, size: 18),
-      label: const Text('Copier le prompt'),
-    );
-    return widget.builder(context, formContent, feedback, copyButton);
   }
+
+  List<Widget> _buildFooterActions() {
+    final busy = _copying || _loadingBundle || _runningAi || _importing;
+    return switch (_currentStep) {
+      ReverseEngineeringWizardStep.prompt => <Widget>[
+        FilledButton.icon(
+          key: const ValueKey('reverse-engineering-copy'),
+          onPressed: busy ? null : _copyPrompt,
+          icon: const Icon(Icons.copy_rounded, size: 18),
+          label: const Text('Copier le prompt'),
+        ),
+        OutlinedButton.icon(
+          key: const ValueKey('reverse-engineering-next-to-import'),
+          onPressed: busy
+              ? null
+              : () => _selectStep(ReverseEngineeringWizardStep.importSelection),
+          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+          label: const Text('Suivant : Importer les JSON'),
+        ),
+      ],
+      ReverseEngineeringWizardStep.importSelection => <Widget>[
+        OutlinedButton.icon(
+          key: const ValueKey('reverse-engineering-back-to-prompt'),
+          onPressed: busy
+              ? null
+              : () => _selectStep(ReverseEngineeringWizardStep.prompt),
+          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+          label: const Text('Précédent'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('reverse-engineering-next-to-mapping'),
+          onPressed: busy || _bundle == null || _selectedBcIds.isEmpty
+              ? null
+              : () => _selectStep(ReverseEngineeringWizardStep.projectMapping),
+          icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+          label: const Text('Suivant : Projet & Initiatives'),
+        ),
+      ],
+      ReverseEngineeringWizardStep.projectMapping => <Widget>[
+        OutlinedButton.icon(
+          key: const ValueKey('reverse-engineering-back-to-import'),
+          onPressed: busy
+              ? null
+              : () => _selectStep(ReverseEngineeringWizardStep.importSelection),
+          icon: const Icon(Icons.arrow_back_rounded, size: 18),
+          label: const Text('Précédent'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('reverse-engineering-execute-import'),
+          onPressed:
+              busy ||
+                  widget.controller == null ||
+                  _bundle == null ||
+                  _plan == null ||
+                  _plan!.totalFeaturesCount == 0
+              ? null
+              : _executeImport,
+          icon: _importing
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.rocket_launch_rounded, size: 18),
+          label: Text(
+            _importing
+                ? 'Import en cours…'
+                : 'Importer et initialiser le projet',
+          ),
+        ),
+      ],
+    };
+  }
+
+  static String _inferRelativePathForPickedJson(String fileName, String raw) {
+    final lower = fileName.trim().toLowerCase();
+    if (lower == 'index.json') return 'index.json';
+    if (lower == 'glossary.json') return 'bdd/glossary.json';
+    if (lower == 'step-catalog.json') return 'bdd/step-catalog.json';
+    if (lower.endsWith('.bdd.json')) return 'bdd/$fileName';
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final fmt = (decoded['format'] as String?) ?? '';
+        if (fmt == 'super_spec_forge.reverse_engineering.index' ||
+            fmt == 'super_spec_forge.reverse_engineering') {
+          return 'index.json';
+        }
+        if (fmt == 'super_spec_forge.reverse_engineering.bdd_glossary') {
+          return 'bdd/glossary.json';
+        }
+        if (fmt == 'super_spec_forge.reverse_engineering.bdd_step_catalog') {
+          return 'bdd/step-catalog.json';
+        }
+        if (fmt == 'super_spec_forge.reverse_engineering.bdd') {
+          return 'bdd/$fileName';
+        }
+        if (fmt == 'super_spec_forge.reverse_engineering.context') {
+          return 'bounded-contexts/$fileName';
+        }
+      }
+    } on FormatException {
+      // Laissera le chargeur remonter l'erreur JSON avec le nom exact.
+    }
+    return 'bounded-contexts/$fileName';
+  }
+
+  static bool _setEquals(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
 }
+

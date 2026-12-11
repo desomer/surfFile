@@ -22,11 +22,9 @@ import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/glossary_governance.dart';
 import '../../models/spec_forge_project.dart';
-import '../../models/spec_stage_chat.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
-import '../spec_ask_user_explain_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_split_handle.dart';
 import 'glossary_governance_guard_banner.dart';
@@ -3113,47 +3111,77 @@ class _GlossaryGovernanceAiChatPaneState
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           color: colors.surfaceContainerLow,
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
             children: [
-              Icon(
-                Icons.auto_awesome_rounded,
-                size: 17,
-                color: colors.primary,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Auditeur Sémantique IA',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+              Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 17,
+                    color: colors.primary,
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Auditeur Sémantique IA',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Effacer la conversation',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 17),
+                    onPressed: messages.isEmpty || widget.controller.isSending
+                        ? null
+                        : widget.controller.clearGlossaryGovernanceChat,
+                  ),
+                  IconButton(
+                    tooltip: 'Replier le panneau IA',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                    onPressed: widget.onCollapse,
+                  ),
+                ],
               ),
-              IconButton(
-                tooltip: 'Inspecter le contexte envoyé à l’IA',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.visibility_outlined, size: 17),
-                onPressed: () {
-                  final inspection = widget.controller
-                      .inspectGlossaryGovernanceAiContext();
-                  unawaited(
-                    showSpecAiContextDialog(context, inspection: inspection),
-                  );
-                },
-              ),
-              IconButton(
-                tooltip: 'Effacer la conversation',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.delete_sweep_outlined, size: 17),
-                onPressed: messages.isEmpty || widget.controller.isSending
-                    ? null
-                    : widget.controller.clearGlossaryGovernanceChat,
-              ),
-              IconButton(
-                tooltip: 'Replier le panneau IA',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                onPressed: widget.onCollapse,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SpecChatContextButton(
+                    keyPrefix: 'glossary-governance-chat',
+                    onPressed: () {
+                      final inspection = widget.controller
+                          .inspectGlossaryGovernanceAiContext();
+                      unawaited(
+                        showSpecAiContextDialog(
+                          context,
+                          inspection: inspection,
+                        ),
+                      );
+                    },
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey(
+                      'glossary-governance-chat-ask-more-btn',
+                    ),
+                    onPressed: widget.controller.isSending
+                        ? null
+                        : () => widget.controller.sendGlossaryGovernanceMessage(
+                            'Pose-moi 2 à 4 questions d’arbitrage (via askUser avec valeurs par défaut) pour statuer sur les synonymes toxiques ou exceptions de domaine.',
+                          ),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.quiz_outlined, size: 15),
+                    label: const Text('+ Questions'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -3203,83 +3231,41 @@ class _GlossaryGovernanceAiChatPaneState
                   itemCount: messages.length + (isSendingThis ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == messages.length) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Card(
-                            elevation: 0,
-                            color: colors.surfaceContainerLow,
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          widget
-                                                  .controller
-                                                  .streamingStatus
-                                                  .isNotEmpty
-                                              ? widget
-                                                    .controller
-                                                    .streamingStatus
-                                              : 'Audit sémantique en cours…',
-                                          style: theme.textTheme.labelMedium,
-                                        ),
-                                      ),
-                                      TextButton.icon(
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: colors.error,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        onPressed:
-                                            widget.controller.stopAiGeneration,
-                                        icon: const Icon(
-                                          Icons.stop_circle_outlined,
-                                          size: 16,
-                                        ),
-                                        label: const Text('Arrêter'),
-                                      ),
-                                    ],
-                                  ),
-                                  if ((widget.controller.streamingMessage ?? '')
-                                      .isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    Text(widget.controller.streamingMessage!),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                          AiLiveUsageBadge(
-                            startedAt: widget.controller.streamingStartedAt,
-                            usage: widget.controller.streamingLiveUsage,
-                            streamedCharCount:
-                                widget.controller.streamingCharCount,
-                          ),
-                        ],
+                      return SpecStreamingBubble(
+                        keyPrefix: 'glossary-governance-chat',
+                        agentTitle: 'Auditeur Sémantique IA',
+                        status: widget.controller.streamingStatus.isNotEmpty
+                            ? widget.controller.streamingStatus
+                            : 'Audit sémantique en cours…',
+                        partialText: widget.controller.streamingMessage,
+                        toolTraces: widget.controller.streamingToolTraces,
+                        startedAt: widget.controller.streamingStartedAt,
+                        liveUsage: widget.controller.streamingLiveUsage,
+                        streamedCharCount: widget.controller.streamingCharCount,
+                        onStop: widget.controller.stopAiGeneration,
                       );
                     }
                     final msg = messages[index];
-                    return _GovernanceMessageBubble(
+                    return SpecChatMessageTile(
+                      keyPrefix: 'glossary-governance-chat',
                       message: msg,
                       sending: widget.controller.isSending,
+                      aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
                           .submitGlossaryGovernanceAskUserAnswers(
                             msg.id,
                             answers,
                           ),
+                      onAskMore: (answers) async {
+                        await widget.controller
+                            .submitGlossaryGovernanceAskUserAnswers(
+                              msg.id,
+                              answers,
+                            );
+                        await widget.controller.sendGlossaryGovernanceMessage(
+                          'Pose-moi des questions complémentaires d’arbitrage sémantique si nécessaire.',
+                        );
+                      },
                       onSkipAskUser: () => widget.controller
                           .skipGlossaryGovernanceAskUser(msg.id),
                       onRetry:
@@ -3344,116 +3330,6 @@ class _GlossaryGovernanceAiChatPaneState
           ),
         ),
       ],
-    );
-  }
-}
-
-class _GovernanceMessageBubble extends StatelessWidget {
-  const _GovernanceMessageBubble({
-    required this.message,
-    required this.sending,
-    required this.onSubmitAskUser,
-    required this.onSkipAskUser,
-    required this.onRetry,
-  });
-
-  final SpecChatMessage message;
-  final bool sending;
-  final ValueChanged<Map<String, Object?>> onSubmitAskUser;
-  final VoidCallback onSkipAskUser;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isUser = message.isUser;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: isUser
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: isUser
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isUser
-                    ? colors.primary.withValues(alpha: 0.25)
-                    : colors.outlineVariant,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SelectableText(
-                  message.text,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: isUser
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
-                  ),
-                ),
-                if (message.appliedPatchSummary.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline_rounded,
-                        size: 14,
-                        color: Colors.green.shade700,
-                      ),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          message.appliedPatchSummary,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: Colors.green.shade700,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                if (message.failedResponse != null) ...[
-                  const SizedBox(height: 6),
-                  TextButton.icon(
-                    onPressed: sending ? null : onRetry,
-                    icon: const Icon(Icons.refresh_rounded, size: 15),
-                    label: const Text('Réessayer'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (!message.isUser &&
-              message.askUser != null &&
-              message.askUserAnswers == null &&
-              !message.askUserDismissed) ...[
-            const SizedBox(height: 8),
-            VibeAskUserCard(
-              request: message.askUser!,
-              sending: sending,
-              allowRejectQuestion: true,
-              onSubmit: onSubmitAskUser,
-              onSkip: onSkipAskUser,
-              onExplainQuestion: (question) => showSpecAskUserExplainDialog(
-                context,
-                question: question,
-                assistantMessage: message.text,
-              ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

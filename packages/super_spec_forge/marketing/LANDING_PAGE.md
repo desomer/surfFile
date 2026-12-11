@@ -12,7 +12,7 @@
 
 **Titre principal (H1)**  
 ### Arrêtez le *Vibe Coding* et l'IA agentique anarchique.  
-### Forgez des logiciels d'entreprise gouvernés de l'idée au Run.
+### Forgez des logiciels d'entreprise gouvernés de l'idée au Run via une IA experte.
 
 **Sous-titre (Lead)**  
 **SpecForge** est l'atelier Desktop *Local-First* qui aligne **Produit, Architecture, Développement, QA et FinOps** autour d'un référentiel vivant sous **Git**. Transformez une idée métier — ou auditez votre code legacy — en contrats DDD, parcours UX, tests BDD/TDD, chiffrage TCO et prompts agentiques prêts à builder.

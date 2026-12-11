@@ -303,22 +303,120 @@ abstract final class UserStorySlicingEngine {
       }
     }
 
-    // Rapprochement avec les tickets déjà présents dans le backlog pour cette Feature
-    final existingForFeature = existingBacklogRequests
-        .where((r) => r.links.featureId == feature.id)
-        .toList();
-    if (existingForFeature.isNotEmpty) {
-      for (var i = 0; i < drafts.length; i++) {
-        final d = drafts[i];
-        final match = _findMatchingExistingRequest(d, existingForFeature);
-        if (match != null) {
-          drafts[i] = d.copyWith(existingRequestId: match.id);
+    final ordered = <UserStoryDraft>[
+      for (var i = 0; i < drafts.length; i++) drafts[i].copyWith(order: i + 1),
+    ];
+
+    // Rapprochement bijectif (1-pour-1) avec les tickets déjà présents dans le
+    // backlog pour cette Feature.
+    return reconcileExistingRequests(
+      drafts: ordered,
+      featureId: feature.id,
+      existingBacklogRequests: existingBacklogRequests,
+    );
+  }
+
+  /// Rapproche de manière bijective (1-pour-1) chaque brouillon de [drafts]
+  /// avec au plus un ticket existant de [existingBacklogRequests] appartenant à
+  /// [featureId].
+  ///
+  /// - Les tickets dont l'ID figure dans [pinnedRequestIds] (ex. créés ou
+  ///   ouverts via l'atelier Three Amigos durant la session) restent attachés en
+  ///   priorité à leur brouillon d'origine.
+  /// - Les brouillons listés dans [unlinkedDraftIds] (détachés manuellement par
+  ///   l'utilisateur pour forcer la création d'un nouveau ticket) conservent
+  ///   `existingRequestId == null`.
+  /// - Pour les autres brouillons, les paires `(brouillon, ticket)` sont
+  ///   classées par score décroissant (titre exact, puis similarité de Jaccard
+  ///   sur scénarios Gherkin, exigences et écrans) et assignées 1-pour-1 afin
+  ///   d'empêcher toute collision N → 1.
+  static List<UserStoryDraft> reconcileExistingRequests({
+    required List<UserStoryDraft> drafts,
+    required String featureId,
+    required List<RunRequest> existingBacklogRequests,
+    Set<String> pinnedRequestIds = const <String>{},
+    Set<String> unlinkedDraftIds = const <String>{},
+  }) {
+    if (drafts.isEmpty) return drafts;
+
+    final existingForFeature = <RunRequest>[
+      for (final r in existingBacklogRequests)
+        if (r.links.featureId == featureId || pinnedRequestIds.contains(r.id))
+          r,
+    ];
+    if (existingForFeature.isEmpty) {
+      return <UserStoryDraft>[
+        for (final d in drafts)
+          d.existingRequestId != null
+              ? d.copyWith(clearExistingRequestId: true)
+              : d,
+      ];
+    }
+
+    final existingById = <String, RunRequest>{
+      for (final r in existingForFeature) r.id: r,
+    };
+    final assignedByDraftIndex = <int, String>{};
+    final usedRequestIds = <String>{};
+
+    // 1. Préserve en priorité les liaisons épinglées (ex. Three Amigos).
+    for (var i = 0; i < drafts.length; i++) {
+      final d = drafts[i];
+      if (unlinkedDraftIds.contains(d.id)) continue;
+      final existingId = d.existingRequestId;
+      if (existingId != null &&
+          pinnedRequestIds.contains(existingId) &&
+          existingById.containsKey(existingId) &&
+          usedRequestIds.add(existingId)) {
+        assignedByDraftIndex[i] = existingId;
+      }
+    }
+
+    // 2. Calcule toutes les correspondances candidates restantes et assigne
+    //    gloutonnement par meilleur score (1 ticket max par brouillon et
+    //    1 brouillon max par ticket).
+    final candidates = <({int draftIndex, String requestId, String code, double score})>[];
+    for (var i = 0; i < drafts.length; i++) {
+      if (assignedByDraftIndex.containsKey(i)) continue;
+      final d = drafts[i];
+      if (unlinkedDraftIds.contains(d.id)) continue;
+      for (final req in existingForFeature) {
+        if (usedRequestIds.contains(req.id)) continue;
+        final score = _scoreExistingRequestMatch(d, req);
+        if (score > 0) {
+          candidates.add((
+            draftIndex: i,
+            requestId: req.id,
+            code: req.code,
+            score: score,
+          ));
         }
       }
     }
 
+    candidates.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      if (byScore != 0) return byScore;
+      final byDraft = a.draftIndex.compareTo(b.draftIndex);
+      if (byDraft != 0) return byDraft;
+      return a.code.compareTo(b.code);
+    });
+
+    for (final c in candidates) {
+      if (assignedByDraftIndex.containsKey(c.draftIndex)) continue;
+      if (usedRequestIds.add(c.requestId)) {
+        assignedByDraftIndex[c.draftIndex] = c.requestId;
+      }
+    }
+
     return <UserStoryDraft>[
-      for (var i = 0; i < drafts.length; i++) drafts[i].copyWith(order: i + 1),
+      for (var i = 0; i < drafts.length; i++)
+        if (assignedByDraftIndex[i] != null)
+          drafts[i].copyWith(existingRequestId: assignedByDraftIndex[i])
+        else if (drafts[i].existingRequestId != null)
+          drafts[i].copyWith(clearExistingRequestId: true)
+        else
+          drafts[i],
     ];
   }
 
@@ -1192,8 +1290,8 @@ abstract final class UserStorySlicingEngine {
         final scn = id != null ? index.scenarioById[id] : null;
         if (scn == null) continue;
         final kind = scn.isOutline ? 'Plan du Scénario' : 'Scénario';
-        final codePrefix = scn.code.trim().isNotEmpty ? '`${scn.code}` · ' : '';
-        buf.writeln('${num++}. **$kind — $codePrefix${scn.title}**');
+        final codePrefix = scn.code.trim().isNotEmpty ? '`${scn.code}` ' : '';
+        buf.writeln('${num++}. $codePrefix**$kind — ${scn.title}**');
         if (scn.tags.isNotEmpty) {
           buf.writeln('   _Tags : ${scn.tags.join(' ')}_');
         }
@@ -1293,18 +1391,34 @@ abstract final class UserStorySlicingEngine {
     if (selected.isEmpty) return const <RunRequest>[];
 
     final now = DateTime.now().toUtc();
-    // 1. Alloue un ID stable et un code séquentiel à chaque draft
+    // 1. Alloue un ID stable et un code séquentiel à chaque draft (ou réutilise
+    //    le ticket déjà créé, ex. via l'atelier Three Amigos du wizard).
     final idByDraftId = <String, String>{};
     final codeByDraftId = <String, String>{};
+    final existingByDraftId = <String, RunRequest>{};
+    final claimedExistingIds = <String>{};
     var workingCatalog = targetCatalog;
     for (final d in selected) {
-      final reqId = 'runreq_${shortid.generate()}';
-      final code = workingCatalog.nextRequestCode();
-      idByDraftId[d.id] = reqId;
-      codeByDraftId[d.id] = code;
-      workingCatalog = workingCatalog.upsertRequest(
-        RunRequest(id: reqId, code: code, title: d.title),
-      );
+      final candidate = d.existingRequestId != null
+          ? targetCatalog.requestById(d.existingRequestId)
+          : null;
+      final existing =
+          candidate != null && claimedExistingIds.add(candidate.id)
+          ? candidate
+          : null;
+      if (existing != null) {
+        idByDraftId[d.id] = existing.id;
+        codeByDraftId[d.id] = existing.code;
+        existingByDraftId[d.id] = existing;
+      } else {
+        final reqId = 'runreq_${shortid.generate()}';
+        final code = workingCatalog.nextRequestCode();
+        idByDraftId[d.id] = reqId;
+        codeByDraftId[d.id] = code;
+        workingCatalog = workingCatalog.upsertRequest(
+          RunRequest(id: reqId, code: code, title: d.title),
+        );
+      }
     }
 
     // 2. Construit chaque RunRequest avec ses relations typées
@@ -1312,6 +1426,7 @@ abstract final class UserStorySlicingEngine {
     for (final d in selected) {
       final reqId = idByDraftId[d.id]!;
       final code = codeByDraftId[d.id]!;
+      final existing = existingByDraftId[d.id];
       final relations = <RunRequestRelation>[];
       for (final depDraftId in d.dependsOnDraftIds) {
         final targetReqId = idByDraftId[depDraftId];
@@ -1353,7 +1468,7 @@ abstract final class UserStorySlicingEngine {
           title: d.title.trim(),
           description: description,
           type: d.type,
-          status: RunRequestStatus.qualified,
+          status: existing?.status ?? RunRequestStatus.qualified,
           impact: RunRequestImpact(
             business: d.businessImpact,
             technical: d.technicalImpact,
@@ -1382,13 +1497,15 @@ abstract final class UserStorySlicingEngine {
             wizardTargets: d.wizardTargets,
           ),
           subtasks: d.subtasks,
+          activities: existing?.activities ?? const <RunRequestActivityEntry>[],
+          threeAmigosSessions: existing?.threeAmigosSessions ?? const [],
           typeDetails: RunRequestTypeDetails(
             businessValue: d.soThat.trim(),
             targetUsers: d.asA.trim(),
             successMetrics: successMetrics,
             estimatedEffortDays: d.estimatedEffortDays,
           ),
-          createdAt: now,
+          createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         ),
       );
@@ -1671,26 +1788,45 @@ abstract final class UserStorySlicingEngine {
     return false;
   }
 
-  static RunRequest? _findMatchingExistingRequest(
+  static double _scoreExistingRequestMatch(
     UserStoryDraft draft,
-    List<RunRequest> existing,
+    RunRequest req,
   ) {
     final draftTitle = draft.title.trim().toLowerCase();
-    final draftScns = draft.gherkinScenarioIds.toSet();
-    final draftReqs = draft.requirementIds.toSet();
-    for (final req in existing) {
-      if (req.title.trim().toLowerCase() == draftTitle) return req;
-      if (draftScns.isNotEmpty &&
-          req.links.gherkinScenarioIds.any(draftScns.contains)) {
-        return req;
-      }
-      if (draftReqs.isNotEmpty &&
-          req.links.requirementIds.isNotEmpty &&
-          req.links.requirementIds.toSet().containsAll(draftReqs)) {
-        return req;
-      }
+    final reqTitle = req.title.trim().toLowerCase();
+    final titleMatch = draftTitle.isNotEmpty && draftTitle == reqTitle;
+
+    final scnJaccard = _jaccard(
+      draft.gherkinScenarioIds.toSet(),
+      req.links.gherkinScenarioIds.toSet(),
+    );
+    final reqJaccard = _jaccard(
+      draft.requirementIds.toSet(),
+      req.links.requirementIds.toSet(),
+    );
+    final scrJaccard = _jaccard(
+      draft.screenIds.toSet(),
+      req.links.screenIds.toSet(),
+    );
+
+    final hasStrongArtifactMatch =
+        scnJaccard >= 0.5 || reqJaccard >= 0.5 || scrJaccard >= 0.5;
+    if (!titleMatch && !hasStrongArtifactMatch) {
+      return 0.0;
     }
-    return null;
+
+    return (titleMatch ? 1000.0 : 0.0) +
+        scnJaccard * 500.0 +
+        reqJaccard * 300.0 +
+        scrJaccard * 150.0;
+  }
+
+  static double _jaccard(Set<String> a, Set<String> b) {
+    if (a.isEmpty || b.isEmpty) return 0.0;
+    final intersection = a.intersection(b).length;
+    if (intersection == 0) return 0.0;
+    final union = a.length + b.length - intersection;
+    return union == 0 ? 0.0 : intersection / union;
   }
 
   static String _buildEnablerContext(SpecFeatureSpec feature) {

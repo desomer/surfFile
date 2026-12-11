@@ -282,6 +282,7 @@ class _ContractDomainLayerChatPaneState
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitDomainLayerAskUserAnswers(
                             widget.domainId,

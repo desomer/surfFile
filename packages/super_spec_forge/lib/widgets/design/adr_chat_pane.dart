@@ -363,6 +363,7 @@ class _AdrChatPaneState extends State<AdrChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitAdrAskUserAnswers(
                             message.id,

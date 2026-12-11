@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_page_visibility.dart';
-import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/exporters/spec_json_exporter.dart';
@@ -156,11 +155,7 @@ class _ReviewExportViewState extends State<ReviewExportView>
               descriptor: SpecForgePageVisibilityCatalog.specWizard,
               notionId: SpecWizardNotions.stageEventStorming,
             );
-        final showQaHandoff =
-            widget.onContinueToQaWizard != null &&
-            !isLight &&
-            !(prism.role == SpecForgeRole.product &&
-                prism.roleLevel.isIntermediate);
+        final showQaHandoff = widget.onContinueToQaWizard != null && !isLight;
 
         final localIssues = SpecCoherenceAnalyzer.analyze(
           project,

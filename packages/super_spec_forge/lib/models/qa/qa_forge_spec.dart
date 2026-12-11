@@ -4,6 +4,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../spec_forge_stage.dart';
+import 'bdd_step_catalog_entry.dart';
 import 'gherkin_feature_spec.dart';
 import 'qa_coherence_issue.dart';
 import 'qa_fixture_spec.dart';
@@ -19,11 +20,13 @@ class QaForgeSpec {
     this.gherkinLanguage = GherkinKeywordLanguage.fr,
     List<QaFixtureSpec> fixtures = const <QaFixtureSpec>[],
     List<GherkinFeatureSpec> features = const <GherkinFeatureSpec>[],
+    List<BddStepCatalogEntry> stepCatalog = const <BddStepCatalogEntry>[],
     List<TddTestSuiteSpec> tddSuites = const <TddTestSuiteSpec>[],
     Map<QaForgeStage, QaStageState>? stageStates,
     List<QaCoherenceIssue> coherenceIssues = const <QaCoherenceIssue>[],
   }) : fixtures = List<QaFixtureSpec>.unmodifiable(fixtures),
        features = List<GherkinFeatureSpec>.unmodifiable(features),
+       stepCatalog = List<BddStepCatalogEntry>.unmodifiable(stepCatalog),
        tddSuites = List<TddTestSuiteSpec>.unmodifiable(tddSuites),
        stageStates = Map<QaForgeStage, QaStageState>.unmodifiable(
          _normalizeStageStates(stageStates),
@@ -45,6 +48,9 @@ class QaForgeSpec {
   /// Livrable de l'étape QA 2 : fonctionnalités Gherkin BDD et scénarios.
   final List<GherkinFeatureSpec> features;
 
+  /// Catalogue centralisé des phrases d'étapes BDD paramétrées réutilisables (`spec-practice`).
+  final List<BddStepCatalogEntry> stepCatalog;
+
   /// Livrable de l'étape QA 3 : suites de tests unitaires et contrats TDD.
   final List<TddTestSuiteSpec> tddSuites;
 
@@ -58,6 +64,7 @@ class QaForgeSpec {
   bool get hasContent =>
       fixtures.isNotEmpty ||
       features.isNotEmpty ||
+      stepCatalog.isNotEmpty ||
       tddSuites.isNotEmpty ||
       coherenceIssues.isNotEmpty ||
       gherkinLanguage != GherkinKeywordLanguage.fr ||
@@ -187,6 +194,38 @@ class QaForgeSpec {
     return null;
   }
 
+  /// Recherche une entrée du catalogue d'étapes BDD par identifiant.
+  BddStepCatalogEntry? findStepCatalogEntry(String id) {
+    final needle = id.trim();
+    if (needle.isEmpty) return null;
+    for (final entry in stepCatalog) {
+      if (entry.id == needle) return entry;
+    }
+    return null;
+  }
+
+  /// Compte combien d'étapes de scénarios (ou contextes) référencent [entry].
+  int usageCountForStepCatalog(BddStepCatalogEntry entry) {
+    var count = 0;
+    for (final feature in features) {
+      for (final step in feature.backgroundSteps) {
+        if (step.stepCatalogId == entry.id ||
+            (step.stepCatalogId.isEmpty && entry.matchesStepText(step.text))) {
+          count++;
+        }
+      }
+      for (final scenario in feature.scenarios) {
+        for (final step in scenario.steps) {
+          if (step.stepCatalogId == entry.id ||
+              (step.stepCatalogId.isEmpty && entry.matchesStepText(step.text))) {
+            count++;
+          }
+        }
+      }
+    }
+    return count;
+  }
+
   /// Vérifie les invariants structurels de l'ensemble de la spécification QA.
   void validate() {
     final fixtureIds = <String>{};
@@ -202,6 +241,16 @@ class QaForgeSpec {
       feature.validate();
       if (!featureIds.add(feature.id)) {
         throw FormatException('Feature Gherkin dupliquée : ${feature.id}');
+      }
+    }
+
+    final catalogIds = <String>{};
+    for (final entry in stepCatalog) {
+      entry.validate();
+      if (!catalogIds.add(entry.id)) {
+        throw FormatException(
+          'Entrée du catalogue d’étapes BDD dupliquée : ${entry.id}',
+        );
       }
     }
 
@@ -237,6 +286,9 @@ class QaForgeSpec {
         if (stage.index >= QaForgeStage.gherkinFeatures.index ||
             features.isNotEmpty)
           'features': [for (final f in features) f.toJson()],
+        if (stepCatalog.isNotEmpty &&
+            stage.index >= QaForgeStage.gherkinFeatures.index)
+          'stepCatalog': [for (final s in stepCatalog) s.toJson()],
         if (stage.index >= QaForgeStage.tddSuites.index ||
             tddSuites.isNotEmpty)
           'tddSuites': [for (final s in tddSuites) s.toJson()],
@@ -251,6 +303,7 @@ class QaForgeSpec {
     GherkinKeywordLanguage? gherkinLanguage,
     List<QaFixtureSpec>? fixtures,
     List<GherkinFeatureSpec>? features,
+    List<BddStepCatalogEntry>? stepCatalog,
     List<TddTestSuiteSpec>? tddSuites,
     Map<QaForgeStage, QaStageState>? stageStates,
     List<QaCoherenceIssue>? coherenceIssues,
@@ -259,6 +312,7 @@ class QaForgeSpec {
     gherkinLanguage: gherkinLanguage ?? this.gherkinLanguage,
     fixtures: fixtures ?? this.fixtures,
     features: features ?? this.features,
+    stepCatalog: stepCatalog ?? this.stepCatalog,
     tddSuites: tddSuites ?? this.tddSuites,
     stageStates: stageStates ?? this.stageStates,
     coherenceIssues: coherenceIssues ?? this.coherenceIssues,
@@ -270,6 +324,8 @@ class QaForgeSpec {
     'gherkinLanguage': gherkinLanguage.name,
     'fixtures': [for (final f in fixtures) f.toJson()],
     'features': [for (final f in features) f.toJson()],
+    if (stepCatalog.isNotEmpty)
+      'stepCatalog': [for (final s in stepCatalog) s.toJson()],
     'tddSuites': [for (final s in tddSuites) s.toJson()],
     'stageStates': <String, Object?>{
       for (final entry in stageStates.entries)
@@ -314,6 +370,22 @@ class QaForgeSpec {
           feature = feature.copyWith(id: '${feature.id}_$suffix');
         }
         parsedFeatures.add(feature);
+      }
+    }
+
+    final parsedStepCatalog = <BddStepCatalogEntry>[];
+    final seenCatalogIds = <String>{};
+    if (raw['stepCatalog'] is List) {
+      for (final item in raw['stepCatalog'] as List) {
+        var entry = BddStepCatalogEntry.fromJson(item);
+        if (!seenCatalogIds.add(entry.id)) {
+          var suffix = 2;
+          while (!seenCatalogIds.add('${entry.id}_$suffix')) {
+            suffix++;
+          }
+          entry = entry.copyWith(id: '${entry.id}_$suffix');
+        }
+        parsedStepCatalog.add(entry);
       }
     }
 
@@ -368,6 +440,7 @@ class QaForgeSpec {
       gherkinLanguage: GherkinKeywordLanguage.fromJson(raw['gherkinLanguage']),
       fixtures: parsedFixtures,
       features: parsedFeatures,
+      stepCatalog: parsedStepCatalog,
       tddSuites: parsedSuites,
       stageStates: parsedStageStates,
       coherenceIssues: parsedIssues,
@@ -391,6 +464,7 @@ class QaForgeSpec {
           other.gherkinLanguage == gherkinLanguage &&
           listEquals(other.fixtures, fixtures) &&
           listEquals(other.features, features) &&
+          listEquals(other.stepCatalog, stepCatalog) &&
           listEquals(other.tddSuites, tddSuites) &&
           mapEquals(other.stageStates, stageStates) &&
           listEquals(other.coherenceIssues, coherenceIssues);
@@ -401,6 +475,7 @@ class QaForgeSpec {
     gherkinLanguage,
     Object.hashAll(fixtures),
     Object.hashAll(features),
+    Object.hashAll(stepCatalog),
     Object.hashAll(tddSuites),
     Object.hashAll(stageStates.values),
     Object.hashAll(coherenceIssues),

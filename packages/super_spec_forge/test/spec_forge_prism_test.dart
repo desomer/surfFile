@@ -313,9 +313,10 @@ void main() {
         );
 
         // En mode Light sur SpecLinksView, la bannière citation est masquée et
-        // les vues hors rôle Product (ex. Dictionnaire technique, BDD/TDD,
-        // section Promouvoir vers Design) sont regroupées dans la section
-        // repliée « Autres vues ».
+        // les vues hors rôle Product (ex. Dictionnaire technique, section
+        // Promouvoir vers Design) sont regroupées dans la section repliée
+        // « Autres vues », tandis que Gherkin (qa_wizard) et Estimation de coût
+        // IT (cost_wizard, en Product Expert) restent visibles.
         expect(find.byKey(const ValueKey('spec-quote-banner')), findsNothing);
         expect(
           find.byKey(const ValueKey('spec-prism-other-roles-section')),
@@ -326,10 +327,22 @@ void main() {
           findsNothing,
         );
         expect(
+          find.byKey(const ValueKey('spec-link-qa_wizard')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-cost_wizard')),
+          findsOneWidget,
+        );
+        expect(
           find.byKey(
             const ValueKey('spec-section-header-spec_promote_to_design'),
           ),
-          findsNothing,
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-user_story_wizard')),
+          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('spec-link-promote_to_design')),
@@ -340,7 +353,23 @@ void main() {
           findsNothing,
         );
 
-        // Réinitialisation -> retour à Architect · Normal.
+        // En Product · Intermédiaire : Gherkin (qa_wizard) reste visible, mais
+        // Estimation de coût IT (cost_wizard) est retiré du prisme principal.
+        await tester.tap(
+          find.byKey(const ValueKey('spec-forge-prism-role-level-intermediate')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('spec-link-qa_wizard')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-cost_wizard')),
+          findsNothing,
+        );
+
+        // Réinitialisation -> retour à Architect · Normal (Intermédiaire) :
+        // qa_wizard et cost_wizard sont tous deux visibles.
         await tester.tap(
           find.byKey(const ValueKey('spec-forge-prism-reset-btn')),
         );
@@ -350,6 +379,14 @@ void main() {
         expect(
           find.byKey(const ValueKey('spec-prism-other-roles-section')),
           findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-qa_wizard')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-link-cost_wizard')),
+          findsOneWidget,
         );
         expect(
           find.byKey(const ValueKey('spec-link-modeling_dictionary')),
@@ -2044,7 +2081,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Product · Intermédiaire · Normal : 2 onglets métier, pas de BDD/TDD ni Promouvoir vers Design.
+        // 1. Product · Intermédiaire · Normal : 2 onglets métier, BDD/Gherkin visible, pas de Promouvoir vers Design.
         expect(find.byKey(const ValueKey('spec-review-coherence-tab')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-md-tab')), findsOneWidget);
         expect(find.text('Dossier de spécification'), findsOneWidget);
@@ -2053,7 +2090,7 @@ void main() {
         expect(find.byKey(const ValueKey('spec-review-schema-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-json-tab')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-continue-to-ux-btn')), findsOneWidget);
-        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('spec-review-continue-to-qa-btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsOneWidget);
 
@@ -2146,6 +2183,109 @@ void main() {
         expect(find.byKey(const ValueKey('spec-review-promote-to-design-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-close-stage-btn')), findsNothing);
         expect(find.byKey(const ValueKey('spec-review-export-disk-btn')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'QaReviewExportView and ProjectAuditView hide Estimation de coût IT in Product Intermediate and show it in Product Expert & Architect',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1440, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = SpecProjectStore(tempDir);
+        final now = DateTime(2026, 1, 1);
+        final project = SpecForgeProject(
+          id: 'proj_cost_handoff_prism',
+          name: 'Projet Handoff Coût',
+          initialIdea: 'Idée test handoff coût',
+          createdAt: now,
+          updatedAt: now,
+        );
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(project);
+          await controller.openProject(project.id);
+        });
+
+        final prismController = SpecForgePrismController(
+          initialPrism: const SpecForgePrism(
+            role: SpecForgeRole.product,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+          persist: false,
+        );
+        addTearDown(prismController.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SpecForgePrismScope(
+              controller: prismController,
+              child: Scaffold(
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: QaReviewExportView(
+                        controller: controller,
+                        onContinueToCostWizard: () {},
+                      ),
+                    ),
+                    Expanded(
+                      child: ProjectAuditView(
+                        controller: controller,
+                        onContinueToCostWizard: () {},
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Product · Intermédiaire : boutons Estimation de coût IT masqués.
+        expect(
+          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
+          findsNothing,
+        );
+
+        // Product · Expert : boutons Estimation de coût IT visibles.
+        prismController.setRoleLevel(SpecForgeRoleLevel.expert);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
+          findsOneWidget,
+        );
+
+        // Architect · Intermédiaire : boutons Estimation de coût IT visibles.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-continue-to-cost-wizard-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('project-audit-continue-to-cost-btn')),
+          findsOneWidget,
+        );
       },
     );
   });

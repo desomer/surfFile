@@ -12,6 +12,7 @@ import '../../models/qa/qa_coherence_issue.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
+import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
@@ -20,6 +21,7 @@ import '../../services/exporters/qa_markdown_exporter.dart';
 import '../../services/exporters/qa_tdd_prompt_exporter.dart';
 import '../../services/qa_coherence_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 
 /// Vue d'audit de couverture 360° Métier+UX↔QA, de prévisualisation des livrables Gherkin/TDD et d'export sur disque.
@@ -76,6 +78,10 @@ class QaReviewExportView extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final showCostHandoff =
+        onContinueToCostWizard != null &&
+        !(prism.role == SpecForgeRole.product && prism.roleLevel.isIntermediate);
     final sep = Platform.pathSeparator;
     final exportDirPath =
         '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}${sep}qa';
@@ -114,7 +120,7 @@ class QaReviewExportView extends StatelessWidget {
                         icon: const Icon(Icons.fact_check_rounded, size: 16),
                         label: const Text('Revue & Audit projet / évolution'),
                       ),
-                    if (onContinueToCostWizard != null)
+                    if (showCostHandoff)
                       OutlinedButton.icon(
                         key: const ValueKey('qa-continue-to-cost-wizard-btn'),
                         onPressed: onContinueToCostWizard,

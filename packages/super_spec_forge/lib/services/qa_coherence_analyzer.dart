@@ -4,6 +4,7 @@ library;
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
+import '../models/qa/bdd_step_catalog_entry.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_forge_stage.dart';
@@ -855,6 +856,147 @@ abstract final class QaCoherenceAnalyzer {
             );
           }
         }
+      }
+    }
+
+    // 6. COH-QA-BDD-001..005 : Qualité BDD (règles spec-practice)
+    final uiCouplingPattern = RegExp(
+      r'\b(clique\s+sur\s+le\s+bouton|bouton\s+"|en\s+haut\s+de\s+l.?[eé]cran|en\s+bas\s+de\s+l.?[eé]cran|menu\s+d[eé]roulant|case\s+[àa]\s+cocher|couleur\s+(rouge|verte?|bleue?)|ic[oô]ne|pop-?up)\b',
+      caseSensitive: false,
+    );
+    final vagueOutcomePattern = RegExp(
+      r'\b(correctement|rapidement|proprement|comme\s+pr[eé]vu|sans\s+probl[eè]me)\b',
+      caseSensitive: false,
+    );
+    final catalogById = <String, BddStepCatalogEntry>{
+      for (final entry in qa.stepCatalog) entry.id: entry,
+    };
+
+    for (final feature in qa.features) {
+      final featureRef = feature.code.trim().isNotEmpty
+          ? feature.code.trim()
+          : feature.id;
+      var hasNegativeOrOutlineScenario = false;
+
+      for (final scenario in feature.scenarios) {
+        final scenarioRef =
+            scenario.code.trim().isNotEmpty &&
+                scenario.code.trim().toUpperCase() != 'SCN'
+            ? scenario.code.trim()
+            : '${feature.id}.${scenario.id}';
+
+        final tagSet = scenario.tags.map((t) => t.toLowerCase()).toSet();
+        final lowerTitle = scenario.title.toLowerCase();
+        if (scenario.isOutline ||
+            tagSet.contains('@refusal') ||
+            tagSet.contains('@error') ||
+            tagSet.contains('@invalid') ||
+            tagSet.contains('@edge') ||
+            tagSet.contains('@edge-case') ||
+            tagSet.contains('@empty') ||
+            tagSet.contains('@permission') ||
+            lowerTitle.contains('refus') ||
+            lowerTitle.contains('erreur') ||
+            lowerTitle.contains('rejet') ||
+            lowerTitle.contains('invalide')) {
+          hasNegativeOrOutlineScenario = true;
+        }
+
+        // Vérification ordre GIVEN -> WHEN -> THEN (COH-QA-BDD-003)
+        // phase: 0 = GIVEN, 1 = WHEN, 2 = THEN
+        var phase = 0;
+        var outOfOrderReported = false;
+        for (final step in scenario.steps) {
+          final effectivePhase = switch (step.keyword) {
+            GherkinStepKeyword.given => 0,
+            GherkinStepKeyword.when => 1,
+            GherkinStepKeyword.then => 2,
+            GherkinStepKeyword.and || GherkinStepKeyword.but => phase,
+          };
+          if (!outOfOrderReported && effectivePhase < phase) {
+            outOfOrderReported = true;
+            addIssue(
+              id: 'qa_bdd_step_order_${feature.id}_${scenario.id}_${step.id}',
+              severity: CoherenceSeverity.warning,
+              stage: QaForgeStage.gherkinFeatures,
+              code: 'COH-QA-BDD-003',
+              title: 'Ordre Given → When → Then rompu dans « ${scenario.title} »',
+              description:
+                  'L’étape « ${step.text} » (${step.keyword.label}) apparaît après une phase ultérieure dans $scenarioRef.',
+              targetRef: scenarioRef,
+              suggestion:
+                  'Organisez les étapes strictement dans l’ordre GIVEN (état initial) → WHEN (gestes métier) → THEN (résultats observables).',
+            );
+          }
+          if (effectivePhase > phase) phase = effectivePhase;
+
+          // Détection de couplage UI dans les scénarios comportementaux purs (COH-QA-BDD-001)
+          if (scenario.screenIds.isEmpty &&
+              uiCouplingPattern.hasMatch(step.text)) {
+            addIssue(
+              id: 'qa_bdd_ui_coupling_${feature.id}_${scenario.id}_${step.id}',
+              severity: CoherenceSeverity.warning,
+              stage: QaForgeStage.gherkinFeatures,
+              code: 'COH-QA-BDD-001',
+              title: 'Détail d’interface UI dans une étape BDD ($scenarioRef)',
+              description:
+                  'L’étape « ${step.text} » décrit un élément d’apparence/UI au lieu d’un geste métier ou d’un observable.',
+              targetRef: scenarioRef,
+              suggestion:
+                  'Reformulez en geste métier issu du lexique (ex. « l’acheteur soumet la commande ») sans mentionner bouton, menu, couleur ou position.',
+            );
+          }
+
+          // Détection d'assertion vague dans THEN (COH-QA-BDD-002)
+          if (effectivePhase == 2 && vagueOutcomePattern.hasMatch(step.text)) {
+            addIssue(
+              id: 'qa_bdd_vague_then_${feature.id}_${scenario.id}_${step.id}',
+              severity: CoherenceSeverity.warning,
+              stage: QaForgeStage.gherkinFeatures,
+              code: 'COH-QA-BDD-002',
+              title: 'Résultat non vérifiable dans « ${scenario.title} »',
+              description:
+                  'L’étape Then « ${step.text} » emploie un jugement vague plutôt qu’un observable vérifiable (valeur, statut, message).',
+              targetRef: scenarioRef,
+              suggestion:
+                  'Remplacez l’adverbe vague par la valeur, le statut ou le message métier exact attendu.',
+            );
+          }
+
+          // Validation de la liaison au catalogue d'étapes BDD (COH-QA-BDD-004)
+          if (step.stepCatalogId.isNotEmpty &&
+              !catalogById.containsKey(step.stepCatalogId)) {
+            addIssue(
+              id: 'qa_bdd_unknown_catalog_${feature.id}_${scenario.id}_${step.id}',
+              severity: CoherenceSeverity.error,
+              stage: QaForgeStage.gherkinFeatures,
+              code: 'COH-QA-BDD-004',
+              title: 'Référence de catalogue d’étapes introuvable ($scenarioRef)',
+              description:
+                  'L’étape « ${step.text} » référence l’entrée de catalogue « ${step.stepCatalogId} » absente de qaSpec.stepCatalog.',
+              targetRef: scenarioRef,
+              suggestion:
+                  'Rattachez une entrée existante du Catalogue d’étapes ou ajoutez-y cette phrase paramétrée.',
+            );
+          }
+        }
+      }
+
+      if (feature.scenarios.isNotEmpty &&
+          qa.stepCatalog.isNotEmpty &&
+          !hasNegativeOrOutlineScenario) {
+        addIssue(
+          id: 'qa_bdd_missing_negative_${feature.id}',
+          severity: CoherenceSeverity.info,
+          stage: QaForgeStage.gherkinFeatures,
+          code: 'COH-QA-BDD-005',
+          title: 'Aucun scénario de refus, limite ou erreur sur $featureRef',
+          description:
+              'La feature « ${feature.title} » ($featureRef) ne comporte que des scénarios nominaux sans tag @refusal, @error, @edge ou @empty.',
+          targetRef: featureRef,
+          suggestion:
+              'Complétez la couverture comportementale avec les cas de refus métier, d’erreur et de limite.',
+        );
       }
     }
 

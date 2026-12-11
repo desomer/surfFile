@@ -204,43 +204,58 @@ et les contrats/couches Domain du domaine) avec un atelier à 3 onglets à droit
 ## Reverse engineering métier d’un dépôt
 
 Dans **Design → Applicatifs**, le bouton **Reverse engineering**, à côté
-de **Découvrir via l’IA**, ouvre un préparateur de prompt : chemins inclus/exclus
-et consignes métier. Le même préparateur est également accessible sous forme de
-page dédiée via **Spec → Promouvoir vers Design → Reverse spec**. L’aperçu permet
-de consulter le prompt complet avant **Copier le prompt** dans le presse-papiers.
-Il faut ensuite le transmettre à une IA disposant d’un accès au dépôt de son
-espace de travail courant. L’IA relève la branche et le commit inspectés.
+de **Découvrir via l’IA**, et la page dédiée **Spec → Promouvoir vers Design →
+Reverse spec** ouvrent un **wizard guidé en 3 étapes (Stepper)** :
+1. **Prompt d’audit IA** : configuration du dossier de sortie des JSON
+   (`reverse-spec` par défaut), chemins inclus/exclus, consignes métier, aperçu
+   de l’arborescence cible et du prompt complet, et copie dans le presse-papiers.
+2. **Import & Bounded Contexts** : chargement du dossier généré (`index.json`,
+   `bounded-contexts/*.json`, `bdd/*.json`) ou sélection directe de fichiers
+   JSON, contrôle des métriques d’audit et choix des Bounded Contexts à importer.
+3. **Projet, Initiatives & Import** : création d’un nouveau projet ou
+   enrichissement du projet actif, structuration Projet → Initiatives → Features
+   éditable et **assistée par IA** (`ReverseSpecImportAiAgent`), choix des
+   ateliers d’initialisation à pré-remplir (Vision & Acteurs, Lexique métier,
+   Cahier des charges, Event Storming DSL v1.0, Objets métier, Règles de gestion
+   et BDD/Gherkin) et persistance directe dans SuperSpecForge.
 
-L’audit demandé est en lecture seule et couvre le dépôt entier, potentiellement
-multi-domaines, indépendamment du domaine sélectionné. Il recense les initiatives
-et features, personas et rôles/permissions, capacités macro, Bounded Contexts,
-objets métier nommés et RG macro/micro (Quand / Si / Alors, catégories, attributs,
-exemples). Il reconstruit aussi des parcours Event Storming légers par contexte :
-commandes ordonnées et événements métier émis, avec acteurs, agrégats, systèmes,
-règles et liens causaux quand ils sont connus. Les événements déduits mais non
-émis dans le code sont signalés comme inférés. Chaque constat doit être sourcé
-par fichier, symbole et lignes ; les contradictions et zones non inspectées
-restent explicites.
+L’audit demandé reste strictement en lecture seule sur le code source (seule la
+création/mise à jour des JSON sous le dossier de sortie est autorisée) et couvre
+le dépôt entier, potentiellement multi-domaines, indépendamment du domaine
+sélectionné. L’IA génère une arborescence multi-fichiers :
+- `<outputDir>/index.json` (`super_spec_forge.reverse_engineering.index`, v2) :
+  manifeste complet des fichiers produits et cartographie transverse (domaines,
+  Bounded Contexts, Context Map DDD, dépendances, Modèle C4, systèmes,
+  initiatives, capacités, personas/rôles, RG macro transverses, flux
+  inter-contextes, couverture et questions) sans dupliquer le détail de chaque
+  contexte ;
+- `<outputDir>/bounded-contexts/<slug-bc>.json`
+  (`super_spec_forge.reverse_engineering.context`, v2) : un fichier détaillé et
+  autonome par Bounded Context (objets métier nommés, RG macro/micro,
+  événements, parcours Event Storming légers commande → événement(s), preuves
+  et références inter-contextes) ;
+- `<outputDir>/bdd/glossary.json`, `<outputDir>/bdd/step-catalog.json` et
+  `<outputDir>/bdd/<slug-bc>.bdd.json` : approche BDD comportementale sans
+  détail UI (glossaire métier unique concepts + actions FR/EN, catalogue
+  centralisé d’étapes paramétrées réutilisables, exigences `DOIT`/`SHALL` et
+  scénarios atomiques `GIVEN`/`WHEN`/`THEN` couvrant cas vide, nominal, limite,
+  refus et erreur).
 
 Le prompt demande à l’IA de s’organiser en **sous-agents** : un coordinateur
-cartographie le dépôt et fige les identifiants des contextes, puis délègue à un
-sous-agent par Bounded Context et à des sous-agents spécialisés par tâche
+cartographie le dépôt et fige les identifiants/slugs des contextes, puis délègue
+à un sous-agent par Bounded Context et à des sous-agents spécialisés par tâche
 (personas/rôles, initiatives/features/capacités, RG macro, Event Storming
-inter-contextes, vérification). Le coordinateur consolide et rend seul le JSON
-final ; sans support des sous-agents, ces rôles sont joués séquentiellement.
+inter-contextes / Context Map DDD / C4, **Glossaire & BDD**, vérification). Le
+coordinateur consolide `index.json` et rend un compte-rendu synthétique ; sans
+support des sous-agents, ces rôles sont joués séquentiellement.
 
-La sortie demandée est un **JSON intermédiaire versionné**
-(`super_spec_forge.reverse_engineering`, `schemaVersion: 1`) avec identifiants
-stables et références croisées, dont `boundedContexts`, `domainEvents` et
-`eventStormings`, preuves, questions ouvertes et couverture. Il contient aussi
-`contextFiles` : une entrée par contexte avec un chemin suggéré et son objet JSON
-complet, autonome et détaillé (mêmes identifiants globaux, données, règles,
-événements, parcours et preuves associés). Ces contenus sont fournis dans la
-réponse comme objets JSON afin de pouvoir les enregistrer séparément ; le
-dialogue ne crée pas de fichiers dans le dépôt. Les parcours restent un modèle
-léger, distinct du DSL Event Storming v1.0 natif ; la sortie ne s'importe pas
-directement. Ce n’est ni un export natif ni un `specPatch` : **aucun audit,
-appel IA ou import n’est exécuté par ce dialogue**, et l’importeur reste à
+Les fichiers JSON produits restent des **contrats intermédiaires versionnés**
+(`index` v2, `context` v2, `bdd_glossary` v1, `bdd_step_catalog` v1, `bdd` v1)
+avec identifiants stables et références croisées (`*Id`, `stepCatalogId`,
+`glossaryTermIds`), preuves, questions ouvertes et couverture. Les parcours
+Event Storming restent un modèle léger, distinct du DSL Event Storming v1.0
+natif. Ce ne sont ni des exports natifs ni des `specPatch` : **aucun audit,
+appel IA ou import n’est exécuté par ce wizard**, et l’importeur reste à
 développer.
 
 ## Décisions d’architecture (ADR)

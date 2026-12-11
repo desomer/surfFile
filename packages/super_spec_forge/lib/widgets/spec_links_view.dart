@@ -9,6 +9,7 @@ import '../models/domain_catalog.dart';
 import '../models/project_audit_spec.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 import '../services/cost_calculator.dart';
 import '../services/project_audit_analyzer.dart';
 import '../services/project_documentation_builder.dart';
@@ -58,6 +59,7 @@ class SpecLinksView extends StatelessWidget {
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
   static const costWizardLabel = 'Estimation de coût IT';
+  static const userStoryWizardLabel = 'Wizard User Stories';
   static const promoteToDesignLabel = 'Promouvoir vers Design';
   static const reverseSpecLabel = 'Reverse spec';
 
@@ -350,6 +352,7 @@ class SpecLinksView extends StatelessWidget {
                 ? 'Forger les jeux d’essais, les scénarios Gherkin et les suites TDD du projet / évolution « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
             roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
               SpecForgeRole.architect,
               SpecForgeRole.dev,
             },
@@ -380,6 +383,9 @@ class SpecLinksView extends StatelessWidget {
               SpecForgeRole.product,
               SpecForgeRole.architect,
             },
+            minRoleLevelByRole: const <SpecForgeRole, SpecForgeRoleLevel>{
+              SpecForgeRole.product: SpecForgeRoleLevel.expert,
+            },
           ),
         ],
       ),
@@ -392,6 +398,22 @@ class SpecLinksView extends StatelessWidget {
           SpecForgeRole.dev,
         },
         items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'user_story_wizard',
+            label: userStoryWizardLabel,
+            icon: Icons.auto_stories_rounded,
+            subtitle: project == null
+                ? 'Ouvrez d’abord un projet / évolution'
+                : '${project.allFeatures.where((f) => f.effectiveStatus == SpecPortfolioStatus.validated).length}/${project.totalFeatureCount} FEAT validée(s) · Spec · UX · BDD',
+            tooltip: project != null
+                ? 'Générer les User Stories du Backlog de build depuis une Feature validée (Spec, UX, Gherkin BDD) de « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.product,
+              SpecForgeRole.architect,
+              SpecForgeRole.dev,
+            },
+          ),
           DesignLinkItem(
             id: 'promote_to_design',
             label: promoteToDesignLabel,

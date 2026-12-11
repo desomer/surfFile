@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/qa/bdd_step_catalog_entry.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_fixture_spec.dart';
@@ -175,6 +176,57 @@ abstract final class QaPatchApplier {
           }
         }
         if (count > 0) appliedSummaries.add('$count fixture(s) QA');
+      }
+
+      if (qaPatch['removeStepCatalogIds'] is List) {
+        try {
+          final before = current;
+          final res = apply(
+            current,
+            qaPatch: <String, Object?>{
+              'removeStepCatalogIds': qaPatch['removeStepCatalogIds'],
+            },
+          );
+          if (res.project != before) {
+            current = res.project;
+            appliedSummaries.add('suppression étape(s) catalogue');
+          }
+        } catch (e) {
+          rejected.add(
+            SpecPatchRejectedEntry(
+              section: 'qaPatch.removeStepCatalogIds',
+              key: 'removeStepCatalogIds',
+              reason: _reasonOf(e),
+            ),
+          );
+        }
+      }
+
+      if (qaPatch['stepCatalog'] is List) {
+        final rawCatalog = qaPatch['stepCatalog'] as List;
+        var count = 0;
+        for (var i = 0; i < rawCatalog.length; i++) {
+          final item = rawCatalog[i];
+          try {
+            final res = apply(
+              current,
+              qaPatch: <String, Object?>{
+                'stepCatalog': <Object?>[item],
+              },
+            );
+            current = res.project;
+            count++;
+          } catch (e) {
+            rejected.add(
+              SpecPatchRejectedEntry(
+                section: 'qaPatch.stepCatalog',
+                key: _labelForItem(item, fallback: '#$i'),
+                reason: _reasonOf(e),
+              ),
+            );
+          }
+        }
+        if (count > 0) appliedSummaries.add('$count étape(s) de catalogue BDD');
       }
 
       if (qaPatch['removeFeatureIds'] is List ||
@@ -470,6 +522,53 @@ abstract final class QaPatchApplier {
       if (nextLang != nextQa.gherkinLanguage) {
         nextQa = nextQa.copyWith(gherkinLanguage: nextLang);
         summaries.add('langue Gherkin (${nextLang.name})');
+      }
+    }
+
+    if (qaPatch['stepCatalog'] is List ||
+        qaPatch['removeStepCatalogIds'] is List) {
+      final removeSet = _lowerStringSet(qaPatch['removeStepCatalogIds']);
+      final mergedCatalog = <BddStepCatalogEntry>[
+        for (final entry in nextQa.stepCatalog)
+          if (!removeSet.contains(entry.id.toLowerCase())) entry,
+      ];
+      if (qaPatch['stepCatalog'] is List) {
+        for (final rawItem in qaPatch['stepCatalog'] as List) {
+          final incoming = BddStepCatalogEntry.fromJson(rawItem);
+          if (removeSet.contains(incoming.id.toLowerCase())) continue;
+          var idx = mergedCatalog.indexWhere(
+            (e) => e.id.toLowerCase() == incoming.id.toLowerCase(),
+          );
+          if (idx < 0) {
+            idx = mergedCatalog.indexWhere(
+              (e) =>
+                  e.keyword == incoming.keyword &&
+                  e.pattern.trim().toLowerCase() ==
+                      incoming.pattern.trim().toLowerCase(),
+            );
+          }
+          if (idx >= 0) {
+            final prev = mergedCatalog[idx];
+            mergedCatalog[idx] = prev.copyWith(
+              keyword: incoming.keyword,
+              pattern: incoming.pattern,
+              glossaryTermIds: incoming.glossaryTermIds.isNotEmpty
+                  ? incoming.glossaryTermIds
+                  : prev.glossaryTermIds,
+              consideredExistingStepIds:
+                  incoming.consideredExistingStepIds.isNotEmpty
+                  ? incoming.consideredExistingStepIds
+                  : prev.consideredExistingStepIds,
+              notes: incoming.notes.isNotEmpty ? incoming.notes : prev.notes,
+            );
+          } else {
+            mergedCatalog.add(incoming);
+          }
+        }
+      }
+      if (!listEquals(mergedCatalog, nextQa.stepCatalog)) {
+        nextQa = nextQa.copyWith(stepCatalog: mergedCatalog);
+        summaries.add('${mergedCatalog.length} étape(s) de catalogue BDD');
       }
     }
 

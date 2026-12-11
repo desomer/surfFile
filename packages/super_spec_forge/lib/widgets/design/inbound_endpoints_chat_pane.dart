@@ -305,6 +305,7 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitInboundEndpointsAskUserAnswers(
                             widget.domain.id,

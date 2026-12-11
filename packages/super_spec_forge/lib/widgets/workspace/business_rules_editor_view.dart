@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/business_rule_spec.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import 'business_rule_detail_dialog.dart';
 import 'spec_forge_notions_help_dialog.dart';
@@ -125,6 +127,20 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
             ],
           ),
         ),
+        if (project.activeFeature.reverseSpecModeration
+            .entriesForKinds(const {ReverseSpecArtifactKind.businessRule})
+            .isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: ReverseSpecModerationBanner(
+              registry: project.activeFeature.reverseSpecModeration,
+              kinds: const {ReverseSpecArtifactKind.businessRule},
+              onApproveAll: () => widget.controller
+                  .approveAllReverseSpecArtifacts(const {
+                    ReverseSpecArtifactKind.businessRule,
+                  }),
+            ),
+          ),
         const Divider(height: 1),
         Expanded(
           child: filtered.isEmpty
@@ -239,6 +255,26 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                     ],
                                   ],
                                 ),
+                                if (project.activeFeature.reverseSpecModeration
+                                        .entryFor(
+                                          ReverseSpecArtifactKind.businessRule,
+                                          rule.id,
+                                        )
+                                    case final modEntry?) ...[
+                                  const SizedBox(height: 6),
+                                  ReverseSpecModerationBadge(
+                                    entry: modEntry,
+                                    onModerate: (status, {reviewerNote}) =>
+                                        widget.controller
+                                            .moderateReverseSpecArtifact(
+                                              kind: ReverseSpecArtifactKind
+                                                  .businessRule,
+                                              artifactId: rule.id,
+                                              status: status,
+                                              reviewerNote: reviewerNote,
+                                            ),
+                                  ),
+                                ],
                                 if (rule.description.isNotEmpty) ...[
                                   const SizedBox(height: 6),
                                   Text(rule.description),

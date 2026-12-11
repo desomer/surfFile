@@ -1689,12 +1689,19 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Product · Intermédiaire · Normal : stats obj/RG/écr./BDD et carte QA masquées par défaut.
+      // 1. Product · Intermédiaire · Normal : stats obj/RG/écr./BDD et carte Coût masquées par défaut, carte QA/Gherkin visible.
       expect(
         find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
         findsNothing,
       );
-      expect(find.byKey(const ValueKey('portfolio-open-wizard-qa')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-qa')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-cost')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('portfolio-project-audit-chip')), findsNothing);
       expect(
         find.byKey(const ValueKey('portfolio-feature-expert-meta-feat_orders')),
@@ -1711,17 +1718,24 @@ void main() {
         findsOneWidget,
       );
 
-      // 2. Product · Expert · Normal : obj, RG et écr. apparaissent, BDD reste masqué ; carte QA apparaît.
+      // 2. Product · Expert · Normal : les 4 stats (obj, RG, écr., BDD) et les cartes QA & Coût apparaissent.
       prismController.setRoleLevel(SpecForgeRoleLevel.expert);
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('portfolio-feature-stats-feat_orders')),
         findsOneWidget,
       );
-      expect(find.text('1 obj · 1 RG · 1 écr.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('portfolio-open-wizard-qa')), findsOneWidget);
+      expect(find.text('1 obj · 1 RG · 1 écr. · 1 BDD'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-qa')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-cost')),
+        findsOneWidget,
+      );
 
-      // 3. Architect · Intermédiaire · Normal : les 4 stats (obj, RG, écr., BDD) sont affichées.
+      // 3. Architect · Intermédiaire · Normal : les 4 stats (obj, RG, écr., BDD) et les cartes QA & Coût sont affichées.
       prismController.setPrism(
         const SpecForgePrism(
           role: SpecForgeRole.architect,
@@ -1731,6 +1745,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('1 obj · 1 RG · 1 écr. · 1 BDD'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-qa')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('portfolio-open-wizard-cost')),
+        findsOneWidget,
+      );
 
       // Surcharges individuelles : masquer RG et écr. sur Architect · Intermédiaire.
       const archiInter = SpecForgeProfileKey(

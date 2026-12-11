@@ -1,0 +1,849 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show
+        AiUsageMetrics,
+        GeminiStreamEvent,
+        VibeAiSpeedMode,
+        VibeChatAttachment,
+        VibeToolDeclaration;
+import 'package:super_spec_forge/super_spec_forge.dart';
+
+class _MemorySpecProjectStore extends SpecProjectStore {
+  _MemorySpecProjectStore() : super(Directory('memory_store'));
+
+  final Map<String, SpecForgeProject> projects = <String, SpecForgeProject>{};
+  String? _lastActiveId;
+
+  @override
+  Future<void> saveProject(SpecForgeProject project) async {
+    project.validate();
+    projects[project.id] = project;
+    _lastActiveId = project.id;
+  }
+
+  @override
+  Future<SpecForgeProject?> loadProject(String projectId) async =>
+      projects[projectId];
+
+  @override
+  Future<void> deleteProject(String projectId) async {
+    projects.remove(projectId);
+    if (_lastActiveId == projectId) _lastActiveId = null;
+  }
+
+  @override
+  Future<List<SpecProjectSummary>> listProjects() async => [
+    for (final p in projects.values)
+      SpecProjectSummary(
+        id: p.id,
+        name: p.name,
+        initialIdea: p.initialIdea,
+        currentStage: p.currentStage,
+        updatedAt: p.updatedAt,
+        objectCount: p.businessObjects.length,
+        ruleCount: p.businessRules.length,
+      ),
+  ];
+
+  @override
+  Future<String?> getLastActiveProjectId() async => _lastActiveId;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {
+    _lastActiveId = projectId;
+  }
+}
+
+class _MemoryDomainCatalogStore extends DomainCatalogStore {
+  _MemoryDomainCatalogStore() : super(Directory('memory_store'));
+
+  DomainCatalog _catalog = DomainCatalog.empty;
+
+  @override
+  Future<DomainCatalog> load() async => _catalog;
+
+  @override
+  Future<void> save(DomainCatalog catalog) async {
+    _catalog = catalog;
+  }
+}
+
+class _FakeReverseImportAiService implements SpecAiService {
+  _FakeReverseImportAiService(this.responseJson);
+
+  final String responseJson;
+
+  @override
+  Stream<GeminiStreamEvent> streamTurn({
+    required SpecForgeStage stage,
+    required String prompt,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+    List<Map<String, Object?>>? conversationContents,
+    bool enforceJsonResponse = true,
+    String? systemInstructionOverride,
+    String? staticGuideOverride,
+  }) async* {
+    yield GeminiStreamEvent(
+      deltaText: responseJson,
+      accumulatedText: responseJson,
+      isDone: true,
+      usedContextCache: false,
+      usage: const AiUsageMetrics(
+        model: 'fake-model',
+        inputTokens: 120,
+        outputTokens: 80,
+        durationMs: 42,
+      ),
+    );
+  }
+
+  @override
+  Future<void> warmUp(
+    SpecForgeStage stage, {
+    VibeAiSpeedMode speedMode = VibeAiSpeedMode.fast,
+    List<VibeToolDeclaration> tools = const <VibeToolDeclaration>[],
+  }) async {}
+}
+
+Map<String, String> _sampleMultiFileAudit() => <String, String>{
+  'index.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.index',
+    'schemaVersion': 2,
+    'audit': {
+      'repository': 'C:/sources/shop-platform',
+      'revision': 'main@abc123',
+      'outputDirectory': 'reverse-spec',
+      'status': 'complete',
+      'executionMode': 'multiAgent',
+      'summary': 'Plateforme e-commerce multi-domaines (Commandes et Facturation).',
+      'nextSteps': ['Valider les règles fiscales'],
+    },
+    'manifest': {
+      'indexFile': 'index.json',
+      'boundedContextFiles': [
+        {
+          'boundedContextId': 'bc-ordering',
+          'slug': 'gestion-commandes',
+          'name': 'Gestion des commandes',
+          'path': 'bounded-contexts/gestion-commandes.json',
+          'bddPath': 'bdd/gestion-commandes.bdd.json',
+          'status': 'complete',
+        },
+        {
+          'boundedContextId': 'bc-billing',
+          'slug': 'facturation',
+          'name': 'Facturation',
+          'path': 'bounded-contexts/facturation.json',
+          'bddPath': 'bdd/facturation.bdd.json',
+          'status': 'partial',
+        },
+      ],
+      'bddFiles': {
+        'glossaryPath': 'bdd/glossary.json',
+        'stepCatalogPath': 'bdd/step-catalog.json',
+        'contextFiles': [
+          {
+            'boundedContextId': 'bc-ordering',
+            'slug': 'gestion-commandes',
+            'path': 'bdd/gestion-commandes.bdd.json',
+          },
+        ],
+      },
+    },
+    'domains': [
+      {'id': 'dom-sales', 'name': 'Ventes', 'description': 'Cycle commercial'},
+    ],
+    'boundedContexts': [
+      {
+        'id': 'bc-ordering',
+        'slug': 'gestion-commandes',
+        'domainIds': ['dom-sales'],
+        'name': 'Gestion des commandes',
+        'description': 'Préparation et soumission des commandes client.',
+        'ownerTeam': 'team-checkout',
+        'strategicType': 'core',
+        'contextFilePath': 'bounded-contexts/gestion-commandes.json',
+        'bddFilePath': 'bdd/gestion-commandes.bdd.json',
+      },
+      {
+        'id': 'bc-billing',
+        'slug': 'facturation',
+        'domainIds': ['dom-sales'],
+        'name': 'Facturation',
+        'description': 'Émission et suivi des factures.',
+        'ownerTeam': 'team-finance',
+        'strategicType': 'supporting',
+        'contextFilePath': 'bounded-contexts/facturation.json',
+        'bddFilePath': 'bdd/facturation.bdd.json',
+      },
+    ],
+    'initiatives': [
+      {
+        'id': 'init-ordering',
+        'name': 'Prise de commande',
+        'description': 'Digitaliser la soumission des commandes.',
+        'domainIds': ['dom-sales'],
+      },
+    ],
+    'personas': [
+      {
+        'id': 'persona-buyer',
+        'name': 'Acheteur',
+        'description': 'Client authentifié',
+        'roleIds': ['role-buyer'],
+        'goals': ['Soumettre sa commande'],
+        'painPoints': ['Double saisie'],
+      },
+    ],
+    'roles': [
+      {
+        'id': 'role-buyer',
+        'name': 'Acheteur authentifié',
+        'permissions': ['Soumettre sa propre commande'],
+      },
+    ],
+    'openQuestions': [
+      {
+        'id': 'q-index-ownership',
+        'question': 'La politique de propriété s’applique-t-elle aussi à l’annulation ?',
+        'relatedIds': ['bc-ordering', 'rg-submit-order'],
+      },
+      {
+        'id': 'q-index-billing-only',
+        'question': 'Quel taux de TVA par défaut en export hors UE ?',
+        'relatedIds': ['bc-billing'],
+      },
+    ],
+  }),
+  'bounded-contexts/gestion-commandes.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.context',
+    'schemaVersion': 2,
+    'audit': {
+      'boundedContextId': 'bc-ordering',
+      'slug': 'gestion-commandes',
+      'status': 'complete',
+      'summary': 'Contexte Commandes analysé.',
+    },
+    'domains': [
+      {'id': 'dom-sales', 'name': 'Ventes'},
+    ],
+    'boundedContexts': [
+      {'id': 'bc-ordering', 'slug': 'gestion-commandes', 'name': 'Gestion des commandes'},
+    ],
+    'initiatives': [
+      {
+        'id': 'init-ordering',
+        'name': 'Prise de commande',
+        'description': 'Digitaliser la soumission des commandes.',
+      },
+    ],
+    'features': [
+      {
+        'id': 'feat-submit-order',
+        'initiativeId': 'init-ordering',
+        'name': 'Soumettre une commande',
+        'description': 'Permettre à un acheteur de soumettre un brouillon.',
+      },
+    ],
+    'personas': [
+      {
+        'id': 'persona-buyer',
+        'name': 'Acheteur',
+        'description': 'Client authentifié',
+        'roleIds': ['role-buyer'],
+        'goals': ['Soumettre sa commande'],
+        'painPoints': [],
+      },
+    ],
+    'roles': [
+      {
+        'id': 'role-buyer',
+        'name': 'Acheteur authentifié',
+        'permissions': ['Soumettre sa propre commande'],
+      },
+    ],
+    'businessObjects': [
+      {
+        'id': 'obj-order',
+        'name': 'Commande',
+        'technicalNames': ['Order'],
+        'description': 'Agrégat de commande client',
+      },
+    ],
+    'businessRules': [
+      {
+        'id': 'rg-submit-order',
+        'code': 'RG-001',
+        'title': 'Réserver la soumission au propriétaire',
+        'level': 'micro',
+        'category': 'permission',
+        'description': 'Seul le propriétaire peut soumettre sa commande.',
+        'trigger': 'Soumission d’une commande',
+        'condition': 'L’acteur est propriétaire',
+        'effect': 'Autoriser la soumission',
+        'errorMessage': 'Seul le propriétaire peut soumettre la commande',
+        'targetObjectIds': ['obj-order'],
+        'targetAttributes': ['Order.ownerId', 'Order.totalAmount'],
+        'featureIds': ['feat-submit-order'],
+        'examples': [
+          {
+            'given': 'une commande appartenant à Dupont',
+            'when': 'Martin tente de la soumettre',
+            'then': 'la soumission est refusée',
+          },
+        ],
+      },
+    ],
+    'domainEvents': [
+      {
+        'id': 'evt-order-submitted',
+        'boundedContextId': 'bc-ordering',
+        'name': 'Commande soumise',
+        'data': ['orderId', 'submittedAt'],
+        'businessObjectIds': ['obj-order'],
+        'featureIds': ['feat-submit-order'],
+      },
+    ],
+    'eventStormings': [
+      {
+        'id': 'es-ordering',
+        'boundedContextId': 'bc-ordering',
+        'flows': [
+          {
+            'id': 'flow-submit-order',
+            'name': 'Soumettre une commande',
+            'featureIds': ['feat-submit-order'],
+            'steps': [
+              {
+                'step': 1,
+                'command': {
+                  'name': 'Soumettre la commande',
+                  'inputFields': ['orderId'],
+                },
+                'actor': {'type': 'role', 'id': 'role-buyer'},
+                'aggregateObjectId': 'obj-order',
+                'triggeredByEventIds': [],
+                'emittedEventIds': ['evt-order-submitted'],
+                'businessRuleIds': ['rg-submit-order'],
+                'openQuestionIds': ['q-step-event'],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    'openQuestions': [
+      {
+        'id': 'q-step-event',
+        'question': 'Faut-il notifier le stock lors de la soumission ?',
+        'relatedIds': ['obj-order'],
+      },
+      {
+        'id': 'q-ctx-rounding',
+        'question': 'Quel mode d’arrondi est appliqué sur Order.totalAmount ?',
+        'relatedIds': ['obj-order', 'rg-submit-order'],
+      },
+    ],
+  }),
+  'bounded-contexts/facturation.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.context',
+    'schemaVersion': 2,
+    'audit': {
+      'boundedContextId': 'bc-billing',
+      'slug': 'facturation',
+      'status': 'partial',
+      'summary': 'Contexte Facturation.',
+    },
+    'boundedContexts': [
+      {'id': 'bc-billing', 'slug': 'facturation', 'name': 'Facturation'},
+    ],
+    'features': [
+      {
+        'id': 'feat-issue-invoice',
+        'name': 'Émettre une facture',
+        'description': 'Générer le numéro définitif de facture.',
+      },
+    ],
+    'businessObjects': [
+      {
+        'id': 'obj-invoice',
+        'name': 'Facture',
+        'technicalNames': ['Invoice'],
+        'description': 'Document de facturation',
+      },
+    ],
+    'businessRules': [],
+    'domainEvents': [],
+    'eventStormings': [],
+    'openQuestions': [],
+  }),
+  'bdd/glossary.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.bdd_glossary',
+    'schemaVersion': 1,
+    'language': 'fr',
+    'terms': [
+      {
+        'id': 'term-order',
+        'kind': 'concept',
+        'term': 'Commande',
+        'codeTerm': 'Order',
+        'definition': 'Demande d’achat préparée par un acheteur.',
+        'discoveryOrder': 1,
+        'boundedContextIds': ['bc-ordering'],
+      },
+      {
+        'id': 'term-submit',
+        'kind': 'action',
+        'term': 'Soumettre',
+        'codeTerm': 'Submit',
+        'definition': 'Action qui fige une commande brouillon.',
+        'discoveryOrder': 2,
+        'boundedContextIds': ['bc-ordering'],
+      },
+      {
+        'id': 'term-invoice',
+        'kind': 'concept',
+        'term': 'Facture',
+        'codeTerm': 'Invoice',
+        'definition': 'Document comptable émis.',
+        'discoveryOrder': 3,
+        'boundedContextIds': ['bc-billing'],
+      },
+    ],
+    'openQuestions': [
+      {
+        'id': 'q-glossary-customer',
+        'question': 'Le code mélange Buyer et Customer : faut-il unifier sous Acheteur ?',
+        'relatedIds': ['term-order'],
+      },
+    ],
+  }),
+  'bdd/step-catalog.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.bdd_step_catalog',
+    'schemaVersion': 1,
+    'steps': [
+      {'id': 'step-given-draft', 'keyword': 'GIVEN', 'pattern': 'une commande brouillon "{orderId}"'},
+      {'id': 'step-when-submit', 'keyword': 'WHEN', 'pattern': 'l’acheteur "{actor}" soumet "{orderId}"'},
+      {'id': 'step-then-status', 'keyword': 'THEN', 'pattern': 'la commande "{orderId}" a le statut "{status}"'},
+    ],
+  }),
+  'bdd/gestion-commandes.bdd.json': jsonEncode({
+    'format': 'super_spec_forge.reverse_engineering.bdd',
+    'schemaVersion': 1,
+    'audit': {
+      'boundedContextId': 'bc-ordering',
+      'slug': 'gestion-commandes',
+    },
+    'capabilities': [
+      {
+        'id': 'bdd-cap-ordering',
+        'capabilityId': 'cap-ordering',
+        'name': 'Gestion des commandes',
+        'description': 'Soumettre et suivre les commandes.',
+        'requirements': [
+          {
+            'id': 'req-submit',
+            'name': 'Soumettre une commande',
+            'statement': 'Le système DOIT permettre au propriétaire de soumettre sa commande brouillon.',
+            'featureIds': ['feat-submit-order'],
+            'businessRuleIds': ['rg-submit-order'],
+            'businessObjectIds': ['obj-order'],
+            'scenarios': [
+              {
+                'id': 'scn-nominal',
+                'name': 'Soumission nominale',
+                'category': 'nominal',
+                'businessRuleIds': ['rg-submit-order'],
+                'steps': [
+                  {
+                    'keyword': 'GIVEN',
+                    'stepCatalogId': 'step-given-draft',
+                    'text': 'une commande brouillon "CMD-01"',
+                  },
+                  {
+                    'keyword': 'WHEN',
+                    'stepCatalogId': 'step-when-submit',
+                    'text': 'l’acheteur "Dupont" soumet "CMD-01"',
+                  },
+                  {
+                    'keyword': 'THEN',
+                    'stepCatalogId': 'step-then-status',
+                    'text': 'la commande "CMD-01" a le statut "soumise"',
+                  },
+                ],
+              },
+              {
+                'id': 'scn-refusal',
+                'name': 'Refus non propriétaire',
+                'category': 'refusal',
+                'businessRuleIds': ['rg-submit-order'],
+                'steps': [
+                  {
+                    'keyword': 'GIVEN',
+                    'stepCatalogId': 'step-given-draft',
+                    'text': 'une commande brouillon "CMD-02"',
+                  },
+                  {
+                    'keyword': 'WHEN',
+                    'stepCatalogId': 'step-when-submit',
+                    'text': 'l’acheteur "Martin" soumet "CMD-02"',
+                  },
+                  {
+                    'keyword': 'THEN',
+                    'stepCatalogId': 'step-then-status',
+                    'text': 'la commande "CMD-02" a le statut "brouillon"',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    'openQuestions': [
+      {
+        'id': 'q-bdd-empty-cart',
+        'question': 'Que se passe-t-il si un acheteur soumet une commande sans ligne ?',
+        'relatedIds': ['obj-order'],
+      },
+    ],
+  }),
+};
+
+Future<Directory> _writeSampleAuditDir() async {
+  final dir = await Directory.systemTemp.createTemp('reverse_spec_test_');
+  final files = _sampleMultiFileAudit();
+  for (final entry in files.entries) {
+    final target = File(
+      '${dir.path}${Platform.pathSeparator}${entry.key.replaceAll('/', Platform.pathSeparator)}',
+    );
+    await target.parent.create(recursive: true);
+    await target.writeAsString(entry.value);
+  }
+  return dir;
+}
+
+void main() {
+  test('loads multi-file audit bundle from disk and populates all init wizards', () async {
+    final tempDir = await _writeSampleAuditDir();
+    addTearDown(() => tempDir.delete(recursive: true));
+
+    final bundle = await ReverseSpecBundleLoader.loadFromPath(tempDir.path);
+    expect(bundle.boundedContexts, hasLength(2));
+    expect(bundle.contextFilesByBcId.keys, {'bc-ordering', 'bc-billing'});
+    expect(bundle.bddFilesByBcId.keys, {'bc-ordering'});
+    expect(bundle.glossaryTerms, hasLength(3));
+    expect(bundle.glossaryOpenQuestions, hasLength(1));
+    expect(bundle.openQuestions, hasLength(2));
+    expect(bundle.totalOpenQuestionsCount, 6);
+    expect(bundle.openQuestionsCountForBc('bc-ordering'), 4);
+    expect(bundle.stepCatalogCount, 3);
+
+    // Sélection du seul BC Gestion des commandes
+    final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+      bundle,
+      selectedBoundedContextIds: const {'bc-ordering'},
+    );
+    expect(plan.projectName, 'Gestion des commandes');
+    expect(plan.initiatives, hasLength(1));
+    expect(plan.totalFeaturesCount, 1);
+
+    final result = ReverseSpecProjectImporter.buildProject(
+      bundle: bundle,
+      plan: plan,
+      options: const ReverseSpecImportOptions(),
+    );
+
+    final project = result.project;
+    project.validate();
+    expect(project.initiatives, hasLength(1));
+    expect(project.activeFeature.name, 'Soumettre une commande');
+    expect(project.vision.personas, hasLength(1));
+    expect(project.lexicon.terms.map((t) => t.term), containsAll(['Commande', 'Soumettre']));
+    expect(project.lexicon.terms.map((t) => t.term), isNot(contains('Facture')));
+    final submitTerm = project.lexicon.terms.firstWhere((t) => t.term == 'Soumettre');
+    expect(submitTerm.kind, LexiconTermKind.action);
+    expect(submitTerm.codeTerm, 'Submit');
+    expect(project.lexicon.ambiguousTerms, hasLength(1));
+    expect(
+      project.lexicon.ambiguousTerms.single,
+      contains('Buyer et Customer'),
+    );
+    expect(project.cahierDesCharges.functionalRequirements, hasLength(1));
+    expect(project.cahierDesCharges.functionalRequirements.single.code, 'EXF-001');
+    expect(project.eventStorming.documents, hasLength(1));
+    expect(project.eventStorming.totalStepCount, 1);
+    expect(project.eventStorming.documents.single.openHotspotCount, 1);
+    expect(project.businessObjects, hasLength(1));
+    expect(project.businessObjects.single.attributes, isNotEmpty);
+    expect(project.exampleMappings, hasLength(1));
+    // 2 questions contexte + 1 question BDD + 1 question index liée à bc-ordering (q-index-billing-only exclu !)
+    expect(project.exampleMappings.single.questions, hasLength(4));
+    expect(
+      project.exampleMappings.single.questions
+          .every((q) => q.linkedObjectId == project.businessObjects.single.id),
+      isTrue,
+    );
+    expect(
+      project.stageStateFor(SpecForgeStage.exampleMapping).status,
+      SpecStageStatus.inProgress,
+    );
+    expect(result.stats.openQuestionsCount, 5); // 4 Example Mapping + 1 glossaire
+    expect(project.businessRules, hasLength(1));
+    expect(project.businessRules.single.targetObjectIds, [project.businessObjects.single.id]);
+    expect(project.qaSpec.features, hasLength(1));
+    expect(project.qaSpec.totalScenarioCount, 2);
+    expect(project.qaSpec.stepCatalog, hasLength(3));
+    expect(
+      project.qaSpec.features.single.scenarios.first.steps.first.stepCatalogId,
+      'step-given-draft',
+    );
+    expect(result.stats.gherkinScenariosCount, 2);
+  });
+
+  test('merges imported initiatives into an existing project without dropping existing data', () {
+    final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(
+      _sampleMultiFileAudit(),
+    );
+    final existing = SpecForgeProject.fromIdea(
+      idea: 'Plateforme historique',
+      name: 'LegacyApp',
+    ).copyWith(
+      lexicon: SpecLexicon(
+        terms: [LexiconTerm(id: 'term_client', term: 'Client', definition: 'Client existant')],
+      ),
+    );
+    final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+      bundle,
+      selectedBoundedContextIds: const {'bc-ordering'},
+    );
+    final merged = ReverseSpecProjectImporter.buildProject(
+      bundle: bundle,
+      plan: plan,
+      options: const ReverseSpecImportOptions(createNewProject: false),
+      existingProject: existing,
+    );
+
+    expect(merged.project.id, existing.id);
+    expect(merged.project.initiatives.length, existing.initiatives.length + 1);
+    expect(
+      merged.project.lexicon.terms.map((t) => t.term),
+      containsAll(['Client', 'Commande', 'Soumettre']),
+    );
+  });
+
+  test('AI patch filters unauthorized boundedContextIds and updates initiatives', () {
+    final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(
+      _sampleMultiFileAudit(),
+    );
+    final initialPlan = ReverseSpecProjectImporter.buildDefaultPlan(
+      bundle,
+      selectedBoundedContextIds: const {'bc-ordering'},
+    );
+
+    final aiResult = ReverseSpecImportAiAgent.applyPatch(
+      bundle: bundle,
+      currentPlan: initialPlan,
+      message: 'Découpage structuré pour le MVP Commandes.',
+      specPatch: {
+        'projectName': 'Checkout MVP',
+        'projectSummary': 'Socle de commande client.',
+        'initiatives': [
+          {
+            'code': 'INIT-01',
+            'name': 'Parcours Commande',
+            'priority': 'must',
+            'boundedContextIds': ['bc-ordering', 'bc-unauthorized'],
+            'features': [
+              {
+                'code': 'FEAT-01',
+                'name': 'Validation & Soumission',
+                'targetRelease': 'MVP',
+                'priority': 'must',
+                'boundedContextIds': ['bc-ordering', 'bc-unauthorized'],
+                'sourceFeatureIds': ['feat-submit-order', 'unknown-feat'],
+              },
+            ],
+          },
+        ],
+      },
+      usage: const AiUsageMetrics(model: 'test'),
+    );
+
+    expect(aiResult.plan.projectName, 'Checkout MVP');
+    expect(aiResult.plan.initiatives.single.boundedContextIds, ['bc-ordering']);
+    expect(
+      aiResult.plan.initiatives.single.features.single.sourceFeatureIds,
+      ['feat-submit-order'],
+    );
+  });
+
+  testWidgets(
+    'ReverseEngineeringView 3-step stepper loads audit JSONs, refines with AI and imports project',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 960);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fakeAiResponse = jsonEncode({
+        'message': 'Projet structuré autour du MVP Commandes.',
+        'specPatch': {
+          'projectName': 'Shop Checkout IA',
+          'projectSummary':
+              'Initialisation guidée par IA depuis le reverse engineering.',
+          'initiatives': [
+            {
+              'code': 'INIT-01',
+              'name': 'Tunnel de commande',
+              'description': 'Soumission sécurisée par le propriétaire.',
+              'priority': 'must',
+              'boundedContextIds': ['bc-ordering'],
+              'features': [
+                {
+                  'code': 'FEAT-01',
+                  'name': 'Soumission de commande brouillon',
+                  'description':
+                      'Contrôle d’ownership et émission d’événement.',
+                  'targetRelease': 'MVP',
+                  'priority': 'must',
+                  'boundedContextIds': ['bc-ordering'],
+                  'sourceFeatureIds': ['feat-submit-order'],
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      final store = _MemorySpecProjectStore();
+      final controller = SpecForgeController(
+        store: store,
+        aiService: _FakeReverseImportAiService(fakeAiResponse),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+      );
+      addTearDown(controller.dispose);
+
+      final sampleFiles = _sampleMultiFileAudit();
+      Future<List<VibeChatAttachment>> fakePickJsonFiles() async => [
+        for (final entry in sampleFiles.entries)
+          VibeChatAttachment(
+            name: entry.key.split('/').last,
+            mimeType: 'application/json',
+            bytes: Uint8List.fromList(utf8.encode(entry.value)),
+          ),
+      ];
+
+      ReverseSpecImportResult? importedCallbackResult;
+      bool? openedInitiatives;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReverseEngineeringView(
+              controller: controller,
+              pickAttachments: fakePickJsonFiles,
+              onProjectImported: (result, {required openInitiatives}) {
+                importedCallbackResult = result;
+                openedInitiatives = openInitiatives;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 : Stepper visible + passage vers l'étape 2
+      expect(
+        find.byKey(const ValueKey('reverse-engineering-wizard-stepper')),
+        findsOneWidget,
+      );
+      final nextToImport = find.byKey(
+        const ValueKey('reverse-engineering-next-to-import'),
+      );
+      await tester.ensureVisible(nextToImport);
+      await tester.tap(nextToImport);
+      await tester.pumpAndSettle();
+
+      // Étape 2 : chargement via sélecteur multi-fichiers JSON et désélection de Facturation
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-engineering-pick-json-files')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('reverse-engineering-audit-summary')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('reverse-engineering-bc-tile-bc-ordering')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('reverse-engineering-bc-tile-bc-billing')),
+        findsOneWidget,
+      );
+
+      // Désélectionner bc-billing
+      final billingTile = find.byKey(
+        const ValueKey('reverse-engineering-bc-tile-bc-billing'),
+      );
+      await tester.ensureVisible(billingTile);
+      await tester.tap(billingTile);
+      await tester.pumpAndSettle();
+
+      final nextToMapping = find.byKey(
+        const ValueKey('reverse-engineering-next-to-mapping'),
+      );
+      await tester.ensureVisible(nextToMapping);
+      await tester.tap(nextToMapping);
+      await tester.pumpAndSettle();
+
+      // Étape 3 : Structuration assistée par IA
+      final aiBtn = find.byKey(
+        const ValueKey('reverse-engineering-ai-assist-btn'),
+      );
+      await tester.ensureVisible(aiBtn);
+      await tester.tap(aiBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Projet structuré autour du MVP Commandes.'),
+        findsOneWidget,
+      );
+
+      // Lancer l'import dans le projet
+      final importBtn = find.byKey(
+        const ValueKey('reverse-engineering-execute-import'),
+      );
+      await tester.ensureVisible(importBtn);
+      await tester.tap(importBtn);
+      await tester.pumpAndSettle();
+
+      expect(importedCallbackResult, isNotNull);
+      expect(openedInitiatives, isTrue);
+      expect(controller.project, isNotNull);
+      expect(controller.project!.name, 'Shop Checkout IA');
+      expect(controller.project!.initiatives.single.name, 'Tunnel de commande');
+      expect(
+        controller.project!.activeFeature.name,
+        'Soumission de commande brouillon',
+      );
+      expect(controller.project!.vision.personas, hasLength(1));
+      expect(controller.project!.lexicon.terms, hasLength(2));
+      expect(controller.project!.businessObjects, hasLength(1));
+      expect(controller.project!.businessRules, hasLength(1));
+      expect(controller.project!.eventStorming.totalStepCount, 1);
+      expect(controller.project!.qaSpec.totalScenarioCount, 2);
+      expect(store.projects.containsKey(controller.project!.id), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

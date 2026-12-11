@@ -664,7 +664,10 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                   ),
                   OutlinedButton.icon(
                     key: const ValueKey('systems-services-reverse-engineering-btn'),
-                    onPressed: () => showReverseEngineeringDialog(context),
+                    onPressed: () => showReverseEngineeringDialog(
+                      context,
+                      controller: widget.controller,
+                    ),
                     icon: const Icon(Icons.manage_search_rounded, size: 16),
                     label: const Text('Reverse engineering'),
                   ),

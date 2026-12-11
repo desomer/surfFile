@@ -253,6 +253,7 @@ class _ContractModelChatPaneState extends State<ContractModelChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitDomainModelAskUserAnswers(
                             widget.domainId,

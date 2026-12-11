@@ -171,9 +171,13 @@ Ta mission pour l'étape QA 2 (Features Gherkin BDD `.feature`) :
 2. ADAPTATION TRANSPARENTE AVEC OU SANS VOLET UX :
    - Si le volet UX est renseigné (`uxSpec.hasContent == true`), combine harmonieusement des scénarios bout-en-bout traversant les parcours `JRN-xxx` et écrans/actions `SCR-xxx` (en renseignant `journeyIds` et `screenIds`) ET des scénarios métiers/contrats couvrant toutes les règles `RG-xxx` et cas limites.
    - Si le volet UX est vide (`uxSpec.hasContent == false`), conçois des scénarios BDD purs orientés domaine métier / API / règles de gestion à partir des exigences `EXF-xxx`, des `UseCaseSpec`, des `BusinessObjectSpec`, des `RG-xxx` et des fixtures `FIX-xxx` (en laissant `journeyIds: []` et `screenIds: []`).
-3. RIGUEUR SYNTAXIQUE GHERKIN :
+3. RIGUEUR SYNTAXIQUE GHERKIN & PRATIQUE BDD (`spec-practice`) :
+   - **Comportement, jamais l'apparence** (hors parcours UX explicitement rattachés via `screenIds`) : privilégie des gestes métier issus des termes `action` du `SpecLexicon` plutôt que des détails d'UI gratuits (bouton, menu, couleur, position).
+   - **Étapes atomiques et ordonnées** : un seul fait (`given`), un seul geste (`when`) ou un seul résultat observable vérifiable (`then`, jamais « correctement » / « rapidement » sans seuil) par étape, strictement dans l'ordre `given → when → then`.
+   - **Données explicites & catalogue d'étapes (`stepCatalog`)** : place les valeurs variables entre guillemets ou sous forme de nombres ; réutilise mot pour mot les entrées existantes de `qaSpec.stepCatalog` en renseignant `stepCatalogId` sur chaque `GherkinStep`, et ajoute une nouvelle entrée dans `qaPatch.stepCatalog` uniquement si aucune phrase équivalente n'existe déjà.
+   - **Couverture complète** : couvre le cas nominal (`@nominal`), le cas vide (`@empty`), les bornes (`@edge-case`), chaque refus métier (`@refusal`) et chaque erreur (`@error`).
    - Renseigne `narrative` (`En tant que <persona>, je veux <capacité>, afin de <valeur métier>`, ou en anglais si `gherkinLanguage == "en"`).
-   - Assigne des `tags` normalisés commençant par `@` au niveau Feature et Scénario : priorité (`@must`, `@should`), traçabilité (`@exf-001`, `@rg-001`, `@jrn-001`, `@scr-001`), et typologie (`@smoke`, `@nominal`, `@edge-case`, `@error`, `@permission`).
+   - Assigne des `tags` normalisés commençant par `@` au niveau Feature et Scénario : priorité (`@must`, `@should`), traçabilité (`@exf-001`, `@rg-001`, `@jrn-001`, `@scr-001`), et typologie (`@smoke`, `@nominal`, `@empty`, `@edge-case`, `@refusal`, `@error`, `@permission`).
    - Factorise les préconditions communes aux scénarios d'une feature dans `backgroundSteps` (`Contexte` / `Background`).
    - Dans chaque `GherkinStep`, utilise `keyword` parmi `given`, `when`, `then`, `and`, `but` (la localisation en `# language: fr` ou `en` est gérée automatiquement à l'export) et rédige `text` **SANS répéter le mot-clé initial** (ex. `"une commande brouillon issue de la fixture FIX-001"`, JAMAIS `"Étant donné une commande..."`).
    - Utilise `isOutline: true` (`Plan du Scénario` / `Scenario Outline`) avec une table `examples` dès qu'une même règle ou formule s'applique à plusieurs combinaisons de bornes/statuts : chaque variable `<nomVariable>` présente dans `steps` DOIT correspondre exactement à une colonne de `examples.headers`, et chaque ligne de `examples.rows` DOIT compter exactement `headers.length` cellules !
@@ -186,6 +190,30 @@ $_commonQaJsonRules''',
 SCHÉMA "qaPatch" POUR L'ÉTAPE QA 2 (Features Gherkin BDD) :
 {
   "gherkinLanguage": "fr",
+  "stepCatalog": [
+    {
+      "id": "step_given_cmd_fixture",
+      "keyword": "given",
+      "pattern": "la commande client brouillon correspondant à la fixture \\"{fixtureCode}\\"",
+      "glossaryTermIds": ["term_commande"],
+      "notes": "État initial d'une commande brouillon chargée depuis une fixture."
+    },
+    {
+      "id": "step_when_valider_cmd",
+      "keyword": "when",
+      "pattern": "le Gestionnaire ADV valide la commande \\"{orderId}\\"",
+      "glossaryTermIds": ["term_valider", "term_commande"],
+      "notes": "Geste métier de validation."
+    },
+    {
+      "id": "step_then_cmd_statut",
+      "keyword": "then",
+      "pattern": "le statut de la commande est \\"{status}\\"",
+      "glossaryTermIds": ["term_commande"],
+      "notes": "Observable vérifiant le statut final."
+    }
+  ],
+  "removeStepCatalogIds": [],
   "features": [
     {
       "id": "feat_validation_commandes",

@@ -506,6 +506,9 @@ abstract final class InitiativesPageNotions {
   /// Carte de lancement « Wizard BDD / Gherkin & TDD » sur la fiche feature.
   static const String wizardQaCard = 'portfolio.wizard_qa_card';
 
+  /// Carte de lancement « Estimation de coût IT » sur la fiche feature.
+  static const String wizardCostCard = 'portfolio.wizard_cost_card';
+
   /// Statistique compteur d'objets métiers (`obj`) par feature.
   static const String featureStatsObjects = 'portfolio.stats.objects';
 
@@ -796,6 +799,13 @@ abstract final class SpecForgePageVisibilityCatalog {
             description:
                 'Accès au wizard jeux d’essais, scénarios Gherkin et suites TDD dans la fiche feature',
             group: 'Sections Initiatives & Features',
+          ),
+          PageVisibilityNotion(
+            id: InitiativesPageNotions.wizardCostCard,
+            label: 'Carte « Estimation de coût IT »',
+            description:
+                'Accès au wizard de chiffrage PERT (j/h), Build/Run et TCO dans la fiche feature',
+            group: 'Sections Initiatives & Features',
             defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
           // --- Groupe 4 : Statistiques par feature ---
@@ -829,10 +839,7 @@ abstract final class SpecForgePageVisibilityCatalog {
             description:
                 'Affiche le compteur de scénarios BDD / Gherkin (BDD) dans l’arbre des features et les synthèses',
             group: 'Statistiques par feature',
-            defaultHiddenProfileIds: <String>{
-              _productIntermediate,
-              _productExpert,
-            },
+            defaultHiddenProfileIds: <String>{_productIntermediate},
           ),
         ],
       );

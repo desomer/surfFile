@@ -10,7 +10,9 @@ import 'package:shortid/shortid.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
 import '../../../models/system_capability.dart';
+import '../../reverse_spec_moderation_badge.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
 
 final RegExp _bcCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -510,6 +512,24 @@ class BoundedContextsTab extends StatelessWidget {
                                 ? 'Owner Team non assignée'
                                 : 'Owner Team : ${bc.ownerTeam}',
                           ),
+                        ),
+                        ReverseSpecModerationBadge(
+                          entry: catalog.reverseSpecModeration.entryFor(
+                            ReverseSpecArtifactKind.boundedContext,
+                            bc.id,
+                          ),
+                          onModerate: (status, {reviewerNote}) async {
+                            final nextReg = catalog.reverseSpecModeration
+                                .withStatus(
+                                  kind: ReverseSpecArtifactKind.boundedContext,
+                                  artifactId: bc.id,
+                                  status: status,
+                                  reviewerNote: reviewerNote,
+                                );
+                            await onCatalogChanged(
+                              catalog.copyWith(reverseSpecModeration: nextReg),
+                            );
+                          },
                         ),
                       ],
                     ),

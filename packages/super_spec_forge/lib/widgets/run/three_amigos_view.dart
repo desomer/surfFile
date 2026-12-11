@@ -8,7 +8,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart'
-    show DirectoryPickerCallback, VibeAskUserCard;
+    show
+        AiConversationCostBadge,
+        AiLiveUsageBadge,
+        AiMessageUsageBadge,
+        AiUsageMetrics,
+        DirectoryPickerCallback,
+        VibeAskUserCard;
 
 import '../../ai/spec_ai_service.dart';
 import '../../ai/three_amigos_ai.dart';
@@ -17,6 +23,7 @@ import '../../models/run/run_request.dart';
 import '../../models/run/three_amigos_session.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
+import '../spec_ai_context_dialog.dart';
 import '../spec_ask_user_explain_dialog.dart';
 import '../spec_split_handle.dart';
 import 'codebase_folders_picker.dart';
@@ -612,6 +619,25 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (activeSession != null && !_configuringNewSession)
+                AiConversationCostBadge(
+                  key: const ValueKey('three-amigos-session-cost'),
+                  usages: activeSession.turns.map((t) => t.usage),
+                ),
+              SpecChatContextButton(
+                keyPrefix: 'three-amigos',
+                onPressed: () {
+                  final inspection = widget.controller
+                      .inspectThreeAmigosAiContext(
+                        requestId: request.id,
+                        scope: widget.backlogScope,
+                        session: activeSession,
+                      );
+                  if (inspection != null) {
+                    showSpecAiContextDialog(context, inspection: inspection);
+                  }
+                },
+              ),
               if (!_configuringNewSession)
                 OutlinedButton.icon(
                   key: const ValueKey('three-amigos-codebase-button'),
@@ -1248,6 +1274,9 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
                   participantRole: ctrl.threeAmigosActiveParticipantRole,
                   status: ctrl.streamingStatus,
                   partialMessage: ctrl.streamingMessage,
+                  startedAt: ctrl.streamingStartedAt,
+                  liveUsage: ctrl.streamingLiveUsage,
+                  streamedCharCount: ctrl.streamingCharCount,
                 );
               }
               final turn = session.turns[index];
@@ -2443,28 +2472,38 @@ class _ThreeAmigosTurnCard extends StatelessWidget {
       ),
     );
 
-    if (!turn.hasPendingAskUser) return card;
+    final showUsage = !turn.isHumanNote && turn.usage != null;
+    if (!turn.hasPendingAskUser && !showUsage) return card;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
+      spacing: 6,
       children: [
         card,
-        VibeAskUserCard(
-          key: ValueKey('three-amigos-ask-user-${turn.id}'),
-          request: turn.askUser!,
-          sending: sending,
-          allowRejectQuestion: true,
-          onExplainQuestion: (question) => showSpecAskUserExplainDialog(
-            context,
-            question: question,
-            assistantMessage: turn.message,
-            aiService: aiService,
+        if (showUsage)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: AiMessageUsageBadge(
+              key: ValueKey('three-amigos-usage-${turn.id}'),
+              usage: turn.usage,
+            ),
           ),
-          onSubmit: (answers) => onSubmitAskUser?.call(answers),
-          onAskMore: (answers) => onAskMoreAskUser?.call(answers),
-          onSkip: () => onSkipAskUser?.call(),
-        ),
+        if (turn.hasPendingAskUser)
+          VibeAskUserCard(
+            key: ValueKey('three-amigos-ask-user-${turn.id}'),
+            request: turn.askUser!,
+            sending: sending,
+            allowRejectQuestion: true,
+            onExplainQuestion: (question) => showSpecAskUserExplainDialog(
+              context,
+              question: question,
+              assistantMessage: turn.message,
+              aiService: aiService,
+            ),
+            onSubmit: (answers) => onSubmitAskUser?.call(answers),
+            onAskMore: (answers) => onAskMoreAskUser?.call(answers),
+            onSkip: () => onSkipAskUser?.call(),
+          ),
       ],
     );
   }
@@ -2523,61 +2562,82 @@ class _LiveTurnStreamingCard extends StatelessWidget {
     required this.participantRole,
     required this.status,
     required this.partialMessage,
+    this.startedAt,
+    this.liveUsage,
+    this.streamedCharCount = 0,
   });
 
   final String participantName;
   final String participantRole;
   final String status;
   final String? partialMessage;
+  final DateTime? startedAt;
+  final AiUsageMetrics? liveUsage;
+  final int streamedCharCount;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
-      key: const ValueKey('three-amigos-streaming-card'),
-      elevation: 0,
-      color: colors.primaryContainer.withValues(alpha: 0.16),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.primary.withValues(alpha: 0.4)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      children: [
+        Card(
+          key: const ValueKey('three-amigos-streaming-card'),
+          elevation: 0,
+          color: colors.primaryContainer.withValues(alpha: 0.16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: colors.primary.withValues(alpha: 0.4)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 8,
               children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                Expanded(
-                  child: Text(
-                    participantName.isNotEmpty
-                        ? '$participantName · $participantRole'
-                        : status,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: colors.primary,
+                Row(
+                  spacing: 8,
+                  children: [
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  ),
+                    Expanded(
+                      child: Text(
+                        participantName.isNotEmpty
+                            ? '$participantName · $participantRole'
+                            : status,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  (partialMessage != null && partialMessage!.trim().isNotEmpty)
+                      ? partialMessage!
+                      : (status.isNotEmpty ? status : 'Réflexion en cours…'),
+                  style: theme.textTheme.bodyMedium,
                 ),
               ],
             ),
-            Text(
-              (partialMessage != null && partialMessage!.trim().isNotEmpty)
-                  ? partialMessage!
-                  : (status.isNotEmpty ? status : 'Réflexion en cours…'),
-              style: theme.textTheme.bodyMedium,
-            ),
-          ],
+          ),
         ),
-      ),
+        AiLiveUsageBadge(
+          key: const ValueKey('three-amigos-live-usage'),
+          startedAt: startedAt,
+          usage: liveUsage,
+          streamedCharCount: streamedCharCount > 0
+              ? streamedCharCount
+              : (partialMessage?.length ?? 0),
+        ),
+      ],
     );
   }
 }

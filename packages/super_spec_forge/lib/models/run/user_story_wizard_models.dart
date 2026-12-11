@@ -735,3 +735,152 @@ class UserStoryResyncPreview {
       triageNotesChanged ||
       newSubtasksCount > 0;
 }
+
+/// Nature d'un artefact Spec / UX / Gherkin BDD cliquable dans une User Story.
+enum SpecForgeArtifactLinkKind {
+  /// Exigence fonctionnelle (`EXF-xxx`) → Wizard Spec · Cahier des charges.
+  requirement('Wizard Spécification › Cahier des charges'),
+
+  /// Règle de gestion (`RG-xxx`) → Wizard Spec · Règles de gestion.
+  businessRule('Wizard Spécification › Règles de gestion'),
+
+  /// Écran UX (`SCR-xxx`) → Wizard UX & Parcours · Écrans.
+  screen('Wizard UX & Parcours › Écrans'),
+
+  /// Parcours UX (`JRN-xxx`) → Wizard UX & Parcours · Parcours.
+  journey('Wizard UX & Parcours › Parcours'),
+
+  /// Scénario ou Feature Gherkin (`SCN-xxx` / `BDD-xxx`) → Wizard BDD / Gherkin.
+  gherkin('Wizard BDD / Gherkin › Features Gherkin'),
+
+  /// Jeu d'essai / fixture QA (`FIX-xxx`) → Wizard BDD / Gherkin › Fixtures.
+  fixture('Wizard BDD / Gherkin › Jeux d’essais'),
+
+  /// Feature Spec (`FEAT-xx` / `feat_...`) → Wizard Spec sur la Feature.
+  feature('Wizard Spécification › Feature');
+
+  const SpecForgeArtifactLinkKind(this.destinationLabel);
+
+  /// Libellé lisible de la destination affichée en infobulle.
+  final String destinationLabel;
+
+  /// Résout une nature depuis son nom de segment URL (`specforge://<kind>/...`).
+  static SpecForgeArtifactLinkKind? fromSegment(String segment) {
+    final norm = segment.trim().toLowerCase();
+    for (final value in values) {
+      if (value.name.toLowerCase() == norm) return value;
+    }
+    return null;
+  }
+}
+
+/// Cible de navigation résolue lorsqu'un utilisateur clique sur une référence
+/// d'artefact (`EXF-004`, `RG-003`, `SCR-001`, `JRN-001`, `SCN-001`, `FIX-001`,
+/// `FEAT-01`, `feat_...`) dans le Wizard User Stories ou dans un backlog.
+@immutable
+class SpecForgeArtifactNavigationTarget {
+  /// Crée une cible de navigation vers un artefact Spec / UX / Gherkin.
+  const SpecForgeArtifactNavigationTarget({
+    required this.kind,
+    required this.reference,
+    this.projectId,
+    this.featureId,
+  });
+
+  /// Schéma d'URI interne utilisé dans le rendu Markdown cliquable.
+  static const String scheme = 'specforge';
+
+  static final RegExp _exfRe = RegExp(r'^EXF-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _rgRe = RegExp(r'^RG-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _scrRe = RegExp(r'^SCR-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _jrnRe = RegExp(r'^JRN-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _scnRe = RegExp(r'^(SCN|BDD)-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _fixRe = RegExp(r'^FIX-[A-Za-z0-9_-]+$', caseSensitive: false);
+  static final RegExp _featRe = RegExp(r'^(FEAT-[A-Za-z0-9_-]+|feat_[A-Za-z0-9_-]+)$', caseSensitive: false);
+
+  /// Nature de l'artefact ciblé.
+  final SpecForgeArtifactLinkKind kind;
+
+  /// Code ou identifiant de l'artefact (ex. `EXF-004`, `RG-003`, `feat_...`).
+  final String reference;
+
+  /// Identifiant optionnel du projet Spec parent.
+  final String? projectId;
+
+  /// Identifiant optionnel de la Feature Spec parente.
+  final String? featureId;
+
+  /// Infère la nature d'un code/identifiant brut (ex. `EXF-004`, `RG-003`, `SCR-001`).
+  static SpecForgeArtifactLinkKind? detectKindFromToken(String rawToken) {
+    final token = rawToken.trim();
+    if (token.isEmpty) return null;
+    if (_exfRe.hasMatch(token)) return SpecForgeArtifactLinkKind.requirement;
+    if (_rgRe.hasMatch(token)) return SpecForgeArtifactLinkKind.businessRule;
+    if (_scrRe.hasMatch(token)) return SpecForgeArtifactLinkKind.screen;
+    if (_jrnRe.hasMatch(token)) return SpecForgeArtifactLinkKind.journey;
+    if (_scnRe.hasMatch(token)) return SpecForgeArtifactLinkKind.gherkin;
+    if (_fixRe.hasMatch(token)) return SpecForgeArtifactLinkKind.fixture;
+    if (_featRe.hasMatch(token)) return SpecForgeArtifactLinkKind.feature;
+    // Accepte aussi « FEAT-01 · Nom de la feature »
+    final firstWord = token.split(RegExp(r'\s+')).first;
+    if (firstWord != token && _featRe.hasMatch(firstWord)) {
+      return SpecForgeArtifactLinkKind.feature;
+    }
+    return null;
+  }
+
+  /// Construit un href `specforge://<kind>/<token>` si [rawToken] est un code
+  /// d'artefact Spec / UX / Gherkin reconnu, sinon retourne `null`.
+  static String? tryBuildHrefFromToken(String rawToken) {
+    final token = rawToken.trim();
+    final kind = detectKindFromToken(token);
+    if (kind == null) return null;
+    final ref = kind == SpecForgeArtifactLinkKind.feature
+        ? token.split(RegExp(r'\s+')).first
+        : token;
+    return '$scheme://${kind.name}/${Uri.encodeComponent(ref)}';
+  }
+
+  /// Parse un lien `specforge://<kind>/<ref>?projectId=...&featureId=...`.
+  static SpecForgeArtifactNavigationTarget? tryParseHref(
+    String href, {
+    String? fallbackProjectId,
+    String? fallbackFeatureId,
+  }) {
+    final trimmed = href.trim();
+    if (!trimmed.toLowerCase().startsWith('$scheme://')) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.scheme.toLowerCase() != scheme) return null;
+    final kind = SpecForgeArtifactLinkKind.fromSegment(uri.host);
+    if (kind == null) return null;
+    final rawRef = uri.pathSegments.isNotEmpty
+        ? Uri.decodeComponent(uri.pathSegments.first)
+        : '';
+    final qProj = uri.queryParameters['projectId']?.trim();
+    final qFeat = uri.queryParameters['featureId']?.trim();
+    final resolvedFeatureId = (qFeat != null && qFeat.isNotEmpty)
+        ? qFeat
+        : (kind == SpecForgeArtifactLinkKind.feature && rawRef.isNotEmpty
+              ? rawRef
+              : fallbackFeatureId);
+    return SpecForgeArtifactNavigationTarget(
+      kind: kind,
+      reference: rawRef,
+      projectId: (qProj != null && qProj.isNotEmpty)
+          ? qProj
+          : fallbackProjectId,
+      featureId: resolvedFeatureId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpecForgeArtifactNavigationTarget &&
+      other.kind == kind &&
+      other.reference == reference &&
+      other.projectId == projectId &&
+      other.featureId == featureId;
+
+  @override
+  int get hashCode => Object.hash(kind, reference, projectId, featureId);
+}

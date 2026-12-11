@@ -25,6 +25,7 @@ class UserStorySlicingAiResult {
     this.askUser,
     this.summary = '',
     this.hasChanges = false,
+    this.usage,
   });
 
   /// Synthèse explicative en français produite par l'agent.
@@ -41,6 +42,9 @@ class UserStorySlicingAiResult {
 
   /// Vrai si les brouillons ont été modifiés.
   final bool hasChanges;
+
+  /// Métriques d'exécution IA (modèle, durée, tokens, cache, coût estimé).
+  final AiUsageMetrics? usage;
 }
 
 /// Orchestre le prompt, le schéma `"specPatch"` et l'application déterministe
@@ -307,6 +311,7 @@ $prettyContext
     required String message,
     required Map<String, Object?>? specPatch,
     VibeAskUserRequest? askUser,
+    AiUsageMetrics? usage,
   }) {
     if (specPatch == null) {
       return UserStorySlicingAiResult(
@@ -315,6 +320,7 @@ $prettyContext
         askUser: askUser,
         summary: 'Aucune modification de découpage.',
         hasChanges: false,
+        usage: usage,
       );
     }
 
@@ -326,6 +332,7 @@ $prettyContext
         askUser: askUser,
         summary: 'Aucune User Story dans le patch IA.',
         hasChanges: false,
+        usage: usage,
       );
     }
 
@@ -532,6 +539,7 @@ $prettyContext
         askUser: askUser,
         summary: 'Aucune User Story valide extraite du patch IA.',
         hasChanges: false,
+        usage: usage,
       );
     }
 
@@ -565,6 +573,7 @@ $prettyContext
           ? '${normalized.length} User Story(ies) proposées par l’IA.'
           : '${parsed.length} User Story(ies) affinée(s) (${normalized.length} au total).',
       hasChanges: true,
+      usage: usage,
     );
   }
 }

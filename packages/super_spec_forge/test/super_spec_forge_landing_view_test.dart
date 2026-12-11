@@ -166,6 +166,15 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('landing-hero-section')),
+            matching: find.textContaining(
+              'de l’idée au Run via une IA experte.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('landing-hero-section')),
             matching: find.textContaining('Strata'),
           ),
           findsOneWidget,
@@ -624,6 +633,7 @@ void main() {
           'ux_workshops',
           'product_interactive_mockups',
           'audit_finops',
+          'user_story_wizard',
           'gateway_promotion',
           'adr_openspec',
           'frontend_bff_design',
@@ -654,6 +664,10 @@ void main() {
           find.byKey(
             const ValueKey('solution-added-badge-product_interactive_mockups'),
           ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('solution-added-badge-user_story_wizard')),
           findsOneWidget,
         );
 
@@ -818,7 +832,7 @@ void main() {
     );
 
     testWidgets(
-      'l’onglet Points de contrôle rappelle les risques d’une IA non cadrée puis liste et filtre les 10 jalons humains',
+      'l’onglet Points de contrôle rappelle les risques d’une IA non cadrée puis liste et filtre les 11 jalons humains',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(1500, 1020);
         tester.view.devicePixelRatio = 1.0;
@@ -887,11 +901,18 @@ void main() {
           findsOneWidget,
         );
 
-        // Les 10 points de contrôle impératifs PC-01..PC-10 sont affichés.
-        for (var i = 1; i <= 10; i++) {
+        // Les 11 points de contrôle impératifs PC-01..PC-11 sont affichés (dont PC-09 Wizard User Stories).
+        for (var i = 1; i <= 11; i++) {
           final code = 'PC-${i.toString().padLeft(2, '0')}';
           expect(find.byKey(ValueKey('checkpoint-card-$code')), findsOneWidget);
         }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('checkpoint-card-PC-09')),
+            matching: find.textContaining('User Stories'),
+          ),
+          findsWidgets,
+        );
 
         // Filtrage par persona Architecte : masque PC-02 (Product seul) et garde PC-05.
         final archFilter = find.byKey(
@@ -995,6 +1016,7 @@ void main() {
           'qa_forge_wizard',
           'project_audit_360',
           'cost_forge_wizard',
+          'user_story_wizard',
           'promote_merge_workshop',
           'context_map_wizard',
           'adr_governance_plan',
@@ -1012,10 +1034,17 @@ void main() {
           );
         }
 
-        // Vérifie les 9 étapes du Wizard Spec et les 5 étapes du Wizard Context Map.
+        // Vérifie les 9 étapes du Wizard Spec, les 5 étapes du Wizard User Stories
+        // et les 5 étapes du Wizard Context Map.
         for (var i = 1; i <= 9; i++) {
           expect(
             find.byKey(ValueKey('workshop-step-spec_forge_wizard-$i')),
+            findsOneWidget,
+          );
+        }
+        for (var i = 1; i <= 5; i++) {
+          expect(
+            find.byKey(ValueKey('workshop-step-user_story_wizard-$i')),
             findsOneWidget,
           );
         }
@@ -1071,6 +1100,279 @@ void main() {
         expect(
           openedDestination,
           SpecForgeSolutionDestination.designContextMap,
+        );
+      },
+    );
+
+    testWidgets(
+      'l’onglet No Code placé après Workflows compare Code vs No-Code IA et détaille les capacités de SuperDesigner',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1500, 1020);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SpecForgeSolutionDestination? openedDestination;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SuperSpecForgeLandingView(
+                onOpenSolutionDestination: (dest) => openedDestination = dest,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final workflowsTab = find.byKey(const ValueKey('landing-tab-solution'));
+        final noCodeTab = find.byKey(const ValueKey('landing-tab-nocode'));
+        expect(noCodeTab, findsOneWidget);
+        expect(find.text('No Code'), findsOneWidget);
+        expect(
+          tester.getTopLeft(noCodeTab).dx,
+          greaterThan(tester.getTopLeft(workflowsTab).dx),
+        );
+
+        await tester.tap(noCodeTab);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('nocode-hero-banner')), findsOneWidget);
+        expect(
+          find.textContaining('Le code, c’est bien'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('No-Code IA est parfois largement suffisant'),
+          findsOneWidget,
+        );
+        final comparisonSection = find.byKey(
+          const ValueKey('nocode-comparison-section'),
+        );
+        final marketComparisonSection = find.byKey(
+          const ValueKey('nocode-market-comparison-section'),
+        );
+        final capabilitiesGrid = find.byKey(
+          const ValueKey('nocode-capabilities-grid'),
+        );
+        expect(comparisonSection, findsOneWidget);
+        expect(marketComparisonSection, findsOneWidget);
+        expect(capabilitiesGrid, findsOneWidget);
+        expect(
+          tester.getTopLeft(marketComparisonSection).dy,
+          greaterThan(tester.getTopLeft(comparisonSection).dy),
+        );
+        expect(
+          tester.getTopLeft(capabilitiesGrid).dy,
+          greaterThan(tester.getTopLeft(marketComparisonSection).dy),
+        );
+        expect(
+          find.byKey(const ValueKey('nocode-market-pillar-existing_apis')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('nocode-market-pillar-your_databases')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('nocode-market-pillar-self_hosted')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: marketComparisonSection,
+            matching: find.textContaining('sans aucun SaaS propriétaire'),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.byKey(const ValueKey('nocode-bridge-section')),
+          findsOneWidget,
+        );
+
+        // Les 9 capacités clés de SuperDesigner sont affichées.
+        for (final item in SpecForgeNoCodeView.capabilities) {
+          expect(
+            find.byKey(ValueKey('nocode-capability-${item.id}')),
+            findsOneWidget,
+            reason: 'La capacité ${item.id} doit être affichée',
+          );
+        }
+
+        // Filtrage par catégorie « Données & API ».
+        final dataApiFilter = find.byKey(
+          const ValueKey('nocode-filter-data_api'),
+        );
+        await tester.ensureVisible(dataApiFilter);
+        await tester.pumpAndSettle();
+        await tester.tap(dataApiFilter);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('nocode-capability-http_crud_datasources')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('nocode-capability-vibe_ai_studio')),
+          findsNothing,
+        );
+
+        // Réinitialisation du filtre et clic sur le raccourci Build › Front NoCode.
+        await tester.tap(find.byKey(const ValueKey('nocode-filter-all')));
+        await tester.pumpAndSettle();
+
+        final frontNoCodeAction = find.byKey(
+          const ValueKey('nocode-action-front-nocode'),
+        );
+        await tester.ensureVisible(frontNoCodeAction);
+        await tester.pumpAndSettle();
+        await tester.tap(frontNoCodeAction);
+        await tester.pumpAndSettle();
+        expect(
+          openedDestination,
+          SpecForgeSolutionDestination.buildFrontNoCode,
+        );
+
+        final usWizardAction = find.byKey(
+          const ValueKey('nocode-action-user-story-wizard'),
+        );
+        await tester.ensureVisible(usWizardAction);
+        await tester.pumpAndSettle();
+        await tester.tap(usWizardAction);
+        await tester.pumpAndSettle();
+        expect(
+          openedDestination,
+          SpecForgeSolutionDestination.specUserStoryWizard,
+        );
+      },
+    );
+
+    testWidgets(
+      'l’onglet Approche DDD & BDD placé entre Enjeux & Vision et Atelier augmenté explique les approches DDD et BDD appliquées à SpecForge',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1500, 1020);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SpecForgeSolutionDestination? openedDestination;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SuperSpecForgeLandingView(
+                onOpenSolutionDestination: (dest) => openedDestination = dest,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final presentationTab = find.byKey(
+          const ValueKey('landing-tab-presentation'),
+        );
+        final dddBddTab = find.byKey(
+          const ValueKey('landing-tab-domain-behavior'),
+        );
+        final workshopsTab = find.byKey(
+          const ValueKey('landing-tab-workshops'),
+        );
+        expect(dddBddTab, findsOneWidget);
+        expect(find.text('Approche DDD & BDD'), findsOneWidget);
+        expect(
+          tester.getTopLeft(dddBddTab).dx,
+          greaterThan(tester.getTopLeft(presentationTab).dx),
+        );
+        expect(
+          tester.getTopLeft(workshopsTab).dx,
+          greaterThan(tester.getTopLeft(dddBddTab).dx),
+        );
+
+        await tester.tap(dddBddTab);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('domain-behavior-hero-banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('domain-behavior-ddd-overview')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('domain-behavior-bdd-overview')),
+          findsOneWidget,
+        );
+        final comparisonSection = find.byKey(
+          const ValueKey('domain-behavior-comparison-section'),
+        );
+        final gofSection = find.byKey(
+          const ValueKey('domain-behavior-gof-section'),
+        );
+        final loopSection = find.byKey(
+          const ValueKey('domain-behavior-loop-section'),
+        );
+        expect(gofSection, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('domain-behavior-gof-risks')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('domain-behavior-gof-impact')),
+          findsOneWidget,
+        );
+        expect(loopSection, findsOneWidget);
+        expect(
+          tester.getTopLeft(gofSection).dy,
+          greaterThan(tester.getTopLeft(comparisonSection).dy),
+        );
+        expect(
+          tester.getTopLeft(loopSection).dy,
+          greaterThan(tester.getTopLeft(gofSection).dy),
+        );
+
+        // Les 9 piliers DDD, BDD et Convergence sont affichés.
+        for (final pillar in SpecForgeDomainBehaviorView.pillars) {
+          expect(
+            find.byKey(ValueKey('domain-behavior-pillar-${pillar.id}')),
+            findsOneWidget,
+            reason: 'Le pilier ${pillar.id} doit être affiché',
+          );
+        }
+
+        // Filtrage par approche Behavior-Driven (BDD).
+        final bddFilter = find.byKey(
+          const ValueKey('domain-behavior-filter-bdd'),
+        );
+        await tester.ensureVisible(bddFilter);
+        await tester.pumpAndSettle();
+        await tester.tap(bddFilter);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(
+            const ValueKey('domain-behavior-pillar-bdd_gherkin_executable'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(
+            const ValueKey('domain-behavior-pillar-ddd_ubiquitous_language'),
+          ),
+          findsNothing,
+        );
+
+        // Raccourci d'action vers le Wizard BDD & TDD.
+        final qaAction = find.byKey(
+          const ValueKey('domain-behavior-action-bdd_gherkin_executable'),
+        );
+        await tester.ensureVisible(qaAction);
+        await tester.pumpAndSettle();
+        await tester.tap(qaAction);
+        await tester.pumpAndSettle();
+        expect(
+          openedDestination,
+          SpecForgeSolutionDestination.specQaWizard,
         );
       },
     );

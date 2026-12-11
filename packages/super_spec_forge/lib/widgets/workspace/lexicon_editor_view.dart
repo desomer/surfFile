@@ -8,12 +8,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/company_glossary.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_anomaly_dialog.dart';
 import 'lexicon_usage_widgets.dart';
@@ -192,6 +194,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
           }
           if (query.isEmpty) return true;
           return t.term.toLowerCase().contains(query) ||
+              t.codeTerm.toLowerCase().contains(query) ||
+              t.kind.label.toLowerCase().contains(query) ||
               t.definition.toLowerCase().contains(query) ||
               t.domain.toLowerCase().contains(query) ||
               t.synonyms.any((s) => s.toLowerCase().contains(query)) ||
@@ -203,6 +207,19 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+        if (project.reverseSpecModeration
+            .entriesForKinds(const {ReverseSpecArtifactKind.lexiconTerm})
+            .isNotEmpty) ...[
+          ReverseSpecModerationBanner(
+            registry: project.reverseSpecModeration,
+            kinds: const {ReverseSpecArtifactKind.lexiconTerm},
+            onApproveAll: () =>
+                widget.controller.approveAllReverseSpecArtifacts(const {
+                  ReverseSpecArtifactKind.lexiconTerm,
+                }),
+          ),
+          const SizedBox(height: 12),
+        ],
         Wrap(
           spacing: 12,
           runSpacing: 10,
@@ -447,6 +464,46 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
                                     style: theme.textTheme.titleMedium
                                         ?.copyWith(fontWeight: FontWeight.w700),
                                   ),
+                                  ReverseSpecModerationBadge(
+                                    entry: project.reverseSpecModeration
+                                        .entryFor(
+                                          ReverseSpecArtifactKind.lexiconTerm,
+                                          term.id,
+                                        ),
+                                    onModerate: (status, {reviewerNote}) =>
+                                        widget.controller
+                                            .moderateReverseSpecArtifact(
+                                              kind: ReverseSpecArtifactKind
+                                                  .lexiconTerm,
+                                              artifactId: term.id,
+                                              status: status,
+                                              reviewerNote: reviewerNote,
+                                            ),
+                                  ),
+                                  if (term.kind == LexiconTermKind.action)
+                                    Chip(
+                                      key: ValueKey(
+                                        'spec-lexicon-kind-${term.id}',
+                                      ),
+                                      avatar: const Icon(
+                                        Icons.bolt_rounded,
+                                        size: 14,
+                                      ),
+                                      label: Text(term.kind.label),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
+                                  if (term.codeTerm.isNotEmpty)
+                                    Chip(
+                                      key: ValueKey(
+                                        'spec-lexicon-code-term-${term.id}',
+                                      ),
+                                      label: Text(
+                                        term.codeTerm,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(fontFamily: 'monospace'),
+                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                    ),
                                   if (aiChange != null)
                                     _AiTurnChangeBadge(
                                       badgeKey: ValueKey(
@@ -832,6 +889,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     LexiconTerm? existing,
   }) async {
     final termCtrl = TextEditingController(text: existing?.term ?? '');
+    var selectedKind = existing?.kind ?? LexiconTermKind.concept;
+    final codeTermCtrl = TextEditingController(text: existing?.codeTerm ?? '');
     final domainCtrl = TextEditingController(text: existing?.domain ?? '');
     final defCtrl = TextEditingController(text: existing?.definition ?? '');
     final synCtrl = TextEditingController(
@@ -843,97 +902,132 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          existing == null ? 'Nouveau terme métier' : 'Modifier ${existing.term}',
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: termCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Terme canonique *',
-                    border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            existing == null
+                ? 'Nouveau terme métier'
+                : 'Modifier ${existing.term}',
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: termCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Terme canonique *',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: termCtrl,
-                  builder: (ctx, value, _) {
-                    final raw = value.text.trim();
-                    if (raw.isEmpty) return const SizedBox.shrink();
-                    final probe = LexiconTerm(
-                      id: existing?.id ?? 'probe',
-                      term: raw,
-                    );
-                    final match = widget.controller.companyGlossary
-                        .matchLexiconTerm(probe);
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: _CompanyGlossaryStatusBadge(
-                          badgeKey: const ValueKey(
-                            'spec-lexicon-dialog-company-status',
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: termCtrl,
+                    builder: (ctx, value, _) {
+                      final raw = value.text.trim();
+                      if (raw.isEmpty) return const SizedBox.shrink();
+                      final probe = LexiconTerm(
+                        id: existing?.id ?? 'probe',
+                        term: raw,
+                      );
+                      final match = widget.controller.companyGlossary
+                          .matchLexiconTerm(probe);
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: _CompanyGlossaryStatusBadge(
+                            badgeKey: const ValueKey(
+                              'spec-lexicon-dialog-company-status',
+                            ),
+                            term: probe,
+                            match: match,
                           ),
-                          term: probe,
-                          match: match,
                         ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  SegmentedButton<LexiconTermKind>(
+                    key: const ValueKey('spec-lexicon-kind-selector'),
+                    segments: const [
+                      ButtonSegment<LexiconTermKind>(
+                        value: LexiconTermKind.concept,
+                        icon: Icon(Icons.category_outlined, size: 16),
+                        label: Text('Concept (nom)'),
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: domainCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Domaine (optionnel)',
-                    border: OutlineInputBorder(),
+                      ButtonSegment<LexiconTermKind>(
+                        value: LexiconTermKind.action,
+                        icon: Icon(Icons.bolt_rounded, size: 16),
+                        label: Text('Action (verbe BDD)'),
+                      ),
+                    ],
+                    selected: <LexiconTermKind>{selectedKind},
+                    onSelectionChanged: (selection) {
+                      setDialogState(() => selectedKind = selection.first);
+                    },
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: defCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Définition métier',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('spec-lexicon-code-term-field'),
+                    controller: codeTermCtrl,
+                    decoration: const InputDecoration(
+                      labelText:
+                          'Terme anglais du code (optionnel, ex. Invoice, Issue)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: synCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Synonymes à unifier (séparés par virgule)',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: domainCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Domaine (optionnel)',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: exCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Exemples (un par ligne)',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: defCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Définition métier',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: synCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Synonymes à unifier (séparés par virgule)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: exCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Exemples (un par ligne)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Enregistrer'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Enregistrer'),
-          ),
-        ],
       ),
     );
 
@@ -941,6 +1035,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       final item = LexiconTerm(
         id: existing?.id ?? 'term_${shortid.generate()}',
         term: termCtrl.text.trim(),
+        kind: selectedKind,
+        codeTerm: codeTermCtrl.text.trim(),
         domain: domainCtrl.text.trim(),
         definition: defCtrl.text.trim(),
         synonyms: synCtrl.text
@@ -1003,6 +1099,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     }
 
     termCtrl.dispose();
+    codeTermCtrl.dispose();
     domainCtrl.dispose();
     defCtrl.dispose();
     synCtrl.dispose();

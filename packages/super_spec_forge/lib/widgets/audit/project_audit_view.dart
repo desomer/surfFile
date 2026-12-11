@@ -11,6 +11,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../../models/project_audit_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_coherence_issue.dart';
+import '../../models/spec_forge_prism.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_forge_stage.dart';
@@ -19,6 +20,7 @@ import '../../services/exporters/project_audit_markdown_exporter.dart';
 import '../../services/project_audit_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'project_audit_ai_chat_pane.dart';
@@ -548,7 +550,10 @@ class _ProjectAuditViewState extends State<ProjectAuditView> {
                 icon: const Icon(Icons.save_alt_rounded, size: 16),
                 label: const Text('Exporter (.md)'),
               ),
-              if (widget.onContinueToCostWizard != null)
+              if (widget.onContinueToCostWizard != null &&
+                  !(SpecForgePrismScope.of(context).role ==
+                          SpecForgeRole.product &&
+                      SpecForgePrismScope.of(context).roleLevel.isIntermediate))
                 FilledButton.icon(
                   key: const ValueKey('project-audit-continue-to-cost-btn'),
                   onPressed: widget.controller.isSending

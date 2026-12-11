@@ -16,6 +16,7 @@ import 'package:super_schema_dsl/super_schema_dsl.dart';
 import '../../models/business_object_spec.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/glossary_governance.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
@@ -28,6 +29,7 @@ import '../../services/exporters/spec_super_designer_exporter.dart';
 import '../../services/feature_object_sync_engine.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../design/glossary_governance_guard_banner.dart';
 import '../spec_anomaly_dialog.dart';
@@ -1844,6 +1846,20 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                       showTechnicalInfo: showTechnicalInfo,
                       syncBadge: syncBadge,
                       badgeSignature: badgeSignature,
+                      moderationEntry: project
+                          .activeFeature
+                          .reverseSpecModeration
+                          .entryFor(
+                            ReverseSpecArtifactKind.businessObject,
+                            entry.object.id,
+                          ),
+                      onModerate: (status, {reviewerNote}) => widget.controller
+                          .moderateReverseSpecArtifact(
+                            kind: ReverseSpecArtifactKind.businessObject,
+                            artifactId: entry.object.id,
+                            status: status,
+                            reviewerNote: reviewerNote,
+                          ),
                       onSelectObject: handleSelectObject,
                       onToggleExpanded: handleToggleExpanded,
                     ),
@@ -2842,6 +2858,8 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
     required this.badgeSignature,
     required this.onSelectObject,
     required this.onToggleExpanded,
+    this.moderationEntry,
+    this.onModerate,
     this.showTechnicalInfo = true,
   });
 
@@ -2860,6 +2878,8 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
   final String badgeSignature;
   final VoidCallback onSelectObject;
   final VoidCallback onToggleExpanded;
+  final ReverseSpecModerationEntry? moderationEntry;
+  final ReverseSpecModerateCallback? onModerate;
   final bool showTechnicalInfo;
 
   @override
@@ -2959,6 +2979,13 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
                               ),
                             ),
                           ),
+                          if (moderationEntry != null) ...[
+                            const SizedBox(width: 6),
+                            ReverseSpecModerationBadge(
+                              entry: moderationEntry,
+                              onModerate: onModerate,
+                            ),
+                          ],
                           if (showTechnicalInfo) ...[
                             const SizedBox(width: 6),
                             buildRepoSchemaStatusBadge(
@@ -3092,6 +3119,7 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
         oldDelegate.borderColor != borderColor ||
         oldDelegate.borderWidth != borderWidth ||
         oldDelegate.badgeSignature != badgeSignature ||
+        oldDelegate.moderationEntry != moderationEntry ||
         oldDelegate.theme.brightness != theme.brightness;
   }
 }

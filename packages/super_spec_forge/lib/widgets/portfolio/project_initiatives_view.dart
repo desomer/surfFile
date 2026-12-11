@@ -1616,6 +1616,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final showStatBdd =
         !isLight && isVisible(InitiativesPageNotions.featureStatsBdd);
     final showWizardQa = isVisible(InitiativesPageNotions.wizardQaCard);
+    final showWizardCost = isVisible(InitiativesPageNotions.wizardCostCard);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -2058,21 +2059,23 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                         : () =>
                               widget.onOpenWizard(SpecPortfolioWizardTarget.qa),
                   ),
-                _WizardLaunchCard(
-                  cardKey: const ValueKey('portfolio-open-wizard-cost'),
-                  icon: Icons.calculate_rounded,
-                  title: 'Estimation de coût IT',
-                  badge: feature.costSpec.currentStage.shortLabel,
-                  metrics: isLight ? '' : costSubtitle,
-                  description:
-                      'Chiffrage PERT (j/h), lots Build WBS, coûts récurrents Run/OPEX, gains IA et risques.',
-                  buttonLabel: 'Ouvrir le Chiffrage',
-                  isValidated: isCostWizardValidated,
-                  onOpen: widget.controller.isSending
-                      ? null
-                      : () =>
-                            widget.onOpenWizard(SpecPortfolioWizardTarget.cost),
-                ),
+                if (showWizardCost)
+                  _WizardLaunchCard(
+                    cardKey: const ValueKey('portfolio-open-wizard-cost'),
+                    icon: Icons.calculate_rounded,
+                    title: 'Estimation de coût IT',
+                    badge: feature.costSpec.currentStage.shortLabel,
+                    metrics: isLight ? '' : costSubtitle,
+                    description:
+                        'Chiffrage PERT (j/h), lots Build WBS, coûts récurrents Run/OPEX, gains IA et risques.',
+                    buttonLabel: 'Ouvrir le Chiffrage',
+                    isValidated: isCostWizardValidated,
+                    onOpen: widget.controller.isSending
+                        ? null
+                        : () => widget.onOpenWizard(
+                            SpecPortfolioWizardTarget.cost,
+                          ),
+                  ),
               ];
 
               if (!twoColumns) {

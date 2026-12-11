@@ -122,6 +122,9 @@ enum SpecForgeSolutionDestination {
   /// Espace Spec › Estimation de coût IT (PERT & TCO).
   specCostWizard,
 
+  /// Espace Spec › Wizard de création de User Stories (SPIDR / INVEST).
+  specUserStoryWizard,
+
   /// Espace Spec › Promouvoir vers Design.
   specPromoteToDesign,
 
@@ -317,7 +320,7 @@ abstract final class SpecForgeSolutionCatalog {
   static const double canvasWidth = 1280;
 
   /// Hauteur logique du canvas de référence.
-  static const double canvasHeight = 1174;
+  static const double canvasHeight = 1302;
 
   /// Abscisse du séparateur vertical pointillé entre Product et Architecte.
   static const double divider1X = 420;
@@ -326,7 +329,7 @@ abstract final class SpecForgeSolutionCatalog {
   static const double divider2X = 864;
 
   /// Ordonnée du séparateur horizontal au-dessus du socle transverse.
-  static const double transverseDividerY = 996;
+  static const double transverseDividerY = 1124;
 
   /// Liste complète des zones interactives du schéma (croquis + compléments SpecForge).
   static const List<SolutionNodeSpec> nodes = <SolutionNodeSpec>[
@@ -619,7 +622,7 @@ abstract final class SpecForgeSolutionCatalog {
         'Export exécutif CSV & Markdown prêt pour comité d’investissement.',
       ],
       upstreamIds: <String>['enterprise_refs', 'product_interactive_mockups'],
-      downstreamIds: <String>['adr_openspec'],
+      downstreamIds: <String>['user_story_wizard', 'adr_openspec'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
           label: 'Audit 360° Go/No-Go',
@@ -631,6 +634,40 @@ abstract final class SpecForgeSolutionCatalog {
           label: 'Estimation PERT & TCO',
           destination: SpecForgeSolutionDestination.specCostWizard,
           icon: Icons.calculate_rounded,
+        ),
+      ],
+    ),
+    SolutionNodeSpec(
+      id: 'user_story_wizard',
+      title: 'Wizard User Stories (SPIDR / INVEST)',
+      shortSubtitle:
+          'Découpage 5 étapes · Couverture 100 % Spec/UX/BDD · Three Amigos · Backlog',
+      lane: SolutionPersonaLane.product,
+      kind: SolutionNodeKind.addedZone,
+      isAddedZone: true,
+      icon: Icons.playlist_add_check_rounded,
+      rect: Rect.fromLTWH(24, 986, 348, 106),
+      detailedSummary:
+          'Transforme une Feature validée (Spec, UX et Gherkin BDD) en un lot traçable de User Stories verticales SPIDR / INVEST, avec pré-découpage déterministe, affinage IA, détection d’orphelins et réconciliation 1-pour-1 avec le backlog.',
+      capabilities: <String>[
+        'Évaluation de maturité des 3 piliers (Spec, UX, Gherkin) et stratégies de slicing (SPIDR Vertical, par Feature BDD, par Écran UX, Enabler technique).',
+        'Atelier interactif avec Assistant IA dédié (scinder, fusionner, réordonner), aperçu Markdown / édition structurée et Three Amigos intégré par story.',
+        'Contrôle déterministe INVEST, détection des cycles de dépendances et couverture 100 % des EXF, RG-xxx, écrans SCR et scénarios SCN.',
+        'Réconciliation 1-pour-1 avec le backlog actif (création ou mise à jour REQ-xxx sans doublon, ou création d’un backlog dédié).',
+      ],
+      upstreamIds: <String>['audit_finops', 'spec_process', 'ux_workshops'],
+      downstreamIds: <String>['issue_qualification', 'qa_shift_left'],
+      actions: <SolutionQuickAction>[
+        SolutionQuickAction(
+          label: 'Ouvrir Wizard User Stories',
+          destination: SpecForgeSolutionDestination.specUserStoryWizard,
+          icon: Icons.playlist_add_check_rounded,
+          primary: true,
+        ),
+        SolutionQuickAction(
+          label: 'Backlog de Build',
+          destination: SpecForgeSolutionDestination.buildBacklog,
+          icon: Icons.inbox_rounded,
         ),
       ],
     ),
@@ -900,7 +937,7 @@ abstract final class SpecForgeSolutionCatalog {
         'Atelier « Three Amigos » multi-agents IA (Produit, Archi, QA, Dev, sécurité…) pour challenger et découper un ticket.',
         'Passerelles directes pour escalader une issue vers un projet Spec, un ADR ou une tâche Run.',
       ],
-      upstreamIds: <String>['persona_engineer'],
+      upstreamIds: <String>['persona_engineer', 'user_story_wizard'],
       downstreamIds: <String>['qa_shift_left', 'tasks_prompts_ai'],
       actions: <SolutionQuickAction>[
         SolutionQuickAction(
@@ -1016,7 +1053,7 @@ abstract final class SpecForgeSolutionCatalog {
     ),
 
     // -------------------------------------------------------------------------
-    // SOCLE TRANSVERSE (y = 812, 3 zones complémentaires couvrant tout le cycle)
+    // SOCLE TRANSVERSE (y = 1164, 3 zones complémentaires couvrant tout le cycle)
     // -------------------------------------------------------------------------
     SolutionNodeSpec(
       id: 'transverse_agents_mcp',
@@ -1027,7 +1064,7 @@ abstract final class SpecForgeSolutionCatalog {
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
       icon: Icons.psychology_outlined,
-      rect: Rect.fromLTWH(24, 1036, 396, 116),
+      rect: Rect.fromLTWH(24, 1164, 396, 116),
       detailedSummary:
           'Chaque atelier embarque un agent IA expert adossé à 56 outils / MCP internes déterministes (introspection SI, audits, simulateurs) et compatible Cloud comme LLM locaux air-gap.',
       capabilities: <String>[
@@ -1053,7 +1090,7 @@ abstract final class SpecForgeSolutionCatalog {
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
       icon: Icons.commit_rounded,
-      rect: Rect.fromLTWH(442, 1036, 396, 116),
+      rect: Rect.fromLTWH(442, 1164, 396, 116),
       detailedSummary:
           'Zéro verrouillage cloud propriétaire : chaque terme, objet métier, ADR, écran ou ticket est un fichier propre dans votre dépôt Git, prêt pour la revue en Pull Request.',
       capabilities: <String>[
@@ -1078,7 +1115,7 @@ abstract final class SpecForgeSolutionCatalog {
       kind: SolutionNodeKind.addedZone,
       isAddedZone: true,
       icon: Icons.tune_rounded,
-      rect: Rect.fromLTWH(860, 1036, 400, 116),
+      rect: Rect.fromLTWH(860, 1164, 400, 116),
       detailedSummary:
           'Contrairement aux flux CLI/Markdown linéaires, l’IHM dédiée rend la complexité immédiatement pilotable tout en adaptant chaque écran au rôle et au niveau d’information voulu.',
       capabilities: <String>[
@@ -1142,6 +1179,11 @@ abstract final class SpecForgeSolutionCatalog {
     SolutionEdgeSpec(
       fromId: 'product_interactive_mockups',
       toId: 'audit_finops',
+      isAddedFlow: true,
+    ),
+    SolutionEdgeSpec(
+      fromId: 'audit_finops',
+      toId: 'user_story_wizard',
       isAddedFlow: true,
     ),
     SolutionEdgeSpec(

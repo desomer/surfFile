@@ -281,6 +281,7 @@ class _SystemCapabilitiesChatPaneState
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitSystemCapabilitiesAskUserAnswers(
                             widget.domain.id,

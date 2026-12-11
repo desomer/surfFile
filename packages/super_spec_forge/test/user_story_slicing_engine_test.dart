@@ -459,5 +459,141 @@ void main() {
       expect(resync.descriptionChanged, isTrue);
       expect(resync.proposedDescription, contains('EXF-001'));
     });
+
+    test(
+      'reconcileExistingRequests évite les collisions N→1, respecte pinned/unlinked et protège buildRunRequestsFromDrafts',
+      () {
+        final project = _buildSampleProject();
+        final initiative = project.activeInitiative;
+        final feature = project.activeFeature;
+
+        // 1. Un gros ticket monolithique (5 EXF) ne doit pas matcher 5 petites
+        //    stories (1 EXF chacune, Jaccard 0.2 < 0.5).
+        final monolithic = RunRequest(
+          id: 'req_mono',
+          code: 'REQ-001',
+          title: 'Feature complète historique',
+          links: RunRequestLinks(
+            featureId: feature.id,
+            requirementIds: const ['r1', 'r2', 'r3', 'r4', 'r5'],
+          ),
+        );
+        final smallSlices = [
+          for (var i = 1; i <= 5; i++)
+            UserStoryDraft(
+              id: 'us_$i',
+              order: i,
+              title: 'Tranche verticale $i',
+              requirementIds: ['r$i'],
+            ),
+        ];
+        final reconciledMono = UserStorySlicingEngine.reconcileExistingRequests(
+          drafts: smallSlices,
+          featureId: feature.id,
+          existingBacklogRequests: [monolithic],
+        );
+        expect(
+          reconciledMono.every((d) => d.existingRequestId == null),
+          isTrue,
+        );
+
+        // 2. Deux brouillons qui partagent chacun 50 % des EXF d'un même ticket
+        //    ne doivent pas tous les deux s'y rattacher (appariement 1-pour-1).
+        final sharedReq = RunRequest(
+          id: 'req_shared',
+          code: 'REQ-002',
+          title: 'Parcours panier et paiement',
+          links: RunRequestLinks(
+            featureId: feature.id,
+            requirementIds: const ['req_cart', 'req_pay'],
+          ),
+        );
+        final twoDrafts = [
+          UserStoryDraft(
+            id: 'us_a',
+            order: 1,
+            title: 'Panier seul',
+            requirementIds: const ['req_cart'],
+          ),
+          UserStoryDraft(
+            id: 'us_b',
+            order: 2,
+            title: 'Paiement seul',
+            requirementIds: const ['req_pay'],
+          ),
+        ];
+        final reconciledOneToOne =
+            UserStorySlicingEngine.reconcileExistingRequests(
+              drafts: twoDrafts,
+              featureId: feature.id,
+              existingBacklogRequests: [sharedReq],
+            );
+        final matchedIds = reconciledOneToOne
+            .map((d) => d.existingRequestId)
+            .whereType<String>()
+            .toList();
+        expect(matchedIds, ['req_shared']);
+
+        // 3. Respect de unlinkedDraftIds et préservation prioritaire de pinnedRequestIds
+        final pinnedReq = RunRequest(
+          id: 'req_pinned',
+          code: 'REQ-003',
+          title: 'Titre renommé par l’IA',
+          links: RunRequestLinks(featureId: feature.id),
+        );
+        final reconciledFlags =
+            UserStorySlicingEngine.reconcileExistingRequests(
+              drafts: [
+                UserStoryDraft(
+                  id: 'us_a',
+                  order: 1,
+                  title: 'Panier seul',
+                  requirementIds: const ['req_cart'],
+                ),
+                UserStoryDraft(
+                  id: 'us_b',
+                  order: 2,
+                  title: 'Story totalement réécrite',
+                  existingRequestId: 'req_pinned',
+                ),
+              ],
+              featureId: feature.id,
+              existingBacklogRequests: [sharedReq, pinnedReq],
+              pinnedRequestIds: const {'req_pinned'},
+              unlinkedDraftIds: const {'us_a'},
+            );
+        expect(reconciledFlags[0].existingRequestId, isNull);
+        expect(reconciledFlags[1].existingRequestId, 'req_pinned');
+
+        // 4. Garde-fou buildRunRequestsFromDrafts : même si 2 drafts portent
+        //    le même existingRequestId, 2 IDs distincts sont générés.
+        final catalogWithExisting = RunCatalog.empty.upsertRequest(sharedReq);
+        final built = UserStorySlicingEngine.buildRunRequestsFromDrafts(
+          drafts: [
+            UserStoryDraft(
+              id: 'us_dup_1',
+              order: 1,
+              title: 'Story 1',
+              existingRequestId: sharedReq.id,
+            ),
+            UserStoryDraft(
+              id: 'us_dup_2',
+              order: 2,
+              title: 'Story 2',
+              existingRequestId: sharedReq.id,
+            ),
+          ],
+          project: project,
+          initiative: initiative,
+          feature: feature,
+          targetCatalog: catalogWithExisting,
+        );
+        expect(built, hasLength(2));
+        expect(built[0].id, sharedReq.id);
+        expect(built[0].code, sharedReq.code);
+        expect(built[1].id, isNot(sharedReq.id));
+        expect(built[1].code, isNot(sharedReq.code));
+      },
+    );
   });
 }

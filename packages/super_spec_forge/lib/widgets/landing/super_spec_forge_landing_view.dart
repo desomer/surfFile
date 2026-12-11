@@ -10,7 +10,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/spec_forge_prism.dart';
 import 'spec_forge_augmented_workshops_view.dart';
+import 'spec_forge_domain_behavior_view.dart';
 import 'spec_forge_human_checkpoints_view.dart';
+import 'spec_forge_no_code_view.dart';
 import 'spec_forge_solution_diagram_view.dart';
 import 'spec_forge_solution_nodes.dart';
 
@@ -48,12 +50,15 @@ Future<String> loadMarketingMarkdownDocument(
 }
 
 /// Page de présentation produit de `SpecForge` (*Spec-Driven Agentic
-/// Engineering*) structurée en 4 onglets : **Enjeux & Vision** (atouts, parcours
-/// 360°, prisme multi-rôles, sécurité Enterprise et FAQ), **Atelier augmenté**
-/// (catalogue complet des wizards, étapes et ateliers de Digital Factory dans
-/// l'ordre des bonnes pratiques), **Points de contrôle** (risques d'une IA non
-/// cadrée et jalons humains impératifs) et **Workflows** (schéma interactif
-/// complet par persona avec cartes détaillées au survol).
+/// Engineering*) structurée en 6 onglets : **Enjeux & Vision** (atouts, parcours
+/// 360°, prisme multi-rôles, sécurité Enterprise et FAQ), **Approche DDD & BDD**
+/// (application du Domain-Driven Design et du Behavior-Driven Development dans
+/// SpecForge), **Atelier augmenté** (catalogue complet des wizards, étapes et
+/// ateliers de Digital Factory dans l'ordre des bonnes pratiques), **Points de
+/// contrôle** (risques d'une IA non cadrée et jalons humains impératifs),
+/// **Workflows** (schéma interactif complet par persona avec cartes détaillées
+/// au survol) et **No Code** (équilibre Code sur-mesure vs No-Code IA et
+/// capacités de `SuperDesigner`).
 class SuperSpecForgeLandingView extends StatefulWidget {
   /// Crée la vue Flutter de la landing page produit.
   const SuperSpecForgeLandingView({
@@ -71,8 +76,8 @@ class SuperSpecForgeLandingView extends StatefulWidget {
   /// Indique si un projet / évolution est déjà actif dans le workspace.
   final bool hasActiveProject;
 
-  /// Onglet affiché à l'ouverture (`0` = Enjeux & Vision, `1` = Atelier augmenté,
-  /// `2` = Points de contrôle, `3` = Workflows).
+  /// Onglet affiché à l'ouverture (`0` = Enjeux & Vision, `1` = Approche DDD & BDD,
+  /// `2` = Atelier augmenté, `3` = Points de contrôle, `4` = Workflows, `5` = No Code).
   final int initialTabIndex;
 
   /// Callback déclenchée pour démarrer ou reprendre un projet dans l'espace Spec.
@@ -109,8 +114,8 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 4,
-      initialIndex: widget.initialTabIndex.clamp(0, 3),
+      length: 6,
+      initialIndex: widget.initialTabIndex.clamp(0, 5),
       vsync: this,
     );
   }
@@ -153,9 +158,9 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
         (
           step: '01',
           tag: 'Spec',
-          title: 'Cadrer, Spécifier & Chiffrer',
+          title: 'Cadrer, Spécifier, Découper & Chiffrer',
           body:
-              'Co-concevez avec 4 Wizards IA spécialisés : Glossaire d’entreprise & Lexique projet (pour verrouiller chaque terme métier), Cadrage & Personas, Exigences MoSCoW, Event Storming plein écran, Objets métiers JSON Schema, Example Mapping 4 couleurs, Règles RG-xxx enrichies de vos fichiers Word/Excel/PDF, Parcours & Écrans UX, Suites BDD/Gherkin & TDD, Audit 360° Go/No-Go, Chiffrage PERT + TCO 1/3/5 ans et Documentation consolidée par Feature (FEAT).',
+              'Co-concevez avec 5 Wizards IA spécialisés : Glossaire d’entreprise & Lexique projet (pour verrouiller chaque terme métier), Cadrage & Personas, Exigences MoSCoW, Event Storming plein écran, Objets métiers JSON Schema, Example Mapping 4 couleurs, Règles RG-xxx enrichies de vos fichiers Word/Excel/PDF, Parcours & Écrans UX, Suites BDD/Gherkin & TDD, Audit 360° Go/No-Go, Chiffrage PERT + TCO 1/3/5 ans, Wizard User Stories (découpage vertical SPIDR / INVEST à 100 % de couverture vers le backlog) et Documentation consolidée par Feature (FEAT).',
           icon: Icons.lightbulb_outline_rounded,
         ),
         (
@@ -193,7 +198,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
       value:
           'Fini le prompt générique qui devine au hasard. Chaque atelier — Spec, UX, QA, FinOps, Audit 360°, Portfolio, Glossaire, Context Map / Business Capabilities / C4, Design fin et Run SRE — embarque un expert métier qui adapte ses questions et son vocabulaire à votre profil / prisme et s’appuie sur 56 outils / MCP internes (introspection SI & multi-projets, audits et simulateurs déterministes, synchro non destructive, pilotage live de l’écran).',
       proof:
-          'Product Strategist, Domain Modeler, Context Mapper, ADR Architect, Project Auditor, FinOps & SRE · Questions calibrées par profil/prisme · 56 outils auditables (list_business_capabilities, run_context_map_coherence_audit, inspect_domain_layer, simulate_cost_scenario, focus_context_map_item…).',
+          'Product Strategist, User Story Slicer (SPIDR/INVEST), Domain Modeler, Context Mapper, ADR Architect, Project Auditor, FinOps & SRE · Questions calibrées par profil/prisme · 56 outils auditables (list_business_capabilities, run_context_map_coherence_audit, inspect_domain_layer, simulate_cost_scenario, focus_context_map_item…).',
       icon: Icons.psychology_outlined,
     ),
     (
@@ -213,10 +218,11 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
       icon: Icons.data_object_rounded,
     ),
     (
-      title: '4. Qualité Shift-Left : BDD & TDD Natifs',
+      title: '4. Qualité Shift-Left : BDD, TDD & User Stories INVEST',
       value:
-          'Générez en un clic vos fixtures aux bornes, vos fichiers .feature Gherkin (FR/EN) et vos suites TDD Red → Green → Refactor reliés à chaque règle RG-xxx.',
-      proof: 'Audit automatique de couverture 360° Métier + UX ↔ Tests.',
+          'Générez en un clic vos fixtures aux bornes, vos fichiers .feature Gherkin (FR/EN), vos suites TDD Red → Green → Refactor et découpez chaque Feature en User Stories verticales SPIDR / INVEST prêtes pour le backlog (couverture 100 %, atelier Three Amigos intégré et mise à jour sans doublon).',
+      proof:
+          'Audit automatique de couverture 360° Métier + UX ↔ Tests & Wizard User Stories 5 étapes.',
       icon: Icons.science_outlined,
     ),
     (
@@ -345,7 +351,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           question:
               'SpecForge remplace-t-il Jira, Confluence, Word, Miro et Excel ?',
           answer:
-              'Oui sur toute la chaîne de conception, spécification, architecture, chiffrage et suivi de réalisation : au lieu d’administrer des micro-tickets plats dans Jira, des pages Confluence vite périmées, des tableaux Miro non exploitables et des classeurs Excel déconnectés, vous pilotez des artefacts typés, audités et versionnés dans Git. Et pour une transition en douceur, tous vos livrables s’exportent en Markdown, HTML5, CSV, Gherkin et OpenAPI.',
+              'Oui sur toute la chaîne de conception, spécification, découpage Agile, architecture, chiffrage et suivi de réalisation : au lieu d’administrer des micro-tickets plats dans Jira, des pages Confluence vite périmées, des tableaux Miro non exploitables et des classeurs Excel déconnectés, vous pilotez des artefacts typés, audités et versionnés dans Git — et votre Wizard User Stories (SPIDR / INVEST) génère et maintient sans doublon le backlog Build depuis vos Features validées. Et pour une transition en douceur, tous vos livrables s’exportent en Markdown, HTML5, CSV, Gherkin et OpenAPI.',
         ),
         (
           question:
@@ -508,7 +514,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
     (
       tool: 'Jira & Ticketing générique',
       reason:
-          'Métier fragmenté en milliers de micro-tickets plats sans vision Bounded Context, invariants DDD ni impacts SI.',
+          'Métier fragmenté en milliers de micro-tickets plats saisis à la main, remplacés ici par un Wizard User Stories SPIDR/INVEST générant et mettant à jour le backlog à 100 % de traçabilité.',
       icon: Icons.view_list_outlined,
     ),
     (
@@ -541,6 +547,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
     switch (destination) {
       case SpecForgeSolutionDestination.specProjects:
       case SpecForgeSolutionDestination.specWizard:
+      case SpecForgeSolutionDestination.specUserStoryWizard:
         widget.onStartProject?.call();
       case SpecForgeSolutionDestination.specReverseSpec:
         widget.onOpenReverseEngineering?.call();
@@ -602,6 +609,17 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
                         ),
                       ),
                       Tab(
+                        key: ValueKey('landing-tab-domain-behavior'),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.hub_outlined, size: 17),
+                            SizedBox(width: 8),
+                            Text('Approche DDD & BDD'),
+                          ],
+                        ),
+                      ),
+                      Tab(
                         key: ValueKey('landing-tab-workshops'),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -634,6 +652,17 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
                           ],
                         ),
                       ),
+                      Tab(
+                        key: ValueKey('landing-tab-nocode'),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.dashboard_customize_outlined, size: 17),
+                            SizedBox(width: 8),
+                            Text('No Code'),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -652,6 +681,12 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
             physics: const NeverScrollableScrollPhysics(),
             children: [
               _buildPresentationTab(theme, colors),
+              SpecForgeDomainBehaviorView(
+                key: const ValueKey('landing-domain-behavior-view'),
+                onOpenDestination: _hasAnySolutionActionHandler
+                    ? _handleSolutionDestination
+                    : null,
+              ),
               SpecForgeAugmentedWorkshopsView(
                 key: const ValueKey('landing-workshops-view'),
                 onOpenDestination: _hasAnySolutionActionHandler
@@ -666,6 +701,12 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
               ),
               SpecForgeSolutionDiagramView(
                 key: const ValueKey('landing-solution-diagram-view'),
+                onOpenDestination: _hasAnySolutionActionHandler
+                    ? _handleSolutionDestination
+                    : null,
+              ),
+              SpecForgeNoCodeView(
+                key: const ValueKey('landing-nocode-view'),
                 onOpenDestination: _hasAnySolutionActionHandler
                     ? _handleSolutionDestination
                     : null,
@@ -774,7 +815,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           ),
           const SizedBox(height: 20),
           Text(
-            'Arrêtez le Vibe Coding et l’IA agentique anarchique.\nForgez des logiciels d’entreprise gouvernés de l’idée au Run.',
+            'Arrêtez le Vibe Coding et l’IA agentique anarchique.\nForgez des logiciels d’entreprise gouvernés de l’idée au Run via une IA experte.',
             style: theme.textTheme.headlineMedium?.copyWith(
               fontWeight: FontWeight.w800,
               height: 1.18,
@@ -936,7 +977,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'La règle des 30 % : pourquoi « coder vite sans spec alignée sur la prod » coûte deux fois plus cher',
+                      'La règle des 30 % : pourquoi « coder vite sans spec alignée sur le besoin métier » coûte deux fois plus cher',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -946,7 +987,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
               ),
               const SizedBox(height: 8),
               Text(
-                'Le code ne représente que 30 % de la complexité réelle d’un projet. Accélérer ces 30 % sans spécifications complètes alignées avec le code de production déclenche un double gaspillage :',
+                'Le code ne représente que 30 % de la complexité réelle d’un projet. Accélérer ces 30 % sans spécifications complètes alignées avec le besoin métier déclenche un double gaspillage :',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   height: 1.45,
                   color: colors.onSurfaceVariant,
@@ -1749,6 +1790,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
           'Cadrage & Acteurs',
           'Cahier d’exigence MoSCoW',
           'Wizard UX & Parcours',
+          'Wizard User Stories (SPIDR / INVEST)',
           'Audit Go / No-Go & FinOps',
         ],
       ),

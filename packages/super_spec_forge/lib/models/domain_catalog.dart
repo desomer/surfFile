@@ -14,6 +14,7 @@ import 'domain_iteration_snapshot.dart';
 import 'domain_outbound_mappings.dart';
 import 'front_nocode_bridge_config.dart';
 import 'frontend_design_spec.dart';
+import 'reverse_spec_moderation.dart';
 import 'spec_stage_chat.dart';
 import 'system_capability.dart';
 import 'usecase_orchestration_spec.dart';
@@ -1296,6 +1297,7 @@ class DomainCatalog {
         const <BusinessProcessSpec>[],
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
+    ReverseSpecModerationRegistry? reverseSpecModeration,
     DateTime? updatedAt,
   }) : domains = List<FunctionalDomain>.unmodifiable(domains),
        environments = List<LogicalEnvironment>.unmodifiable(environments),
@@ -1333,6 +1335,8 @@ class DomainCatalog {
        ),
        c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
        architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
+       reverseSpecModeration =
+           reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
        updatedAt = updatedAt?.toUtc();
 
   /// Catalogue vide.
@@ -1358,6 +1362,9 @@ class DomainCatalog {
 
   /// Catalogue Shared Kernel des Value Objects partagés entre tous les domaines du workspace.
   final List<ValueObjectSpec> sharedValueObjects;
+
+  /// Registre de provenance et modération Reverse Spec pour les actifs d'urbanisme.
+  final ReverseSpecModerationRegistry reverseSpecModeration;
 
   /// Historique de conversation IA du Shared Kernel de Value Objects.
   final List<SpecChatMessage> sharedValueObjectsChat;
@@ -2162,6 +2169,7 @@ class DomainCatalog {
     List<BusinessProcessSpec>? businessProcesses,
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage>? architectureChat,
+    ReverseSpecModerationRegistry? reverseSpecModeration,
     DateTime? updatedAt,
   }) => DomainCatalog(
     domains: domains ?? this.domains,
@@ -2184,6 +2192,8 @@ class DomainCatalog {
     businessProcesses: businessProcesses ?? this.businessProcesses,
     c4Architecture: c4Architecture ?? this.c4Architecture,
     architectureChat: architectureChat ?? this.architectureChat,
+    reverseSpecModeration:
+        reverseSpecModeration ?? this.reverseSpecModeration,
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
@@ -2234,6 +2244,8 @@ class DomainCatalog {
     if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
     if (architectureChat.isNotEmpty)
       'architectureChat': [for (final msg in architectureChat) msg.toJson()],
+    if (reverseSpecModeration.isNotEmpty)
+      'reverseSpecModeration': reverseSpecModeration.toJson(),
     if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
   };
 
@@ -2356,6 +2368,9 @@ class DomainCatalog {
                   SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
             ]
           : const <SpecChatMessage>[],
+      reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
+        raw['reverseSpecModeration'],
+      ),
       updatedAt: date,
     );
     catalog.validate();

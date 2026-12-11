@@ -313,6 +313,7 @@ class _OutboundMappingsChatPaneState extends State<OutboundMappingsChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitOutboundMappingsAskUserAnswers(
                             widget.domain.id,

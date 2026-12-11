@@ -13,6 +13,7 @@ import 'example_mapping_spec.dart';
 import 'feature_object_sync_baseline.dart';
 import 'impact_analysis_spec.dart';
 import 'qa/qa_forge_spec.dart';
+import 'reverse_spec_moderation.dart';
 import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
 import 'spec_forge_stage.dart';
@@ -90,6 +91,7 @@ class SpecFeatureSpec {
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
+    ReverseSpecModerationRegistry? reverseSpecModeration,
   }) : disabledSpecStages = _normalizeDisabledSpecStages(disabledSpecStages),
        currentStage = _normalizeCurrentStage(
          currentStage,
@@ -112,7 +114,9 @@ class SpecFeatureSpec {
        coherenceIssues = List<SpecCoherenceIssue>.unmodifiable(coherenceIssues),
        uxSpec = uxSpec ?? UxForgeSpec.empty,
        qaSpec = qaSpec ?? QaForgeSpec.empty,
-       costSpec = costSpec ?? CostForgeSpec.empty;
+       costSpec = costSpec ?? CostForgeSpec.empty,
+       reverseSpecModeration =
+           reverseSpecModeration ?? ReverseSpecModerationRegistry.empty;
 
   /// Identifiant stable de la feature initiale créée par défaut pour un projet.
   static const String defaultFeatureId = 'feat_initial';
@@ -330,6 +334,9 @@ class SpecFeatureSpec {
 
   /// Estimation de coût IT propre à cette feature.
   final CostForgeSpec costSpec;
+
+  /// Registre de provenance et modération des artefacts importés par Reverse Spec.
+  final ReverseSpecModerationRegistry reverseSpecModeration;
 
   /// Vrai si cette feature est la feature racine historique persistée à la racine du projet.
   bool get usesProjectRootStorage => id == defaultFeatureId;
@@ -569,6 +576,7 @@ class SpecFeatureSpec {
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
+    ReverseSpecModerationRegistry? reverseSpecModeration,
   }) => SpecFeatureSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -592,6 +600,8 @@ class SpecFeatureSpec {
     uxSpec: uxSpec ?? this.uxSpec,
     qaSpec: qaSpec ?? this.qaSpec,
     costSpec: costSpec ?? this.costSpec,
+    reverseSpecModeration:
+        reverseSpecModeration ?? this.reverseSpecModeration,
   );
 
   /// Sérialise uniquement les métadonnées légères de la feature (pour `feature.json`).
@@ -606,6 +616,8 @@ class SpecFeatureSpec {
     'currentStage': currentStage.name,
     if (disabledSpecStages.isNotEmpty)
       'disabledSpecStages': [for (final s in disabledSpecStages) s.name],
+    if (reverseSpecModeration.isNotEmpty)
+      'reverseSpecModeration': reverseSpecModeration.toJson(),
   };
 
   /// Sérialise la feature complète (métadonnées + livrables des 4 wizards) en JSON.
@@ -694,6 +706,9 @@ class SpecFeatureSpec {
       uxSpec: UxForgeSpec.fromJson(raw['uxSpec']),
       qaSpec: QaForgeSpec.fromJson(raw['qaSpec']),
       costSpec: CostForgeSpec.fromJson(raw['costSpec']),
+      reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
+        raw['reverseSpecModeration'],
+      ),
     );
     feature.validate();
     return feature;
@@ -781,7 +796,8 @@ class SpecFeatureSpec {
       priority == other.priority &&
       status == other.status &&
       currentStage == other.currentStage &&
-      setEquals(disabledSpecStages, other.disabledSpecStages);
+      setEquals(disabledSpecStages, other.disabledSpecStages) &&
+      reverseSpecModeration == other.reverseSpecModeration;
 
   @override
   bool operator ==(Object other) =>

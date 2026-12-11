@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,11 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_spec_forge/super_spec_forge.dart';
 
 class _NoOpAiService implements SpecAiService {
+  _NoOpAiService({this.cannedJsonResponse, this.cannedUsage});
+
+  final String? cannedJsonResponse;
+  final AiUsageMetrics? cannedUsage;
+
   @override
   Stream<GeminiStreamEvent> streamTurn({
     required SpecForgeStage stage,
@@ -17,7 +23,19 @@ class _NoOpAiService implements SpecAiService {
     bool enforceJsonResponse = true,
     String? systemInstructionOverride,
     String? staticGuideOverride,
-  }) => const Stream<GeminiStreamEvent>.empty();
+  }) {
+    final payload = cannedJsonResponse;
+    if (payload == null) return const Stream<GeminiStreamEvent>.empty();
+    return Stream<GeminiStreamEvent>.fromIterable(<GeminiStreamEvent>[
+      GeminiStreamEvent(
+        deltaText: payload,
+        accumulatedText: payload,
+        isDone: true,
+        usedContextCache: false,
+        usage: cannedUsage,
+      ),
+    ]);
+  }
 
   @override
   Future<void> warmUp(
@@ -255,13 +273,14 @@ SpecForgeProject _createTestProject() {
 
 void main() {
   Future<SpecForgeController> createControllerWithProject(
-    SpecForgeProject project,
-  ) async {
+    SpecForgeProject project, {
+    SpecAiService? aiService,
+  }) async {
     final store = _MemoryProjectStore();
     await store.saveProject(project);
     final controller = SpecForgeController(
       store: store,
-      aiService: _NoOpAiService(),
+      aiService: aiService ?? _NoOpAiService(),
       glossaryStore: _MemoryGlossaryStore(),
       modelDictionaryStore: _MemoryModelDictStore(),
       enterpriseRateCardStore: _MemoryRateCardStore(),
@@ -277,7 +296,7 @@ void main() {
   }
 
   testWidgets(
-    'parcours complet 5 étapes depuis RunRequestsView (Build) : avertissement souple, slicing, couverture orphelin & création backlog',
+    'SpecLinksView place Wizard User Stories avant Promouvoir vers Design, l’ouvre dans SpecForgeShell et déroule les 5 étapes',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 960);
       tester.view.devicePixelRatio = 1.0;
@@ -288,23 +307,31 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: RunRequestsView(
-              controller: controller,
-              backlogScope: RequestsBacklogScope.build,
-            ),
-          ),
+          home: SpecForgeShell(controller: controller),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Ouvre le Wizard User Stories depuis la toolbar du Backlog de Build
-      await tester.tap(
-        find.byKey(const ValueKey('run-requests-user-story-wizard-button')),
+      final usTile = find.byKey(const ValueKey('spec-link-user_story_wizard'));
+      final promoteTile = find.byKey(
+        const ValueKey('spec-link-promote_to_design'),
       );
+      expect(usTile, findsOneWidget);
+      expect(promoteTile, findsOneWidget);
+      expect(
+        tester.getTopLeft(usTile).dx,
+        lessThan(tester.getTopLeft(promoteTile).dx),
+      );
+
+      // Ouvre le Wizard User Stories depuis la tuile SpecLinksView
+      await tester.ensureVisible(usTile);
+      await tester.tap(usTile);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('user-story-wizard-page')), findsOneWidget);
+      // Bouton « Backlog » supprimé ; Chat IA absent sur les étapes 1 et 2
+      expect(find.byKey(const ValueKey('us-wizard-close-button')), findsNothing);
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsNothing);
       // Feature partielle sur UX/QA (étapes non marquées validated) -> bandeau souple affiché
       expect(
         find.byKey(const ValueKey('us-wizard-readiness-warning-banner')),
@@ -315,20 +342,45 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('us-wizard-step2-body')), findsOneWidget);
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsNothing);
 
-      // Génération déterministe -> Étape 3 (Atelier)
+      // Génération déterministe -> Étape 3 (Atelier 3 colonnes split + Chat IA + actions rapides + Markdown par défaut)
       final genBtn = find.byKey(
         const ValueKey('us-wizard-generate-deterministic-btn'),
       );
       await tester.ensureVisible(genBtn);
       await tester.tap(genBtn);
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('us-wizard-chat-quick-actions')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('us-wizard-chat-split-handle')),
+        findsOneWidget,
+      );
       expect(find.byKey(const ValueKey('us-wizard-step3-body')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('us-wizard-workshop-split-handle')),
+        findsOneWidget,
+      );
       expect(find.text('Création commande client'), findsWidgets);
+      expect(find.textContaining('Optimiser SPIDR'), findsOneWidget);
+      // Aperçu Markdown en 1er (gauche) et actif par défaut
+      final previewSeg = find.text('Aperçu Markdown');
+      final editSeg = find.text('Édition structurée');
+      expect(
+        tester.getTopLeft(previewSeg).dx,
+        lessThan(tester.getTopLeft(editSeg).dx),
+      );
+      expect(find.textContaining('User Story'), findsWidgets);
+      expect(find.byKey(const ValueKey('us-wizard-draft-title-field')), findsNothing);
 
-      // Étape 3 -> Étape 4 (Couverture & INVEST) : EXF-002 (Could) est signalé orphelin
+      // Étape 3 -> Étape 4 (Couverture & INVEST) : Chat IA masqué, EXF-002 (Could) est signalé orphelin
       await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsNothing);
       expect(find.byKey(const ValueKey('us-wizard-step4-body')), findsOneWidget);
       expect(find.byKey(const ValueKey('orphan-req-req_orphan')), findsOneWidget);
 
@@ -358,6 +410,33 @@ void main() {
       expect(created.first.links.featureId, 'feat_orders');
       expect(created.first.links.gherkinScenarioIds, contains('scn_1'));
       expect(created.first.acceptanceCriteria, contains('SCN-001'));
+    },
+  );
+
+  testWidgets(
+    'les barres d’en-tête des backlogs Run et Build n’affichent pas de bouton Wizard User Stories',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final controller = await createControllerWithProject(project);
+
+      for (final scope in RequestsBacklogScope.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: RunRequestsView(
+                controller: controller,
+                backlogScope: scope,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Wizard User Stories'), findsNothing);
+      }
     },
   );
 
@@ -481,6 +560,337 @@ void main() {
       expect(saved!.description, contains('EXF-001'));
       expect(saved!.acceptanceCriteria, contains('SCN-001'));
       expect(saved!.links.featureId, 'feat_orders');
+    },
+  );
+
+  testWidgets(
+    'les codes EXF, RG, SCR et SCN sont cliquables dans le Wizard US et dans les backlogs et redirigent vers Spec, UX ou Gherkin',
+    (tester) async {
+      tester.view.physicalSize = const Size(2200, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final controller = await createControllerWithProject(project);
+
+      // 1. Crée une US dans le Backlog de Build avec EXF-001, RG-001, SCR-001, SCN-001 en Markdown
+      final builtReq = UserStorySlicingEngine.buildRunRequestsFromDrafts(
+        drafts: UserStorySlicingEngine.generateDeterministicDrafts(
+          project: project,
+          feature: project.activeFeature,
+          config: UserStorySlicingConfig(),
+        ),
+        project: project,
+        initiative: project.activeInitiative,
+        feature: project.activeFeature,
+        targetCatalog: RunCatalog.empty,
+      ).first;
+      await controller.createUserStoriesBatch(
+        [builtReq],
+        scope: RequestsBacklogScope.build,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SpecForgeShell(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 2. Test dans le Wizard US : clic sur `EXF-001` -> Wizard Spécification (specifications)
+      final usTile = find.byKey(const ValueKey('spec-link-user_story_wizard'));
+      await tester.ensureVisible(usTile);
+      await tester.tap(usTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      final genBtn = find.byKey(
+        const ValueKey('us-wizard-generate-deterministic-btn'),
+      );
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+
+      final wizardExfLink = find.byKey(const ValueKey('md-artifact-EXF-001')).first;
+      await tester.ensureVisible(wizardExfLink);
+      await tester.tap(wizardExfLink);
+      await tester.pumpAndSettle();
+      expect(controller.project!.currentStage, SpecForgeStage.specifications);
+
+      // 3. Test dans le Backlog de Build : clic sur `RG-001`, `SCR-001`, `SCN-001`
+      Future<void> openBuildBacklog() async {
+        await tester.tap(find.text('Build').first);
+        await tester.pumpAndSettle();
+        final backlogTile = find.text('Backlog de build').first;
+        await tester.ensureVisible(backlogTile);
+        await tester.tap(backlogTile);
+        await tester.pumpAndSettle();
+      }
+
+      await openBuildBacklog();
+      final rgLink = find.byKey(const ValueKey('md-artifact-RG-001')).first;
+      await tester.ensureVisible(rgLink);
+      await tester.tap(rgLink);
+      await tester.pumpAndSettle();
+      expect(controller.project!.currentStage, SpecForgeStage.businessRules);
+
+      await openBuildBacklog();
+      final scrLink = find.byKey(const ValueKey('md-artifact-SCR-001')).first;
+      await tester.ensureVisible(scrLink);
+      await tester.tap(scrLink);
+      await tester.pumpAndSettle();
+      expect(
+        controller.project!.uxSpec.currentStage,
+        UxForgeStage.screenBlueprints,
+      );
+
+      await openBuildBacklog();
+      final scnLink = find.byKey(const ValueKey('md-artifact-SCN-001')).first;
+      await tester.ensureVisible(scnLink);
+      await tester.tap(scnLink);
+      await tester.pumpAndSettle();
+      expect(
+        controller.project!.qaSpec.currentStage,
+        QaForgeStage.gherkinFeatures,
+      );
+    },
+  );
+
+  testWidgets(
+    'le bouton Three Amigos dans l’étape 3 du Wizard US ouvre ThreeAmigosView, revient au wizard et évite tout doublon à l’étape 5',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final controller = await createControllerWithProject(project);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserStoryWizardView(
+              controller: controller,
+              backlogScope: RequestsBacklogScope.build,
+              initialProjectId: project.id,
+              initialInitiativeId: project.activeInitiative.id,
+              initialFeatureId: project.activeFeature.id,
+              onCancel: () {},
+              onCreated: (_, {openEditorRequestId}) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 -> Étape 2 -> Génération -> Étape 3
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      final genBtn = find.byKey(
+        const ValueKey('us-wizard-generate-deterministic-btn'),
+      );
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+
+      // Clic sur le bouton Three Amigos
+      final threeAmigosBtn = find.byKey(
+        const ValueKey('us-wizard-three-amigos-button'),
+      );
+      expect(threeAmigosBtn, findsOneWidget);
+      await tester.ensureVisible(threeAmigosBtn);
+      await tester.tap(threeAmigosBtn);
+      await tester.pumpAndSettle();
+
+      // ThreeAmigosView est ouverte sur le ticket créé
+      expect(find.byType(ThreeAmigosView), findsOneWidget);
+      final afterOpen = controller
+          .requestsCatalogFor(RequestsBacklogScope.build)
+          .requests;
+      expect(afterOpen.length, 1);
+
+      // Retour depuis ThreeAmigosView vers l'étape 3 du wizard
+      final backBtn = find.byIcon(Icons.arrow_back_rounded).first;
+      await tester.tap(backBtn);
+      await tester.pumpAndSettle();
+      expect(find.byType(ThreeAmigosView), findsNothing);
+      expect(find.byKey(const ValueKey('us-wizard-step3-body')), findsOneWidget);
+
+      // Étape 3 -> Étape 4 -> Étape 5 -> Création finale : toujours 1 ticket (aucun doublon)
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+
+      final finalCatalog = controller
+          .requestsCatalogFor(RequestsBacklogScope.build)
+          .requests;
+      expect(finalCatalog.length, 1);
+      expect(finalCatalog.single.id, afterOpen.single.id);
+    },
+  );
+
+  testWidgets(
+    'le chat IA de l’étape 3 expose le bouton Context et affiche les métriques IA (temps, tokens, coût)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final fakeAi = _NoOpAiService(
+        cannedJsonResponse: jsonEncode(<String, Object?>{
+          'message': 'Découpage affiné selon la stratégie SPIDR.',
+          'askUser': null,
+          'specPatch': null,
+        }),
+        cannedUsage: const AiUsageMetrics(
+          model: 'gemini-2.5-flash',
+          inputTokens: 1200,
+          outputTokens: 350,
+          durationMs: 1450,
+          reportedCostUsd: 0.0025,
+        ),
+      );
+      final controller = await createControllerWithProject(
+        project,
+        aiService: fakeAi,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserStoryWizardView(
+              controller: controller,
+              backlogScope: RequestsBacklogScope.build,
+              initialProjectId: project.id,
+              initialInitiativeId: project.activeInitiative.id,
+              initialFeatureId: project.activeFeature.id,
+              onCancel: () {},
+              onCreated: (_, {openEditorRequestId}) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 -> Étape 2 -> Génération -> Étape 3
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      final genBtn = find.byKey(
+        const ValueKey('us-wizard-generate-deterministic-btn'),
+      );
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+
+      // 1. Bouton « Context » présent et ouvre la modale d'inspection du contexte IA
+      final contextBtn = find.byKey(
+        const ValueKey('us-wizard-chat-context-btn'),
+      );
+      expect(contextBtn, findsOneWidget);
+      await tester.tap(contextBtn);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Assistant User Stories'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('spec-ai-context-close-btn')));
+      await tester.pumpAndSettle();
+
+      // 2. Exécute une action rapide et vérifie l'affichage des métriques IA (temps & coût)
+      await tester.tap(find.byKey(const ValueKey('us-wizard-quick-action-0')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Découpage affiné selon la stratégie SPIDR.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('€'), findsWidgets);
+      expect(find.textContaining('tok'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'affiche le code du ticket existant (REQ-xxx), permet de le détacher pour créer un nouveau ticket et distingue créations/MàJ à l’étape 5',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final controller = await createControllerWithProject(project);
+      await controller.upsertRunRequest(
+        RunRequest(
+          id: 'req_existing_1',
+          code: 'REQ-001',
+          title: 'Création commande client',
+          links: RunRequestLinks(
+            projectId: project.id,
+            initiativeId: project.activeInitiative.id,
+            featureId: project.activeFeature.id,
+            requirementIds: const ['req_1'],
+            gherkinScenarioIds: const ['scn_1'],
+          ),
+        ),
+        scope: RequestsBacklogScope.build,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserStoryWizardView(
+              controller: controller,
+              backlogScope: RequestsBacklogScope.build,
+              initialProjectId: project.id,
+              initialInitiativeId: project.activeInitiative.id,
+              initialFeatureId: project.activeFeature.id,
+              onCancel: () {},
+              onCreated: (_, {openEditorRequestId}) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 -> Étape 2 -> Génération -> Étape 3
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      final genBtn = find.byKey(
+        const ValueKey('us-wizard-generate-deterministic-btn'),
+      );
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+
+      // Badge avec code ticket + bandeau de détachement dans le détail
+      expect(find.text('Déjà dans backlog · REQ-001'), findsOneWidget);
+      expect(find.text('Créer un nouveau ticket'), findsOneWidget);
+
+      // Étape 3 -> Étape 4 -> Étape 5 : affiche « MàJ REQ-001 » et le libellé de MàJ
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('MàJ REQ-001'), findsOneWidget);
+      expect(find.text('Mettre à jour 1 User Story(ies)'), findsOneWidget);
+
+      // Détache depuis l'étape 5 -> passe en mode « Nouveau » et crée un 2e ticket
+      await tester.tap(find.byIcon(Icons.link_off_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('MàJ REQ-001'), findsNothing);
+      expect(find.text('Nouveau'), findsOneWidget);
+      expect(find.text('Créer 1 User Story(ies)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+
+      final catalog = controller
+          .requestsCatalogFor(RequestsBacklogScope.build)
+          .requests;
+      expect(catalog, hasLength(2));
+      expect(catalog.map((r) => r.code), containsAll(<String>['REQ-001', 'REQ-002']));
     },
   );
 }

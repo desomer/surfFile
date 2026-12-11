@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/run/user_story_wizard_models.dart';
+
 /// Résolveur optionnel transformant une référence relative Markdown (ex.
 /// `attachments/capture-a1b2c3.png`) en [File] local affichable.
 typedef MarkdownImageFileResolver = File? Function(String href);
@@ -1162,19 +1164,77 @@ TextSpan _parseInlineSpans(
     }
     final token = match.group(0)!;
     if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
-      spans.add(
-        TextSpan(
-          text: token.substring(1, token.length - 1),
-          style: baseStyle.copyWith(
-            fontFamily: 'monospace',
-            fontSize: (baseStyle.fontSize ?? 12.5) - 0.5,
-            backgroundColor: colors.surfaceContainerHighest.withValues(
-              alpha: 0.75,
+      final inner = token.substring(1, token.length - 1);
+      final artifactHref = onTapLink != null
+          ? SpecForgeArtifactNavigationTarget.tryBuildHrefFromToken(inner)
+          : null;
+      if (artifactHref != null && onTapLink != null) {
+        final target = SpecForgeArtifactNavigationTarget.tryParseHref(
+          artifactHref,
+        );
+        final icon = _artifactKindIcon(target?.kind);
+        final tooltip = target != null
+            ? 'Ouvrir $inner dans ${target.kind.destinationLabel}'
+            : 'Ouvrir $inner';
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Tooltip(
+              message: tooltip,
+              child: InkWell(
+                key: ValueKey('md-artifact-$inner'),
+                borderRadius: BorderRadius.circular(5),
+                onTap: () => onTapLink(artifactHref),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.34),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Icon(icon, size: 12, color: colors.primary),
+                      Text(
+                        inner,
+                        style: baseStyle.copyWith(
+                          fontFamily: 'monospace',
+                          fontSize: (baseStyle.fontSize ?? 12.5) - 0.5,
+                          fontWeight: FontWeight.w700,
+                          color: colors.primary,
+                          decoration: TextDecoration.underline,
+                          decorationColor: colors.primary.withValues(alpha: 0.5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            color: colors.primary,
           ),
-        ),
-      );
+        );
+      } else {
+        spans.add(
+          TextSpan(
+            text: inner,
+            style: baseStyle.copyWith(
+              fontFamily: 'monospace',
+              fontSize: (baseStyle.fontSize ?? 12.5) - 0.5,
+              backgroundColor: colors.surfaceContainerHighest.withValues(
+                alpha: 0.75,
+              ),
+              color: colors.primary,
+            ),
+          ),
+        );
+      }
     } else if (token.startsWith('[') && token.endsWith(')')) {
       final sep = token.indexOf('](');
       if (sep > 1) {
@@ -1184,11 +1244,22 @@ TextSpan _parseInlineSpans(
           final isWebUrl =
               href.toLowerCase().startsWith('http://') ||
               href.toLowerCase().startsWith('https://');
+          final artifactTarget = SpecForgeArtifactNavigationTarget.tryParseHref(
+            href,
+          );
+          final tooltipMessage = artifactTarget != null
+              ? 'Ouvrir $label dans ${artifactTarget.kind.destinationLabel}'
+              : (isWebUrl ? 'Ouvrir $href' : 'Ouvrir le document ($href)');
+          final linkIcon = artifactTarget != null
+              ? _artifactKindIcon(artifactTarget.kind)
+              : (isWebUrl
+                    ? Icons.open_in_new_rounded
+                    : Icons.attach_file_rounded);
           spans.add(
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Tooltip(
-                message: isWebUrl ? 'Ouvrir $href' : 'Ouvrir le document ($href)',
+                message: tooltipMessage,
                 child: InkWell(
                   key: ValueKey('md-link-$href'),
                   borderRadius: BorderRadius.circular(5),
@@ -1209,13 +1280,7 @@ TextSpan _parseInlineSpans(
                       mainAxisSize: MainAxisSize.min,
                       spacing: 4,
                       children: [
-                        Icon(
-                          isWebUrl
-                              ? Icons.open_in_new_rounded
-                              : Icons.attach_file_rounded,
-                          size: 13,
-                          color: colors.primary,
-                        ),
+                        Icon(linkIcon, size: 13, color: colors.primary),
                         Text(
                           label,
                           style: baseStyle.copyWith(
@@ -1255,9 +1320,11 @@ TextSpan _parseInlineSpans(
         token.endsWith('**') &&
         token.length >= 4) {
       spans.add(
-        TextSpan(
-          text: token.substring(2, token.length - 2),
-          style: baseStyle.copyWith(fontWeight: FontWeight.w700),
+        _parseInlineSpans(
+          token.substring(2, token.length - 2),
+          baseStyle: baseStyle.copyWith(fontWeight: FontWeight.w700),
+          colors: colors,
+          onTapLink: onTapLink,
         ),
       );
     } else if (token.startsWith('~~') &&
@@ -1290,3 +1357,14 @@ TextSpan _parseInlineSpans(
 
   return TextSpan(children: spans, style: baseStyle);
 }
+
+IconData _artifactKindIcon(SpecForgeArtifactLinkKind? kind) => switch (kind) {
+  SpecForgeArtifactLinkKind.requirement => Icons.description_outlined,
+  SpecForgeArtifactLinkKind.businessRule => Icons.gavel_outlined,
+  SpecForgeArtifactLinkKind.screen => Icons.design_services_outlined,
+  SpecForgeArtifactLinkKind.journey => Icons.route_outlined,
+  SpecForgeArtifactLinkKind.gherkin => Icons.science_outlined,
+  SpecForgeArtifactLinkKind.fixture => Icons.dataset_outlined,
+  SpecForgeArtifactLinkKind.feature => Icons.auto_stories_rounded,
+  null => Icons.open_in_new_rounded,
+};

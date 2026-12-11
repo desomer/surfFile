@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/business_rule_spec.dart';
+import '../../models/qa/bdd_step_catalog_entry.dart';
 import '../../models/qa/gherkin_feature_spec.dart';
 import '../../models/qa/qa_fixture_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
+import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
@@ -17,7 +19,9 @@ import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import 'qa_bdd_step_catalog_pane.dart';
 
 /// Vue Maître / Détail permettant d'éditer les fonctionnalités Gherkin BDD
 /// ([GherkinFeatureSpec]), leurs scénarios ([GherkinScenarioSpec]), leurs étapes
@@ -281,6 +285,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         defaultKeyword: defaultKeyword,
         generatedId: existing?.id ?? _generateShortId('bgstep'),
         isOutlineContext: false,
+        stepCatalog: project.qaSpec.stepCatalog,
         dialogTitle: existing == null
             ? 'Nouvelle étape de contexte'
             : 'Modifier l’étape de contexte',
@@ -410,6 +415,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         defaultKeyword: defaultKeyword,
         generatedId: existing?.id ?? _generateShortId('step'),
         isOutlineContext: scenario.isOutline,
+        stepCatalog: project.qaSpec.stepCatalog,
         dialogTitle: existing == null
             ? 'Nouveau pas Gherkin (${scenario.code})'
             : 'Modifier le pas Gherkin (${scenario.code})',
@@ -987,23 +993,28 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
 
     return DefaultTabController(
       key: ValueKey('qa-feature-tabs-${feature.id}'),
-      length: 2,
+      length: 3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
             color: colors.surfaceContainerLow,
-            child: const TabBar(
+            child: TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               tabs: [
-                Tab(
+                const Tab(
                   key: ValueKey('qa-feature-structured-tab'),
                   text: 'Éditeur Structuré',
                 ),
-                Tab(
+                const Tab(
                   key: ValueKey('qa-feature-code-preview-tab'),
                   text: 'Aperçu .feature',
+                ),
+                Tab(
+                  key: const ValueKey('qa-feature-step-catalog-tab'),
+                  text:
+                      'Catalogue d’étapes (${project.qaSpec.stepCatalog.length})',
                 ),
               ],
             ),
@@ -1022,6 +1033,10 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                   fileName: 'features/$fileName',
                   language: lang,
                   content: exportedContent,
+                ),
+                QaBddStepCatalogPane(
+                  controller: widget.controller,
+                  project: project,
                 ),
               ],
             ),
@@ -1079,6 +1094,30 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
             ),
           ],
         ),
+        if (feature.scenarios.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          BddCoverageSummaryBar(feature: feature, qaSpec: project.qaSpec),
+        ],
+        if (project.activeFeature.reverseSpecModeration
+            .entriesForKinds(const {
+              ReverseSpecArtifactKind.gherkinFeature,
+              ReverseSpecArtifactKind.gherkinScenario,
+            })
+            .isNotEmpty) ...[
+          const SizedBox(height: 10),
+          ReverseSpecModerationBanner(
+            registry: project.activeFeature.reverseSpecModeration,
+            kinds: const {
+              ReverseSpecArtifactKind.gherkinFeature,
+              ReverseSpecArtifactKind.gherkinScenario,
+            },
+            onApproveAll: () =>
+                widget.controller.approveAllReverseSpecArtifacts(const {
+                  ReverseSpecArtifactKind.gherkinFeature,
+                  ReverseSpecArtifactKind.gherkinScenario,
+                }),
+          ),
+        ],
         const SizedBox(height: 12),
         if (feature.scenarios.isEmpty)
           Container(
@@ -1418,6 +1457,20 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                         foregroundColor: scenario.isOutline
                             ? colors.onTertiaryContainer
                             : colors.onSecondaryContainer,
+                      ),
+                      ReverseSpecModerationBadge(
+                        entry: project.activeFeature.reverseSpecModeration
+                            .entryFor(
+                              ReverseSpecArtifactKind.gherkinScenario,
+                              scenario.id,
+                            ),
+                        onModerate: (status, {reviewerNote}) =>
+                            widget.controller.moderateReverseSpecArtifact(
+                              kind: ReverseSpecArtifactKind.gherkinScenario,
+                              artifactId: scenario.id,
+                              status: status,
+                              reviewerNote: reviewerNote,
+                            ),
                       ),
                     ],
                   ),
@@ -1912,9 +1965,25 @@ class _GherkinStepTile extends StatelessWidget {
       ],
     );
 
-    final textWidget = Text(
-      step.text,
-      style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
+    final textWidget = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          step.text,
+          style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
+        ),
+        if (step.stepCatalogId.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Catalogue : ${step.stepCatalogId}',
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontFamily: 'monospace',
+              color: colors.primary,
+            ),
+          ),
+        ],
+      ],
     );
 
     return Container(
@@ -3020,6 +3089,7 @@ class _GherkinStepFormDialog extends StatefulWidget {
     required this.generatedId,
     required this.isOutlineContext,
     required this.dialogTitle,
+    this.stepCatalog = const <BddStepCatalogEntry>[],
   });
 
   final GherkinKeywordLanguage language;
@@ -3028,6 +3098,7 @@ class _GherkinStepFormDialog extends StatefulWidget {
   final String generatedId;
   final bool isOutlineContext;
   final String dialogTitle;
+  final List<BddStepCatalogEntry> stepCatalog;
 
   @override
   State<_GherkinStepFormDialog> createState() => _GherkinStepFormDialogState();
@@ -3035,6 +3106,7 @@ class _GherkinStepFormDialog extends StatefulWidget {
 
 class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
   late GherkinStepKeyword _keyword;
+  late String _stepCatalogId;
   late final TextEditingController _textCtrl;
   late final TextEditingController _docStringCtrl;
   late final TextEditingController _dataTableCtrl;
@@ -3044,6 +3116,7 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
   void initState() {
     super.initState();
     _keyword = widget.existing?.keyword ?? widget.defaultKeyword;
+    _stepCatalogId = widget.existing?.stepCatalogId ?? '';
     _textCtrl = TextEditingController(text: widget.existing?.text ?? '');
     _docStringCtrl = TextEditingController(
       text: widget.existing?.docString ?? '',
@@ -3074,14 +3147,28 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
       id: widget.generatedId,
       keyword: _keyword,
       text: text,
+      stepCatalogId: _stepCatalogId,
       docString: _docStringCtrl.text.trim(),
       dataTable: parsedTable,
     );
     Navigator.of(context).pop(step);
   }
 
+  List<BddStepCatalogEntry> get _matchingCatalogEntries {
+    if (widget.stepCatalog.isEmpty) return const <BddStepCatalogEntry>[];
+    if (_keyword == GherkinStepKeyword.and ||
+        _keyword == GherkinStepKeyword.but) {
+      return widget.stepCatalog;
+    }
+    final exact = widget.stepCatalog
+        .where((e) => e.keyword == _keyword)
+        .toList(growable: false);
+    return exact.isNotEmpty ? exact : widget.stepCatalog;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final catalogChoices = _matchingCatalogEntries;
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       actionsOverflowButtonSpacing: 8,
@@ -3115,6 +3202,50 @@ class _GherkinStepFormDialogState extends State<_GherkinStepFormDialog> {
                   if (val != null) setState(() => _keyword = val);
                 },
               ),
+              if (catalogChoices.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('qa-step-catalog-picker-$_stepCatalogId'),
+                  initialValue:
+                      catalogChoices.any((c) => c.id == _stepCatalogId)
+                      ? _stepCatalogId
+                      : '',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Réutiliser une phrase du catalogue BDD',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('— Étape libre (hors catalogue) —'),
+                    ),
+                    for (final entry in catalogChoices)
+                      DropdownMenuItem<String>(
+                        value: entry.id,
+                        child: Text(
+                          '[${entry.keyword.name.toUpperCase()}] ${entry.pattern}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (selectedId) {
+                    if (selectedId == null) return;
+                    setState(() {
+                      _stepCatalogId = selectedId;
+                      if (selectedId.isNotEmpty) {
+                        final entry = catalogChoices
+                            .where((e) => e.id == selectedId)
+                            .firstOrNull;
+                        if (entry != null) {
+                          _textCtrl.text = entry.pattern;
+                          _textError = null;
+                        }
+                      }
+                    });
+                  },
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 key: const ValueKey('qa-step-text-input'),

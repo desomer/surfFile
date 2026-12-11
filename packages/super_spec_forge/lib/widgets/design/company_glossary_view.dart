@@ -12,12 +12,10 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/company_glossary.dart';
 import '../../models/spec_forge_project.dart';
-import '../../models/spec_stage_chat.dart';
 import '../../services/exporters/company_glossary_codec.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
-import '../spec_ask_user_explain_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
@@ -1719,6 +1717,19 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                       inspection: widget.controller.inspectGlossaryAiContext(),
                     ),
                   ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('company-glossary-chat-ask-more-btn'),
+                    onPressed: widget.controller.isSending
+                        ? null
+                        : () => widget.controller.sendGlossaryMessage(
+                            'Pose-moi 2 à 4 questions de clarification (via askUser avec valeurs par défaut) pour affiner et harmoniser les termes du glossaire.',
+                          ),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.quiz_outlined, size: 15),
+                    label: const Text('+ Questions'),
+                  ),
                 ],
               ),
             ],
@@ -1761,86 +1772,37 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
                   itemCount: messages.length + (isSendingThis ? 1 : 0),
                   itemBuilder: (context, index) {
                     if (index == messages.length) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Card(
-                            elevation: 0,
-                            color: colors.surfaceContainerLow,
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          widget
-                                                  .controller
-                                                  .streamingStatus
-                                                  .isNotEmpty
-                                              ? widget
-                                                    .controller
-                                                    .streamingStatus
-                                              : 'Analyse en cours…',
-                                          style: theme.textTheme.labelMedium,
-                                        ),
-                                      ),
-                                      TextButton.icon(
-                                        key: const ValueKey(
-                                          'company-glossary-chat-stop-streaming',
-                                        ),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: colors.error,
-                                          visualDensity: VisualDensity.compact,
-                                        ),
-                                        onPressed:
-                                            widget.controller.stopAiGeneration,
-                                        icon: const Icon(
-                                          Icons.stop_circle_outlined,
-                                          size: 16,
-                                        ),
-                                        label: const Text('Arrêter'),
-                                      ),
-                                    ],
-                                  ),
-                                  if ((widget.controller.streamingMessage ?? '')
-                                      .isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    Text(widget.controller.streamingMessage!),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                          AiLiveUsageBadge(
-                            key: const ValueKey(
-                              'company-glossary-chat-live-usage',
-                            ),
-                            startedAt: widget.controller.streamingStartedAt,
-                            usage: widget.controller.streamingLiveUsage,
-                            streamedCharCount:
-                                widget.controller.streamingCharCount,
-                          ),
-                        ],
+                      return SpecStreamingBubble(
+                        keyPrefix: 'company-glossary-chat',
+                        agentTitle: 'Glossaire d’entreprise',
+                        status: widget.controller.streamingStatus.isNotEmpty
+                            ? widget.controller.streamingStatus
+                            : 'Analyse en cours…',
+                        partialText: widget.controller.streamingMessage,
+                        toolTraces: widget.controller.streamingToolTraces,
+                        startedAt: widget.controller.streamingStartedAt,
+                        liveUsage: widget.controller.streamingLiveUsage,
+                        streamedCharCount: widget.controller.streamingCharCount,
+                        onStop: widget.controller.stopAiGeneration,
                       );
                     }
                     final msg = messages[index];
-                    return _GlossaryMessageBubble(
+                    return SpecChatMessageTile(
+                      keyPrefix: 'company-glossary-chat',
                       message: msg,
                       sending: widget.controller.isSending,
+                      aiService: widget.controller.aiService,
                       onSubmitAskUser: (answers) => widget.controller
                           .submitGlossaryAskUserAnswers(msg.id, answers),
+                      onAskMore: (answers) async {
+                        await widget.controller.submitGlossaryAskUserAnswers(
+                          msg.id,
+                          answers,
+                        );
+                        await widget.controller.sendGlossaryMessage(
+                          'Pose-moi des questions complémentaires de clarification si nécessaire.',
+                        );
+                      },
                       onSkipAskUser: () =>
                           widget.controller.skipGlossaryAskUser(msg.id),
                       onRetry: widget.controller.retryLastGlossaryTurn,
@@ -1905,106 +1867,6 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _GlossaryMessageBubble extends StatelessWidget {
-  const _GlossaryMessageBubble({
-    required this.message,
-    required this.sending,
-    required this.onSubmitAskUser,
-    required this.onSkipAskUser,
-    required this.onRetry,
-  });
-
-  final SpecChatMessage message;
-  final bool sending;
-  final ValueChanged<Map<String, Object?>> onSubmitAskUser;
-  final VoidCallback onSkipAskUser;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final align = message.isUser
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: align,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: message.isUser
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: message.isUser
-                  ? null
-                  : Border.all(color: colors.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  message.text,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: message.isUser
-                        ? colors.onPrimaryContainer
-                        : colors.onSurface,
-                  ),
-                ),
-                if (message.appliedPatchSummary.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Mis à jour : ${message.appliedPatchSummary}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (message.failedResponse != null) ...[
-                  const SizedBox(height: 6),
-                  OutlinedButton.icon(
-                    onPressed: sending ? null : onRetry,
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('Réessayer'),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (!message.isUser)
-            AiMessageUsageBadge(
-              key: ValueKey('company-glossary-chat-usage-${message.id}'),
-              usage: message.usage,
-            ),
-          if (!message.isUser &&
-              message.askUser != null &&
-              message.askUserAnswers == null &&
-              !message.askUserDismissed) ...[
-            const SizedBox(height: 8),
-            VibeAskUserCard(
-              request: message.askUser!,
-              sending: sending,
-              allowRejectQuestion: true,
-              onExplainQuestion: (question) => showSpecAskUserExplainDialog(
-                context,
-                question: question,
-                assistantMessage: message.text,
-              ),
-              onSubmit: onSubmitAskUser,
-              onSkip: onSkipAskUser,
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

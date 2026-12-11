@@ -53,6 +53,7 @@ import '../models/qa/qa_fixture_spec.dart';
 import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/qa/tdd_suite_spec.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -645,7 +646,8 @@ class SpecProjectStore {
           prev.qaSpec.totalTddCaseCount != project.qaSpec.totalTddCaseCount ||
           prev.costSpec.currentStage != project.costSpec.currentStage ||
           prev.costSpec.wbsItems.length != project.costSpec.wbsItems.length ||
-          prev.costSpec.runItems.length != project.costSpec.runItems.length;
+          prev.costSpec.runItems.length != project.costSpec.runItems.length ||
+          prev.reverseSpecModeration != project.reverseSpecModeration;
       if (manifestChanged) {
         writes.add(
           _writeJson(
@@ -2022,6 +2024,9 @@ class SpecProjectStore {
         ),
         globalChatMessages: globalChatMessages,
         portfolioChatMessages: portfolioChatMessages,
+        reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
+          manifestRaw['reverseSpecModeration'],
+        ),
         initiatives: initiatives,
         activeFeatureId: (manifestRaw['activeFeatureId'] as String?)?.trim(),
       );
@@ -3187,6 +3192,8 @@ class SpecProjectStore {
       'createdAt': project.createdAt.toUtc().toIso8601String(),
       'updatedAt': project.updatedAt.toUtc().toIso8601String(),
       'currentStage': project.currentStage.name,
+      if (project.reverseSpecModeration.isNotEmpty)
+        'reverseSpecModeration': project.reverseSpecModeration.toJson(),
       if (impactedDomains.isNotEmpty) 'impactedDomainIds': impactedDomains,
       if (project.hasSingleDefaultFeature &&
           project.activeFeature.disabledSpecStages.isNotEmpty)

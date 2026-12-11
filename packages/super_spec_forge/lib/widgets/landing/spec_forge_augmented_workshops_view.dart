@@ -529,16 +529,16 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
     ),
 
     // -------------------------------------------------------------------------
-    // PHASE 05 — REVUE GO / NO-GO & FINOPS (CHIFfrage PERT & TCO)
+    // PHASE 05 — REVUE GO / NO-GO, FINOPS & DÉCOUPAGE USER STORIES
     // -------------------------------------------------------------------------
     DigitalFactoryPhaseSpec(
       id: 'audit_finops',
       orderLabel: '05',
-      title: 'Gouvernance Go / No-Go & Chiffrage FinOps (TCO)',
+      title: 'Gouvernance Go / No-Go, Chiffrage FinOps & User Stories',
       bestPracticeRationale:
-          'Avant d’engager les architectes et les squads en Build, le comité produit/DSI statue sur un score de maturité objectif (/100) et arbitre les lots à partir d’un chiffrage PERT et TCO multi-années transparent.',
+          'Avant d’engager les architectes et les squads en Build, le comité produit/DSI statue sur un score de maturité objectif (/100), arbitre les lots via un chiffrage PERT/TCO transparent et découpe chaque Feature validée en User Stories verticales SPIDR / INVEST à 100 % de couverture.',
       exitGate:
-          'Verdict Go prononcé sur l’Audit 360° et budget CAPEX / OPEX (1, 3, 5 ans) approuvé.',
+          'Verdict Go prononcé sur l’Audit 360°, budget CAPEX / OPEX approuvé et lot de User Stories INVEST tracées prêt dans le backlog.',
       icon: Icons.analytics_outlined,
       workshops: <AugmentedWorkshopSpec>[
         AugmentedWorkshopSpec(
@@ -613,6 +613,66 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
               agentRole: 'Executive TCO & Risk Auditor',
               digitalFactoryUtility:
                   'Calcule les provisions pour risques, vérifie la cohérence financière et produit le dossier exécutif TCO à 1, 3 et 5 ans.',
+            ),
+          ],
+        ),
+        AugmentedWorkshopSpec(
+          id: 'user_story_wizard',
+          title: 'Wizard de création de User Stories SPIDR / INVEST (5 étapes)',
+          category: WorkshopCategory.multiStepWizard,
+          personas: <SolutionPersonaLane>[
+            SolutionPersonaLane.product,
+            SolutionPersonaLane.engineer,
+          ],
+          digitalFactoryPurpose:
+              'Transforme une Feature validée (Spec, UX et Gherkin BDD) en un lot traçable de User Stories verticales prêtes pour le backlog, avec pré-découpage déterministe, affinage IA, détection d’orphelins à 100 % et réconciliation 1-pour-1 sans doublon.',
+          keyDeliverables: <String>[
+            'User Stories canoniques (En tant que / Je veux / Afin de) & critères Gherkin vérifiables',
+            'Rapport INVEST, détection des cycles et couverture 100 % des EXF, RG, SCR & SCN',
+            'Création ou mise à jour tracée dans le backlog (avec atelier Three Amigos intégré)',
+          ],
+          icon: Icons.playlist_add_check_rounded,
+          action: SolutionQuickAction(
+            label: 'Wizard User Stories',
+            destination: SpecForgeSolutionDestination.specUserStoryWizard,
+            icon: Icons.playlist_add_check_rounded,
+            primary: true,
+          ),
+          steps: <AugmentedWorkshopStep>[
+            AugmentedWorkshopStep(
+              stepNumber: 1,
+              title: 'Feature & Maturité',
+              agentRole: 'Readiness & Backlog Auditor',
+              digitalFactoryUtility:
+                  'Contrôle la maturité des 3 piliers (Spec, UX, Gherkin BDD) et identifie les User Stories déjà rattachées à la Feature dans le backlog.',
+            ),
+            AugmentedWorkshopStep(
+              stepNumber: 2,
+              title: 'Stratégie de slicing',
+              agentRole: 'Agile Slicing Strategist (SPIDR)',
+              digitalFactoryUtility:
+                  'Configure le mode de découpage (SPIDR Vertical, par Feature BDD ou par Écran UX), la granularité cible (j/h), les priorités MoSCoW et l’extraction d’un Enabler technique.',
+            ),
+            AugmentedWorkshopStep(
+              stepNumber: 3,
+              title: 'Atelier User Stories',
+              agentRole: 'User Story Slicer & Three Amigos Facilitator',
+              digitalFactoryUtility:
+                  'Pré-découpe de façon déterministe puis affine en direct avec l’Assistant IA (scinder, fusionner, réordonner, aperçu Markdown / édition structurée et atelier Three Amigos par story).',
+            ),
+            AugmentedWorkshopStep(
+              stepNumber: 4,
+              title: 'Couverture & INVEST',
+              agentRole: 'INVEST & Coverage Gatekeeper',
+              digitalFactoryUtility:
+                  'Calcule le score INVEST par story, bloque les cycles de dépendances et permet de rattacher ou transformer chaque artefact orphelin (EXF, RG, SCR, SCN) pour atteindre 100 %.',
+            ),
+            AugmentedWorkshopStep(
+              stepNumber: 5,
+              title: 'Création Backlog',
+              agentRole: 'Backlog Delivery Reconciler',
+              digitalFactoryUtility:
+                  'Rapproche 1-pour-1 chaque brouillon avec les tickets existants (création ou mise à jour REQ-xxx explicite, ou backlog dédié) et persiste les liens inter-stories (`isBlockedBy`).',
             ),
           ],
         ),

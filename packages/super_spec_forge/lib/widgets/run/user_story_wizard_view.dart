@@ -9,7 +9,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart'
-    show VibeAskUserCard, VibeAskUserRequest;
+    show
+        AiUsageMetrics,
+        DirectoryPickerCallback,
+        VibeChatAttachment;
 
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
@@ -17,9 +20,14 @@ import '../../models/run/user_story_wizard_models.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_initiative.dart';
+import '../../models/spec_stage_chat.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/user_story_slicing_engine.dart';
 import '../build/markdown_rules_preview.dart';
+import '../spec_ai_context_dialog.dart';
+import '../spec_chat_widgets.dart';
+import '../spec_split_handle.dart';
+import 'three_amigos_view.dart';
 
 /// Étapes ordonnées du Wizard de création de User Stories.
 enum _UserStoryWizardStep {
@@ -45,6 +53,8 @@ class UserStoryWizardView extends StatefulWidget {
     required this.backlogScope,
     required this.onCancel,
     required this.onCreated,
+    this.onOpenArtifact,
+    this.pickDirectory,
     this.initialProjectId,
     this.initialInitiativeId,
     this.initialFeatureId,
@@ -56,6 +66,13 @@ class UserStoryWizardView extends StatefulWidget {
 
   /// Périmètre de backlog cible (`build` ou `run`).
   final RequestsBacklogScope backlogScope;
+
+  /// Callback optionnelle ouvrant directement un artefact cliqué (`EXF`, `RG`,
+  /// `SCR`, `JRN`, `SCN`, `FIX`, `FEAT`) dans le wizard Spec, UX ou Gherkin.
+  final ValueChanged<SpecForgeArtifactNavigationTarget>? onOpenArtifact;
+
+  /// Sélecteur natif de dossier local transmis à l'atelier Three Amigos.
+  final DirectoryPickerCallback? pickDirectory;
 
   /// Pré-sélection optionnelle du projet source.
   final String? initialProjectId;
@@ -81,7 +98,19 @@ class UserStoryWizardView extends StatefulWidget {
 }
 
 class _UserStoryWizardViewState extends State<UserStoryWizardView> {
+  static const double _defaultChatFraction = 0.26;
+  static const double _defaultWorkshopListFraction = 0.35;
+
   _UserStoryWizardStep _step = _UserStoryWizardStep.selectFeature;
+
+  final GlobalKey _chatSplitRowKey = GlobalKey();
+  final GlobalKey _workshopSplitRowKey = GlobalKey();
+  final ScrollController _chatScrollCtrl = ScrollController();
+
+  double _chatPaneFraction = _defaultChatFraction;
+  double _chatDragOffset = SpecSplitHandle.width / 2;
+  double _workshopListFraction = _defaultWorkshopListFraction;
+  double _workshopDragOffset = SpecSplitHandle.width / 2;
 
   bool _loadingProject = false;
   bool _onlyValidatedFeatures = true;
@@ -91,24 +120,34 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
 
   UserStorySlicingConfig _config = UserStorySlicingConfig();
   late final TextEditingController _guidanceCtrl;
-  late final TextEditingController _aiRefineCtrl;
   late final TextEditingController _newBacklogNameCtrl;
   late final TextEditingController _newSubtaskCtrl;
 
   List<UserStoryDraft> _drafts = const <UserStoryDraft>[];
   String? _selectedDraftId;
-  bool _showDraftPreview = false;
+  bool _showDraftPreview = true;
+  final Set<String> _pinnedRequestIds = <String>{};
+  final Set<String> _unlinkedDraftIds = <String>{};
 
-  // État IA dans l'atelier
+  // État Chat IA (colonne dédiée gauche de l'étape 3, avec métriques & Context)
+  static const String _chatKeyPrefix = 'us-wizard-chat';
+  final List<SpecChatMessage> _chatMessages = <SpecChatMessage>[];
   bool _runningAi = false;
   String _aiLiveMessage = '';
-  String? _aiError;
-  VibeAskUserRequest? _pendingAskUser;
+  DateTime? _aiTurnStartedAt;
+  AiUsageMetrics? _aiLiveUsage;
+  int _aiStreamedChars = 0;
+  String _lastUserInstruction = '';
 
   // Étape 5 : destination
   bool _createDedicatedBacklog = false;
   bool _openFirstInEditor = false;
   bool _creating = false;
+
+  // Atelier Three Amigos ouvert depuis un brouillon de l'étape 3
+  String? _threeAmigosRequestId;
+  String? _threeAmigosDraftId;
+  bool _openingThreeAmigos = false;
 
   // Contrôleurs du draft sélectionné (étape 3)
   String? _boundDraftId;
@@ -127,7 +166,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
   void initState() {
     super.initState();
     _guidanceCtrl = TextEditingController(text: _config.customGuidance);
-    _aiRefineCtrl = TextEditingController();
     _newBacklogNameCtrl = TextEditingController();
     _newSubtaskCtrl = TextEditingController();
     unawaited(_initializeSourceProject());
@@ -135,8 +173,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
 
   @override
   void dispose() {
+    _chatScrollCtrl.dispose();
     _guidanceCtrl.dispose();
-    _aiRefineCtrl.dispose();
     _newBacklogNameCtrl.dispose();
     _newSubtaskCtrl.dispose();
     _draftTitleCtrl.dispose();
@@ -267,6 +305,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     _drafts = const <UserStoryDraft>[];
     _selectedDraftId = null;
     _boundDraftId = null;
+    _pinnedRequestIds.clear();
+    _unlinkedDraftIds.clear();
     if (chosenFeat != null) {
       _newBacklogNameCtrl.text = chosenFeat.displayLabel;
     }
@@ -316,6 +356,63 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     _draftCriteriaOverrideCtrl.text = draft.acceptanceCriteriaOverride;
   }
 
+  RunRequest? _linkedExistingRequest(UserStoryDraft draft) {
+    final id = draft.existingRequestId;
+    if (id == null) return null;
+    return widget.controller
+        .requestsCatalogFor(widget.backlogScope)
+        .requestById(id);
+  }
+
+  List<UserStoryDraft> _reconcileDraftsWithBacklog(
+    List<UserStoryDraft> drafts,
+  ) {
+    final feature = _selectedFeature;
+    if (feature == null || drafts.isEmpty) return drafts;
+    final existing = widget.controller
+        .requestsCatalogFor(widget.backlogScope)
+        .requests;
+    return UserStorySlicingEngine.reconcileExistingRequests(
+      drafts: drafts,
+      featureId: feature.id,
+      existingBacklogRequests: existing,
+      pinnedRequestIds: _pinnedRequestIds,
+      unlinkedDraftIds: _unlinkedDraftIds,
+    );
+  }
+
+  void _unlinkDraftFromExisting(String draftId) {
+    final current = _drafts.where((d) => d.id == draftId).firstOrNull;
+    setState(() {
+      _unlinkedDraftIds.add(draftId);
+      if (current?.existingRequestId != null) {
+        _pinnedRequestIds.remove(current!.existingRequestId);
+      }
+      _drafts = [
+        for (final d in _drafts)
+          d.id == draftId ? d.copyWith(clearExistingRequestId: true) : d,
+      ];
+    });
+  }
+
+  Map<String, RunRequest> _resolvedUpdateMap(
+    List<UserStoryDraft> selectedDrafts,
+  ) {
+    if (_createDedicatedBacklog) return const <String, RunRequest>{};
+    final catalog = widget.controller.requestsCatalogFor(widget.backlogScope);
+    final updates = <String, RunRequest>{};
+    final claimedIds = <String>{};
+    for (final d in selectedDrafts) {
+      final existingId = d.existingRequestId;
+      if (existingId == null) continue;
+      final existing = catalog.requestById(existingId);
+      if (existing != null && claimedIds.add(existing.id)) {
+        updates[d.id] = existing;
+      }
+    }
+    return updates;
+  }
+
   void _updateDraft(
     String draftId,
     UserStoryDraft Function(UserStoryDraft current) transform,
@@ -345,11 +442,10 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
 
     setState(() {
       _config = nextConfig;
+      _unlinkedDraftIds.clear();
       _drafts = generated;
       _selectedDraftId = generated.isNotEmpty ? generated.first.id : null;
       _boundDraftId = null;
-      _aiError = null;
-      _pendingAskUser = null;
       if (moveToWorkshop) {
         _step = _UserStoryWizardStep.workshop;
       }
@@ -357,8 +453,20 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     _syncDraftControllers(_selectedDraft);
   }
 
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_chatScrollCtrl.hasClients) return;
+      _chatScrollCtrl.animateTo(
+        _chatScrollCtrl.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
   Future<void> _runAiRefinement({
     String? instructionOverride,
+    List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
     bool generateBaseIfEmpty = false,
   }) async {
     final project = _selectedProject;
@@ -372,18 +480,40 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       _generateDeterministic(moveToWorkshop: true);
     }
 
-    final instruction = (instructionOverride ?? _aiRefineCtrl.text).trim();
+    final instruction = (instructionOverride ?? '').trim();
     final effectiveInstruction = instruction.isNotEmpty
         ? instruction
         : 'Optimise ce découpage en User Stories verticales SPIDR / INVEST couvrant 100 % des exigences, règles métier, écrans UX et scénarios Gherkin de la Feature.';
 
     setState(() {
+      _lastUserInstruction = effectiveInstruction;
+      // Clôt tout éventuel askUser précédent
+      for (var i = 0; i < _chatMessages.length; i++) {
+        if (_chatMessages[i].askUser != null &&
+            !_chatMessages[i].askUserDismissed &&
+            _chatMessages[i].askUserAnswers == null) {
+          _chatMessages[i] = _chatMessages[i].copyWith(askUserDismissed: true);
+        }
+      }
+      _chatMessages.add(
+        SpecChatMessage(
+          id: 'us_msg_${shortid.generate()}',
+          isUser: true,
+          text: effectiveInstruction,
+          attachments: attachments,
+        ),
+      );
       _runningAi = true;
-      _aiError = null;
       _aiLiveMessage = 'Analyse de la Feature ${feature.displayLabel}…';
-      _pendingAskUser = null;
+      _aiTurnStartedAt = DateTime.now();
+      _aiLiveUsage = null;
+      _aiStreamedChars = 0;
+      if (_chatPaneFraction <= 0.0) {
+        _chatPaneFraction = _defaultChatFraction;
+      }
       _step = _UserStoryWizardStep.workshop;
     });
+    _scrollChatToBottom();
 
     try {
       final result = await widget.controller.runUserStorySlicingAi(
@@ -393,33 +523,65 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
         config: _config.copyWith(customGuidance: _guidanceCtrl.text),
         currentDrafts: _drafts,
         userInstruction: effectiveInstruction,
+        attachments: attachments,
         onStreamMessage: (msg) {
           if (!mounted) return;
           setState(() => _aiLiveMessage = msg);
         },
+        onLiveUsage: (usage) {
+          if (!mounted) return;
+          setState(() => _aiLiveUsage = usage);
+        },
+        onStreamCharCount: (chars) {
+          if (!mounted) return;
+          setState(() => _aiStreamedChars = chars);
+        },
       );
       if (!mounted) return;
       setState(() {
-        _aiLiveMessage = result.message;
-        _pendingAskUser = result.askUser;
+        _aiLiveMessage = '';
+        _chatMessages.add(
+          SpecChatMessage(
+            id: 'us_msg_${shortid.generate()}',
+            isUser: false,
+            text: result.message,
+            appliedPatchSummary: result.hasChanges ? result.summary : '',
+            askUser: result.askUser,
+            usage: result.usage,
+          ),
+        );
         if (result.hasChanges) {
-          _drafts = result.drafts;
+          _drafts = _reconcileDraftsWithBacklog(result.drafts);
           if (_drafts.every((d) => d.id != _selectedDraftId)) {
             _selectedDraftId = _drafts.isNotEmpty ? _drafts.first.id : null;
           }
           _boundDraftId = null;
         }
-        _aiRefineCtrl.clear();
       });
       _syncDraftControllers(_selectedDraft);
+      _scrollChatToBottom();
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _aiError = error.toString();
+        _aiLiveMessage = '';
+        _chatMessages.add(
+          SpecChatMessage(
+            id: 'us_msg_${shortid.generate()}',
+            isUser: false,
+            text: 'Erreur lors du raffinement IA : $error',
+            failedResponse: error.toString(),
+          ),
+        );
       });
+      _scrollChatToBottom();
     } finally {
       if (mounted) {
-        setState(() => _runningAi = false);
+        setState(() {
+          _runningAi = false;
+          _aiTurnStartedAt = null;
+          _aiLiveUsage = null;
+          _aiStreamedChars = 0;
+        });
       }
     }
   }
@@ -686,8 +848,501 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     setState(() => _step = _UserStoryWizardStep.values[prevIndex]);
   }
 
+  void _cycleChatPaneSize() {
+    setState(() {
+      if (_chatPaneFraction <= 0.0) {
+        _chatPaneFraction = _defaultChatFraction;
+      } else if (_chatPaneFraction < 0.36) {
+        _chatPaneFraction = 0.42;
+      } else {
+        _chatPaneFraction = 0.0;
+      }
+    });
+  }
+
+  List<({String label, String prompt, IconData icon})>
+  _buildContextualQuickActions(FeatureCoverageReport? coverage) {
+    final actions = <({String label, String prompt, IconData icon})>[];
+    final prios = _config.includedPriorities.map((p) => p.code).join(', ');
+    final maxScn = _config.granularity.maxScenariosPerStory;
+    final guidance = _guidanceCtrl.text.trim();
+
+    // 1. Action principale liée à la stratégie de slicing choisie à l'étape 2
+    switch (_config.strategy) {
+      case UserStorySlicingStrategy.verticalSpidr:
+        actions.add((
+          label: 'Optimiser SPIDR (≤ $maxScn SCN/US)',
+          prompt:
+              'Optimise ce découpage en tranches verticales SPIDR (priorités $prios, max $maxScn scénarios Gherkin par US, granularité ${_config.granularity.label}).',
+          icon: Icons.auto_awesome_rounded,
+        ));
+      case UserStorySlicingStrategy.byGherkinFeature:
+        actions.add((
+          label: 'Affiner par Feature BDD',
+          prompt:
+              'Aligne les User Stories sur chaque Feature Gherkin (BDD), enrichis les récits En tant que / Je veux / Afin de et répartis tous les scénarios (max $maxScn par US).',
+          icon: Icons.science_outlined,
+        ));
+      case UserStorySlicingStrategy.byRequirementOrUseCase:
+        actions.add((
+          label: 'Affiner par EXF ($prios)',
+          prompt:
+              'Structure les User Stories autour des exigences fonctionnelles ($prios) et Use Cases en rattachant systématiquement règles RG, écrans UX et scénarios Gherkin.',
+          icon: Icons.description_outlined,
+        ));
+      case UserStorySlicingStrategy.byUxScreen:
+        actions.add((
+          label: 'Structurer par Écran UX',
+          prompt:
+              'Découpe les User Stories par écran UX (SCR) et actions utilisateur, en vérifiant que chaque écran couvre bien ses règles RG et scénarios Gherkin.',
+          icon: Icons.design_services_outlined,
+        ));
+    }
+
+    // 2. Granularité cible
+    actions.add((
+      label: 'Calibrer ${_config.granularity.label}',
+      prompt:
+          'Scinde ou regroupe les User Stories pour respecter la granularité « ${_config.granularity.label} » (≤ $maxScn scénarios par US) avec des dépendances propres et sans cycle.',
+      icon: Icons.tune_rounded,
+    ));
+
+    // 3. Option Enabler technique
+    if (_config.includeTechnicalEnabler) {
+      actions.add((
+        label: 'Affiner l’Enabler socle',
+        prompt:
+            'Détaille le ticket Enabler technique en tête (modèles de données, routes/guards UX, fixtures QA) et vérifie que seules les stories réellement dépendantes pointent dessus.',
+        icon: Icons.construction_rounded,
+      ));
+    } else {
+      actions.add((
+        label: '+ Extraire un Enabler technique',
+        prompt:
+            'Extrais un ticket Enabler technique initial (modèles, contrats API, navigation/fixtures) si nécessaire et ordonne les User Stories fonctionnelles derrière.',
+        icon: Icons.layers_outlined,
+      ));
+    }
+
+    // 4. Consigne libre saisie à l'étape 2
+    if (guidance.isNotEmpty) {
+      final shortGuidance = guidance.length > 36
+          ? '${guidance.substring(0, 36)}…'
+          : guidance;
+      actions.add((
+        label: 'Appliquer : « $shortGuidance »',
+        prompt:
+            'Applique strictement ma consigne de cadrage de l’étape 2 sur le découpage courant : $guidance',
+        icon: Icons.rule_rounded,
+      ));
+    }
+
+    // 5. Couverture orphelins / alertes INVEST
+    if (coverage != null && coverage.totalUncoveredCount > 0) {
+      actions.add((
+        label: 'Couvrir ${coverage.totalUncoveredCount} orphelin(s)',
+        prompt:
+            'Rattache ou crée des User Stories pour couvrir les ${coverage.totalUncoveredCount} artefact(s) encore orphelins (EXF, RG, SCR, SCN) afin d’atteindre 100 % de couverture.',
+        icon: Icons.link_rounded,
+      ));
+    } else if (coverage != null && coverage.investIssues.isNotEmpty) {
+      actions.add((
+        label: 'Corriger ${coverage.investIssues.length} alerte(s) INVEST',
+        prompt:
+            'Corrige les ${coverage.investIssues.length} constats INVEST détectés (récits incomplets, testabilité Gherkin, taille ou dépendances).',
+        icon: Icons.fact_check_outlined,
+      ));
+    }
+
+    return actions;
+  }
+
+  Widget _buildAiChatPane(
+    BuildContext context,
+    FeatureCoverageReport? coverage,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final project = _selectedProject;
+    final initiative = _selectedInitiative;
+    final feature = _selectedFeature;
+    final canSend = feature != null && !_runningAi;
+    final quickActions = _buildContextualQuickActions(coverage);
+
+    void openContextDialog() {
+      if (project == null || initiative == null || feature == null) return;
+      final inspection = widget.controller.inspectUserStorySlicingAiContext(
+        project: project,
+        initiative: initiative,
+        feature: feature,
+        config: _config.copyWith(customGuidance: _guidanceCtrl.text),
+        currentDrafts: _drafts,
+        userInstruction: _lastUserInstruction,
+      );
+      showSpecAiContextDialog(context, inspection: inspection);
+    }
+
+    return Container(
+      key: const ValueKey('us-wizard-ai-chat-pane'),
+      color: colors.surfaceContainerLow.withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // En-tête du chat IA avec bouton « Context » identique aux autres wizards
+          Container(
+            color: colors.surfaceContainerLowest,
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                Row(
+                  spacing: 8,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Assistant User Stories',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${_config.strategy.shortLabel} · ${_config.granularity.label}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_chatMessages.isNotEmpty)
+                      IconButton(
+                        tooltip: 'Effacer la conversation',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                        onPressed: _runningAi
+                            ? null
+                            : () => setState(_chatMessages.clear),
+                      ),
+                    IconButton(
+                      key: const ValueKey('us-wizard-chat-collapse-btn'),
+                      tooltip: 'Replier / Redimensionner le chat IA',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                      onPressed: _cycleChatPaneSize,
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  children: [
+                    SpecChatContextButton(
+                      keyPrefix: _chatKeyPrefix,
+                      onPressed: feature == null ? null : openContextDialog,
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('$_chatKeyPrefix-ask-more-btn'),
+                      onPressed: canSend
+                          ? () => _runAiRefinement(
+                              instructionOverride:
+                                  'Pose-moi 2 à 4 questions de cadrage (via askUser avec valeurs par défaut) pour lever les ambiguïtés sur le découpage SPIDR/INVEST, les priorités ou les dépendances avant de modifier les User Stories.',
+                            )
+                          : null,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      icon: const Icon(Icons.quiz_outlined, size: 15),
+                      label: const Text('+ Questions'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1),
+
+          // Actions rapides contextuelles (issues des étapes 1 & 2)
+          Container(
+            key: const ValueKey('us-wizard-chat-quick-actions'),
+            color: colors.surfaceContainerLowest.withValues(alpha: 0.65),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 6,
+              children: [
+                Text(
+                  'Actions rapides (${_config.strategy.shortLabel})',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < quickActions.length; i++)
+                      Tooltip(
+                        message: quickActions[i].prompt,
+                        child: ActionChip(
+                          key: ValueKey('us-wizard-quick-action-$i'),
+                          avatar: Icon(quickActions[i].icon, size: 14),
+                          label: Text(
+                            quickActions[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          onPressed: canSend
+                              ? () => _runAiRefinement(
+                                  instructionOverride: quickActions[i].prompt,
+                                )
+                              : null,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, thickness: 1),
+
+          // Fil des messages (SpecChatMessageTile + métriques durée/tokens/coût)
+          Expanded(
+            child: ListView(
+              controller: _chatScrollCtrl,
+              padding: const EdgeInsets.all(12),
+              children: [
+                if (_chatMessages.isEmpty && !_runningAi)
+                  Text(
+                    'Utilisez une action rapide ci-dessus ou saisissez une consigne pour affiner les ${_drafts.length} User Stories de ${feature?.displayLabel ?? 'la Feature'}.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                for (final msg in _chatMessages)
+                  SpecChatMessageTile(
+                    message: msg,
+                    sending: _runningAi,
+                    aiService: widget.controller.aiService,
+                    keyPrefix: _chatKeyPrefix,
+                    onSubmitAskUser: (answers) {
+                      final summary = answers.entries
+                          .map((e) => '${e.key}: ${e.value}')
+                          .join(' ; ');
+                      unawaited(
+                        _runAiRefinement(
+                          instructionOverride:
+                              'Réponses aux questions : $summary',
+                        ),
+                      );
+                    },
+                    onAskMore: (answers) {
+                      final summary = answers.entries
+                          .map((e) => '${e.key}: ${e.value}')
+                          .join(' ; ');
+                      unawaited(
+                        _runAiRefinement(
+                          instructionOverride:
+                              'Réponses : $summary — pose d’autres questions de cadrage si nécessaire.',
+                        ),
+                      );
+                    },
+                    onSkipAskUser: () {
+                      setState(() {
+                        final idx = _chatMessages.indexOf(msg);
+                        if (idx >= 0) {
+                          _chatMessages[idx] = msg.copyWith(
+                            askUserDismissed: true,
+                          );
+                        }
+                      });
+                    },
+                    onRetry: () {
+                      unawaited(
+                        _runAiRefinement(
+                          instructionOverride: _lastUserInstruction,
+                        ),
+                      );
+                    },
+                  ),
+                if (_runningAi)
+                  SpecStreamingBubble(
+                    agentTitle: 'Assistant User Stories',
+                    status: 'Raffinement SPIDR / INVEST…',
+                    partialText: _aiLiveMessage,
+                    toolTraces: const [],
+                    startedAt: _aiTurnStartedAt,
+                    liveUsage: _aiLiveUsage,
+                    streamedCharCount: _aiStreamedChars,
+                    keyPrefix: _chatKeyPrefix,
+                    onStop: widget.controller.stopAiGeneration,
+                  ),
+              ],
+            ),
+          ),
+
+          // Zone de saisie standard avec barre cumulée de métriques IA (temps, tokens, coût)
+          SpecChatComposer(
+            keyPrefix: _chatKeyPrefix,
+            sending: _runningAi,
+            conversationUsages: _chatMessages.map((m) => m.usage),
+            hintText:
+                'Demander un découpage ou affiner les User Stories…',
+            onSend: (text, attachments) {
+              if (feature != null) {
+                unawaited(
+                  _runAiRefinement(
+                    instructionOverride: text,
+                    attachments: attachments,
+                    generateBaseIfEmpty: true,
+                  ),
+                );
+              }
+            },
+            onStop: widget.controller.stopAiGeneration,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openThreeAmigosForDraft(UserStoryDraft draft) async {
+    final project = _selectedProject;
+    final initiative = _selectedInitiative;
+    final feature = _selectedFeature;
+    if (project == null ||
+        initiative == null ||
+        feature == null ||
+        _openingThreeAmigos) {
+      return;
+    }
+
+    setState(() => _openingThreeAmigos = true);
+    try {
+      final catalog = widget.controller.requestsCatalogFor(widget.backlogScope);
+      var targetId = draft.existingRequestId;
+      if (targetId == null || catalog.requestById(targetId) == null) {
+        final built = UserStorySlicingEngine.buildRunRequestsFromDrafts(
+          drafts: <UserStoryDraft>[draft.copyWith(selected: true)],
+          project: project,
+          initiative: initiative,
+          feature: feature,
+          targetCatalog: catalog,
+        );
+        if (built.isEmpty) return;
+        final saved = await widget.controller.upsertRunRequest(
+          built.first,
+          author: 'Wizard User Stories',
+          scope: widget.backlogScope,
+        );
+        targetId = saved.id;
+        if (!mounted) return;
+        _pinnedRequestIds.add(saved.id);
+        _unlinkedDraftIds.remove(draft.id);
+        _updateDraft(
+          draft.id,
+          (d) => d.copyWith(existingRequestId: saved.id),
+        );
+      } else {
+        _pinnedRequestIds.add(targetId);
+        _unlinkedDraftIds.remove(draft.id);
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _threeAmigosDraftId = draft.id;
+        _threeAmigosRequestId = targetId;
+      });
+    } finally {
+      if (mounted) setState(() => _openingThreeAmigos = false);
+    }
+  }
+
+  void _closeThreeAmigos() {
+    final reqId = _threeAmigosRequestId;
+    final draftId = _threeAmigosDraftId;
+    if (reqId != null && draftId != null) {
+      final updatedReq = widget.controller
+          .requestsCatalogFor(widget.backlogScope)
+          .requestById(reqId);
+      if (updatedReq != null) {
+        _updateDraft(draftId, (d) {
+          final parsed = UserStorySlicingEngine.parseNarrative(
+            updatedReq.description,
+            fallbackPersona: d.asA,
+            fallbackTitle: updatedReq.title,
+          );
+          final feature = _selectedFeature;
+          final baseCriteria = feature != null
+              ? UserStorySlicingEngine.renderAcceptanceCriteriaMarkdown(
+                  draft: d.copyWith(acceptanceCriteriaOverride: ''),
+                  feature: feature,
+                )
+              : '';
+          final updatedCriteria = updatedReq.acceptanceCriteria.trim();
+          final nextOverride =
+              updatedCriteria.isNotEmpty && updatedCriteria != baseCriteria
+              ? updatedCriteria
+              : d.acceptanceCriteriaOverride;
+          return d.copyWith(
+            title: updatedReq.title.trim().isNotEmpty
+                ? updatedReq.title.trim()
+                : d.title,
+            asA: parsed.asA.isNotEmpty ? parsed.asA : d.asA,
+            iWant: parsed.iWant.isNotEmpty ? parsed.iWant : d.iWant,
+            soThat: updatedReq.typeDetails.businessValue.isNotEmpty
+                ? updatedReq.typeDetails.businessValue
+                : (parsed.soThat.isNotEmpty ? parsed.soThat : d.soThat),
+            type: updatedReq.type,
+            businessImpact: updatedReq.impact.business,
+            technicalImpact: updatedReq.impact.technical,
+            complexity: updatedReq.complexity,
+            risk: updatedReq.risk,
+            ownerRole: updatedReq.ownerRole.isNotEmpty
+                ? updatedReq.ownerRole
+                : d.ownerRole,
+            tags: updatedReq.tags.isNotEmpty ? updatedReq.tags : d.tags,
+            subtasks: updatedReq.subtasks,
+            acceptanceCriteriaOverride: nextOverride,
+            existingRequestId: updatedReq.id,
+          );
+        });
+      }
+    }
+    setState(() {
+      _threeAmigosRequestId = null;
+      _threeAmigosDraftId = null;
+      _boundDraftId = null;
+    });
+    _syncDraftControllers(_selectedDraft);
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_threeAmigosRequestId != null) {
+      return ThreeAmigosView(
+        key: ValueKey('us-wizard-three-amigos-$_threeAmigosRequestId'),
+        controller: widget.controller,
+        requestId: _threeAmigosRequestId!,
+        backlogScope: widget.backlogScope,
+        pickDirectory: widget.pickDirectory,
+        onBack: _closeThreeAmigos,
+      );
+    }
+
     final feature = _selectedFeature;
     final coverage = feature != null && _drafts.isNotEmpty
         ? UserStorySlicingEngine.analyzeCoverageAndInvest(
@@ -741,12 +1396,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
           Row(
             spacing: 10,
             children: [
-              OutlinedButton.icon(
-                key: const ValueKey('us-wizard-close-button'),
-                onPressed: _creating ? null : widget.onCancel,
-                icon: const Icon(Icons.arrow_back_rounded, size: 16),
-                label: const Text('Backlog'),
-              ),
               Icon(Icons.auto_stories_rounded, color: colors.primary, size: 22),
               Expanded(
                 child: Column(
@@ -1073,6 +1722,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                     _selectedFeatureId =
                                         nextInit?.features.firstOrNull?.id;
                                     _drafts = const <UserStoryDraft>[];
+                                    _pinnedRequestIds.clear();
+                                    _unlinkedDraftIds.clear();
                                   });
                                 },
                               ),
@@ -1139,6 +1790,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                     _selectedFeatureId = f.id;
                                     _drafts = const <UserStoryDraft>[];
                                     _selectedDraftId = null;
+                                    _pinnedRequestIds.clear();
+                                    _unlinkedDraftIds.clear();
                                     _newBacklogNameCtrl.text = f.displayLabel;
                                   });
                                 },
@@ -1298,14 +1951,20 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final strategy in UserStorySlicingStrategy.values)
-                    SizedBox(
-                      width: 470,
-                      child: InkWell(
+              LayoutBuilder(
+                builder: (context, strategyConstraints) {
+                  final twoCols = strategyConstraints.maxWidth >= 680;
+                  final cardWidth = twoCols
+                      ? (strategyConstraints.maxWidth - 12) / 2
+                      : strategyConstraints.maxWidth;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final strategy in UserStorySlicingStrategy.values)
+                        SizedBox(
+                          width: cardWidth,
+                          child: InkWell(
                         key: ValueKey('us-wizard-strategy-${strategy.name}'),
                         borderRadius: BorderRadius.circular(12),
                         onTap: () => setState(
@@ -1363,7 +2022,9 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         ),
                       ),
                     ),
-                ],
+                    ],
+                  );
+                },
               ),
 
               Card(
@@ -1499,26 +2160,39 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
   }
 
   // ---------------------------------------------------------------------------
-  // ÉTAPE 3 : Atelier User Stories (Maître / Détail + Affinage IA)
+  // ÉTAPE 3 : Atelier User Stories (3 colonnes split : Chat IA | Liste | Détail)
   // ---------------------------------------------------------------------------
   Widget _buildStep3Workshop(
     BuildContext context,
     FeatureCoverageReport? coverage,
   ) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    final colors = Theme.of(context).colorScheme;
     final selected = _selectedDraft;
     _syncDraftControllers(selected);
 
-    return LayoutBuilder(
+    final workshopListAndDetail = LayoutBuilder(
       builder: (context, constraints) {
-        final leftWidth = (constraints.maxWidth * 0.36).clamp(300.0, 440.0);
+        const dividerWidth = SpecSplitHandle.width;
+        const minListWidth = 240.0;
+        const minDetailWidth = 320.0;
+        final available = (constraints.maxWidth - dividerWidth).clamp(
+          0.0,
+          double.infinity,
+        );
+        final listWidth = available <= minListWidth + minDetailWidth
+            ? available * _workshopListFraction
+            : (available * _workshopListFraction).clamp(
+                minListWidth,
+                available - minDetailWidth,
+              );
+
         return Row(
-          key: const ValueKey('us-wizard-step3-body'),
+          key: _workshopSplitRowKey,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: leftWidth,
+              key: const ValueKey('us-wizard-step3-body'),
+              width: listWidth,
               child: Container(
                 color: colors.surfaceContainerLow.withValues(alpha: 0.4),
                 child: Column(
@@ -1560,99 +2234,6 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       ),
                     ),
 
-                    // Encart d'affinage IA rapide
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: colors.surface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: colors.outlineVariant),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          spacing: 6,
-                          children: [
-                            Row(
-                              spacing: 6,
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    key: const ValueKey(
-                                      'us-wizard-ai-refine-input',
-                                    ),
-                                    controller: _aiRefineCtrl,
-                                    enabled: !_runningAi,
-                                    decoration: const InputDecoration(
-                                      hintText:
-                                          'Affiner via IA (ex. « scinder les cas d’erreur »)…',
-                                      isDense: true,
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    onSubmitted: (_) => _runAiRefinement(),
-                                  ),
-                                ),
-                                FilledButton.icon(
-                                  key: const ValueKey('us-wizard-ai-refine-btn'),
-                                  onPressed: _runningAi
-                                      ? null
-                                      : () => _runAiRefinement(),
-                                  icon: _runningAi
-                                      ? const SizedBox(
-                                          width: 14,
-                                          height: 14,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.auto_awesome_rounded,
-                                          size: 15,
-                                        ),
-                                  label: const Text('IA'),
-                                ),
-                              ],
-                            ),
-                            if (_aiLiveMessage.isNotEmpty)
-                              Text(
-                                _aiLiveMessage,
-                                maxLines: 4,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                            if (_aiError != null)
-                              Text(
-                                _aiError!,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.error,
-                                ),
-                              ),
-                            if (_pendingAskUser != null)
-                              VibeAskUserCard(
-                                request: _pendingAskUser!,
-                                sending: _runningAi,
-                                onSkip: () =>
-                                    setState(() => _pendingAskUser = null),
-                                onSubmit: (answers) {
-                                  final summary = answers.entries
-                                      .map((e) => '${e.key}: ${e.value}')
-                                      .join(' ; ');
-                                  unawaited(
-                                    _runAiRefinement(
-                                      instructionOverride:
-                                          'Réponses aux questions : $summary',
-                                    ),
-                                  );
-                                },
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-
                     const Divider(height: 1, thickness: 1),
                     Expanded(
                       child: ListView.separated(
@@ -1678,7 +2259,35 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                 ),
               ),
             ),
-            const VerticalDivider(width: 1, thickness: 1),
+            SpecSplitHandle(
+              key: const ValueKey('us-wizard-workshop-split-handle'),
+              onDoubleTap: () => setState(
+                () => _workshopListFraction = _defaultWorkshopListFraction,
+              ),
+              onHorizontalDragDown: (details) {
+                final box =
+                    _workshopSplitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                _workshopDragOffset = (localX - listWidth).clamp(
+                  0.0,
+                  dividerWidth,
+                );
+              },
+              onHorizontalDragUpdate: (details) {
+                final box =
+                    _workshopSplitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null || available <= 0) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                setState(() {
+                  _workshopListFraction = ((localX - _workshopDragOffset) /
+                          available)
+                      .clamp(0.22, 0.58);
+                });
+              },
+            ),
             Expanded(
               child: selected == null
                   ? const Center(
@@ -1688,6 +2297,109 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                     )
                   : _buildDraftDetailEditor(context, selected),
             ),
+          ],
+        );
+      },
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const dividerWidth = SpecSplitHandle.width;
+        const collapsedRailWidth = 38.0;
+        const minChatWidth = 240.0;
+        const minWorkspaceWidth = 560.0;
+        final availableWidth = (constraints.maxWidth - dividerWidth).clamp(
+          0.0,
+          double.infinity,
+        );
+        final isCollapsed = _chatPaneFraction <= 0.0;
+        final chatWidth = isCollapsed
+            ? 0.0
+            : (availableWidth <= minChatWidth + minWorkspaceWidth
+                  ? availableWidth * _chatPaneFraction
+                  : (availableWidth * _chatPaneFraction).clamp(
+                      minChatWidth,
+                      availableWidth - minWorkspaceWidth,
+                    ));
+
+        return SpecChatSplitRow(
+          key: _chatSplitRowKey,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (isCollapsed)
+              Container(
+                key: const ValueKey('us-wizard-chat-collapsed-bar'),
+                width: collapsedRailWidth,
+                color: colors.surfaceContainerLow,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  children: [
+                    IconButton(
+                      key: const ValueKey('us-wizard-chat-expand-btn'),
+                      tooltip: 'Afficher le chat IA User Stories',
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      onPressed: () => setState(
+                        () => _chatPaneFraction = _defaultChatFraction,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    RotatedBox(
+                      quarterTurns: 3,
+                      child: Text(
+                        'Assistant User Stories',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              SizedBox(
+                width: chatWidth,
+                child: _buildAiChatPane(context, coverage),
+              ),
+            SpecSplitHandle(
+              key: const ValueKey('us-wizard-chat-split-handle'),
+              onDoubleTap: () =>
+                  setState(() => _chatPaneFraction = _defaultChatFraction),
+              onHorizontalDragDown: (details) {
+                final box =
+                    _chatSplitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                final currentLeft = isCollapsed
+                    ? collapsedRailWidth
+                    : chatWidth;
+                _chatDragOffset = (localX - currentLeft).clamp(
+                  0.0,
+                  dividerWidth,
+                );
+              },
+              onHorizontalDragUpdate: (details) {
+                final box =
+                    _chatSplitRowKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null || availableWidth <= 0) return;
+                final localX = box.globalToLocal(details.globalPosition).dx;
+                final desired = localX - _chatDragOffset;
+                setState(() {
+                  if (desired < 120) {
+                    _chatPaneFraction = 0.0;
+                  } else {
+                    _chatPaneFraction = (desired / availableWidth).clamp(
+                      0.16,
+                      0.50,
+                    );
+                  }
+                });
+              },
+            ),
+            Expanded(child: workshopListAndDetail),
           ],
         );
       },
@@ -1802,10 +2514,14 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             label: '${draft.gherkinScenarioIds.length} SCN',
                             color: Colors.purple.shade700,
                           ),
-                        if (draft.existingRequestId != null)
-                          _MiniChip(
-                            label: 'Déjà dans backlog',
-                            color: Colors.amber.shade900,
+                        if (_linkedExistingRequest(draft) case final linkedReq?)
+                          Tooltip(
+                            message:
+                                'La validation mettra à jour le ticket ${linkedReq.code} (« ${linkedReq.title} »).',
+                            child: _MiniChip(
+                              label: 'Déjà dans backlog · ${linkedReq.code}',
+                              color: Colors.amber.shade900,
+                            ),
                           ),
                       ],
                     ),
@@ -1838,6 +2554,35 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     );
   }
 
+  void _handleArtifactLinkTap(String href) {
+    final opener = widget.onOpenArtifact;
+    if (opener == null) return;
+    final target = SpecForgeArtifactNavigationTarget.tryParseHref(
+      href,
+      fallbackProjectId: _selectedProject?.id,
+      fallbackFeatureId: _selectedFeature?.id,
+    );
+    if (target != null) {
+      opener(target);
+    }
+  }
+
+  void _openDirectArtifact(
+    SpecForgeArtifactLinkKind kind,
+    String reference,
+  ) {
+    final opener = widget.onOpenArtifact;
+    if (opener == null) return;
+    opener(
+      SpecForgeArtifactNavigationTarget(
+        kind: kind,
+        reference: reference,
+        projectId: _selectedProject?.id,
+        featureId: _selectedFeature?.id,
+      ),
+    );
+  }
+
   Widget _buildDraftDetailEditor(BuildContext context, UserStoryDraft draft) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -1847,6 +2592,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     final allScenarios = [
       for (final bdd in feature.qaSpec.features) ...bdd.scenarios,
     ];
+    final linkedReq = _linkedExistingRequest(draft);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1854,38 +2600,120 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
         Container(
           color: colors.surfaceContainerLowest,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
+          child: Wrap(
             spacing: 10,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               SegmentedButton<bool>(
+                key: const ValueKey('us-wizard-detail-mode-selector'),
                 showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.edit_outlined, size: 15),
-                    label: Text('Édition structurée'),
-                  ),
                   ButtonSegment(
                     value: true,
                     icon: Icon(Icons.visibility_outlined, size: 15),
                     label: Text('Aperçu Markdown'),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.edit_outlined, size: 15),
+                    label: Text('Édition structurée'),
                   ),
                 ],
                 selected: <bool>{_showDraftPreview},
                 onSelectionChanged: (sel) =>
                     setState(() => _showDraftPreview = sel.first),
               ),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Supprimer cette User Story',
-                onPressed: _drafts.length > 1
-                    ? () => _deleteDraft(draft.id)
-                    : null,
-                icon: Icon(Icons.delete_outline_rounded, color: colors.error),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  Builder(
+                    builder: (context) {
+                      final sessionsCount =
+                          linkedReq?.threeAmigosSessions.length ?? 0;
+                      return FilledButton.icon(
+                        key: const ValueKey('us-wizard-three-amigos-button'),
+                        onPressed: _openingThreeAmigos
+                            ? null
+                            : () => _openThreeAmigosForDraft(draft),
+                        icon: _openingThreeAmigos
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.groups_rounded, size: 16),
+                        label: Text(
+                          sessionsCount == 0
+                              ? 'Three Amigos'
+                              : 'Three Amigos ($sessionsCount)',
+                        ),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Supprimer cette User Story',
+                    onPressed: _drafts.length > 1
+                        ? () => _deleteDraft(draft.id)
+                        : null,
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      color: colors.error,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
+        if (linkedReq != null)
+          Container(
+            key: ValueKey('us-wizard-existing-link-banner-${draft.id}'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade900.withValues(alpha: 0.10),
+              border: Border(
+                top: BorderSide(
+                  color: Colors.amber.shade900.withValues(alpha: 0.25),
+                ),
+              ),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(
+                  Icons.sync_rounded,
+                  size: 16,
+                  color: Colors.amber.shade900,
+                ),
+                Expanded(
+                  child: Text(
+                    'Liée au ticket existant ${linkedReq.code} · « ${linkedReq.title} » (mise à jour sur place à la validation)',
+                    style: theme.textTheme.bodySmall,
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                  ),
+                ),
+                TextButton.icon(
+                  key: ValueKey('us-wizard-unlink-existing-${draft.id}'),
+                  onPressed: () => _unlinkDraftFromExisting(draft.id),
+                  icon: const Icon(Icons.link_off_rounded, size: 15),
+                  label: const Text('Créer un nouveau ticket'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         const Divider(height: 1, thickness: 1),
         Expanded(
           child: _showDraftPreview
@@ -1908,6 +2736,9 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                               project: project,
                               feature: feature,
                             ),
+                        onTapLink: widget.onOpenArtifact == null
+                            ? null
+                            : _handleArtifactLinkTap,
                       ),
                       const Divider(),
                       Text(
@@ -1922,6 +2753,9 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                               draft: draft,
                               feature: feature,
                             ),
+                        onTapLink: widget.onOpenArtifact == null
+                            ? null
+                            : _handleArtifactLinkTap,
                       ),
                     ],
                   ),
@@ -2509,6 +3343,12 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             label:
                                 '${reqById[reqId]?.code ?? reqId} · ${reqById[reqId]?.title ?? ''}',
                             drafts: selectedDrafts,
+                            onOpenArtifact: widget.onOpenArtifact == null
+                                ? null
+                                : () => _openDirectArtifact(
+                                    SpecForgeArtifactLinkKind.requirement,
+                                    reqById[reqId]?.code ?? reqId,
+                                  ),
                             onAttach: (draftId) => _attachOrphanToDraft(
                               draftId: draftId,
                               requirementId: reqId,
@@ -2525,6 +3365,12 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             label:
                                 '${ruleById[ruleId]?.code ?? ruleId} · ${ruleById[ruleId]?.title ?? ''}',
                             drafts: selectedDrafts,
+                            onOpenArtifact: widget.onOpenArtifact == null
+                                ? null
+                                : () => _openDirectArtifact(
+                                    SpecForgeArtifactLinkKind.businessRule,
+                                    ruleById[ruleId]?.code ?? ruleId,
+                                  ),
                             onAttach: (draftId) => _attachOrphanToDraft(
                               draftId: draftId,
                               ruleId: ruleId,
@@ -2542,6 +3388,12 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             label:
                                 '${screenById[scrId]?.code ?? scrId} · ${screenById[scrId]?.name ?? ''}',
                             drafts: selectedDrafts,
+                            onOpenArtifact: widget.onOpenArtifact == null
+                                ? null
+                                : () => _openDirectArtifact(
+                                    SpecForgeArtifactLinkKind.screen,
+                                    screenById[scrId]?.code ?? scrId,
+                                  ),
                             onAttach: (draftId) => _attachOrphanToDraft(
                               draftId: draftId,
                               screenId: scrId,
@@ -2559,6 +3411,12 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             label:
                                 '${scenarioById[scnId]?.code ?? scnId} · ${scenarioById[scnId]?.title ?? ''}',
                             drafts: selectedDrafts,
+                            onOpenArtifact: widget.onOpenArtifact == null
+                                ? null
+                                : () => _openDirectArtifact(
+                                    SpecForgeArtifactLinkKind.gherkin,
+                                    scenarioById[scnId]?.code ?? scnId,
+                                  ),
                             onAttach: (draftId) => _attachOrphanToDraft(
                               draftId: draftId,
                               scenarioId: scnId,
@@ -2683,10 +3541,18 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     final activeBacklog = widget.controller.activeBacklogFor(
       widget.backlogScope,
     );
+    final updateMap = _resolvedUpdateMap(selectedDrafts);
+    final updateCount = updateMap.length;
+    final createCount = selectedDrafts.length - updateCount;
     final totalEffort = selectedDrafts.fold<double>(
       0,
       (sum, d) => sum + (d.estimatedEffortDays ?? 0),
     );
+    final batchSummaryTitle = updateCount == 0
+        ? 'Lot prêt à être créé ($createCount User Story(ies) · ${totalEffort.toStringAsFixed(1)} j/h estimés)'
+        : createCount == 0
+        ? 'Lot prêt à être mis à jour ($updateCount mise(s) à jour · ${totalEffort.toStringAsFixed(1)} j/h estimés)'
+        : 'Lot prêt ($createCount création(s) · $updateCount mise(s) à jour · ${totalEffort.toStringAsFixed(1)} j/h estimés)';
 
     return SingleChildScrollView(
       key: const ValueKey('us-wizard-step5-body'),
@@ -2785,7 +3651,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         children: [
                           Expanded(
                             child: Text(
-                              'Lot prêt à être créé (${selectedDrafts.length} User Story(ies) · ${totalEffort.toStringAsFixed(1)} j/h estimés)',
+                              batchSummaryTitle,
                               style: theme.textTheme.titleSmall?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -2802,54 +3668,89 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                         ],
                       ),
                       for (final d in selectedDrafts)
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            spacing: 10,
-                            children: [
-                              CircleAvatar(
-                                radius: 13,
-                                backgroundColor: colors.primaryContainer,
-                                child: Text(
-                                  '${d.order}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
+                        Builder(
+                          builder: (context) {
+                            final existingTarget = updateMap[d.id];
+                            return Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                spacing: 10,
+                                children: [
+                                  CircleAvatar(
+                                    radius: 13,
+                                    backgroundColor: colors.primaryContainer,
+                                    child: Text(
+                                      '${d.order}',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 2,
-                                  children: [
-                                    Text(
-                                      d.title,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      spacing: 2,
+                                      children: [
+                                        Text(
+                                          d.title,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                        Text(
+                                          'En tant que ${d.asA} · ${d.requirementIds.length} EXF · ${d.businessRuleIds.length} RG · ${d.screenIds.length} SCR · ${d.gherkinScenarioIds.length} SCN · ${d.subtasks.length} sous-tâche(s)',
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      'En tant que ${d.asA} · ${d.requirementIds.length} EXF · ${d.businessRuleIds.length} RG · ${d.screenIds.length} SCR · ${d.gherkinScenarioIds.length} SCN · ${d.subtasks.length} sous-tâche(s)',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: colors.onSurfaceVariant,
-                                          ),
+                                  ),
+                                  if (existingTarget != null) ...[
+                                    Tooltip(
+                                      message:
+                                          'Mettra à jour le ticket existant ${existingTarget.code} (« ${existingTarget.title} »)',
+                                      child: _MiniChip(
+                                        label: 'MàJ ${existingTarget.code}',
+                                        color: Colors.amber.shade900,
+                                      ),
                                     ),
-                                  ],
-                                ),
+                                    IconButton(
+                                      key: ValueKey(
+                                        'us-wizard-step5-unlink-${d.id}',
+                                      ),
+                                      tooltip:
+                                          'Détacher pour créer un nouveau ticket',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.link_off_rounded,
+                                        size: 16,
+                                      ),
+                                      onPressed: () =>
+                                          _unlinkDraftFromExisting(d.id),
+                                    ),
+                                  ] else
+                                    _MiniChip(
+                                      label: 'Nouveau',
+                                      color: Colors.green.shade700,
+                                    ),
+                                  if (d.estimatedEffortDays != null)
+                                    _MiniChip(
+                                      label: '${d.estimatedEffortDays} j',
+                                      color: colors.primary,
+                                    ),
+                                ],
                               ),
-                              if (d.estimatedEffortDays != null)
-                                _MiniChip(
-                                  label: '${d.estimatedEffortDays} j',
-                                  color: colors.primary,
-                                ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -2867,7 +3768,8 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     FeatureCoverageReport? coverage,
   ) {
     final colors = Theme.of(context).colorScheme;
-    final selectedCount = _drafts.where((d) => d.selected).length;
+    final selectedDrafts = _drafts.where((d) => d.selected).toList();
+    final selectedCount = selectedDrafts.length;
     final canProceed = switch (_step) {
       _UserStoryWizardStep.selectFeature => _selectedFeature != null,
       _UserStoryWizardStep.strategy => _selectedFeature != null,
@@ -2879,14 +3781,21 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             !_creating,
     };
 
+    String confirmLabel() {
+      final updateCount = _resolvedUpdateMap(selectedDrafts).length;
+      final createCount = selectedCount - updateCount;
+      if (updateCount == 0) return 'Créer $createCount User Story(ies)';
+      if (createCount == 0) return 'Mettre à jour $updateCount User Story(ies)';
+      return 'Créer $createCount · Mettre à jour $updateCount';
+    }
+
     final nextLabel = switch (_step) {
       _UserStoryWizardStep.selectFeature => 'Suivant · Stratégie',
       _UserStoryWizardStep.strategy =>
         _drafts.isEmpty ? 'Générer & éditer' : 'Suivant · Atelier',
       _UserStoryWizardStep.workshop => 'Suivant · Couverture & INVEST',
       _UserStoryWizardStep.coverageInvest => 'Suivant · Création Backlog',
-      _UserStoryWizardStep.confirmCreate =>
-        'Créer $selectedCount User Story(ies)',
+      _UserStoryWizardStep.confirmCreate => confirmLabel(),
     };
 
     return Container(
@@ -3103,6 +4012,7 @@ class _OrphanArtifactRow extends StatelessWidget {
     required this.drafts,
     required this.onAttach,
     required this.onCreateStory,
+    this.onOpenArtifact,
     super.key,
   });
 
@@ -3111,15 +4021,47 @@ class _OrphanArtifactRow extends StatelessWidget {
   final List<UserStoryDraft> drafts;
   final ValueChanged<String> onAttach;
   final VoidCallback onCreateStory;
+  final VoidCallback? onOpenArtifact;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Row(
+    final infoRow = Row(
       spacing: 8,
       children: [
         _MiniChip(label: badge, color: colors.primary),
-        Expanded(child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
+        Expanded(
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: onOpenArtifact != null ? colors.primary : null,
+              decoration: onOpenArtifact != null
+                  ? TextDecoration.underline
+                  : null,
+              decorationColor: colors.primary.withValues(alpha: 0.5),
+            ),
+          ),
+        ),
+      ],
+    );
+    return Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: onOpenArtifact == null
+              ? infoRow
+              : Tooltip(
+                  message: 'Ouvrir dans le wizard source',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: onOpenArtifact,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: infoRow,
+                    ),
+                  ),
+                ),
+        ),
         if (drafts.isNotEmpty)
           PopupMenuButton<String>(
             tooltip: 'Rattacher à une User Story',

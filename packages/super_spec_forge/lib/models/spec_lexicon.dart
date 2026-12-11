@@ -3,6 +3,32 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+/// Nature d'un terme dans le lexique métier (`spec-practice` : concepts avant actions).
+enum LexiconTermKind {
+  /// Concept métier (nom, ex. « Facture », « Commande »).
+  concept('Concept'),
+
+  /// Action métier (verbe à l'infinitif indiquant ce qui change dans le métier, ex. « Émettre », « Soumettre »).
+  action('Action');
+
+  /// Construit une nature de terme métier.
+  const LexiconTermKind(this.label);
+
+  /// Libellé court affiché dans l'UI.
+  final String label;
+
+  /// Résout la nature depuis JSON avec repli sur [concept].
+  static LexiconTermKind fromJson(Object? raw) {
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      if (norm == 'action' || norm == 'verb' || norm == 'verbe') {
+        return LexiconTermKind.action;
+      }
+    }
+    return LexiconTermKind.concept;
+  }
+}
+
 /// Terme métier défini de manière univoque dans le lexique du projet.
 @immutable
 class LexiconTerm {
@@ -10,6 +36,8 @@ class LexiconTerm {
   LexiconTerm({
     required this.id,
     required this.term,
+    this.kind = LexiconTermKind.concept,
+    this.codeTerm = '',
     this.definition = '',
     List<String> synonyms = const <String>[],
     this.domain = '',
@@ -22,6 +50,12 @@ class LexiconTerm {
 
   /// Terme canonique retenu dans le langage omniprésent (ex. `Bon de livraison`).
   final String term;
+
+  /// Nature du terme métier (`concept` ou `action` à l'infinitif pour les gestes BDD).
+  final LexiconTermKind kind;
+
+  /// Terme anglais unique utilisé dans le code source (ex. `Invoice`, `Issue`).
+  final String codeTerm;
 
   /// Définition métier claire et sans ambiguïté.
   final String definition;
@@ -49,6 +83,8 @@ class LexiconTerm {
   LexiconTerm copyWith({
     String? id,
     String? term,
+    LexiconTermKind? kind,
+    String? codeTerm,
     String? definition,
     List<String>? synonyms,
     String? domain,
@@ -56,6 +92,8 @@ class LexiconTerm {
   }) => LexiconTerm(
     id: id ?? this.id,
     term: term ?? this.term,
+    kind: kind ?? this.kind,
+    codeTerm: codeTerm ?? this.codeTerm,
     definition: definition ?? this.definition,
     synonyms: synonyms ?? this.synonyms,
     domain: domain ?? this.domain,
@@ -66,6 +104,8 @@ class LexiconTerm {
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'term': term,
+    if (kind != LexiconTermKind.concept) 'kind': kind.name,
+    if (codeTerm.trim().isNotEmpty) 'codeTerm': codeTerm.trim(),
     'definition': definition,
     'synonyms': synonyms,
     'domain': domain,
@@ -82,6 +122,8 @@ class LexiconTerm {
     final item = LexiconTerm(
       id: id.isEmpty ? 'term_${term.hashCode.abs()}' : id,
       term: term.isEmpty ? 'Terme sans nom' : term,
+      kind: LexiconTermKind.fromJson(raw['kind']),
+      codeTerm: (raw['codeTerm'] as String?)?.trim() ?? '',
       definition: (raw['definition'] as String?)?.trim() ?? '',
       synonyms: _stringList(raw['synonyms']),
       domain: (raw['domain'] as String?)?.trim() ?? '',
@@ -97,6 +139,8 @@ class LexiconTerm {
       other is LexiconTerm &&
           other.id == id &&
           other.term == term &&
+          other.kind == kind &&
+          other.codeTerm == codeTerm &&
           other.definition == definition &&
           listEquals(other.synonyms, synonyms) &&
           other.domain == domain &&
@@ -106,6 +150,8 @@ class LexiconTerm {
   int get hashCode => Object.hash(
     id,
     term,
+    kind,
+    codeTerm,
     definition,
     Object.hashAll(synonyms),
     domain,

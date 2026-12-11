@@ -232,6 +232,7 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                         keyPrefix: portfolioChatKeyPrefix,
                         message: msg,
                         sending: sending,
+                        aiService: widget.controller.aiService,
                         onSubmitAskUser: (answers) => widget.controller
                             .submitPortfolioAskUserAnswers(msg.id, answers),
                         onAskMore: (answers) async {

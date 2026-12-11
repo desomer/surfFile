@@ -287,6 +287,7 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitValueObjectsAskUserAnswers(
                             scope: widget.scope,

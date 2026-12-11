@@ -16,6 +16,7 @@ import '../../models/domain_catalog.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
+import '../../models/run/user_story_wizard_models.dart';
 import '../../services/exporters/run_request_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
@@ -279,6 +280,7 @@ class RunRequestsView extends StatefulWidget {
     this.onOpenAdr,
     this.onOpenSpecProject,
     this.onOpenWizardTarget,
+    this.onOpenArtifact,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -316,6 +318,10 @@ class RunRequestsView extends StatefulWidget {
   /// `super_spec_forge` permettant de réaliser le ticket.
   final void Function(SpecForgeTaskTarget target, RunRequest request)?
   onOpenWizardTarget;
+
+  /// Callback optionnelle ouvrant directement un artefact cliqué (`EXF`, `RG`,
+  /// `SCR`, `JRN`, `SCN`, `FIX`, `FEAT`) dans le wizard Spec, UX ou Gherkin.
+  final void Function(SpecForgeArtifactNavigationTarget target)? onOpenArtifact;
 
   /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -755,7 +761,30 @@ class _RunRequestsViewState extends State<RunRequestsView> {
   File? _resolveMarkdownImage(String href) => widget.controller
       .resolveBacklogAttachmentFile(scope: _scope, href: href);
 
-  void _openMarkdownLink(String href) {
+  void _openMarkdownLink(String href, {RunRequest? request}) {
+    final artifact = SpecForgeArtifactNavigationTarget.tryParseHref(
+      href,
+      fallbackProjectId: request?.links.projectId ?? widget.controller.project?.id,
+      fallbackFeatureId: request?.links.featureId,
+    );
+    if (artifact != null) {
+      final opener = widget.onOpenArtifact;
+      if (opener != null) {
+        opener(artifact);
+      } else if (request != null && widget.onOpenWizardTarget != null) {
+        final fallbackTarget = switch (artifact.kind) {
+          SpecForgeArtifactLinkKind.requirement ||
+          SpecForgeArtifactLinkKind.businessRule ||
+          SpecForgeArtifactLinkKind.feature => SpecForgeTaskTarget.specWizard,
+          SpecForgeArtifactLinkKind.screen ||
+          SpecForgeArtifactLinkKind.journey => SpecForgeTaskTarget.specUxWizard,
+          SpecForgeArtifactLinkKind.gherkin ||
+          SpecForgeArtifactLinkKind.fixture => SpecForgeTaskTarget.specQaWizard,
+        };
+        widget.onOpenWizardTarget!(fallbackTarget, request);
+      }
+      return;
+    }
     unawaited(
       widget.controller
           .openBacklogMarkdownLink(scope: _scope, href: href)
@@ -835,6 +864,8 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                   initialProjectId: _wizardProjectId,
                   initialInitiativeId: _wizardInitiativeId,
                   initialFeatureId: _wizardFeatureId,
+                  onOpenArtifact: widget.onOpenArtifact,
+                  pickDirectory: widget.pickDirectory,
                   onCancel: _closeSubPage,
                   onCreated: (created, {openEditorRequestId}) async {
                     if (!mounted) return;
@@ -894,7 +925,8 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                           attachment: attachment,
                         ),
                     imageFileResolver: _resolveMarkdownImage,
-                    onTapLink: _openMarkdownLink,
+                    onTapLink: (href) =>
+                        _openMarkdownLink(href, request: editingReq),
                     pickAttachments: widget.pickAttachments,
                     pasteClipboardMedia: widget.pasteClipboardMedia,
                     onOpenWizardTarget: widget.onOpenWizardTarget == null
@@ -1312,12 +1344,6 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                   icon: const Icon(Icons.copy_all_outlined, size: 16),
                   label: const Text('Copier MD'),
                 ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('run-requests-user-story-wizard-button'),
-                onPressed: () => _openUserStoryWizard(),
-                icon: const Icon(Icons.auto_stories_rounded, size: 17),
-                label: const Text('Wizard User Stories'),
-              ),
               FilledButton.icon(
                 key: const ValueKey('run-requests-add-button'),
                 onPressed: _createRequest,
@@ -2067,7 +2093,8 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                         key: const ValueKey('run-request-description-markdown'),
                         markdown: request.description,
                         imageFileResolver: _resolveMarkdownImage,
-                        onTapLink: _openMarkdownLink,
+                        onTapLink: (href) =>
+                            _openMarkdownLink(href, request: request),
                       ),
                     ],
                     if (request.acceptanceCriteria.isNotEmpty) ...[
@@ -2081,7 +2108,8 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                         key: const ValueKey('run-request-acceptance-markdown'),
                         markdown: request.acceptanceCriteria,
                         imageFileResolver: _resolveMarkdownImage,
-                        onTapLink: _openMarkdownLink,
+                        onTapLink: (href) =>
+                            _openMarkdownLink(href, request: request),
                       ),
                     ],
                     if (request.triageNotes.isNotEmpty) ...[
@@ -2095,7 +2123,8 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                         key: const ValueKey('run-request-triage-markdown'),
                         markdown: request.triageNotes,
                         imageFileResolver: _resolveMarkdownImage,
-                        onTapLink: _openMarkdownLink,
+                        onTapLink: (href) =>
+                            _openMarkdownLink(href, request: request),
                       ),
                     ],
                     if (request.tags.isNotEmpty)
@@ -2414,30 +2443,92 @@ class _RunRequestsViewState extends State<RunRequestsView> {
                 children: [
                   if (links.featureId != null &&
                       links.featureId!.trim().isNotEmpty)
-                    Chip(
+                    ActionChip(
+                      key: const ValueKey('run-request-trace-feature-chip'),
                       avatar: const Icon(Icons.auto_stories_rounded, size: 14),
                       label: Text('Feature ${links.featureId}'),
                       visualDensity: VisualDensity.compact,
+                      onPressed: widget.onOpenArtifact == null
+                          ? null
+                          : () => widget.onOpenArtifact!(
+                              SpecForgeArtifactNavigationTarget(
+                                kind: SpecForgeArtifactLinkKind.feature,
+                                reference: links.featureId!,
+                                projectId: links.projectId,
+                                featureId: links.featureId,
+                              ),
+                            ),
                     ),
                   if (links.requirementIds.isNotEmpty)
-                    Chip(
+                    ActionChip(
+                      key: const ValueKey('run-request-trace-exf-chip'),
+                      avatar: const Icon(Icons.description_outlined, size: 14),
                       label: Text('${links.requirementIds.length} EXF'),
                       visualDensity: VisualDensity.compact,
+                      onPressed: widget.onOpenArtifact == null
+                          ? null
+                          : () => widget.onOpenArtifact!(
+                              SpecForgeArtifactNavigationTarget(
+                                kind: SpecForgeArtifactLinkKind.requirement,
+                                reference: links.requirementIds.first,
+                                projectId: links.projectId,
+                                featureId: links.featureId,
+                              ),
+                            ),
                     ),
                   if (links.businessRuleIds.isNotEmpty)
-                    Chip(
+                    ActionChip(
+                      key: const ValueKey('run-request-trace-rg-chip'),
+                      avatar: const Icon(Icons.gavel_outlined, size: 14),
                       label: Text('${links.businessRuleIds.length} RG'),
                       visualDensity: VisualDensity.compact,
+                      onPressed: widget.onOpenArtifact == null
+                          ? null
+                          : () => widget.onOpenArtifact!(
+                              SpecForgeArtifactNavigationTarget(
+                                kind: SpecForgeArtifactLinkKind.businessRule,
+                                reference: links.businessRuleIds.first,
+                                projectId: links.projectId,
+                                featureId: links.featureId,
+                              ),
+                            ),
                     ),
                   if (links.screenIds.isNotEmpty)
-                    Chip(
+                    ActionChip(
+                      key: const ValueKey('run-request-trace-scr-chip'),
+                      avatar: const Icon(
+                        Icons.design_services_outlined,
+                        size: 14,
+                      ),
                       label: Text('${links.screenIds.length} SCR'),
                       visualDensity: VisualDensity.compact,
+                      onPressed: widget.onOpenArtifact == null
+                          ? null
+                          : () => widget.onOpenArtifact!(
+                              SpecForgeArtifactNavigationTarget(
+                                kind: SpecForgeArtifactLinkKind.screen,
+                                reference: links.screenIds.first,
+                                projectId: links.projectId,
+                                featureId: links.featureId,
+                              ),
+                            ),
                     ),
                   if (links.gherkinScenarioIds.isNotEmpty)
-                    Chip(
+                    ActionChip(
+                      key: const ValueKey('run-request-trace-scn-chip'),
+                      avatar: const Icon(Icons.science_outlined, size: 14),
                       label: Text('${links.gherkinScenarioIds.length} SCN'),
                       visualDensity: VisualDensity.compact,
+                      onPressed: widget.onOpenArtifact == null
+                          ? null
+                          : () => widget.onOpenArtifact!(
+                              SpecForgeArtifactNavigationTarget(
+                                kind: SpecForgeArtifactLinkKind.gherkin,
+                                reference: links.gherkinScenarioIds.first,
+                                projectId: links.projectId,
+                                featureId: links.featureId,
+                              ),
+                            ),
                     ),
                 ],
               ),

@@ -8,6 +8,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/run/run_request.dart';
+import '../models/run/user_story_wizard_models.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
@@ -66,6 +67,7 @@ import 'qa_workspace/qa_tdd_editor_view.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
 import 'run/run_requests_view.dart';
+import 'run/user_story_wizard_view.dart';
 import 'spec_forge_prism_scope.dart';
 import 'spec_forge_prism_selector.dart';
 import 'spec_forge_settings_dialog.dart';
@@ -471,6 +473,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           goSpec('project_audit', requiresProject: true);
         case SpecForgeSolutionDestination.specCostWizard:
           goSpec('cost_wizard', requiresProject: true);
+        case SpecForgeSolutionDestination.specUserStoryWizard:
+          goSpec('user_story_wizard', requiresProject: true);
         case SpecForgeSolutionDestination.specPromoteToDesign:
           if (hasProject) {
             goSpec(null);
@@ -750,6 +754,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     }
     switch (_selectedRailIndex) {
       case 0:
+        final projectName = project?.name.trim() ?? '';
         final wizardSuffix = project == null
             ? ''
             : (project.hasSingleDefaultFeature
@@ -783,8 +788,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'project_audit' => 'Spec › ${SpecLinksView.projectAuditLabel}',
           'cost_wizard' when project != null =>
             'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
+          'user_story_wizard' when project != null =>
+            'Spec › ${project.name} › ${SpecLinksView.userStoryWizardLabel}',
+          'user_story_wizard' => 'Spec › ${SpecLinksView.userStoryWizardLabel}',
           'reverse_spec' => 'Spec › ${SpecLinksView.reverseSpecLabel}',
-          _ => 'Spec',
+          _ => projectName.isEmpty ? 'Spec' : 'Spec — $projectName',
         };
       case 1:
         final id = _activeDesignLinkId;
@@ -1359,11 +1367,94 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       });
     },
     onOpenWizardTarget: _openWizardTargetFromRequest,
+    onOpenArtifact: _openArtifactNavigationTarget,
     pickAttachments: widget.pickAttachments,
     pasteAttachments: widget.pasteAttachments,
     hasClipboardMedia: widget.hasClipboardMedia,
     pasteClipboardMedia: widget.pasteClipboardMedia,
   );
+
+  Future<void> _openArtifactNavigationTarget(
+    SpecForgeArtifactNavigationTarget target,
+  ) async {
+    final targetProjectId = target.projectId?.trim();
+    if (targetProjectId != null &&
+        targetProjectId.isNotEmpty &&
+        widget.controller.project?.id != targetProjectId) {
+      await widget.controller.openProject(targetProjectId);
+      if (!mounted) return;
+    }
+
+    final project = widget.controller.project;
+    if (project == null) {
+      setState(() {
+        _showLandingPage = false;
+        _selectedRailIndex = _railSpec;
+        _activeSpecLinkId = 'projects';
+      });
+      return;
+    }
+
+    // Sélectionne la Feature source si renseignée (par id ou par code FEAT-xx)
+    final desiredFeat = target.featureId?.trim();
+    if (desiredFeat != null && desiredFeat.isNotEmpty) {
+      final norm = desiredFeat.toLowerCase();
+      final match = project.allFeatures
+          .where(
+            (f) =>
+                f.id.toLowerCase() == norm ||
+                f.code.trim().toLowerCase() == norm,
+          )
+          .firstOrNull;
+      if (match != null && match.id != project.activeFeatureId) {
+        await widget.controller.selectActiveFeature(match.id);
+        if (!mounted) return;
+      }
+    }
+
+    final nextSpecLinkId = switch (target.kind) {
+      SpecForgeArtifactLinkKind.requirement ||
+      SpecForgeArtifactLinkKind.businessRule ||
+      SpecForgeArtifactLinkKind.feature => 'wizard',
+      SpecForgeArtifactLinkKind.screen ||
+      SpecForgeArtifactLinkKind.journey => 'ux_wizard',
+      SpecForgeArtifactLinkKind.gherkin ||
+      SpecForgeArtifactLinkKind.fixture => 'qa_wizard',
+    };
+
+    switch (target.kind) {
+      case SpecForgeArtifactLinkKind.requirement:
+        await widget.controller.goToStage(SpecForgeStage.specifications);
+      case SpecForgeArtifactLinkKind.businessRule:
+        await widget.controller.goToStage(SpecForgeStage.businessRules);
+      case SpecForgeArtifactLinkKind.screen:
+        await widget.controller.goToUxStage(UxForgeStage.screenBlueprints);
+      case SpecForgeArtifactLinkKind.journey:
+        await widget.controller.goToUxStage(UxForgeStage.userJourneys);
+      case SpecForgeArtifactLinkKind.gherkin:
+        await widget.controller.goToQaStage(QaForgeStage.gherkinFeatures);
+      case SpecForgeArtifactLinkKind.fixture:
+        await widget.controller.goToQaStage(QaForgeStage.testFixtures);
+      case SpecForgeArtifactLinkKind.feature:
+        break;
+    }
+    if (!mounted) return;
+
+    setState(() {
+      _showLandingPage = false;
+      _wizardOpenedFromInitiatives = false;
+      _lexiconReturnSpecLinkId = null;
+      _designDetail = null;
+      _modelsNavController.reset();
+      _inboundNavController.reset();
+      _outboundNavController.reset();
+      _systemsServicesNavController.reset();
+      _buildNavController.reset();
+      _requestsNavController.reset();
+      _selectedRailIndex = _railSpec;
+      _activeSpecLinkId = nextSpecLinkId;
+    });
+  }
 
   Future<void> _openWizardTargetFromRequest(
     SpecForgeTaskTarget target,
@@ -2094,9 +2185,76 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     if (_activeSpecLinkId == 'cost_wizard' && project != null) {
       return _buildCostWizard(project, colors);
     }
+    if (_activeSpecLinkId == 'user_story_wizard') {
+      return UserStoryWizardView(
+        key: ValueKey(
+          'spec-user-story-wizard-${project?.id ?? ''}-${project?.activeFeatureId ?? ''}',
+        ),
+        controller: widget.controller,
+        backlogScope: RequestsBacklogScope.build,
+        initialProjectId: project?.id,
+        initialInitiativeId: project?.activeInitiative.id,
+        initialFeatureId: project?.activeFeatureId,
+        onOpenArtifact: _openArtifactNavigationTarget,
+        pickDirectory: widget.pickDirectory,
+        onCancel: () => setState(() => _activeSpecLinkId = null),
+        onCreated: (created, {openEditorRequestId}) async {
+          if (!mounted) return;
+          setState(() => _activeSpecLinkId = null);
+          if (created.isNotEmpty) {
+            final currentUi = widget.controller.requestsUiStateFor(
+              RequestsBacklogScope.build,
+            );
+            widget.controller.updateRunRequestsUiState(
+              currentUi.copyWith(selectedRequestId: created.first.id),
+              scope: RequestsBacklogScope.build,
+            );
+            _openSolutionDestination(SpecForgeSolutionDestination.buildBacklog);
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    '${created.length} User Story(ies) créée(s) dans le Backlog de build.',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  duration: const Duration(seconds: 3),
+                ),
+              );
+          }
+        },
+      );
+    }
     if (_activeSpecLinkId == 'reverse_spec') {
-      return const ReverseEngineeringView(
-        key: ValueKey('spec-reverse-spec-view'),
+      return ReverseEngineeringView(
+        key: const ValueKey('spec-reverse-spec-view'),
+        controller: widget.controller,
+        pickDirectory: widget.pickDirectory,
+        pickAttachments: widget.pickAttachments,
+        onProjectImported: (result, {required openInitiatives}) {
+          if (!mounted) return;
+          setState(() {
+            _activeSpecLinkId = openInitiatives ? 'initiatives' : 'wizard';
+            _wizardOpenedFromInitiatives = false;
+          });
+          ScaffoldMessenger.maybeOf(context)
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Projet « ${result.project.name} » initialisé : '
+                  '${result.stats.initiativesCount} initiative(s), '
+                  '${result.stats.featuresCount} feature(s), '
+                  '${result.stats.businessObjectsCount} objet(s), '
+                  '${result.stats.businessRulesCount} RG, '
+                  '${result.stats.openQuestionsCount} question(s), '
+                  '${result.stats.gherkinScenariosCount} scénario(s) BDD.',
+                ),
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 4),
+              ),
+            );
+        },
       );
     }
     return SpecLinksView(
@@ -2128,6 +2286,28 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           if (project == null) return;
           setState(() {
             _activeSpecLinkId = item.id;
+            _wizardOpenedFromInitiatives = false;
+            _lexiconReturnSpecLinkId = null;
+          });
+          return;
+        }
+        if (item.id == 'user_story_wizard') {
+          if (project == null && widget.controller.recentProjects.isEmpty) {
+            ScaffoldMessenger.maybeOf(context)
+              ?..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Aucun projet / évolution actif — ouvrez ou créez un projet / évolution dans Projets / Évolutions',
+                  ),
+                  behavior: SnackBarBehavior.floating,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            return;
+          }
+          setState(() {
+            _activeSpecLinkId = 'user_story_wizard';
             _wizardOpenedFromInitiatives = false;
             _lexiconReturnSpecLinkId = null;
           });

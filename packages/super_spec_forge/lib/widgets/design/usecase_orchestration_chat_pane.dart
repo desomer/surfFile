@@ -276,6 +276,7 @@ class _UseCaseOrchestrationChatPaneState
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitUseCaseOrchestrationAskUserAnswers(
                             widget.domain.id,

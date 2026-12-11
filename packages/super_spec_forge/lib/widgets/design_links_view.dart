@@ -33,6 +33,7 @@ class DesignLinkItem {
     this.isDisabled = false,
     this.roles = const <SpecForgeRole>{},
     this.minRoleLevel = SpecForgeRoleLevel.intermediate,
+    this.minRoleLevelByRole = const <SpecForgeRole, SpecForgeRoleLevel>{},
     this.minLevel = SpecForgeInfoLevel.light,
   });
 
@@ -67,8 +68,20 @@ class DesignLinkItem {
   /// Niveau métier minimal requis pour l'affichage principal de la carte.
   final SpecForgeRoleLevel minRoleLevel;
 
+  /// Niveau métier minimal spécifique par rôle (surcharge [minRoleLevel] si plus restrictif).
+  final Map<SpecForgeRole, SpecForgeRoleLevel> minRoleLevelByRole;
+
   /// Niveau d'information minimal requis pour l'affichage principal de la carte.
   final SpecForgeInfoLevel minLevel;
+
+  /// Retourne le niveau métier minimal effectif pour [role].
+  SpecForgeRoleLevel minRoleLevelFor(SpecForgeRole role) {
+    final override = minRoleLevelByRole[role];
+    if (override != null && override.index > minRoleLevel.index) {
+      return override;
+    }
+    return minRoleLevel;
+  }
 }
 
 /// Section repliable regroupant plusieurs [DesignLinkItem].
@@ -83,6 +96,7 @@ class DesignLinkSection {
     this.showSeparatorAfter = false,
     this.roles = const <SpecForgeRole>{},
     this.minRoleLevel = SpecForgeRoleLevel.intermediate,
+    this.minRoleLevelByRole = const <SpecForgeRole, SpecForgeRoleLevel>{},
     this.minLevel = SpecForgeInfoLevel.light,
   });
 
@@ -110,8 +124,20 @@ class DesignLinkSection {
   /// Niveau métier minimal requis pour l'affichage principal de la section.
   final SpecForgeRoleLevel minRoleLevel;
 
+  /// Niveau métier minimal spécifique par rôle (surcharge [minRoleLevel] si plus restrictif).
+  final Map<SpecForgeRole, SpecForgeRoleLevel> minRoleLevelByRole;
+
   /// Niveau d'information minimal requis pour l'affichage principal de la section.
   final SpecForgeInfoLevel minLevel;
+
+  /// Retourne le niveau métier minimal effectif pour [role].
+  SpecForgeRoleLevel minRoleLevelFor(SpecForgeRole role) {
+    final override = minRoleLevelByRole[role];
+    if (override != null && override.index > minRoleLevel.index) {
+      return override;
+    }
+    return minRoleLevel;
+  }
 }
 
 /// Vue principale de l'onglet Design présentant des sections repliables de cartes-liens.
@@ -1140,6 +1166,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
   final Set<String> _collapsedSectionIds = <String>{};
   bool _otherViewsExpanded = false;
   SpecForgeRole? _lastRole;
+  SpecForgeRoleLevel? _lastRoleLevel;
 
   void _toggleSection(String sectionId) {
     setState(() {
@@ -1182,17 +1209,21 @@ class _DesignLinksViewState extends State<DesignLinksView> {
   static SpecForgeRoleLevel _effectiveMinRoleLevelFor(
     DesignLinkSection section,
     DesignLinkItem item,
-  ) => item.minRoleLevel.index >= section.minRoleLevel.index
-      ? item.minRoleLevel
-      : section.minRoleLevel;
+    SpecForgeRole role,
+  ) {
+    final sectionLevel = section.minRoleLevelFor(role);
+    final itemLevel = item.minRoleLevelFor(role);
+    return itemLevel.index >= sectionLevel.index ? itemLevel : sectionLevel;
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final prism = SpecForgePrismScope.of(context);
-    if (_lastRole != prism.role) {
+    if (_lastRole != prism.role || _lastRoleLevel != prism.roleLevel) {
       _lastRole = prism.role;
+      _lastRoleLevel = prism.roleLevel;
       _otherViewsExpanded = false;
     }
     final isLight = prism.infoLevel.isLight;
@@ -1223,7 +1254,11 @@ class _DesignLinksViewState extends State<DesignLinksView> {
       for (final item in section.items) {
         if (isLight && item.isComingSoon) continue;
         final roles = _effectiveRolesFor(section, item);
-        final minRoleLevel = _effectiveMinRoleLevelFor(section, item);
+        final minRoleLevel = _effectiveMinRoleLevelFor(
+          section,
+          item,
+          prism.role,
+        );
         final minLevel = _effectiveMinLevelFor(section, item);
         if (prism.matches(
           roles: roles,
@@ -1245,6 +1280,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             showSeparatorAfter: section.showSeparatorAfter,
             roles: section.roles,
             minRoleLevel: section.minRoleLevel,
+            minRoleLevelByRole: section.minRoleLevelByRole,
             minLevel: section.minLevel,
           ),
         );
@@ -1259,6 +1295,7 @@ class _DesignLinksViewState extends State<DesignLinksView> {
             items: secondaryItems,
             roles: section.roles,
             minRoleLevel: section.minRoleLevel,
+            minRoleLevelByRole: section.minRoleLevelByRole,
             minLevel: section.minLevel,
           ),
         );

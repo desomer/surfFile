@@ -270,6 +270,7 @@ class _SystemsServicesChatPaneState extends State<SystemsServicesChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitSystemsServicesAskUserAnswers(
                             widget.domain.id,

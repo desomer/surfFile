@@ -1323,6 +1323,7 @@ class _RuleDetailChatPaneState extends State<_RuleDetailChatPane> {
                       keyPrefix: _keyPrefix,
                       message: message,
                       sending: busy || !canChat,
+                      aiService: _controller.aiService,
                       onSubmitAskUser: (answers) =>
                           _controller.submitBusinessRuleDetailAskUserAnswers(
                             _ruleId,
