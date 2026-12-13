@@ -76,6 +76,14 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
   List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
   bool _loadingWorkspaceProjects = false;
   int _projectsLoadGeneration = 0;
+  String _lastRecentProjectsSignature = '';
+
+  CompanyGlossary? _cachedUsageGlossary;
+  String? _cachedUsageActiveProjectId;
+  List<SpecForgeProject> _cachedUsageProjects = const <SpecForgeProject>[];
+  LexiconUsageSummary _usageSummary = LexiconUsageSummary.empty;
+  bool _analyzingUsage = false;
+  int _usageComputeGeneration = 0;
 
   @override
   void initState() {
@@ -90,6 +98,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
+      _lastRecentProjectsSignature = '';
       _refreshWorkspaceProjects();
     }
   }
@@ -100,12 +109,29 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     super.dispose();
   }
 
+  String _computeRecentProjectsSignature() {
+    final recents = widget.controller.recentProjects;
+    if (recents.isEmpty) return '';
+    final sb = StringBuffer();
+    for (final s in recents) {
+      sb
+        ..write(s.id)
+        ..write(':')
+        ..write(s.updatedAt.microsecondsSinceEpoch)
+        ..write(';');
+    }
+    return sb.toString();
+  }
+
   void _initWorkspaceProjects() {
     final cached = widget.controller.cachedWorkspaceProjects;
     _workspaceProjects = cached;
-    _loadingWorkspaceProjects =
-        widget.controller.recentProjects.length > cached.length;
-    unawaited(_fetchWorkspaceProjects());
+    _lastRecentProjectsSignature = _computeRecentProjectsSignature();
+    final needsLoad = widget.controller.recentProjects.length > cached.length;
+    _loadingWorkspaceProjects = needsLoad;
+    if (needsLoad) {
+      unawaited(_fetchWorkspaceProjects());
+    }
   }
 
   void _onControllerChanged() {
@@ -116,16 +142,20 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
 
   Future<void> _refreshWorkspaceProjects() async {
     final cached = widget.controller.cachedWorkspaceProjects;
-    final shouldLoad =
-        widget.controller.recentProjects.length > cached.length;
+    final signature = _computeRecentProjectsSignature();
+    final needsLoad =
+        widget.controller.recentProjects.length > cached.length ||
+        signature != _lastRecentProjectsSignature;
     if (mounted &&
         (!listEquals(_workspaceProjects, cached) ||
-            _loadingWorkspaceProjects != shouldLoad)) {
+            _loadingWorkspaceProjects != needsLoad)) {
       setState(() {
         _workspaceProjects = cached;
-        _loadingWorkspaceProjects = shouldLoad;
+        _loadingWorkspaceProjects = needsLoad;
       });
     }
+    if (!needsLoad) return;
+    _lastRecentProjectsSignature = signature;
     await _fetchWorkspaceProjects();
   }
 
@@ -139,6 +169,91 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
         _loadingWorkspaceProjects = false;
       });
     }
+  }
+
+  static List<SpecForgeProject> _dedupeProjects(
+    SpecForgeProject? activeProject,
+    List<SpecForgeProject> primary,
+    List<SpecForgeProject> secondary,
+  ) {
+    final byId = <String, SpecForgeProject>{};
+    if (activeProject != null) {
+      byId[activeProject.id] = activeProject;
+    }
+    for (final p in primary) {
+      byId.putIfAbsent(p.id, () => p);
+    }
+    for (final p in secondary) {
+      byId.putIfAbsent(p.id, () => p);
+    }
+    return byId.values.toList(growable: false);
+  }
+
+  static bool _sameProjectRefs(
+    List<SpecForgeProject> a,
+    List<SpecForgeProject> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  LexiconUsageSummary _resolveUsageSummary(
+    CompanyGlossary glossary,
+    SpecForgeProject? project,
+  ) {
+    final deduped = _dedupeProjects(
+      project,
+      _workspaceProjects,
+      widget.controller.cachedWorkspaceProjects,
+    );
+    final activeId = project?.id;
+    if (identical(_cachedUsageGlossary, glossary) &&
+        _cachedUsageActiveProjectId == activeId &&
+        _sameProjectRefs(_cachedUsageProjects, deduped)) {
+      return _usageSummary;
+    }
+
+    _cachedUsageGlossary = glossary;
+    _cachedUsageActiveProjectId = activeId;
+    _cachedUsageProjects = deduped;
+
+    final totalFeatures = deduped.fold<int>(
+      0,
+      (sum, p) => sum + p.totalFeatureCount,
+    );
+    final workload = glossary.terms.length * totalFeatures;
+
+    if (workload <= LexiconUsageAnalyzer.isolateWorkloadThreshold) {
+      _usageComputeGeneration++;
+      _analyzingUsage = false;
+      _usageSummary = LexiconUsageAnalyzer.analyzeCompanyGlossary(
+        glossary: glossary,
+        projects: deduped,
+        activeProjectId: activeId,
+      );
+      return _usageSummary;
+    }
+
+    final gen = ++_usageComputeGeneration;
+    _analyzingUsage = true;
+    unawaited(
+      LexiconUsageAnalyzer.analyzeCompanyGlossaryAsync(
+        glossary: glossary,
+        projects: deduped,
+        activeProjectId: activeId,
+      ).then((fullSummary) {
+        if (!mounted || gen != _usageComputeGeneration) return;
+        setState(() {
+          _usageSummary = fullSummary;
+          _analyzingUsage = false;
+        });
+      }),
+    );
+
+    return _usageSummary;
   }
 
   void _cycleChatSize() {
@@ -157,15 +272,7 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     final project = widget.controller.project;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final usageSummary = LexiconUsageAnalyzer.analyzeCompanyGlossary(
-      glossary: glossary,
-      projects: <SpecForgeProject>[
-        ?project,
-        ..._workspaceProjects,
-        ...widget.controller.cachedWorkspaceProjects,
-      ],
-      activeProjectId: project?.id,
-    );
+    final usageSummary = _resolveUsageSummary(glossary, project);
 
     final domains = glossary.domains;
     final effectiveDomainFilter =
@@ -470,11 +577,14 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
     LexiconUsageSummary usageSummary,
   ) {
     final prism = SpecForgePrismScope.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
         Row(
           children: [
             Expanded(
@@ -573,13 +683,20 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
             title: 'Projets / Évolutions, features et RG utilisant ce glossaire',
             emptyMessage:
                 'Aucun projet / évolution, feature ni règle de gestion (RG) n’utilise encore les termes de ce glossaire.',
-            isLoading: _loadingWorkspaceProjects,
+            isLoading: _loadingWorkspaceProjects || _analyzingUsage,
             isExpert: prism.infoLevel.isExpert,
           ),
           const SizedBox(height: 14),
         ],
+              ],
+            ),
+          ),
+        ),
         if (filteredTerms.isEmpty)
-          Card(
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverToBoxAdapter(
+              child: Card(
             elevation: 0,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(14),
@@ -597,18 +714,33 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
                 ),
               ),
             ),
+          ),
+            ),
           )
         else
-          for (final term in filteredTerms)
-            _CompanyGlossaryTermCard(
-              term: term,
-              usage: usageSummary.usageForTerm(term.id, termLabel: term.term),
-              onEdit: () => _editTermDialog(context, existing: term),
-              onDelete: () =>
-                  widget.controller.deleteCompanyGlossaryTerm(term.id),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverList.builder(
+              itemCount: filteredTerms.length,
+              itemBuilder: (context, index) {
+                final term = filteredTerms[index];
+                return _CompanyGlossaryTermCard(
+                  term: term,
+                  usage: usageSummary.usageForTerm(
+                    term.id,
+                    termLabel: term.term,
+                  ),
+                  onEdit: () => _editTermDialog(context, existing: term),
+                  onDelete: () =>
+                      widget.controller.deleteCompanyGlossaryTerm(term.id),
+                );
+              },
             ),
-        const SizedBox(height: 14),
-        Row(
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          sliver: SliverToBoxAdapter(
+            child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
@@ -670,8 +802,9 @@ class _CompanyGlossaryViewState extends State<CompanyGlossaryView> {
             ),
           ],
         ),
+          ),
+        ),
       ],
-      ),
     );
   }
 

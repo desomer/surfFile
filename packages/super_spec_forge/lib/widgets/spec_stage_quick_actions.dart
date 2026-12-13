@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/architecture_decision_record.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
@@ -119,6 +120,7 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
   required SpecForgeStage stage,
   required VoidCallback onComplementLexicon,
   required ValueChanged<String> onSendPrompt,
+  AdrCatalog? adrCatalog,
 }) {
   final featureLabel = project.activeFeature.displayLabel;
   final featureSuffix = project.hasSingleDefaultFeature
@@ -129,6 +131,12 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
       : (project.activeFeature.code.trim().isNotEmpty
             ? project.activeFeature.code.trim()
             : project.activeFeature.name);
+  final acceptedAdrCount = adrCatalog == null
+      ? 0
+      : adrCatalog.records.where((r) => r.status.isBinding).length;
+  final adrScopePhrase = acceptedAdrCount > 0
+      ? 'des $acceptedAdrCount ADR accepté(s)'
+      : 'des ADR du workspace';
 
   switch (stage) {
     case SpecForgeStage.vision:
@@ -169,6 +177,20 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
               'Audite le cadrage actuel pour détecter les zones d’ombre, contradictions, doublons de personas ou contraintes implicites avant de passer aux étapes suivantes.',
             ),
           ),
+        SpecChatQuickAction(
+          id: 'spec-chat-vision-adr-validation-action',
+          label: 'Validation ADR',
+          tooltip:
+              'Valider le cadrage au regard $adrScopePhrase et adapter objectifs, contraintes, personas et hors-périmètre pour être en phase',
+          icon: Icons.gavel_rounded,
+          onPressed: () => onSendPrompt(
+            'Effectue une validation ADR complète du cadrage$featureSuffix afin de vérifier et mettre en phase l’étape avec les Architecture Decision Records (ADR) du workspace : '
+            '1) consulte impérativement les ADR du workspace (bloc ADR du contexte et outil `inspect_adr`, en distinguant les ADR `accepted` contraignants — transverses et par domaine applicatif — des ADR `proposed` à arbitrer) ; '
+            '2) contrôle la conformité du cadrage actuel (vision, problème adressé, proposition de valeur, objectifs, personas, contraintes et hors-périmètre) au regard de chaque ADR applicable et restitue un bilan clair sourcé par code `ADR-xxxx` dans `message` (points conformes, écarts/contradictions et contraintes manquantes) ; '
+            '3) si un arbitrage métier ou une dérogation à un ADR est nécessaire, pose les questions ciblées via `askUser`, sinon modifie directement `specPatch.vision` (en conservant les `id` existants des personas) pour aligner objectifs, contraintes (en citant les codes `ADR-xxxx`), hors-périmètre, proposition de valeur et personas sur les ADR — et aligne également `specPatch.cahierDesCharges` si le cahier d’exigence existe déjà et présente un écart manifeste ; '
+            '4) si aucun ADR n’est enregistré dans le catalogue, indique-le clairement et signale les choix structurants du cadrage qui mériteraient un ADR.',
+          ),
+        ),
       ];
 
     case SpecForgeStage.lexicon:
@@ -248,6 +270,20 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
               'Audite le cahier d’exigence actuel : détecte les exigences ou capacités fonctionnelles en doublon ou contradictoires, les critères d’acceptation trop vagues, et vérifie que chaque persona et objectif du cadrage est bien couvert.',
             ),
           ),
+        SpecChatQuickAction(
+          id: 'spec-chat-specifications-adr-validation-action',
+          label: 'Validation ADR',
+          tooltip:
+              'Valider le cahier d’exigence au regard $adrScopePhrase et adapter modules, EXF, capacités fonctionnelles et ENF pour être en phase',
+          icon: Icons.gavel_rounded,
+          onPressed: () => onSendPrompt(
+            'Effectue une validation ADR complète du cahier d’exigence$featureSuffix afin de vérifier et mettre en phase l’étape avec les Architecture Decision Records (ADR) du workspace : '
+            '1) consulte impérativement les ADR du workspace (bloc ADR du contexte et outil `inspect_adr`, en distinguant les ADR `accepted` contraignants — transverses et par domaine applicatif — des ADR `proposed` à arbitrer) ; '
+            '2) vérifie la conformité des modules, exigences fonctionnelles (`EXF-xxx` et critères d’acceptation), capacités fonctionnelles (use cases) et exigences non fonctionnelles (`ENF-xxx`) au regard de chaque ADR applicable (décision retenue, `enforcementRules`, `verificationCriteria`, `systemImpacts` et exigences qualité/sécurité) et restitue un bilan clair sourcé par code `ADR-xxxx` dans `message` ; '
+            '3) si un arbitrage métier ou une dérogation à un ADR est nécessaire, pose les questions ciblées via `askUser`, sinon modifie directement `specPatch.cahierDesCharges` (et `specPatch.vision` si une contrainte ou un hors-périmètre du cadrage doit aussi être aligné) en conservant les `id` et codes existants (`EXF-xxx`, `ENF-xxx`) : corrige les exigences ou parcours contraires aux ADR, complète les `ENF-xxx` et critères d’acceptation découlant des ADR et référence les codes `ADR-xxxx` concernés ; '
+            '4) si aucun ADR n’est enregistré dans le catalogue, indique-le clairement et signale les exigences structurantes qui mériteraient un ADR.',
+          ),
+        ),
       ];
 
     case SpecForgeStage.eventStorming:
@@ -375,6 +411,20 @@ List<SpecChatQuickAction> buildSpecStageQuickActions({
             icon: Icons.sync_alt_rounded,
             onPressed: () => onSendPrompt(
               'Passe en revue les cycles de vie des objets métiers : complète les états initiaux/terminaux et les transitions manquantes (déclencheur et condition de garde) alignées sur le cahier d’exigence et l’Event Storming.',
+            ),
+          ),
+        if (hasObjects)
+          SpecChatQuickAction(
+            id: 'spec-chat-businessObjects-english-dictionary-action',
+            label: 'Vérifier anglais & dictionnaire',
+            tooltip:
+                'Vérifier que les noms techniques sont en anglais et conformes au Dictionnaire technique et domaine (règles de modélisation, Gouvernance Glossaire et Glossaire d’entreprise)',
+            icon: Icons.translate_rounded,
+            onPressed: () => onSendPrompt(
+              'Vérifie l’ensemble des objets métiers$featureSuffix afin de garantir que tous les identifiants techniques sont bien en anglais ASCII strict et validés par le Dictionnaire technique et domaine : '
+              '1) contrôle les noms techniques (`technicalName` en PascalCase anglais, `attributes[*].name`, sous-attributs `children[*].name`, `relations[*].name`, valeurs `enumValues` et codes d’états `lifecycleStates[*].name`) tout en conservant les libellés humains (`name`, `description`, `label`) dans la langue de contenu ; '
+              '2) valide chaque objet et attribut au regard des règles actives du Dictionnaire technique & Modèle (`*Id`/`*Ref`/`*Code`/`*Number`/`*Key`, `*At`/`*Date`, `is*`/`has*`/`can*`, unités, singulier/pluriel, casse et contre-exemples), de la Gouvernance Glossaire (aucun synonyme toxique / `forbiddenSynonyms`, emploi strict des termes `canonical`), du Glossaire d’entreprise (`technicalNameHint`, `forbiddenTerms`) et de l’alignement avec les domaines/modèles existants (`list_design_domain_models`, `list_sibling_features_business_objects`, `run_coherence_audit`) ; '
+              '3) conserve impérativement les `id` exacts existants, propose via `askUser` les arbitrages ambigus ou renommages impactant une feature validée ou un domaine Design, puis applique les corrections validées dans `specPatch.businessObjects`.',
             ),
           ),
       ];
@@ -571,23 +621,13 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
       return <SpecChatQuickAction>[
         SpecChatQuickAction(
           id: 'ux-chat-appShell-design-action',
-          label: 'Concevoir cadre(s) & thème',
+          label: 'Concevoir les cadres applicatifs',
           tooltip:
-              'Créer les cadres partagés SuperDesigner (regions SuperScaffold) et calibrer la charte Material 3',
+              'Créer les cadres partagés SuperDesigner (régions SuperScaffold) et rattacher les pages non modales',
           icon: Icons.web_outlined,
           isPrimary: true,
           onPressed: () => onSendPrompt(
-            'Conçois le ou les cadres applicatifs partagés (shells compatibles SuperDesigner : regions appBar, sidebarStart, headerSpan, repli responsive, rootShellId), rattache les routes non modales via routeShellAssignments et calibre le thème visuel Material 3.',
-          ),
-        ),
-        SpecChatQuickAction(
-          id: 'ux-chat-appShell-theme-action',
-          label: 'Affiner thème & voix UX',
-          tooltip:
-              'Calibrer l’identité Material 3 (accent, police, densité, cardRadius) et les consignes éditoriales',
-          icon: Icons.palette_outlined,
-          onPressed: () => onSendPrompt(
-            'Affine le thème visuel Material 3 (accentHex, fontFamily, density, cardRadius) et rédige des lignes directrices claires de voix UX et d’accessibilité adaptées au domaine.',
+            'Conçois le ou les cadres applicatifs partagés (shells compatibles SuperDesigner : régions appBar, sidebarStart, headerSpan, repli responsive, rootShellId) et rattache les routes non modales via routeShellAssignments.',
           ),
         ),
         if (hasShells)

@@ -7,6 +7,8 @@ import 'dart:convert' show jsonEncode;
 
 import 'package:flutter/foundation.dart';
 
+import 'json_text_binding.dart';
+
 /// Problème unitaire relevé lors de la validation d'un document JSON contre
 /// un JSON Schema.
 @immutable
@@ -228,8 +230,6 @@ class RepositoryJsonSchemaDocument {
     required this.schema,
   });
 
-  static final RegExp _idPattern = RegExp(r'^[a-z0-9_]{1,32}$');
-
   /// Identifiant technique du repository propriétaire.
   final String repositoryId;
 
@@ -239,7 +239,7 @@ class RepositoryJsonSchemaDocument {
   /// Vérifie les invariants structurels du document de schéma ; lève une
   /// [FormatException] en cas d'anomalie.
   void validate() {
-    if (!_idPattern.hasMatch(repositoryId)) {
+    if (!isValidRepositoryId(repositoryId)) {
       throw FormatException('ID de repository invalide : « $repositoryId ».');
     }
     _validateJsonValue(schema, path: '');

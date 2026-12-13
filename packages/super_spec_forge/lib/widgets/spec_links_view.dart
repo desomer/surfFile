@@ -122,6 +122,39 @@ class SpecLinksView extends StatelessWidget {
   /// Callback optionnel déclenché pour ouvrir la page de présentation produit.
   final VoidCallback? onOpenLandingPage;
 
+  static SpecForgeProject? _cachedAuditProject;
+  static CompanyGlossary? _cachedAuditGlossary;
+  static BusinessObjectModelPreferences? _cachedAuditPrefs;
+  static DomainCatalog? _cachedAuditDomains;
+  static ProjectAuditReport? _cachedAuditReport;
+
+  static ProjectAuditReport _resolveAuditReport(
+    SpecForgeProject project, {
+    CompanyGlossary? companyGlossary,
+    BusinessObjectModelPreferences? modelPreferences,
+    DomainCatalog? domainCatalog,
+  }) {
+    if (identical(_cachedAuditProject, project) &&
+        identical(_cachedAuditGlossary, companyGlossary) &&
+        identical(_cachedAuditPrefs, modelPreferences) &&
+        identical(_cachedAuditDomains, domainCatalog) &&
+        _cachedAuditReport != null) {
+      return _cachedAuditReport!;
+    }
+    _cachedAuditProject = project;
+    _cachedAuditGlossary = companyGlossary;
+    _cachedAuditPrefs = modelPreferences;
+    _cachedAuditDomains = domainCatalog;
+    final report = ProjectAuditAnalyzer.analyze(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+      domainCatalog: domainCatalog,
+    );
+    _cachedAuditReport = report;
+    return report;
+  }
+
   static String _buildProjectAuditSubtitle(
     SpecForgeProject? project, {
     CompanyGlossary? companyGlossary,
@@ -131,7 +164,7 @@ class SpecLinksView extends StatelessWidget {
     if (project == null) {
       return 'Audit 360°, inter-features & Go / No-Go';
     }
-    final report = ProjectAuditAnalyzer.analyze(
+    final report = _resolveAuditReport(
       project,
       companyGlossary: companyGlossary,
       modelPreferences: modelPreferences,

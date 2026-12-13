@@ -15,6 +15,7 @@ import '../../../services/pages/editor_page_router.dart';
 import '../../../services/repositories/json_repository_store.dart';
 import '../../../services/spec_bridge/spec_bridge_session_controller.dart';
 import '../../../theme/appearance.dart';
+import '../../appearance/state_machine_scope.dart';
 import '../../appearance/application_selector_dialog.dart';
 import '../dialogs/editor_dialog.dart';
 import '../dialogs/editor_dialog_header.dart';
@@ -275,9 +276,17 @@ class _SpecBridgeInspectorPanelState extends State<SpecBridgeInspectorPanel> {
                                               size: 15,
                                             ),
                                             onPressed: () {
-                                              widget.pageRouting!.openLocation(
-                                                page.routePath,
-                                              );
+                                              widget.pageRouting!
+                                                  .openLocationGuarded(
+                                                    page.routePath,
+                                                    coordinator:
+                                                        AppStateMachineScope
+                                                            .coordinatorReadOf(
+                                                              context,
+                                                            ),
+                                                    origin:
+                                                        'Inspecteur SpecBridge (${page.routePath})',
+                                                  );
                                               setState(
                                                 () =>
                                                     _selectedPageId = page.pageId,

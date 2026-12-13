@@ -1052,8 +1052,11 @@ abstract final class UxPatchApplier {
         final shellPart = updatedNav.shells.isNotEmpty
             ? ', ${updatedNav.shells.length} cadre(s)'
             : '';
+        final navLabel = updatedNav.visualTheme != currentNav.visualTheme
+            ? 'navigation & thème'
+            : 'navigation';
         summaries.add(
-          'navigation & thème (${updatedNav.routes.length} route(s)$shellPart)',
+          '$navLabel (${updatedNav.routes.length} route(s)$shellPart)',
         );
       }
     }

@@ -46,7 +46,9 @@ class SlotSizeDimensionDelegate extends EditorDimensionDelegate {
       'min-height': (saved?.minHeight, 'Hauteur minimale'),
       'preferred-width': (
         saved?.preferredWidth ??
-            ((saved == null || !saved!.hasSizeConstraints) && legacy != null
+            ((saved == null ||
+                    (!saved!.hasSizeConstraints && saved!.fitContent != false)) &&
+                legacy != null
                 ? legacy!.width.isFinite
                       ? SlotDimension(legacy!.width, SlotSizeUnit.pixels)
                       : null
@@ -55,7 +57,9 @@ class SlotSizeDimensionDelegate extends EditorDimensionDelegate {
       ),
       'preferred-height': (
         saved?.preferredHeight ??
-            ((saved == null || !saved!.hasSizeConstraints) && legacy != null
+            ((saved == null ||
+                    (!saved!.hasSizeConstraints && saved!.fitContent != false)) &&
+                legacy != null
                 ? legacy!.height.isFinite
                       ? SlotDimension(legacy!.height, SlotSizeUnit.pixels)
                       : null

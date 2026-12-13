@@ -283,13 +283,57 @@ extension NativeComponentEditorSlots on NativeComponentEditorState {
     }
   }
 
+  /// Adapte une taille préférée native à la région : si la région étire ses
+  /// enfants sur l'axe transversal, la dimension transversale n'est pas verrouillée.
+  Size _regionNativePreferredSize(
+    Size nativeSize, {
+    required Axis axis,
+    required bool stretchCross,
+  }) => !stretchCross
+      ? nativeSize
+      : axis == Axis.vertical
+      ? Size(double.infinity, nativeSize.height)
+      : Size(nativeSize.width, double.infinity);
+
+  Size? _legacyPreferredSizeForEditor(
+    SlotImplementation slot,
+    NativeComponentConfig config,
+  ) {
+    final base = preferredSizeFor(slot);
+    if (base == null ||
+        config.slotPreferredSizes.containsKey(slot.id) ||
+        slot is! NativePreferredSizeWidget) {
+      return base;
+    }
+    final region = config.placements.entries
+        .where((entry) => entry.value.contains(slot.id))
+        .firstOrNull
+        ?.key;
+    if (region == null) return base;
+    final spec = definition(region);
+    final regionAxis = config.regionAxisOf(region) ?? spec.axis;
+    final fixedSize = config.regionSizeOf(region);
+    final effectiveStretch = fixedSize != null && regionAxis == Axis.horizontal
+        ? true
+        : spec.stretch;
+    final stretchCross =
+        effectiveStretch &&
+        config.regionFlowOf(region).crossAxisAlignment ==
+            CrossAxisAlignment.stretch;
+    return _regionNativePreferredSize(
+      base,
+      axis: regionAxis,
+      stretchCross: stretchCross,
+    );
+  }
+
   SlotSizeDimensionDelegate _buildSlotSizeDelegate(SlotImplementation slot) {
     final initial = _config.value;
     return SlotSizeDimensionDelegate(
       context: context,
       slot: slot,
       saved: initial.slotSizeConstraints[slot.id],
-      legacy: preferredSizeFor(slot),
+      legacy: _legacyPreferredSizeForEditor(slot, initial),
       initialLabel: initial.slotLabels[slot.id] ?? slot.label,
       changes: _config,
       onLabelChanged: (label) => _update(
@@ -332,7 +376,7 @@ extension NativeComponentEditorSlots on NativeComponentEditorState {
       context: context,
       slot: slot,
       saved: initial.slotSizeConstraints[slot.id],
-      legacy: preferredSizeFor(slot),
+      legacy: _legacyPreferredSizeForEditor(slot, initial),
       changes: _config,
       target: _slotContext(slot.id),
       measure: () => _measureSlotBounds(slot, initial),

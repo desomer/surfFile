@@ -5,6 +5,8 @@ import 'dart:convert';
 
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/architecture_decision_record.dart';
+import '../models/build_tech_stack_profile.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/company_glossary.dart';
@@ -493,6 +495,7 @@ abstract final class SpecPromptBuilder {
     CompanyGlossary? companyGlossary,
     GlossaryGovernanceCatalog? glossaryGovernance,
     DomainCatalog? domainCatalog,
+    AdrCatalog? adrCatalog,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     String? focusedObjectId,
     List<String> focusedAttributePath = const <String>[],
@@ -563,6 +566,21 @@ abstract final class SpecPromptBuilder {
       buffer
         ..writeln()
         ..writeln(governanceBlock);
+    }
+
+    if (stage == SpecForgeStage.vision ||
+        stage == SpecForgeStage.specifications ||
+        stage == SpecForgeStage.impactAnalysis ||
+        stage == SpecForgeStage.reviewExport) {
+      final adrBlock = adrCatalogBlock(
+        adrCatalog,
+        domainCatalog: domainCatalog,
+      );
+      if (adrBlock.isNotEmpty) {
+        buffer
+          ..writeln()
+          ..writeln(adrBlock);
+      }
     }
 
     if (stage == SpecForgeStage.eventStorming ||
@@ -692,6 +710,123 @@ abstract final class SpecPromptBuilder {
         .convert(catalog.toPromptContextJson());
     return 'GOUVERNANCE GLOSSAIRE CONTRATS & OBJETS MÉTIERS (STRICT — n’utilise JAMAIS les "forbiddenSynonyms" ni leurs dérivés/préfixes/pluriels/conjugaisons ; emploie le terme "canonical") :\n'
         '$json';
+  }
+
+  /// Bloc « DÉCISIONS D’ARCHITECTURE (ADR DU WORKSPACE) » destiné aux agents
+  /// du wizard Spec (Cadrage, Cahier d'exigence, Recherche d'impact, Revue).
+  ///
+  /// Inclut l'ensemble des ADR au statut [AdrStatus.accepted] (transverses et
+  /// par domaine applicatif) comme contraintes d'alignement, ainsi qu'un résumé
+  /// compact des ADR [AdrStatus.proposed] pour signaler les arbitrages en cours.
+  static String adrCatalogBlock(
+    AdrCatalog? adrCatalog, {
+    DomainCatalog? domainCatalog,
+  }) {
+    if (adrCatalog == null || adrCatalog.isEmpty) return '';
+    final accepted = <ArchitectureDecisionRecord>[
+      for (final r in adrCatalog.records)
+        if (r.status.isBinding) r,
+    ];
+    final proposed = <ArchitectureDecisionRecord>[
+      for (final r in adrCatalog.records)
+        if (r.status == AdrStatus.proposed) r,
+    ];
+    final archivedCount =
+        adrCatalog.records.length - accepted.length - proposed.length;
+
+    final domainNames = <String, String>{
+      if (domainCatalog != null)
+        for (final d in domainCatalog.domains) d.id: d.name,
+    };
+    final serviceById = <String, Microservice>{
+      if (domainCatalog != null)
+        for (final s in domainCatalog.microservices) s.id: s,
+    };
+    final stackById = <String, BuildTechStackProfile>{
+      if (domainCatalog != null)
+        for (final s in domainCatalog.techStacks) s.id: s,
+    };
+
+    String scopeLabelFor(ArchitectureDecisionRecord adr) =>
+        adr.scope == AdrScope.workspace
+        ? 'Transverse'
+        : 'Domaine applicatif ${domainNames[adr.domainId] ?? adr.domainId ?? ''}';
+
+    final buf = StringBuffer()
+      ..writeln(
+        'DÉCISIONS D’ARCHITECTURE DU WORKSPACE (ADR — ${accepted.length} accepté(s), ${proposed.length} proposé(s)) :',
+      );
+
+    if (accepted.isNotEmpty) {
+      buf.writeln(
+        'ADR ACCEPTÉS (CONTRAIGNANTS — veille à ce que le cadrage et le cahier d’exigence restent en phase avec ces décisions, sauf arbitrage explicite de l’utilisateur ; utilise `inspect_adr` pour consulter les options ou détails complets) :',
+      );
+      for (final adr in accepted) {
+        final badges = <String>[
+          scopeLabelFor(adr),
+          adr.kind.label,
+          if (adr.kind == AdrKind.build && adr.techStackId != null)
+            'Stack ${stackById[adr.techStackId]?.name ?? adr.techStackId}',
+          adr.category.label,
+        ];
+        buf.writeln(
+          '- **${adr.code} · ${adr.title}** [${badges.join(' · ')}]',
+        );
+        if (adr.decision.trim().isNotEmpty) {
+          buf.writeln('  - Décision : ${adr.decision.trim()}');
+        }
+        if (adr.decisionDrivers.isNotEmpty) {
+          buf.writeln(
+            '  - Critères directeurs : ${adr.decisionDrivers.join(' ; ')}',
+          );
+        }
+        if (adr.enforcementRules.isNotEmpty) {
+          buf.writeln(
+            '  - Règles d’application impératives : ${adr.enforcementRules.join(' ; ')}',
+          );
+        }
+        if (adr.verificationCriteria.isNotEmpty) {
+          buf.writeln(
+            '  - Critères de vérification : ${adr.verificationCriteria.join(' ; ')}',
+          );
+        }
+        if (adr.systemImpacts.isNotEmpty) {
+          final impacted = <String>[
+            for (final imp in adr.systemImpacts)
+              '${serviceById[imp.systemId]?.name ?? (imp.systemLabel.isNotEmpty ? imp.systemLabel : imp.systemId)} (${imp.impactType.label}/${imp.severity.label})',
+          ];
+          buf.writeln('  - Applicatifs impactés : ${impacted.join(', ')}');
+        }
+        if (adr.negativeConsequences.isNotEmpty) {
+          buf.writeln(
+            '  - Contraintes / compromis : ${adr.negativeConsequences.join(' ; ')}',
+          );
+        }
+      }
+    }
+
+    if (proposed.isNotEmpty) {
+      if (accepted.isNotEmpty) buf.writeln();
+      buf.writeln(
+        'ADR PROPOSÉS (EN ATTENTE D’ARBITRAGE — informatifs uniquement, ne pas les imposer sans confirmation via `askUser`, consultables en détail via `inspect_adr`) :',
+      );
+      for (final adr in proposed) {
+        final decisionSnippet = adr.decision.trim().isEmpty
+            ? ''
+            : ' — ${adr.decision.trim()}';
+        buf.writeln(
+          '- ${adr.code} · ${adr.title} [${scopeLabelFor(adr)} · ${adr.kind.label} · ${adr.category.label}]$decisionSnippet',
+        );
+      }
+    }
+
+    if (accepted.isEmpty && proposed.isEmpty && archivedCount > 0) {
+      buf.writeln(
+        'Aucun ADR accepté ou proposé actuellement ($archivedCount ADR rejeté/déprécié/remplacé consultable(s) via `inspect_adr`).',
+      );
+    }
+
+    return buf.toString().trimRight();
   }
 
   /// Construit le bloc prioritaire listant les objets métiers DÉJÀ présents ou

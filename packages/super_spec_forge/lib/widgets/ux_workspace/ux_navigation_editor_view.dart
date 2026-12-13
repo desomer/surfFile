@@ -15,6 +15,7 @@ import '../../models/spec_vision.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
+import '../spec_focus_highlight.dart';
 import 'ux_feature_scope_widgets.dart';
 
 /// Vue d'édition de [UxNavigationSpec] dédiée au catalogue hiérarchique des
@@ -448,48 +449,57 @@ class UxNavigationEditorView extends StatelessWidget {
               Column(
                 children: [
                   for (final entry in orderedTree)
-                    _RouteTreeTile(
-                      key: ValueKey('ux-route-tile-${entry.route.id}'),
-                      route: entry.route,
-                      depth: entry.depth,
-                      isSelected: selectedRouteId == entry.route.id,
-                      isHome: nav.homeRouteId == entry.route.id,
-                      shellName: entry.route.shellId.isEmpty
-                          ? null
-                          : (nav.findShell(entry.route.shellId)?.name ??
-                                entry.route.shellId),
-                      moduleName: _findModule(
-                        project,
-                        entry.route.moduleId,
-                      )?.name,
-                      personas: project.vision.personas,
-                      owner:
-                          controller.uxScopeMode ==
-                                  UxWorkspaceScopeMode.wholeProject &&
-                              (controller.project?.totalFeatureCount ?? 0) > 1
-                          ? controller.consolidatedUxOwnershipMap.ownerOfRoute(
-                              entry.route.id,
-                            )
-                          : null,
-                      activeFeatureId:
-                          controller.project?.activeFeatureId ?? '',
-                      onTapOwnerFeature: (featureId) =>
-                          unawaited(controller.selectActiveFeature(featureId)),
-                      onSelect: () => controller.focusUxItem(
-                        routeId: entry.route.id,
+                    SpecFocusHighlight(
+                      key: ValueKey(
+                        'spec-focus-highlight-route-${entry.route.id}',
                       ),
-                      onSetHome: entry.route.pageType.isModal
-                          ? null
-                          : () => _updateNavigation(
-                              project,
-                              nav.copyWith(homeRouteId: entry.route.id),
-                            ),
-                      onEdit: () => _openRouteDialog(
-                        context,
-                        project,
-                        existing: entry.route,
+                      active:
+                          controller.focusHighlightTargetKey ==
+                          'route:${entry.route.id}',
+                      revision: controller.focusHighlightRevision,
+                      borderRadius: 10,
+                      child: _RouteTreeTile(
+                        key: ValueKey('ux-route-tile-${entry.route.id}'),
+                        route: entry.route,
+                        depth: entry.depth,
+                        isSelected: selectedRouteId == entry.route.id,
+                        isHome: nav.homeRouteId == entry.route.id,
+                        shellName: entry.route.shellId.isEmpty
+                            ? null
+                            : (nav.findShell(entry.route.shellId)?.name ??
+                                  entry.route.shellId),
+                        moduleName: _findModule(
+                          project,
+                          entry.route.moduleId,
+                        )?.name,
+                        personas: project.vision.personas,
+                        owner:
+                            controller.uxScopeMode ==
+                                    UxWorkspaceScopeMode.wholeProject &&
+                                (controller.project?.totalFeatureCount ?? 0) > 1
+                            ? controller.consolidatedUxOwnershipMap
+                                  .ownerOfRoute(entry.route.id)
+                            : null,
+                        activeFeatureId:
+                            controller.project?.activeFeatureId ?? '',
+                        onTapOwnerFeature: (featureId) => unawaited(
+                          controller.selectActiveFeature(featureId),
+                        ),
+                        onSelect: () =>
+                            controller.focusUxItem(routeId: entry.route.id),
+                        onSetHome: entry.route.pageType.isModal
+                            ? null
+                            : () => _updateNavigation(
+                                project,
+                                nav.copyWith(homeRouteId: entry.route.id),
+                              ),
+                        onEdit: () => _openRouteDialog(
+                          context,
+                          project,
+                          existing: entry.route,
+                        ),
+                        onDelete: () => _deleteRoute(project, entry.route),
                       ),
-                      onDelete: () => _deleteRoute(project, entry.route),
                     ),
                 ],
               ),
@@ -962,6 +972,7 @@ class _RouteFormDialogState extends State<_RouteFormDialog> {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -17,6 +17,7 @@ import '../../../services/appearance/appearance_store.dart';
 import '../../../services/pages/editor_page_graph.dart';
 import '../../../services/pages/editor_page_router.dart';
 import '../../../theme/appearance.dart';
+import '../../appearance/state_machine_scope.dart';
 import '../dialogs/editor_dialog_header.dart';
 import '../history/editor_history.dart';
 
@@ -41,7 +42,11 @@ Future<void> showEditorPageManager({
   );
   if (!context.mounted || location == null) return;
   routing.synchronize(appearance.value.pageCatalog);
-  routing.openLocation(location);
+  await routing.openLocationGuarded(
+    location,
+    coordinator: AppStateMachineScope.coordinatorReadOf(context),
+    origin: 'Gestionnaire de pages F3 ($location)',
+  );
 }
 
 class _PageManager extends StatefulWidget {

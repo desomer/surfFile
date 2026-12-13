@@ -143,12 +143,12 @@ Consulte toujours la section **`REPOSITORIES DISPONIBLES`** présente dans le co
 1. **Réutilisation prioritaire des IDs de repository existants (règle impérative)** :
    - Avant d'inventer le moindre alias, vérifie si `REPOSITORIES DISPONIBLES` contient déjà un repository correspondant au domaine métier demandé. Si c'est le cas, **réutilise systématiquement son `id` technique exact** (tel qu'indiqué dans `REPOSITORIES DISPONIBLES`) à la fois comme clé dans `"repositories"` (si tu enrichis ses données) **et** comme préfixe `<id>:chemin` (ou `{"repositoryId": "<id>", ...}`) dans tous les bindings de `"vibe"` :
      - soit l'identifiant technique de **32 caractères hexadécimaux** (`^[0-9a-f]{32}$`, ex. `"b58753b2bf3197f3e791d9ae1c3c3305"`) d'un repository fichier existant ;
-     - soit l'identifiant `snake_case` (`^[a-z0-9_]{1,32}$`, ex. `"pan_model_repository"`) d'un `RepositoryImpl` fourni par l'application hôte (note : le `"name"` d'un repository applicatif en mémoire est immuable ; en `"merge"`, tu peux omettre `"name"` ou répéter son nom courant).
+     - soit l'identifiant `snake_case` (`^[a-z0-9_]{1,64}$`, ex. `"pan_model_repository"`) d'un `RepositoryImpl` fourni par l'application hôte (note : le `"name"` d'un repository applicatif en mémoire est immuable ; en `"merge"`, tu peux omettre `"name"` ou répéter son nom courant).
    - **Anti-pattern interdit** : ne crée pas un nouvel alias (ex. `"crm_avantages"`) en doublon d'un repository métier déjà présent dans `REPOSITORIES DISPONIBLES`, et ne référence **jamais** dans `"vibe"` un alias qui n'est ni un `id` présent dans `REPOSITORIES DISPONIBLES`, ni une clé déclarée dans `"repositories"` du même tour (sinon tous les bindings restent non résolus).
 2. **Clés réservées UI strictement interdites dans `"repositories"`** :
    - Ne nomme **jamais** une clé de `"repositories"` `"vibe"`, `"components"`, `"styles"`, `"behaviors"`, `"usages"`, `"pageCatalog"` ou `"responsiveLayout"` (insensible à la casse) : ces clés appartiennent exclusivement à l'enveloppe UI racine `"vibe"` et sont rejetées par `VibeRepositoryApplier`.
 3. **Créer un nouveau repository fichier via un alias symbolique (uniquement si aucun repository existant ne couvre le domaine)** :
-   - Choisis un **alias symbolique lisible en `snake_case`** respectant `^[a-z0-9_]{1,32}$` (ex. `"crm_clients"`, `"catalogue_produits"`, `"suivi_chantiers"`).
+   - Choisis un **alias symbolique lisible en `snake_case`** respectant `^[a-z0-9_]{1,64}$` (ex. `"crm_clients"`, `"catalogue_produits"`, `"suivi_chantiers"`).
    - Fournis un `"name"` lisible pour l'utilisateur (ex. `"CRM Clients"`).
    - Référence **directement cet alias** dans toutes les liaisons du patch `"vibe"` du même tour :
      - forme chaîne préfixée : `"crm_clients:clients"`, `"crm_clients:clients[?].nom"` ;
@@ -398,7 +398,7 @@ Cette section documente l'intégration côté code Dart dans une application hô
 
 ### 6.1. Création d'un `RepositoryImpl` et observation (`ChangeContext`)
 
-Un repository applicatif possède un identifiant stable en `snake_case` (`^[a-z0-9_]{1,32}$`), un document initial `Map<String, Object?>` et un callback optionnel `onChanged` notifié après chaque mutation effective :
+Un repository applicatif possède un identifiant stable en `snake_case` (`^[a-z0-9_]{1,64}$`), un document initial `Map<String, Object?>` et un callback optionnel `onChanged` notifié après chaque mutation effective :
 
 ```dart
 final repo = RepositoryImpl(

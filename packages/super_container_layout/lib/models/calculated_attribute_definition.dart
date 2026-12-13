@@ -229,7 +229,7 @@ class RepositoryCalculatedAttributesDocument {
     List<CalculatedAttributeDefinition> attributes = const [],
   }) {
     final trimmedId = repositoryId.trim();
-    if (!RegExp(r'^[a-z0-9_]{1,32}$').hasMatch(trimmedId)) {
+    if (!isValidRepositoryId(trimmedId)) {
       throw FormatException('ID de repository invalide : « $repositoryId ».');
     }
     final seen = <String>{};

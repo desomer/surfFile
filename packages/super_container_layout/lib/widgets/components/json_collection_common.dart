@@ -248,6 +248,8 @@ Widget buildRepeatedRegionZoneContent({
     }
     final axis = editor.axisOf(zoneId);
     final flow = editor.flowOf(zoneId);
+    final stretchCross =
+        flow.crossAxisAlignment == CrossAxisAlignment.stretch;
     content = SlotStack(
       slots: slots,
       axis: axis,
@@ -257,7 +259,13 @@ Widget buildRepeatedRegionZoneContent({
       preferredSizes: {
         for (final slot in slots)
           if (slot case NativePreferredSizeWidget native)
-            slot.id: native.preferredSizeIn(context),
+            slot.id: () {
+              final nativeSize = native.preferredSizeIn(context);
+              if (!stretchCross) return nativeSize;
+              return axis == Axis.vertical
+                  ? Size(double.infinity, nativeSize.height)
+                  : Size(nativeSize.width, double.infinity);
+            }(),
         ...slotPreferredSizes,
       },
       sizeConstraints: slotSizeConstraints,

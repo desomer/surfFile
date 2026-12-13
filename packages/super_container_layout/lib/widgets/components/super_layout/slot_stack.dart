@@ -141,7 +141,8 @@ class SlotStack extends StatelessWidget {
       spacing: flow.spacing,
       preferredSizes: [
         for (final slot in visible)
-          (sizeConstraints[slot.id]?.hasSizeConstraints ?? false)
+          ((sizeConstraints[slot.id]?.hasSizeConstraints ?? false) ||
+                  sizeConstraints[slot.id]?.fitContent == false)
               ? null
               : preferredSizes.containsKey(slot.id)
               ? preferredSizes[slot.id]
@@ -180,7 +181,10 @@ class SlotStack extends StatelessWidget {
 
   bool _slotFitsMain(SlotImplementation slot, {required bool parentFitMain}) {
     final constraints = sizeConstraints[slot.id];
-    final hasExplicitMain = (constraints?.hasSizeConstraints ?? false)
+    final overridesLegacy =
+        (constraints?.hasSizeConstraints ?? false) ||
+        constraints?.fitContent == false;
+    final hasExplicitMain = overridesLegacy
         ? (axis == Axis.horizontal
               ? constraints!.preferredWidth != null
               : constraints!.preferredHeight != null)
@@ -197,7 +201,10 @@ class SlotStack extends StatelessWidget {
 
   bool _slotFitsCross(SlotImplementation slot, {required bool parentFitCross}) {
     final constraints = sizeConstraints[slot.id];
-    final hasExplicitCross = (constraints?.hasSizeConstraints ?? false)
+    final overridesLegacy =
+        (constraints?.hasSizeConstraints ?? false) ||
+        constraints?.fitContent == false;
+    final hasExplicitCross = overridesLegacy
         ? (axis == Axis.horizontal
               ? constraints!.preferredHeight != null
               : constraints!.preferredWidth != null)
@@ -235,9 +242,13 @@ class SlotStack extends StatelessWidget {
         onSelectContent != null && (canSelectSlot?.call(slot) ?? true);
     final actionLabel = 'Taille et marge préférées : ${slot.label}';
     final constraints = sizeConstraints[slot.id];
-    final preferredSize = preferredSizes.containsKey(slot.id)
-        ? preferredSizes[slot.id]
-        : slot.preferredSize;
+    final preferredSize =
+        ((constraints?.hasSizeConstraints ?? false) ||
+                constraints?.fitContent == false)
+            ? null
+            : (preferredSizes.containsKey(slot.id)
+                  ? preferredSizes[slot.id]
+                  : slot.preferredSize);
     return EditorSlotAction(
       key: ValueKey('slot-item-${slot.id}'),
       label: actionLabel,

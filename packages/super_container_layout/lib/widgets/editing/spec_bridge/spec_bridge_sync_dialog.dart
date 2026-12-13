@@ -372,11 +372,14 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                   child: Text(
                     'Domaine : ${manifest.domainName}'
                     '${manifest.applicationName != null ? ' · Front : ${manifest.applicationName}' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelLarge?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   '${plan.repositories.length} repo(s) · ${plan.pages.length} page(s) · ${plan.shells.length} shell(s)',
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -462,10 +465,14 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                       children: [
                         Row(
                           children: [
-                            Text(
-                              '${entry.spec.alias} (${entry.spec.title})',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
+                            Flexible(
+                              child: Text(
+                                '${entry.spec.alias} (${entry.spec.title})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -481,6 +488,8 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                         const SizedBox(height: 2),
                         Text(
                           'Collection : ${entry.spec.collectionBinding} · v${entry.spec.version}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: colors.onSurfaceVariant,
                           ),
@@ -488,6 +497,7 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 12),
                   DropdownButton<SpecBridgeRepoAction>(
                     key: ValueKey('spec-bridge-repo-action-${entry.spec.alias}'),
                     value: actions.contains(entry.action)
@@ -595,10 +605,14 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                   children: [
                     Row(
                       children: [
-                        Text(
-                          entry.spec.name,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                        Flexible(
+                          child: Text(
+                            entry.spec.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -612,6 +626,8 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                     const SizedBox(height: 2),
                     Text(
                       '${entry.spec.routePath} · dossier pages/${entry.spec.slug} · ${entry.spec.linkedRepositories.length} repo(s) lié(s)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -619,6 +635,7 @@ class _SpecBridgeSyncDialogState extends State<SpecBridgeSyncDialog> {
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
               DropdownButton<SpecBridgePageAction>(
                 key: ValueKey('spec-bridge-page-action-${entry.spec.pageId}'),
                 value: actions.contains(entry.action)

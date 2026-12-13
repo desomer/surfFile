@@ -1665,6 +1665,10 @@ class EventStormingSpec {
         ),
   ];
 
+  /// Construit la référence canonique d'une étape Event Storming (`"<documentId>#<stepNumber>"`).
+  static String stepRefFor(String documentId, int stepNumber) =>
+      '${documentId.trim()}#$stepNumber';
+
   /// Recherche un document par identifiant, nom de fichier ou nom de Bounded Context.
   EventStormDocument? findDocument(String query) {
     final needle = query.trim().toLowerCase();
@@ -1674,6 +1678,65 @@ class EventStormingSpec {
           doc.fileName.toLowerCase() == needle ||
           doc.meta.boundedContext.toLowerCase() == needle) {
         return doc;
+      }
+    }
+    return null;
+  }
+
+  /// Résout une référence vers une étape Event Storming (`"<documentId>#<step>"`,
+  /// `"<documentId>:<step>"`, numéro d'étape si un seul document existe, identifiant
+  /// `EVT-*` ou intitulé exact de commande).
+  ({EventStormDocument document, EventStormStep step})? resolveStepRef(
+    String rawRef,
+  ) {
+    final trimmed = rawRef.trim();
+    if (trimmed.isEmpty || documents.isEmpty) return null;
+
+    // 1. Forme canonique `<docId>#<step>` (ou `<docId>:<step>`)
+    final sepIndex = trimmed.contains('#')
+        ? trimmed.lastIndexOf('#')
+        : trimmed.lastIndexOf(':');
+    if (sepIndex > 0 && sepIndex < trimmed.length - 1) {
+      final docPart = trimmed.substring(0, sepIndex).trim();
+      final stepPart = trimmed
+          .substring(sepIndex + 1)
+          .trim()
+          .replaceFirst(RegExp(r'^(step|etape|étape)[-_ ]*', caseSensitive: false), '');
+      final stepNum = int.tryParse(stepPart);
+      if (stepNum != null && stepNum >= 1) {
+        final doc = findDocument(docPart);
+        final step = doc?.findStep(stepNum);
+        if (doc != null && step != null) {
+          return (document: doc, step: step);
+        }
+      }
+    }
+
+    // 2. Numéro d'étape seul lorsqu'un unique Bounded Context est présent
+    final bareNum = int.tryParse(
+      trimmed.replaceFirst(
+        RegExp(r'^(step|etape|étape)[-_ #]*', caseSensitive: false),
+        '',
+      ),
+    );
+    if (bareNum != null && bareNum >= 1 && documents.length == 1) {
+      final doc = documents.first;
+      final step = doc.findStep(bareNum);
+      if (step != null) return (document: doc, step: step);
+    }
+
+    // 3. Repli tolérant par identifiant d'événement domaine (`EVT-*`) ou nom de commande exact
+    final lower = trimmed.toLowerCase();
+    for (final doc in documents) {
+      for (final step in doc.sortedSteps) {
+        if (step.command.name.trim().toLowerCase() == lower) {
+          return (document: doc, step: step);
+        }
+        for (final evt in step.emittedEvents) {
+          if (evt.id.trim().toLowerCase() == lower) {
+            return (document: doc, step: step);
+          }
+        }
       }
     }
     return null;

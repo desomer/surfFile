@@ -208,6 +208,7 @@ mixin _SpecForgeAiCoreMixin
     return SpecForgeToolRegistry.build(
       readProject: readWorkingProject,
       readCompanyGlossary: () => _companyGlossary,
+      readGlossaryGovernance: () => _glossaryGovernance,
       readDomainCatalog: () => _domainCatalog,
       readModelPreferences: () => _modelPreferences,
       readEnterpriseRateCard: () => _enterpriseRateCard,

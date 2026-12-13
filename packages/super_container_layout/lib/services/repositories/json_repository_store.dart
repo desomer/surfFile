@@ -158,7 +158,7 @@ class RepositoryImpl {
     ValueChanged<ChangeContext>? onChanged,
     Map<String, Object?>? jsonSchema,
   }) {
-    if (!RegExp(r'^[a-z0-9_]{1,32}$').hasMatch(id)) {
+    if (!isValidRepositoryId(id)) {
       throw FormatException('ID de repository invalide. $id');
     }
     final copy = _deepCloneJson(json);
@@ -415,7 +415,7 @@ class JsonRepositoryStore extends ChangeNotifier {
         decode: RepositoryCalculatedAttributesDocument.fromJson,
         encode: (doc) => doc.toJson(),
         idOf: (doc) => doc.repositoryId,
-        isValidId: (id) => RegExp(r'^[a-z0-9_]{1,32}$').hasMatch(id),
+        isValidId: isValidRepositoryId,
       );
   bool _allCalculatedLoaded = false;
   Future<void>? _loadingAllCalculated;
@@ -430,7 +430,7 @@ class JsonRepositoryStore extends ChangeNotifier {
         decode: RepositoryJsonSchemaDocument.fromJson,
         encode: (doc) => doc.toJson(),
         idOf: (doc) => doc.repositoryId,
-        isValidId: (id) => RegExp(r'^[a-z0-9_]{1,32}$').hasMatch(id),
+        isValidId: isValidRepositoryId,
       );
   bool _allSchemasLoaded = false;
   Future<void>? _loadingAllSchemas;

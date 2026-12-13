@@ -181,7 +181,7 @@ Règles strictes :
 - Ne répète jamais une question déjà posée et répondue dans l'historique de l'étape.
 - Mets "stageReadyToAdvance": true dès que la section de cette étape est suffisamment solide et complète pour passer à la suivante.
 - Respecte strictement le vocabulaire canonique défini dans "lexicon" (si renseigné) sans réintroduire les synonymes rejetés.
-- Tu peux appeler les outils déclarés (`get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `get_impact_analysis`, `list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models`, `list_sibling_features_business_objects`, `inspect_business_object`, `get_example_mapping`, `get_business_rules`, `get_debug_entries`, `run_coherence_audit`, `validate_yaml_light_schema`, `extract_array_to_business_object`, `focus_stage_or_object`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"specPatch":null} avant de répondre.
+- Tu peux appeler les outils déclarés (`get_lexicon_and_synonyms`, `get_requirements_summary`, `get_event_storming`, `get_impact_analysis`, `list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models`, `list_sibling_features_business_objects`, `inspect_business_object`, `inspect_adr`, `get_example_mapping`, `get_business_rules`, `get_debug_entries`, `run_coherence_audit`, `validate_yaml_light_schema`, `extract_array_to_business_object`, `focus_stage_or_object`) via le Function Calling natif (à privilégier) ou via {"message":"inspection","toolCalls":[{"id":"...","name":"...","arguments":{...}}],"specPatch":null} avant de répondre.
 ''';
 
   static final SpecStageAgent _lexiconAgent = SpecStageAgent(

@@ -14,20 +14,46 @@ import 'spec_super_designer_exporter.dart';
 /// à partir des spécifications métier, des repositories JSON et du volet UX.
 abstract final class UxSuperDesignerPromptExporter {
   /// Génère le texte Markdown du prompt pour [project].
-  static String export(SpecForgeProject project) {
+  ///
+  /// Lorsque [targetScreen] est fourni, le prompt est ciblé sur cet écran et
+  /// n'inclut **que** les repositories, routes, règles de gestion et parcours
+  /// réellement utiles à cet écran afin de conserver un contexte compact.
+  static String export(
+    SpecForgeProject project, {
+    UxScreenSpec? targetScreen,
+  }) {
     final nav = project.uxSpec.navigation;
     final theme = nav.visualTheme;
+    final screenLabel = targetScreen == null
+        ? null
+        : '${targetScreen.code.trim().isNotEmpty ? '${targetScreen.code.trim()} — ' : ''}${targetScreen.name.trim()}';
+    final relevantObjectIds = targetScreen == null
+        ? null
+        : _collectScreenObjectIds(targetScreen);
+    final relevantRouteIds = targetScreen == null
+        ? null
+        : _collectScreenRouteIds(targetScreen);
+
     final buf = StringBuffer()
-      ..writeln('# Prompt Vibe Chat SuperDesigner — ${project.name}')
-      ..writeln()
       ..writeln(
-        'Construis et finalise l’application complète **« ${project.name} »** dans `SuperDesigner` (`super_container_layout`) en respectant strictement l’architecture de navigation, les repositories JSON, les schémas, les fiches d’écrans UX et les règles de gestion détaillés ci-dessous.',
+        screenLabel == null
+            ? '# Prompt Vibe Chat SuperDesigner — ${project.name}'
+            : '# Prompt Vibe Chat SuperDesigner — ${project.name} · $screenLabel',
       )
       ..writeln()
-      ..writeln('## Consignes d’exécution pour Vibe IA')
       ..writeln(
+        screenLabel == null
+            ? 'Construis et finalise l’application complète **« ${project.name} »** dans `SuperDesigner` (`super_container_layout`) en respectant strictement l’architecture de navigation, les repositories JSON, les schémas, les fiches d’écrans UX et les règles de gestion détaillés ci-dessous.'
+            : 'Construis et finalise l’écran **« $screenLabel »** de l’application **« ${project.name} »** dans `SuperDesigner` (`super_container_layout`) en respectant strictement sa route, son cadre applicatif, ses repositories JSON utiles et ses règles de gestion détaillés ci-dessous.',
+      )
+      ..writeln()
+      ..writeln('## Consignes d’exécution pour Vibe IA');
+    if (targetScreen == null) {
+      buf.writeln(
         '- Si le **Mode « Plan »** est actif, découpe la réalisation en lots calibrés et parallélisables (Lot 1 `"lot-1"` : Thème, Shell, Repositories initiaux & déclaration dans `"pageCatalog"` de toutes les routes secondaires ; Lots suivants : 1 à 2 écrans max par lot avec `"dependsOn": ["lot-1"]` pour exécution parallèle ; Dernier lot éventuel : valeurs réactives `@...` transverses et finitions).',
-      )
+      );
+    }
+    buf
       ..writeln(
         '- Sélectionne directement les icônes dans le catalogue `MaterialIconCatalog` fourni dans le guide sans appeler `validate_or_list_icons`, et émets un JSON compact sur une seule ligne.',
       )
@@ -43,16 +69,49 @@ abstract final class UxSuperDesignerPromptExporter {
       ..writeln();
 
     _writeContextAndLexicon(buf, project);
-    _writeVisualAndShellSection(buf, nav);
-    _writeRepositoriesSection(buf, project);
-    _writeRoutesSection(buf, project);
-    _writeScreensSection(buf, project);
-    _writeDocumentsSection(buf, project);
-    _writeRulesSection(buf, project);
-    _writeJourneysSection(buf, project);
+    _writeVisualAndShellSection(buf, nav, targetScreen: targetScreen);
+    _writeRepositoriesSection(
+      buf,
+      project,
+      includedObjectIds: relevantObjectIds,
+    );
+    _writeRoutesSection(buf, project, includedRouteIds: relevantRouteIds);
+    _writeScreensSection(buf, project, targetScreen: targetScreen);
+    if (targetScreen == null) {
+      _writeDocumentsSection(buf, project);
+    }
+    _writeRulesSection(
+      buf,
+      project,
+      targetScreen: targetScreen,
+      includedObjectIds: relevantObjectIds,
+    );
+    _writeJourneysSection(buf, project, targetScreen: targetScreen);
 
     return '${buf.toString().trimRight()}\n';
   }
+
+  /// Génère un prompt ciblé pour un seul écran [screen] (uniquement ses
+  /// repositories utiles, sa route, son cadre, ses règles et ses parcours).
+  static String exportForScreen(
+    SpecForgeProject project,
+    UxScreenSpec screen,
+  ) => export(project, targetScreen: screen);
+
+  static Set<String> _collectScreenObjectIds(UxScreenSpec screen) => <String>{
+    if (screen.primaryObjectId.trim().isNotEmpty) screen.primaryObjectId.trim(),
+    for (final zone in screen.zones)
+      if (zone.enabled)
+        for (final slot in zone.slots)
+          if (slot.businessObjectId.trim().isNotEmpty)
+            slot.businessObjectId.trim(),
+  };
+
+  static Set<String> _collectScreenRouteIds(UxScreenSpec screen) => <String>{
+    if (screen.routeId.trim().isNotEmpty) screen.routeId.trim(),
+    for (final action in screen.actions)
+      if (action.targetRouteId.trim().isNotEmpty) action.targetRouteId.trim(),
+  };
 
   static void _writeContextAndLexicon(
     StringBuffer buf,
@@ -99,9 +158,23 @@ abstract final class UxSuperDesignerPromptExporter {
 
   static void _writeVisualAndShellSection(
     StringBuffer buf,
-    UxNavigationSpec nav,
-  ) {
+    UxNavigationSpec nav, {
+    UxScreenSpec? targetScreen,
+  }) {
     final theme = nav.visualTheme;
+    final targetRoute = targetScreen == null
+        ? null
+        : nav.findRoute(targetScreen.routeId);
+    final relevantShells = targetScreen == null
+        ? nav.shells
+        : nav.shells
+              .where(
+                (s) =>
+                    targetRoute != null &&
+                    !targetRoute.pageType.isModal &&
+                    s.id == targetRoute.shellId,
+              )
+              .toList();
     buf
       ..writeln('## 2. Identité Visuelle & Cadres Applicatifs (Shells SuperDesigner)')
       ..writeln(
@@ -110,15 +183,15 @@ abstract final class UxSuperDesignerPromptExporter {
       ..writeln(
         '- **Police principale (`fontFamily`)** : `${theme.fontFamily}` · **Densité** : ${theme.density.label} · **Rayon des cartes (`cardRadius`)** : `${theme.cardRadius.toStringAsFixed(0)}px`',
       );
-    if (nav.shells.isEmpty) {
+    if (relevantShells.isEmpty) {
       buf.writeln(
         '- **Shell de navigation** : `${nav.shellPattern.name}` (${nav.shellPattern.label}) · AppBar : `${nav.hasAppBar}` · Fil d’Ariane : `${nav.hasBreadcrumbs}` · Recherche globale : `${nav.hasGlobalSearch}`',
       );
     } else {
       buf.writeln(
-        '- **Cadres partagés (`pageCatalog.shells`)** : ${nav.shells.length} cadre(s)${nav.rootShellId.isNotEmpty ? ' · `rootShellId`: `${nav.rootShellId}`' : ''}',
+        '- **Cadres partagés (`pageCatalog.shells`)** : ${relevantShells.length} cadre(s)${nav.rootShellId.isNotEmpty ? ' · `rootShellId`: `${nav.rootShellId}`' : ''}',
       );
-      for (final shell in nav.shells) {
+      for (final shell in relevantShells) {
         final regions = shell.enabledRegions.map((r) => r.name).join(', ');
         final widthNotes = <String>[
           if (shell.hasSidebarStart && shell.sidebarStartWidth != null)
@@ -151,22 +224,38 @@ abstract final class UxSuperDesignerPromptExporter {
 
   static void _writeRepositoriesSection(
     StringBuffer buf,
-    SpecForgeProject project,
-  ) {
+    SpecForgeProject project, {
+    Set<String>? includedObjectIds,
+  }) {
     buf.writeln('## 3. Repositories JSON, Schémas & Chemins de Liaison');
-    if (project.businessObjects.isEmpty) {
-      buf
-        ..writeln(
-          '_Aucun objet métier défini ; crée les repositories JSON nécessaires selon les écrans._',
-        )
-        ..writeln();
+    final objects = includedObjectIds == null
+        ? project.businessObjects
+        : project.businessObjects
+              .where((obj) => includedObjectIds.contains(obj.id))
+              .toList();
+    final omittedCount = project.businessObjects.length - objects.length;
+
+    if (objects.isEmpty) {
+      buf.writeln(
+        includedObjectIds == null
+            ? '_Aucun objet métier défini ; crée les repositories JSON nécessaires selon les écrans._'
+            : '_Aucun repository métier n’est directement lié à cet écran._',
+      );
+      if (omittedCount > 0) {
+        buf.writeln(
+          '_($omittedCount autre(s) repository(s) du projet non utilisé(s) par cet écran ont été omis pour alléger le prompt.)_',
+        );
+      }
+      buf.writeln();
       return;
     }
     buf.writeln(
-      'Les repositories suivants sont pré-enregistrés avec leur JSON Schema Draft 2020-12 et leurs données de démarrage :',
+      includedObjectIds == null
+          ? 'Les repositories suivants sont pré-enregistrés avec leur JSON Schema Draft 2020-12 et leurs données de démarrage :'
+          : 'Seuls les ${objects.length} repository(s) réellement utilisés par cet écran sont inclus ci-dessous${omittedCount > 0 ? ' ($omittedCount autre(s) repository(s) du projet omis)' : ''} :',
     );
     buf.writeln();
-    for (final obj in project.businessObjects) {
+    for (final obj in objects) {
       final alias = SpecSuperDesignerExporter.repoAliasFor(obj);
       final collection = SpecSuperDesignerExporter.collectionKeyFor(alias);
       buf.writeln(
@@ -243,10 +332,17 @@ abstract final class UxSuperDesignerPromptExporter {
     }
   }
 
-  static void _writeRoutesSection(StringBuffer buf, SpecForgeProject project) {
+  static void _writeRoutesSection(
+    StringBuffer buf,
+    SpecForgeProject project, {
+    Set<String>? includedRouteIds,
+  }) {
     final nav = project.uxSpec.navigation;
+    final routes = includedRouteIds == null
+        ? nav.routes
+        : nav.routes.where((r) => includedRouteIds.contains(r.id)).toList();
     buf.writeln('## 4. Catalogue des Pages & Routes (`pageCatalog`)');
-    if (nav.routes.isEmpty) {
+    if (routes.isEmpty) {
       buf
         ..writeln(
           '_Aucune route explicite définie ; utilise `/` comme accueil._',
@@ -254,7 +350,7 @@ abstract final class UxSuperDesignerPromptExporter {
         ..writeln();
       return;
     }
-    for (final route in nav.routes) {
+    for (final route in routes) {
       final isHome =
           route.id == nav.homeRouteId ||
           (nav.homeRouteId.isEmpty && route.path == '/');
@@ -272,16 +368,23 @@ abstract final class UxSuperDesignerPromptExporter {
     buf.writeln();
   }
 
-  static void _writeScreensSection(StringBuffer buf, SpecForgeProject project) {
+  static void _writeScreensSection(
+    StringBuffer buf,
+    SpecForgeProject project, {
+    UxScreenSpec? targetScreen,
+  }) {
+    final screens = targetScreen == null
+        ? project.uxSpec.screens
+        : <UxScreenSpec>[targetScreen];
     buf.writeln('## 5. Spécification Détaillée des Écrans (`SCR-xxx`)');
-    if (project.uxSpec.screens.isEmpty) {
+    if (screens.isEmpty) {
       buf
         ..writeln('_Aucune fiche d’écran détaillée._')
         ..writeln();
       return;
     }
 
-    for (final screen in project.uxSpec.screens) {
+    for (final screen in screens) {
       final route = project.uxSpec.navigation.findRoute(screen.routeId);
       final routeLabel = route != null
           ? '`${route.path}` (`${route.id}` — ${route.pageType.label})'
@@ -364,8 +467,33 @@ abstract final class UxSuperDesignerPromptExporter {
           final confirmSuffix = action.confirmationMessage.trim().isNotEmpty
               ? ' · confirmation: « ${action.confirmationMessage.trim()} »'
               : '';
+          final descSuffix = action.description.trim().isNotEmpty
+              ? ' — ${action.description.trim()}'
+              : '';
+          final esResolved = action.eventStormStepRef.trim().isNotEmpty
+              ? project.eventStorming.resolveStepRef(action.eventStormStepRef)
+              : null;
+          final esSuffix = esResolved != null
+              ? () {
+                  final step = esResolved.step;
+                  final payload = step.command.payload.isNotEmpty
+                      ? '(${step.command.payload.join(', ')})'
+                      : '';
+                  final emitted = step.hasOutcomes
+                      ? step.outcomes
+                            .map(
+                              (o) =>
+                                  '${o.isError ? '⚠ ' : ''}${o.condition} → ${o.domainEvent.id}:${o.domainEvent.name}',
+                            )
+                            .join(' | ')
+                      : (step.domainEvent != null
+                            ? '${step.domainEvent!.id}:${step.domainEvent!.name}'
+                            : '');
+                  return ' · Event Storming `${esResolved.document.id}#${step.step}` : CMD « ${step.command.name} »$payload${emitted.isNotEmpty ? ' ⇒ $emitted' : ''}';
+                }()
+              : '';
           buf.writeln(
-            '  - **[${action.hierarchy.label}] « ${action.label} »** (`${action.id}`)$navSuffix$rgSuffix$confirmSuffix',
+            '  - **[${action.hierarchy.label}] « ${action.label} »** (`${action.id}`)$descSuffix$navSuffix$rgSuffix$confirmSuffix$esSuffix',
           );
         }
       }
@@ -458,8 +586,32 @@ abstract final class UxSuperDesignerPromptExporter {
     buf.writeln();
   }
 
-  static void _writeRulesSection(StringBuffer buf, SpecForgeProject project) {
-    final activeRules = project.businessRules.where((r) => r.active).toList();
+  static void _writeRulesSection(
+    StringBuffer buf,
+    SpecForgeProject project, {
+    UxScreenSpec? targetScreen,
+    Set<String>? includedObjectIds,
+  }) {
+    final referencedRuleTokens = targetScreen == null
+        ? const <String>{}
+        : <String>{
+            for (final action in targetScreen.actions)
+              for (final id in action.businessRuleIds)
+                if (id.trim().isNotEmpty) id.trim().toLowerCase(),
+            for (final id in targetScreen.states.readOnlyRuleIds)
+              if (id.trim().isNotEmpty) id.trim().toLowerCase(),
+          };
+    final activeRules = project.businessRules.where((r) {
+      if (!r.active) return false;
+      if (targetScreen == null) return true;
+      final byRef =
+          referencedRuleTokens.contains(r.id.trim().toLowerCase()) ||
+          referencedRuleTokens.contains(r.code.trim().toLowerCase());
+      final byObj =
+          includedObjectIds != null &&
+          r.targetObjectIds.any(includedObjectIds.contains);
+      return byRef || byObj;
+    }).toList();
     if (activeRules.isEmpty) return;
 
     buf
@@ -501,9 +653,20 @@ abstract final class UxSuperDesignerPromptExporter {
 
   static void _writeJourneysSection(
     StringBuffer buf,
-    SpecForgeProject project,
-  ) {
-    if (project.uxSpec.journeys.isEmpty) return;
+    SpecForgeProject project, {
+    UxScreenSpec? targetScreen,
+  }) {
+    final targetRouteId = targetScreen?.routeId.trim() ?? '';
+    final journeys = targetScreen == null
+        ? project.uxSpec.journeys
+        : project.uxSpec.journeys
+              .where(
+                (j) =>
+                    targetRouteId.isNotEmpty &&
+                    j.steps.any((s) => s.targetRouteId.trim() == targetRouteId),
+              )
+              .toList();
+    if (journeys.isEmpty) return;
     buf
       ..writeln(
         '## 7. Parcours Utilisateurs (`JRN-xxx`) à Vérifier de Bout en Bout',
@@ -511,7 +674,7 @@ abstract final class UxSuperDesignerPromptExporter {
       ..writeln(
         'Assure-toi que les enchaînements de navigation (`GoToPageAction` / ouverture de modale ou tiroir / retour) couvrent sans impasse ces parcours :',
       );
-    for (final j in project.uxSpec.journeys) {
+    for (final j in journeys) {
       final routeFlow = j.steps
           .where((s) => s.targetRouteId.trim().isNotEmpty)
           .map((s) {

@@ -7,8 +7,11 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/business_object_model_preferences.dart';
+import '../../models/company_glossary.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_page_visibility.dart';
+import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/exporters/spec_json_exporter.dart';
@@ -57,6 +60,119 @@ class _ReviewExportViewState extends State<ReviewExportView>
   TabController? _tabController;
   final List<TabController> _pendingDisposeTabControllers = <TabController>[];
   bool _showHiddenIssues = false;
+
+  // Caches hors build() pour éviter de recalculer l'audit et tous les exports
+  // lourds (Markdown, JSON complet, Repositories, Event Storming YAML) à chaque rebuild.
+  SpecForgeProject? _cachedIssuesProject;
+  CompanyGlossary? _cachedIssuesGlossary;
+  BusinessObjectModelPreferences? _cachedIssuesPrefs;
+  List<SpecCoherenceIssue>? _cachedLocalIssues;
+
+  SpecForgeProject? _cachedMarkdownProject;
+  CompanyGlossary? _cachedMarkdownGlossary;
+  String? _cachedMarkdown;
+
+  SpecForgeProject? _cachedBundleProject;
+  BusinessObjectModelPreferences? _cachedBundlePrefs;
+  ({SuperDesignerExportBundle bundle, String preview})? _cachedBundleData;
+
+  SpecForgeProject? _cachedFullJsonProject;
+  String? _cachedFullJson;
+
+  SpecForgeProject? _cachedEsYamlProject;
+  String? _cachedEsYaml;
+
+  List<SpecCoherenceIssue> _resolveLocalIssues(
+    SpecForgeProject project,
+    CompanyGlossary companyGlossary,
+    BusinessObjectModelPreferences modelPreferences,
+  ) {
+    if (identical(_cachedIssuesProject, project) &&
+        identical(_cachedIssuesGlossary, companyGlossary) &&
+        identical(_cachedIssuesPrefs, modelPreferences) &&
+        _cachedLocalIssues != null) {
+      return _cachedLocalIssues!;
+    }
+    _cachedIssuesProject = project;
+    _cachedIssuesGlossary = companyGlossary;
+    _cachedIssuesPrefs = modelPreferences;
+    final issues = SpecCoherenceAnalyzer.analyze(
+      project,
+      companyGlossary: companyGlossary,
+      modelPreferences: modelPreferences,
+    );
+    _cachedLocalIssues = issues;
+    return issues;
+  }
+
+  String _resolveMarkdown(
+    SpecForgeProject project,
+    CompanyGlossary companyGlossary,
+  ) {
+    if (identical(_cachedMarkdownProject, project) &&
+        identical(_cachedMarkdownGlossary, companyGlossary) &&
+        _cachedMarkdown != null) {
+      return _cachedMarkdown!;
+    }
+    _cachedMarkdownProject = project;
+    _cachedMarkdownGlossary = companyGlossary;
+    final md = SpecMarkdownExporter.export(
+      project,
+      companyGlossary: companyGlossary,
+    );
+    _cachedMarkdown = md;
+    return md;
+  }
+
+  ({SuperDesignerExportBundle bundle, String preview}) _resolveSchemaBundle(
+    SpecForgeProject project,
+    BusinessObjectModelPreferences modelPreferences,
+  ) {
+    if (identical(_cachedBundleProject, project) &&
+        identical(_cachedBundlePrefs, modelPreferences) &&
+        _cachedBundleData != null) {
+      return _cachedBundleData!;
+    }
+    _cachedBundleProject = project;
+    _cachedBundlePrefs = modelPreferences;
+    final bundle = SpecSuperDesignerExporter.toBundle(
+      project,
+      modelPreferencesOverride: modelPreferences,
+    );
+    final preview = const JsonEncoder.withIndent('  ').convert({
+      'repositoriesJsonSchemas': bundle.repositoriesJsonSchemas,
+      'repositoriesSeedData': bundle.repositoriesSeedData,
+    });
+    final data = (bundle: bundle, preview: preview);
+    _cachedBundleData = data;
+    return data;
+  }
+
+  String _resolveFullJson(SpecForgeProject project) {
+    if (identical(_cachedFullJsonProject, project) && _cachedFullJson != null) {
+      return _cachedFullJson!;
+    }
+    _cachedFullJsonProject = project;
+    final json = SpecJsonExporter.export(project);
+    _cachedFullJson = json;
+    return json;
+  }
+
+  String _resolveEventStormingYaml(SpecForgeProject project) {
+    if (identical(_cachedEsYamlProject, project) && _cachedEsYaml != null) {
+      return _cachedEsYaml!;
+    }
+    _cachedEsYamlProject = project;
+    final yaml = project.eventStorming.documents.isEmpty
+        ? '# Aucun document Event Storming (.es.yaml) modélisé.'
+        : [
+            for (final doc in project.eventStorming.documents)
+              '# === ${doc.fileName} (${doc.meta.boundedContext}) ===\n'
+                  '${EventStormingDslCodec.toYaml(doc)}',
+          ].join('\n');
+    _cachedEsYaml = yaml;
+    return yaml;
+  }
 
   TabController _ensureTabController(int length) {
     final current = _tabController;
@@ -157,10 +273,10 @@ class _ReviewExportViewState extends State<ReviewExportView>
             );
         final showQaHandoff = widget.onContinueToQaWizard != null && !isLight;
 
-        final localIssues = SpecCoherenceAnalyzer.analyze(
+        final localIssues = _resolveLocalIssues(
           project,
-          companyGlossary: widget.controller.companyGlossary,
-          modelPreferences: widget.controller.modelPreferences,
+          widget.controller.companyGlossary,
+          widget.controller.modelPreferences,
         );
         final aiIssues = project.coherenceIssues
             .where((i) => i.source == 'ai')
@@ -186,27 +302,6 @@ class _ReviewExportViewState extends State<ReviewExportView>
         final displayedIssues = _showHiddenIssues
             ? allIssues
             : primaryIssues;
-
-        final markdown = SpecMarkdownExporter.export(
-          project,
-          companyGlossary: widget.controller.companyGlossary,
-        );
-        final bundle = SpecSuperDesignerExporter.toBundle(
-          project,
-          modelPreferencesOverride: widget.controller.modelPreferences,
-        );
-        final bundlePreview = const JsonEncoder.withIndent('  ').convert({
-          'repositoriesJsonSchemas': bundle.repositoriesJsonSchemas,
-          'repositoriesSeedData': bundle.repositoriesSeedData,
-        });
-        final fullJson = SpecJsonExporter.export(project);
-        final eventStormingYamlPreview = project.eventStorming.documents.isEmpty
-            ? '# Aucun document Event Storming (.es.yaml) modélisé.'
-            : [
-                for (final doc in project.eventStorming.documents)
-                  '# === ${doc.fileName} (${doc.meta.boundedContext}) ===\n'
-                      '${EventStormingDslCodec.toYaml(doc)}',
-              ].join('\n');
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
@@ -377,133 +472,163 @@ class _ReviewExportViewState extends State<ReviewExportView>
                   ),
                   KeyedSubtree(
                     key: const ValueKey('spec-review-md-content'),
-                    child: _ExportCodeTab(
-                      content: markdown,
-                      filename: showTechnicalInfo
-                          ? '${_safeName(project.name)}_cdc.md'
-                          : 'Dossier de spécification — ${project.name}',
-                      colors: colors,
-                      extraActions: [
-                        FilledButton.tonalIcon(
-                          key: const ValueKey('spec-review-open-md-viewer'),
-                          onPressed: () => showSpecMarkdownViewerDialog(
-                            context,
-                            markdown: markdown,
-                            title: 'Dossier de spécification — ${project.name}',
-                            filenameStem: '${_safeName(project.name)}_cdc',
-                            exportDirectory: Directory(
-                              '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}',
+                    child: Builder(
+                      builder: (tabCtx) {
+                        final markdown = _resolveMarkdown(
+                          project,
+                          widget.controller.companyGlossary,
+                        );
+                        return _ExportCodeTab(
+                          content: markdown,
+                          filename: showTechnicalInfo
+                              ? '${_safeName(project.name)}_cdc.md'
+                              : 'Dossier de spécification — ${project.name}',
+                          colors: colors,
+                          extraActions: [
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('spec-review-open-md-viewer'),
+                              onPressed: () => showSpecMarkdownViewerDialog(
+                                tabCtx,
+                                markdown: markdown,
+                                title:
+                                    'Dossier de spécification — ${project.name}',
+                                filenameStem: '${_safeName(project.name)}_cdc',
+                                exportDirectory: Directory(
+                                  '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}',
+                                ),
+                                openInBrowser: widget.markdownBrowserLauncher,
+                                surfaceBuilder:
+                                    widget.markdownViewerSurfaceBuilder,
+                              ),
+                              icon: const Icon(Icons.preview_rounded, size: 16),
+                              label: const Text('Ouvrir le visualisateur'),
                             ),
-                            openInBrowser: widget.markdownBrowserLauncher,
-                            surfaceBuilder: widget.markdownViewerSurfaceBuilder,
-                          ),
-                          icon: const Icon(Icons.preview_rounded, size: 16),
-                          label: const Text('Ouvrir le visualisateur'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const ValueKey('spec-review-open-md-browser'),
-                          onPressed: () async {
-                            final isDark =
-                                Theme.of(context).brightness == Brightness.dark;
-                            final file = await writeStandaloneMarkdownHtmlFile(
-                              markdown: markdown,
-                              title:
-                                  'Dossier de spécification — ${project.name}',
-                              filenameStem: '${_safeName(project.name)}_cdc',
-                              darkMode: isDark,
-                            );
-                            final launcher =
-                                widget.markdownBrowserLauncher ??
-                                openHtmlFileInSystemBrowser;
-                            await launcher(file);
-                          },
-                          icon: const Icon(
-                            Icons.open_in_browser_rounded,
-                            size: 16,
-                          ),
-                          label: const Text('Navigateur'),
-                        ),
-                      ],
+                            OutlinedButton.icon(
+                              key: const ValueKey(
+                                'spec-review-open-md-browser',
+                              ),
+                              onPressed: () async {
+                                final isDark =
+                                    Theme.of(tabCtx).brightness ==
+                                    Brightness.dark;
+                                final file =
+                                    await writeStandaloneMarkdownHtmlFile(
+                                      markdown: markdown,
+                                      title:
+                                          'Dossier de spécification — ${project.name}',
+                                      filenameStem:
+                                          '${_safeName(project.name)}_cdc',
+                                      darkMode: isDark,
+                                    );
+                                final launcher =
+                                    widget.markdownBrowserLauncher ??
+                                    openHtmlFileInSystemBrowser;
+                                await launcher(file);
+                              },
+                              icon: const Icon(
+                                Icons.open_in_browser_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Navigateur'),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   if (showEventStormingTab)
                     KeyedSubtree(
                       key: const ValueKey('spec-review-es-content'),
-                      child: _ExportCodeTab(
-                        content: eventStormingYamlPreview,
-                        filename: project.eventStorming.documents.length == 1
-                            ? project.eventStorming.documents.first.fileName
-                            : '${_safeName(project.name)}.es.yaml',
-                        colors: colors,
+                      child: Builder(
+                        builder: (_) => _ExportCodeTab(
+                          content: _resolveEventStormingYaml(project),
+                          filename: project.eventStorming.documents.length == 1
+                              ? project.eventStorming.documents.first.fileName
+                              : '${_safeName(project.name)}.es.yaml',
+                          colors: colors,
+                        ),
                       ),
                     ),
                   if (showSchemaTab)
                     KeyedSubtree(
                       key: const ValueKey('spec-review-schema-content'),
-                      child: _ExportCodeTab(
-                        content: bundlePreview,
-                        filename:
-                            '${_safeName(project.name)}_repositories.json',
-                        colors: colors,
-                        extraActions: [
-                          FilledButton.tonalIcon(
-                            key: const ValueKey(
-                              'spec-review-open-schema-viewer',
-                            ),
-                            onPressed: () => showSpecJsonSchemaViewerDialog(
-                              context,
-                              bundle: bundle,
-                              title: 'JSON Schema & Seed — ${project.name}',
-                              filenameStem:
-                                  '${_safeName(project.name)}_repositories_schema',
-                              exportDirectory: Directory(
-                                '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}',
+                      child: Builder(
+                        builder: (tabCtx) {
+                          final bundleData = _resolveSchemaBundle(
+                            project,
+                            widget.controller.modelPreferences,
+                          );
+                          return _ExportCodeTab(
+                            content: bundleData.preview,
+                            filename:
+                                '${_safeName(project.name)}_repositories.json',
+                            colors: colors,
+                            extraActions: [
+                              FilledButton.tonalIcon(
+                                key: const ValueKey(
+                                  'spec-review-open-schema-viewer',
+                                ),
+                                onPressed: () => showSpecJsonSchemaViewerDialog(
+                                  tabCtx,
+                                  bundle: bundleData.bundle,
+                                  title: 'JSON Schema & Seed — ${project.name}',
+                                  filenameStem:
+                                      '${_safeName(project.name)}_repositories_schema',
+                                  exportDirectory: Directory(
+                                    '${widget.controller.store.rootDirectory.path}${Platform.pathSeparator}exports${Platform.pathSeparator}${_safeName(project.id)}',
+                                  ),
+                                  openInBrowser: widget.markdownBrowserLauncher,
+                                  htmlSurfaceBuilder:
+                                      widget.markdownViewerSurfaceBuilder,
+                                ),
+                                icon: const Icon(
+                                  Icons.schema_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Ouvrir le visualisateur'),
                               ),
-                              openInBrowser: widget.markdownBrowserLauncher,
-                              htmlSurfaceBuilder:
-                                  widget.markdownViewerSurfaceBuilder,
-                            ),
-                            icon: const Icon(Icons.schema_outlined, size: 16),
-                            label: const Text('Ouvrir le visualisateur'),
-                          ),
-                          OutlinedButton.icon(
-                            key: const ValueKey(
-                              'spec-review-open-schema-browser',
-                            ),
-                            onPressed: () async {
-                              final isDark =
-                                  Theme.of(context).brightness ==
-                                  Brightness.dark;
-                              final file =
-                                  await writeStandaloneJsonSchemaHtmlFile(
-                                    bundle: bundle,
-                                    title:
-                                        'JSON Schema & Seed — ${project.name}',
-                                    filenameStem:
-                                        '${_safeName(project.name)}_repositories_schema',
-                                    darkMode: isDark,
-                                  );
-                              final launcher =
-                                  widget.markdownBrowserLauncher ??
-                                  openHtmlFileInSystemBrowser;
-                              await launcher(file);
-                            },
-                            icon: const Icon(
-                              Icons.open_in_browser_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Navigateur'),
-                          ),
-                        ],
+                              OutlinedButton.icon(
+                                key: const ValueKey(
+                                  'spec-review-open-schema-browser',
+                                ),
+                                onPressed: () async {
+                                  final isDark =
+                                      Theme.of(tabCtx).brightness ==
+                                      Brightness.dark;
+                                  final file =
+                                      await writeStandaloneJsonSchemaHtmlFile(
+                                        bundle: bundleData.bundle,
+                                        title:
+                                            'JSON Schema & Seed — ${project.name}',
+                                        filenameStem:
+                                            '${_safeName(project.name)}_repositories_schema',
+                                        darkMode: isDark,
+                                      );
+                                  final launcher =
+                                      widget.markdownBrowserLauncher ??
+                                      openHtmlFileInSystemBrowser;
+                                  await launcher(file);
+                                },
+                                icon: const Icon(
+                                  Icons.open_in_browser_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Navigateur'),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                   if (showTechnicalExports)
                     KeyedSubtree(
                       key: const ValueKey('spec-review-json-content'),
-                      child: _ExportCodeTab(
-                        content: fullJson,
-                        filename: '${_safeName(project.name)}_spec.json',
-                        colors: colors,
+                      child: Builder(
+                        builder: (_) => _ExportCodeTab(
+                          content: _resolveFullJson(project),
+                          filename: '${_safeName(project.name)}_spec.json',
+                          colors: colors,
+                        ),
                       ),
                     ),
                 ],

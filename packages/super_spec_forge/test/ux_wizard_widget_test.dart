@@ -1283,4 +1283,968 @@ void main() {
       expect(clearUxBtn, findsNothing);
     },
   );
+
+  testWidgets(
+    '6. Onglet Repositories de UxScreensEditorView : recense les repositories manipulés, leurs liaisons, zones et cas limites',
+    (WidgetTester tester) async {
+      _configureDesktopViewport(tester);
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final employeeObj = BusinessObjectSpec(
+        id: 'obj_employee',
+        name: 'Salarié',
+        technicalName: 'Employee',
+        description: 'Compte salarié CSE authentifié via ReachFive.',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_emp_email',
+            name: 'email',
+            type: BusinessAttributeType.email,
+            required: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_emp_code',
+            name: 'cseCode',
+            type: BusinessAttributeType.string,
+          ),
+        ],
+      );
+      final bruteForceObj = BusinessObjectSpec(
+        id: 'obj_bruteforce',
+        name: 'Politique Force Brute',
+        technicalName: 'BruteForcePolicy',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_bf_action',
+            name: 'actionCode',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+          BusinessAttribute(
+            id: 'attr_bf_status',
+            name: 'status',
+            type: BusinessAttributeType.string,
+          ),
+        ],
+      );
+      final unusedObj = BusinessObjectSpec(
+        id: 'obj_unused',
+        name: 'Audit Interne',
+        technicalName: 'InternalAudit',
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_audit_id',
+            name: 'id',
+            type: BusinessAttributeType.uuid,
+          ),
+        ],
+      );
+
+      final screenWithRepos = UxScreenSpec(
+        id: 'scr_login',
+        code: 'SCR-002',
+        name: 'Connexion standard CSE',
+        routeId: 'route_login',
+        pattern: UxScreenPattern.form,
+        primaryObjectId: 'obj_employee',
+        zones: [
+          UxScreenZoneSpec(
+            zone: UxLayoutZoneName.center,
+            enabled: true,
+            slots: [
+              UxZoneWidgetSlot(
+                id: 'slot_banner',
+                title: 'Guidage inline',
+                kind: UxWidgetKind.statusBanner,
+                businessObjectId: 'obj_bruteforce',
+                attributeNames: const ['actionCode', 'status'],
+              ),
+              UxZoneWidgetSlot(
+                id: 'slot_form',
+                title: 'Identifiants CSE',
+                kind: UxWidgetKind.formSection,
+                attributeNames: const ['email'],
+              ),
+            ],
+          ),
+          UxScreenZoneSpec(
+            zone: UxLayoutZoneName.east,
+            enabled: false,
+            slots: [
+              UxZoneWidgetSlot(
+                id: 'slot_inactive',
+                title: 'Bloc inactif',
+                kind: UxWidgetKind.detailCard,
+                businessObjectId: 'obj_unused',
+              ),
+            ],
+          ),
+        ],
+      );
+      final screenEmptyAndBroken = UxScreenSpec(
+        id: 'scr_broken',
+        code: 'SCR-003',
+        name: 'Écran avec référence cassée',
+        routeId: 'route_login',
+        primaryObjectId: 'obj_deleted',
+      );
+      final screenNoRepos = UxScreenSpec(
+        id: 'scr_empty',
+        code: 'SCR-004',
+        name: 'Écran statique',
+        routeId: 'route_login',
+      );
+
+      final project = _buildSampleProject(
+        businessObjects: [employeeObj, bruteForceObj, unusedObj],
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_login',
+            routes: [
+              UxRouteNode(
+                id: 'route_login',
+                path: '/connexion',
+                title: 'Connexion CSE',
+              ),
+            ],
+          ),
+          screens: [screenWithRepos, screenEmptyAndBroken, screenNoRepos],
+        ),
+      );
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+      controller.focusUxItem(screenId: 'scr_login');
+
+      SpecForgeStage? jumpedStage;
+      String? jumpedObjectId;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UxScreensEditorView(
+              controller: controller,
+              onJumpToSpecStage: (stage, {objectId}) {
+                jumpedStage = stage;
+                jumpedObjectId = objectId;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Vérifie la présence de l'onglet Repositories (2) — obj_unused (zone inactive) est exclu.
+      final repoTab = find.byKey(const ValueKey('ux-screen-repositories-tab'));
+      expect(repoTab, findsOneWidget);
+      expect(find.text('Repositories (2)'), findsOneWidget);
+
+      await tester.tap(repoTab);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ux-screen-repo-card-employee')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-screen-repo-card-brute_force_policy')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-screen-repo-card-internal_audit')),
+        findsNothing,
+      );
+      expect(find.text('employee.employees'), findsOneWidget);
+      expect(
+        find.text('brute_force_policy.brute_force_policys'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-screen-repos-schema-viewer-btn')),
+        findsOneWidget,
+      );
+
+      // Clic sur « Ouvrir l’objet métier » pour le repository secondaire.
+      await tester.tap(
+        find.byKey(
+          const ValueKey('ux-screen-repo-jump-obj-btn-brute_force_policy'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(jumpedStage, SpecForgeStage.businessObjects);
+      expect(jumpedObjectId, 'obj_bruteforce');
+
+      // Clic sur le badge de zone d'un bloc consommateur -> retour sur Zones & Blueprint.
+      await tester.tap(
+        find.byKey(
+          const ValueKey(
+            'ux-screen-repo-usage-zone-brute_force_policy-slot_banner',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screen-zone-blueprint')),
+        findsOneWidget,
+      );
+
+      // Vérifie le cas référence cassée (SCR-003).
+      await tester.tap(
+        find.byKey(const ValueKey('ux-screen-master-card-scr_broken')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Repositories (1)'), findsOneWidget);
+      await tester.tap(repoTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screen-repos-broken-banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-screen-repo-broken-chip-obj_deleted')),
+        findsOneWidget,
+      );
+
+      // Vérifie l'état vide (SCR-004).
+      await tester.tap(
+        find.byKey(const ValueKey('ux-screen-master-card-scr_empty')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Repositories (0)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-screen-repos-empty-card')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    '7. Onglet États UX de UxScreensEditorView : gestion des règles de lecture seule en liste avec ajout filtrable et suppression',
+    (WidgetTester tester) async {
+      _configureDesktopViewport(tester);
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final rgValidated = BusinessRuleSpec(
+        id: 'rule_rg_001',
+        code: 'RG-001',
+        title: 'Devis validé en lecture seule',
+        category: BusinessRuleCategory.stateTransition,
+        condition: 'statut == VALIDATED',
+        effect: 'Interdire toute modification des lignes',
+      );
+      final rgAudit = BusinessRuleSpec(
+        id: 'rule_rg_002',
+        code: 'RG-002',
+        title: 'Accès auditeur lecture seule',
+        category: BusinessRuleCategory.permission,
+      );
+
+      final screen = UxScreenSpec(
+        id: 'scr_devis_states',
+        code: 'SCR-010',
+        name: 'Fiche devis',
+        routeId: 'route_devis',
+        states: UxScreenStatesSpec(
+          readOnlyRuleIds: const ['RG-999'],
+        ),
+      );
+
+      final project = _buildSampleProject(
+        businessRules: [rgValidated, rgAudit],
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_devis',
+            routes: [
+              UxRouteNode(
+                id: 'route_devis',
+                path: '/devis',
+                title: 'Devis',
+              ),
+            ],
+          ),
+          screens: [screen],
+        ),
+      );
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+      controller.focusUxItem(screenId: 'scr_devis_states');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: UxScreensEditorView(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bascule sur l'onglet États UX.
+      await tester.tap(find.text('États UX'));
+      await tester.pumpAndSettle();
+
+      // La règle cassée RG-999 est affichée en liste avec badge d'anomalie.
+      expect(find.text('Règles de lecture seule (1)'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-readonly-broken-rule-badge-RG-999')),
+        findsOneWidget,
+      );
+
+      // Suppression de la référence cassée -> retour à l'état vide.
+      final deleteBrokenBtn = find.byKey(
+        const ValueKey('ux-readonly-rule-delete-RG-999'),
+      );
+      await tester.ensureVisible(deleteBrokenBtn);
+      await tester.tap(deleteBrokenBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-readonly-rules-empty-box')),
+        findsOneWidget,
+      );
+      expect(
+        controller.project!.uxSpec.screens.first.states.readOnlyRuleIds,
+        isEmpty,
+      );
+
+      // Ajout d'une règle via la modale filtrable.
+      final addBtn = find.byKey(const ValueKey('ux-add-readonly-rule-btn'));
+      await tester.ensureVisible(addBtn);
+      await tester.tap(addBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('ux-readonly-rule-search-field')),
+        'validé',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-readonly-picker-rule-rule_rg_001')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-readonly-picker-rule-rule_rg_002')),
+        findsNothing,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('ux-readonly-picker-rule-rule_rg_001')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('ux-readonly-rule-dialog-add-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ux-readonly-rule-tile-rule_rg_001')),
+        findsOneWidget,
+      );
+      expect(find.text('Règles de lecture seule (1)'), findsOneWidget);
+      expect(
+        controller.project!.uxSpec.screens.first.states.readOnlyRuleIds,
+        equals(<String>['RG-001']),
+      );
+    },
+  );
+
+  testWidgets(
+    '8. Onglet Actions & RG : affiche description, commande/issues Event Storming, saut vers Event Storming et édition dans la modale',
+    (WidgetTester tester) async {
+      _configureDesktopViewport(tester);
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final es = EventStormingSpec(
+        documents: [
+          EventStormDocument(
+            id: 'auth-cse',
+            meta: const EventStormMeta(
+              domain: 'OpenCE',
+              boundedContext: 'Authentification',
+              date: '2026-12-12',
+            ),
+            flow: [
+              EventStormStep(
+                step: 2,
+                command: EventStormCommand(
+                  name: 'Authentifier le salarié',
+                  payload: const ['email', 'password'],
+                ),
+                outcomes: [
+                  EventStormOutcome(
+                    condition: 'Succès OIDC',
+                    isError: false,
+                    domainEvent: EventStormDomainEvent(
+                      id: 'EVT-02A',
+                      name: 'Session ouverte',
+                    ),
+                  ),
+                  EventStormOutcome(
+                    condition: 'Force brute détectée',
+                    isError: true,
+                    domainEvent: EventStormDomainEvent(
+                      id: 'EVT-02B',
+                      name: 'Compte bloqué',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final screen = UxScreenSpec(
+        id: 'scr_login_es',
+        code: 'SCR-002',
+        name: 'Connexion standard',
+        routeId: 'route_login',
+        actions: [
+          UxScreenAction(
+            id: 'act_login',
+            label: 'Se connecter',
+            hierarchy: UxActionHierarchy.primary,
+            description: 'Vérifie les identifiants et ouvre la session 30j.',
+            eventStormStepRef: 'auth-cse#2',
+          ),
+          UxScreenAction(
+            id: 'act_broken_es',
+            label: 'Action orpheline',
+            hierarchy: UxActionHierarchy.secondary,
+            eventStormStepRef: 'auth-cse#99',
+          ),
+        ],
+      );
+
+      final project = _buildSampleProject(
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_login',
+            routes: [
+              UxRouteNode(
+                id: 'route_login',
+                path: '/connexion',
+                title: 'Connexion',
+              ),
+            ],
+          ),
+          screens: [screen],
+        ),
+      ).copyWith(eventStorming: es);
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+      controller.focusUxItem(screenId: 'scr_login_es');
+
+      SpecForgeStage? jumpedStage;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UxScreensEditorView(
+              controller: controller,
+              onJumpToSpecStage: (stage, {objectId}) {
+                jumpedStage = stage;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Bouton Pont Métier : Event Storming ↗ présent dans la barre supérieure.
+      expect(
+        find.byKey(const ValueKey('ux-jump-to-event-storming-btn')),
+        findsOneWidget,
+      );
+
+      // Ouvre l'onglet Actions & RG.
+      await tester.tap(find.text('Actions & RG (2)'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ux-action-description-act_login')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-action-event-storm-box-act_login')),
+        findsOneWidget,
+      );
+      expect(find.text('CMD · Authentifier le salarié'), findsOneWidget);
+      expect(find.text('EVT-02A · Session ouverte'), findsOneWidget);
+      expect(find.text('EVT-02B · Compte bloqué'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('ux-action-broken-es-badge-act_broken_es')),
+        findsOneWidget,
+      );
+
+      // Clic sur le saut Event Storming ↗ -> focus exact document + étape.
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-jump-es-btn-act_login')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumpedStage, SpecForgeStage.eventStorming);
+      expect(controller.focusedEventStormFlowId, 'auth-cse');
+      expect(controller.focusedEventStormNodeId, '2');
+
+      // Ajout d'une nouvelle action liée à Event Storming via la modale.
+      await tester.tap(find.byKey(const ValueKey('ux-add-screen-action-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('ux-action-description-field')),
+        'Déclenche la tentative de connexion depuis la modale.',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-event-storm-dropdown')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('#2 · Authentifier le salarié').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ux-action-save-btn')));
+      await tester.pumpAndSettle();
+
+      final actions = controller.project!.uxSpec.screens.first.actions;
+      expect(actions, hasLength(3));
+      expect(actions.last.label, 'Authentifier le salarié');
+      expect(
+        actions.last.description,
+        'Déclenche la tentative de connexion depuis la modale.',
+      );
+      expect(actions.last.eventStormStepRef, 'auth-cse#2');
+    },
+  );
+
+  testWidgets(
+    '9. Badges cliquables (RG, EVT, Agrégat, Objet métier, Persona, EXF) ouvrent le wizard métier associé et ciblent la règle RG',
+    (WidgetTester tester) async {
+      _configureDesktopViewport(tester);
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final employeeObj = BusinessObjectSpec(
+        id: 'obj_employee',
+        name: 'Salarié',
+        technicalName: 'Employee',
+        attributes: [
+          BusinessAttribute(id: 'a_email', name: 'email'),
+        ],
+      );
+      final rg001 = BusinessRuleSpec(
+        id: 'rule_rg_001',
+        code: 'RG-001',
+        title: 'Authentification OIDC obligatoire',
+        targetObjectIds: const ['obj_employee'],
+      );
+      final rg002 = BusinessRuleSpec(
+        id: 'rule_rg_002',
+        code: 'RG-002',
+        title: 'Compte bloqué lecture seule',
+        targetObjectIds: const ['obj_employee'],
+      );
+
+      final es = EventStormingSpec(
+        documents: [
+          EventStormDocument(
+            id: 'auth-cse',
+            meta: const EventStormMeta(
+              domain: 'OpenCE',
+              boundedContext: 'Authentification',
+              date: '2026-12-12',
+            ),
+            catalog: EventStormCatalog(
+              aggregates: const [
+                EventStormCatalogItem(id: 'AGG-01', name: 'Salarié'),
+              ],
+            ),
+            flow: [
+              EventStormStep(
+                step: 3,
+                aggregate: 'AGG-01',
+                command: EventStormCommand(name: 'Authentifier le salarié'),
+                outcomes: [
+                  EventStormOutcome(
+                    condition: 'Succès',
+                    isError: false,
+                    domainEvent: EventStormDomainEvent(
+                      id: 'EVT-03A',
+                      name: 'Jeton délivré',
+                    ),
+                  ),
+                  EventStormOutcome(
+                    condition: 'Échec',
+                    isError: true,
+                    domainEvent: EventStormDomainEvent(
+                      id: 'EVT-03B',
+                      name: 'Compte bloqué',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final screen = UxScreenSpec(
+        id: 'scr_badges',
+        code: 'SCR-002',
+        name: 'Connexion CSE',
+        routeId: 'route_login',
+        primaryObjectId: 'obj_employee',
+        personaIds: const ['persona_chef'],
+        requirementIds: const ['req_1'],
+        actions: [
+          UxScreenAction(
+            id: 'act_login',
+            label: 'Se connecter',
+            hierarchy: UxActionHierarchy.primary,
+            eventStormStepRef: 'auth-cse#3',
+            businessRuleIds: const ['RG-001'],
+          ),
+        ],
+        states: UxScreenStatesSpec(readOnlyRuleIds: const ['RG-002']),
+      );
+
+      final project = _buildSampleProject(
+        businessObjects: [employeeObj],
+        businessRules: [rg001, rg002],
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_login',
+            routes: [
+              UxRouteNode(
+                id: 'route_login',
+                path: '/connexion',
+                title: 'Connexion',
+              ),
+            ],
+          ),
+          screens: [screen],
+        ),
+      ).copyWith(eventStorming: es);
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+      controller.focusUxItem(screenId: 'scr_badges');
+
+      final jumps = <(SpecForgeStage, String?)>[];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UxScreensEditorView(
+              controller: controller,
+              onJumpToSpecStage: (stage, {objectId}) {
+                jumps.add((stage, objectId));
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // En-tête : objet principal + persona + EXF.
+      await tester.tap(
+        find.byKey(const ValueKey('ux-screen-header-object-badge-obj_employee')),
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey('ux-screen-header-persona-badge-persona_chef'),
+        ),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ux-screen-header-req-badge-req_1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        jumps,
+        equals(<(SpecForgeStage, String?)>[
+          (SpecForgeStage.businessObjects, 'obj_employee'),
+          (SpecForgeStage.vision, null),
+          (SpecForgeStage.specifications, null),
+        ]),
+      );
+
+      // Onglet Actions & RG : EVT, Agrégat (résolu vers Objets métiers) et RG.
+      jumps.clear();
+      await tester.tap(find.text('Actions & RG (1)'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-es-evt-badge-act_login-EVT-03B')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumps.last, (SpecForgeStage.eventStorming, null));
+      expect(controller.focusedEventStormFlowId, 'auth-cse');
+      expect(controller.focusedEventStormNodeId, '3');
+
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-es-agg-badge-act_login')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumps.last, (SpecForgeStage.businessObjects, 'obj_employee'));
+
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-rule-badge-act_login-rule_rg_001')),
+      );
+      await tester.pumpAndSettle();
+      expect(jumps.last, (SpecForgeStage.businessRules, null));
+      expect(controller.focusedBusinessRuleId, 'rule_rg_001');
+
+      // Onglet États UX : badge RG cliquable.
+      await tester.tap(find.text('États UX'));
+      await tester.pumpAndSettle();
+      final roBadge = find.byKey(
+        const ValueKey('ux-readonly-rule-badge-rule_rg_002'),
+      );
+      await tester.ensureVisible(roBadge);
+      await tester.tap(roBadge);
+      await tester.pumpAndSettle();
+      expect(jumps.last, (SpecForgeStage.businessRules, null));
+      expect(controller.focusedBusinessRuleId, 'rule_rg_002');
+
+      // Onglet Repositories : badge RG cliquable.
+      await tester.tap(find.byKey(const ValueKey('ux-screen-repositories-tab')));
+      await tester.pumpAndSettle();
+      final repoRuleBadge = find.byKey(
+        const ValueKey('ux-screen-repo-rule-employee-rule_rg_001'),
+      );
+      await tester.ensureVisible(repoRuleBadge);
+      await tester.tap(repoRuleBadge);
+      await tester.pumpAndSettle();
+      expect(jumps.last, (SpecForgeStage.businessRules, null));
+      expect(controller.focusedBusinessRuleId, 'rule_rg_001');
+
+      // Vérifie que BusinessRulesEditorView affiche toutes les règles, met en évidence RG-001
+      // et la fait clignoter pendant 3 secondes puis s'arrête proprement.
+      controller.triggerFocusHighlight('rule:rule_rg_001');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: BusinessRulesEditorView(controller: controller)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.byKey(const ValueKey('business-rules-focused-rule-chip')),
+        findsOneWidget,
+      );
+      expect(find.text('Authentification OIDC obligatoire'), findsOneWidget);
+      expect(find.text('Compte bloqué lecture seule'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('spec-focus-highlight-active')),
+        findsOneWidget,
+      );
+
+      // Après 3 secondes, le clignotement s'arrête proprement.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('spec-focus-highlight-active')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    '10. Bouton retour AppBar (←) dans SpecForgeShell revient exactement à la page, écran et onglet UX après un clic sur EVT, RG ou Route',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final employeeObj = BusinessObjectSpec(
+        id: 'obj_employee',
+        name: 'Salarié',
+        technicalName: 'Employee',
+        attributes: [BusinessAttribute(id: 'a_email', name: 'email')],
+      );
+      final rg001 = BusinessRuleSpec(
+        id: 'rule_rg_001',
+        code: 'RG-001',
+        title: 'Authentification OIDC obligatoire',
+        targetObjectIds: const ['obj_employee'],
+      );
+      final es = EventStormingSpec(
+        documents: [
+          EventStormDocument(
+            id: 'auth-cse',
+            meta: const EventStormMeta(
+              domain: 'OpenCE',
+              boundedContext: 'Authentification',
+              date: '2026-12-12',
+            ),
+            flow: [
+              EventStormStep(
+                step: 3,
+                command: EventStormCommand(name: 'Authentifier le salarié'),
+                domainEvent: EventStormDomainEvent(
+                  id: 'EVT-03A',
+                  name: 'Jeton délivré',
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final project = _buildSampleProject(
+        businessObjects: [employeeObj],
+        businessRules: [rg001],
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_login',
+            routes: [
+              UxRouteNode(
+                id: 'route_login',
+                path: '/connexion',
+                title: 'Connexion',
+              ),
+            ],
+          ),
+          screens: [
+            UxScreenSpec(
+              id: 'scr_first',
+              code: 'SCR-001',
+              name: 'Accueil',
+              routeId: 'route_login',
+            ),
+            UxScreenSpec(
+              id: 'scr_login',
+              code: 'SCR-002',
+              name: 'Connexion CSE',
+              routeId: 'route_login',
+              primaryObjectId: 'obj_employee',
+              actions: [
+                UxScreenAction(
+                  id: 'act_login',
+                  label: 'Se connecter',
+                  hierarchy: UxActionHierarchy.primary,
+                  eventStormStepRef: 'auth-cse#3',
+                  businessRuleIds: const ['RG-001'],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ).copyWith(eventStorming: es);
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+      controller.focusUxItem(screenId: 'scr_login');
+
+      await tester.pumpWidget(
+        MaterialApp(home: SpecForgeShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // Ouvre le Wizard UX depuis le menu Spec (arrive sur Écrans / SCR-002).
+      await tester.tap(find.byKey(const ValueKey('spec-link-ux_wizard')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screens-editor-view')),
+        findsOneWidget,
+      );
+
+      // Sélectionne l'onglet Actions & RG.
+      await tester.tap(find.text('Actions & RG (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-action-event-storm-box-act_login')),
+        findsOneWidget,
+      );
+
+      // 1. Clic sur le badge EVT -> arrive dans Event Storming, puis ← revient à SCR-002 (Actions & RG).
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-es-evt-badge-act_login-EVT-03A')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('event-storming-editor-view')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screens-editor-view')),
+        findsOneWidget,
+      );
+      expect(controller.focusedScreenId, 'scr_login');
+      expect(
+        find.byKey(const ValueKey('ux-action-event-storm-box-act_login')),
+        findsOneWidget,
+      );
+
+      // 2. Clic sur le badge RG-001 -> arrive dans Règles de gestion ciblée, puis ← revient à SCR-002 (Actions & RG).
+      await tester.tap(
+        find.byKey(const ValueKey('ux-action-rule-badge-act_login-rule_rg_001')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('business-rules-focused-rule-chip')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screens-editor-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-action-event-storm-box-act_login')),
+        findsOneWidget,
+      );
+
+      // 3. Clic sur le badge Route en en-tête -> arrive dans Navigation UX, puis ← revient à SCR-002 (Actions & RG).
+      await tester.tap(
+        find.byKey(const ValueKey('ux-screen-header-route-badge-scr_login')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(UxNavigationEditorView), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-screens-editor-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('ux-action-event-storm-box-act_login')),
+        findsOneWidget,
+      );
+
+      // 4. Un nouveau clic sur ← (pile vide) revient normalement au menu Spec.
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        findsOneWidget,
+      );
+    },
+  );
 }

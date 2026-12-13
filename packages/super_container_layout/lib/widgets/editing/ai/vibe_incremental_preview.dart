@@ -403,7 +403,10 @@ class VibeIncrementalPreviewApplier {
         Map<String, ComponentConfig>? repairedComponents;
         for (final rej in rejected) {
           final rejKey = _EntrySlotKey(
-            rej.section == 'root' || rej.section == 'pageCatalog' || rej.section == 'responsiveLayout'
+            rej.section == 'root' ||
+                    rej.section == 'pageCatalog' ||
+                    rej.section == 'responsiveLayout' ||
+                    rej.section == 'stateMachines'
                 ? null
                 : rej.section,
             rej.key,
@@ -596,6 +599,9 @@ class VibeIncrementalPreviewApplier {
           ),
           'responsiveLayout' => current.copyWith(
             responsiveLayout: _baseAppearance.responsiveLayout,
+          ),
+          'stateMachines' => current.copyWith(
+            stateMachines: _baseAppearance.stateMachines,
           ),
           _ => current,
         };

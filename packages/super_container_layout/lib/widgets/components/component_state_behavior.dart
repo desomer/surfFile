@@ -20,12 +20,14 @@ import '../../services/repositories/json_list_scope.dart';
 import '../../services/repositories/json_repository_binding.dart';
 import '../../services/repositories/json_repository_scope.dart';
 import '../../services/repositories/json_repository_store.dart';
+import '../../services/state_machines/app_state_machine_runtime.dart';
 import '../../theme/appearance.dart';
 import '../../theme/container_style.dart';
 import '../../theme/theme_color.dart';
 import '../editing/slots/editor_selection_region.dart';
 import '../editing/slots/editor_slot.dart' show StyleEditScope;
 import '../appearance/appearance_scope.dart';
+import '../appearance/state_machine_scope.dart';
 import '../surfaces/styled_surface.dart';
 
 /// Niveau de prise en charge native d'un [BehaviorStylePatch] par un composant.
@@ -210,6 +212,28 @@ class ComponentStateBehavior extends StatefulWidget {
     return candidates;
   }
 
+  /// Actions [StateMachineBindingAction] activées pour [componentId], hors mode édition.
+  static List<StateMachineBindingAction> machineActionsOf(
+    BuildContext context,
+    String componentId, {
+    List<ComponentBehavior>? behaviors,
+  }) {
+    final items =
+        behaviors ?? AppearanceScope.of(context).behaviorsFor(componentId);
+    final candidates = [
+      for (final behavior in items)
+        if (behavior.enabled &&
+            behavior.event == BehaviorEvent.onBinding &&
+            behavior.action is StateMachineBindingAction)
+          behavior.action as StateMachineBindingAction,
+    ];
+    if (candidates.isEmpty) return const [];
+    if (StyleEditScope.controllerOf(context)?.value ?? false) {
+      return const [];
+    }
+    return candidates;
+  }
+
   @override
   State<ComponentStateBehavior> createState() => _ComponentStateBehaviorState();
 }
@@ -247,6 +271,7 @@ class _ComponentStateBehaviorState extends State<ComponentStateBehavior> {
   Listenable? _runtimeListenable;
   String? _registeredRuntimeId;
   String? _registeredRuntimeScopeKey;
+  final Map<String, Listenable> _machineListenables = <String, Listenable>{};
   bool _lastEffectiveVisible = true;
   bool _lastEffectiveDisabled = false;
   bool _lastEffectiveReadOnly = false;
@@ -306,6 +331,40 @@ class _ComponentStateBehaviorState extends State<ComponentStateBehavior> {
     _runtimeController = null;
     _registeredRuntimeId = null;
     _registeredRuntimeScopeKey = null;
+    _detachMachineListenables();
+  }
+
+  void _syncMachineListenables(
+    AppStateMachineRuntime? runtime,
+    List<StateMachineBindingAction> machineActions,
+  ) {
+    final desiredIds = runtime == null
+        ? const <String>{}
+        : <String>{for (final action in machineActions) action.machineId};
+    for (final existingId in _machineListenables.keys.toList(growable: false)) {
+      if (!desiredIds.contains(existingId)) {
+        _machineListenables.remove(existingId)?.removeListener(
+          _runtimeOverrideChanged,
+        );
+      }
+    }
+    if (runtime == null) return;
+    for (final id in desiredIds) {
+      final listenable = runtime.listenableFor(id);
+      final current = _machineListenables[id];
+      if (!identical(current, listenable)) {
+        current?.removeListener(_runtimeOverrideChanged);
+        _machineListenables[id] = listenable;
+        listenable.addListener(_runtimeOverrideChanged);
+      }
+    }
+  }
+
+  void _detachMachineListenables() {
+    for (final listenable in _machineListenables.values) {
+      listenable.removeListener(_runtimeOverrideChanged);
+    }
+    _machineListenables.clear();
   }
 
   void _detachOverride() {
@@ -696,6 +755,11 @@ class _ComponentStateBehaviorState extends State<ComponentStateBehavior> {
       widget.componentId,
       behaviors: behaviorOverride?.behaviors ?? widget.behaviors,
     );
+    final machineActions = ComponentStateBehavior.machineActionsOf(
+      context,
+      widget.componentId,
+      behaviors: behaviorOverride?.behaviors ?? widget.behaviors,
+    );
     final store = behaviorOverride == null
         ? JsonRepositoryScope.maybeOf(context)
         : behaviorOverride.store;
@@ -705,6 +769,32 @@ class _ComponentStateBehaviorState extends State<ComponentStateBehavior> {
     _sync(actions, scope, store);
 
     final editing = StyleEditScope.controllerOf(context)?.value ?? false;
+    final machineRuntime = editing
+        ? null
+        : AppStateMachineScope.maybeOf(context);
+    _syncMachineListenables(machineRuntime, machineActions);
+
+    var machineInvisible = false;
+    var machineMaintainSize = false;
+    var machineDisabled = false;
+    var machineReadOnly = false;
+    if (!editing && machineRuntime != null && machineActions.isNotEmpty) {
+      for (final action in machineActions) {
+        final snapshot = machineRuntime.snapshotFor(action.machineId);
+        if (action.matchesSnapshot(snapshot)) {
+          switch (action.state) {
+            case BehaviorBoundState.invisible:
+              machineInvisible = true;
+              if (action.maintainSize) machineMaintainSize = true;
+            case BehaviorBoundState.disabled:
+              machineDisabled = true;
+            case BehaviorBoundState.readOnly:
+              machineReadOnly = true;
+          }
+        }
+      }
+    }
+
     final runtimeController = BehaviorRuntimeStateScope.maybeOf(context);
     final runtimeScopeKey = ComponentRuntimeValueRegistry.scopeKeyOf(scope);
     _syncRuntimeController(runtimeController, runtimeScopeKey);
@@ -716,16 +806,20 @@ class _ComponentStateBehaviorState extends State<ComponentStateBehavior> {
           );
 
     final parentStateScope = ComponentBehaviorStateScope.maybeOf(context);
-    final boundInvisible = _activeStates.contains(BehaviorBoundState.invisible);
-    final boundDisabled = _activeStates.contains(BehaviorBoundState.disabled);
-    final boundReadOnly = _activeStates.contains(BehaviorBoundState.readOnly);
+    final boundInvisible =
+        _activeStates.contains(BehaviorBoundState.invisible) ||
+        machineInvisible;
+    final boundDisabled =
+        _activeStates.contains(BehaviorBoundState.disabled) || machineDisabled;
+    final boundReadOnly =
+        _activeStates.contains(BehaviorBoundState.readOnly) || machineReadOnly;
 
     final localInvisible = runtimeOverride?.visible != null
         ? !runtimeOverride!.visible!
         : boundInvisible;
     final localMaintainSize = runtimeOverride?.visible != null
         ? (!runtimeOverride!.visible! && runtimeOverride.maintainSize)
-        : (boundInvisible && _maintainSize);
+        : (boundInvisible && (_maintainSize || machineMaintainSize));
     final localDisabled = runtimeOverride?.disabled ?? boundDisabled;
     final localReadOnly = runtimeOverride?.readOnly ?? boundReadOnly;
     final localStyle = runtimeOverride?.style;

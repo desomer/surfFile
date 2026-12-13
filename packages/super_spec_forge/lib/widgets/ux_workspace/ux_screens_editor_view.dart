@@ -10,18 +10,22 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
+import '../../models/event_storming_spec.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_vision.dart';
+import '../../models/ux/ux_forge_stage.dart';
 import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/ux_project_aggregator.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
 import 'ux_feature_scope_widgets.dart';
+import 'ux_screen_repositories_tab.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
 /// Atelier interactif de conception des écrans applicatifs (`SCR-xxx`), de leur
@@ -32,6 +36,7 @@ class UxScreensEditorView extends StatefulWidget {
   const UxScreensEditorView({
     required this.controller,
     this.onJumpToSpecStage,
+    this.onBeforeIntraUxNavigation,
     super.key,
   });
 
@@ -41,6 +46,10 @@ class UxScreensEditorView extends StatefulWidget {
   /// Callback optionnel de saut contextuel vers une étape du wizard métier ([SpecForgeStage]).
   final void Function(SpecForgeStage stage, {String? objectId})?
   onJumpToSpecStage;
+
+  /// Callback optionnel appelé juste avant un saut contextuel interne au Wizard UX
+  /// (route, écran cible) afin d'enregistrer un point de retour dans l'AppBar.
+  final VoidCallback? onBeforeIntraUxNavigation;
 
   @override
   State<UxScreensEditorView> createState() => _UxScreensEditorViewState();
@@ -59,11 +68,15 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this)
-      ..addListener(_onTabChanged);
+    _tabController = TabController(
+      length: 4,
+      initialIndex: widget.controller.focusedScreenTabIndex.clamp(0, 3),
+      vsync: this,
+    )..addListener(_onTabChanged);
   }
 
   void _onTabChanged() {
+    widget.controller.setFocusedScreenTabIndex(_tabController.index);
     if (mounted) setState(() {});
   }
 
@@ -154,6 +167,72 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     await widget.controller.updateConsolidatedUxSpec(
       project.uxSpec.copyWith(navigation: nav.copyWith(routes: nextRoutes)),
     );
+  }
+
+  void _jumpToSpecBusinessObject(String objectId) {
+    final cb = widget.onJumpToSpecStage;
+    if (cb == null || objectId.trim().isEmpty) return;
+    final cleanId = objectId.trim();
+    widget.controller.triggerFocusHighlight('object:$cleanId');
+    cb(SpecForgeStage.businessObjects, objectId: cleanId);
+  }
+
+  void _jumpToSpecBusinessRule(String ruleId) {
+    final cb = widget.onJumpToSpecStage;
+    if (cb == null || ruleId.trim().isEmpty) return;
+    final cleanId = ruleId.trim();
+    widget.controller.focusBusinessRule(cleanId);
+    widget.controller.triggerFocusHighlight('rule:$cleanId');
+    cb(SpecForgeStage.businessRules);
+  }
+
+  void _jumpToSpecEventStormStep(String documentId, int stepNumber) {
+    final cb = widget.onJumpToSpecStage;
+    if (cb == null || documentId.trim().isEmpty) return;
+    final cleanDocId = documentId.trim();
+    widget.controller.focusEventStormSelection(
+      flowId: cleanDocId,
+      nodeId: '$stepNumber',
+    );
+    widget.controller.triggerFocusHighlight('es:$cleanDocId#$stepNumber');
+    cb(SpecForgeStage.eventStorming);
+  }
+
+  void _jumpToSpecStage(SpecForgeStage stage) {
+    final cb = widget.onJumpToSpecStage;
+    if (cb == null) return;
+    cb(stage);
+  }
+
+  void _jumpToUxRoute(
+    SpecForgeProject project,
+    UxRouteNode route, {
+    bool preferScreen = false,
+  }) {
+    widget.onBeforeIntraUxNavigation?.call();
+    if (preferScreen) {
+      final matchedScreen = project.uxSpec.screens
+          .where((s) => _screenMatchesRoute(s, route))
+          .firstOrNull;
+      if (matchedScreen != null) {
+        widget.controller.focusUxItem(
+          journeyId: widget.controller.focusedJourneyId,
+          routeId: route.id,
+          screenId: matchedScreen.id,
+          zone: _defaultInitialZoneFor(matchedScreen),
+        );
+        widget.controller.triggerFocusHighlight('screen:${matchedScreen.id}');
+        return;
+      }
+    }
+    widget.controller.focusUxItem(
+      journeyId: widget.controller.focusedJourneyId,
+      routeId: route.id,
+      screenId: widget.controller.focusedScreenId,
+      zone: widget.controller.focusedScreenZone,
+    );
+    widget.controller.triggerFocusHighlight('route:${route.id}');
+    widget.controller.goToUxStage(UxForgeStage.iaNavigation);
   }
 
   Future<void> _openSuperDesignerPreview(
@@ -419,6 +498,12 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
         final project = widget.controller.consolidatedUxProject;
         if (rawProject == null || project == null) {
           return const SizedBox.shrink(key: ValueKey('ux-screens-editor-view'));
+        }
+        final controllerTabIndex = widget.controller.focusedScreenTabIndex
+            .clamp(0, 3);
+        if (_tabController.index != controllerTabIndex &&
+            !_tabController.indexIsChanging) {
+          _tabController.index = controllerTabIndex;
         }
 
         final visibleScreens = _visibleScreens(rawProject, project);
@@ -692,6 +777,18 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     visualDensity: VisualDensity.compact,
                   ),
                 ),
+                if (project.isStageEnabled(SpecForgeStage.eventStorming) ||
+                    project.eventStorming.hasContent)
+                  TextButton.icon(
+                    key: const ValueKey('ux-jump-to-event-storming-btn'),
+                    onPressed: () =>
+                        widget.onJumpToSpecStage!(SpecForgeStage.eventStorming),
+                    icon: const Icon(Icons.bolt_rounded, size: 15),
+                    label: const Text('Event Storming ↗'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
               ],
             ),
           ],
@@ -723,40 +820,53 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
       );
     }
 
-    return ListView.builder(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(10),
-      itemCount: screens.length,
-      itemBuilder: (context, index) {
-        final screen = screens[index];
-        final isSelected = selectedScreen?.id == screen.id;
-        final route = screen.routeId.trim().isNotEmpty
-            ? project.uxSpec.navigation.findRoute(screen.routeId)
-            : null;
-        final routeBadge =
-            route?.path ??
-            (screen.routeId.trim().isNotEmpty ? screen.routeId : 'Sans route');
-        final primaryObj = screen.primaryObjectId.trim().isNotEmpty
-            ? project.findBusinessObject(screen.primaryObjectId)
-            : null;
-        final primaryObjLabel =
-            primaryObj?.name ??
-            (screen.primaryObjectId.trim().isNotEmpty
-                ? screen.primaryObjectId
-                : null);
-        final rawProject = widget.controller.project;
-        final owner =
-            widget.controller.uxScopeMode ==
-                    UxWorkspaceScopeMode.wholeProject &&
-                rawProject != null &&
-                rawProject.totalFeatureCount > 1
-            ? widget.controller.consolidatedUxOwnershipMap.ownerOfScreen(
-                screen.id,
-              )
-            : null;
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final screen in screens)
+            Builder(
+              builder: (context) {
+                final isSelected = selectedScreen?.id == screen.id;
+                final route = screen.routeId.trim().isNotEmpty
+                    ? project.uxSpec.navigation.findRoute(screen.routeId)
+                    : null;
+                final routeBadge =
+                    route?.path ??
+                    (screen.routeId.trim().isNotEmpty
+                        ? screen.routeId
+                        : 'Sans route');
+                final primaryObj = screen.primaryObjectId.trim().isNotEmpty
+                    ? project.findBusinessObject(screen.primaryObjectId)
+                    : null;
+                final primaryObjLabel =
+                    primaryObj?.name ??
+                    (screen.primaryObjectId.trim().isNotEmpty
+                        ? screen.primaryObjectId
+                        : null);
+                final rawProject = widget.controller.project;
+                final owner =
+                    widget.controller.uxScopeMode ==
+                            UxWorkspaceScopeMode.wholeProject &&
+                        rawProject != null &&
+                        rawProject.totalFeatureCount > 1
+                    ? widget.controller.consolidatedUxOwnershipMap
+                          .ownerOfScreen(screen.id)
+                    : null;
 
-        return Card(
-          elevation: 0,
-          margin: const EdgeInsets.only(bottom: 8),
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SpecFocusHighlight(
+                    key: ValueKey('spec-focus-highlight-screen-${screen.id}'),
+                    active:
+                        widget.controller.focusHighlightTargetKey ==
+                        'screen:${screen.id}',
+                    revision: widget.controller.focusHighlightRevision,
+                    borderRadius: 10,
+                    child: Card(
+                      elevation: 0,
+                      margin: EdgeInsets.zero,
           color: isSelected
               ? colors.primaryContainer.withValues(alpha: 0.45)
               : colors.surfaceContainerLow,
@@ -901,8 +1011,13 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+              },
+            ),
+        ],
+      ),
     );
   }
 
@@ -994,6 +1109,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
     final primaryObj = screen.primaryObjectId.trim().isNotEmpty
         ? project.findBusinessObject(screen.primaryObjectId)
         : null;
+    final repoSummary = UxScreenRepositoriesSummary.collect(project, screen);
 
     return LayoutBuilder(
       builder: (context, outerConstraints) {
@@ -1037,11 +1153,20 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               foregroundColor: colors.onSecondaryContainer,
                             ),
                             if (route != null) ...[
-                              _CompactBadge(
-                                icon: Icons.route_outlined,
-                                label: '${route.path} · ${route.title}',
-                                backgroundColor: colors.surfaceContainerHighest,
-                                foregroundColor: colors.onSurfaceVariant,
+                              Tooltip(
+                                message:
+                                    'Ouvrir la route « ${route.path} » dans Navigation UX ↗',
+                                child: _CompactBadge(
+                                  key: ValueKey(
+                                    'ux-screen-header-route-badge-${screen.id}',
+                                  ),
+                                  icon: Icons.route_outlined,
+                                  label: '${route.path} · ${route.title}',
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest,
+                                  foregroundColor: colors.onSurfaceVariant,
+                                  onTap: () => _jumpToUxRoute(project, route),
+                                ),
                               ),
                               if (route.pageType.isModal)
                                 _CompactBadge(
@@ -1098,12 +1223,25 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                                 ),
                               ),
                             if (primaryObj != null)
-                              _CompactBadge(
-                                icon: Icons.hub_outlined,
-                                label:
-                                    '${primaryObj.name} (${primaryObj.technicalName})',
-                                backgroundColor: colors.tertiaryContainer,
-                                foregroundColor: colors.onTertiaryContainer,
+                              Tooltip(
+                                message: widget.onJumpToSpecStage != null
+                                    ? 'Ouvrir « ${primaryObj.name} » dans Objets métiers ↗'
+                                    : '${primaryObj.name} (${primaryObj.technicalName})',
+                                child: _CompactBadge(
+                                  key: ValueKey(
+                                    'ux-screen-header-object-badge-${primaryObj.id}',
+                                  ),
+                                  icon: Icons.hub_outlined,
+                                  label:
+                                      '${primaryObj.name} (${primaryObj.technicalName})',
+                                  backgroundColor: colors.tertiaryContainer,
+                                  foregroundColor: colors.onTertiaryContainer,
+                                  onTap: widget.onJumpToSpecStage == null
+                                      ? null
+                                      : () => _jumpToSpecBusinessObject(
+                                          primaryObj.id,
+                                        ),
+                                ),
                               )
                             else if (screen.primaryObjectId.trim().isNotEmpty)
                               _CompactBadge(
@@ -1154,33 +1292,82 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                             runSpacing: 4,
                             children: [
                               for (final pid in screen.personaIds)
-                                _CompactBadge(
-                                  icon: Icons.person_outline_rounded,
-                                  label:
-                                      _resolvePersonaLabel(project, pid) ?? pid,
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest,
-                                  foregroundColor: colors.onSurfaceVariant,
+                                Tooltip(
+                                  message: widget.onJumpToSpecStage != null
+                                      ? 'Ouvrir les Personas dans Cadrage / Vision ↗'
+                                      : (_resolvePersonaLabel(project, pid) ??
+                                            pid),
+                                  child: _CompactBadge(
+                                    key: ValueKey(
+                                      'ux-screen-header-persona-badge-$pid',
+                                    ),
+                                    icon: Icons.person_outline_rounded,
+                                    label:
+                                        _resolvePersonaLabel(project, pid) ??
+                                        pid,
+                                    backgroundColor:
+                                        colors.surfaceContainerHighest,
+                                    foregroundColor: colors.onSurfaceVariant,
+                                    onTap: widget.onJumpToSpecStage == null
+                                        ? null
+                                        : () => _jumpToSpecStage(
+                                            SpecForgeStage.vision,
+                                          ),
+                                  ),
                                 ),
                               for (final ucid in screen.useCaseIds)
-                                _CompactBadge(
-                                  icon: Icons.play_circle_outline_rounded,
-                                  label:
-                                      _resolveUseCaseLabel(project, ucid) ??
-                                      ucid,
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest,
-                                  foregroundColor: colors.onSurfaceVariant,
+                                Tooltip(
+                                  message: widget.onJumpToSpecStage != null
+                                      ? 'Ouvrir les Capacités fonctionnelles dans Cahier d’exigence ↗'
+                                      : (_resolveUseCaseLabel(project, ucid) ??
+                                            ucid),
+                                  child: _CompactBadge(
+                                    key: ValueKey(
+                                      'ux-screen-header-uc-badge-$ucid',
+                                    ),
+                                    icon: Icons.play_circle_outline_rounded,
+                                    label:
+                                        _resolveUseCaseLabel(project, ucid) ??
+                                        ucid,
+                                    backgroundColor:
+                                        colors.surfaceContainerHighest,
+                                    foregroundColor: colors.onSurfaceVariant,
+                                    onTap: widget.onJumpToSpecStage == null
+                                        ? null
+                                        : () => _jumpToSpecStage(
+                                            SpecForgeStage.specifications,
+                                          ),
+                                  ),
                                 ),
                               for (final reqId in screen.requirementIds)
-                                _CompactBadge(
-                                  icon: Icons.check_circle_outline_rounded,
-                                  label:
-                                      _resolveRequirementCode(project, reqId) ??
-                                      reqId,
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest,
-                                  foregroundColor: colors.onSurfaceVariant,
+                                Tooltip(
+                                  message: widget.onJumpToSpecStage != null
+                                      ? 'Ouvrir l’exigence « ${_resolveRequirementCode(project, reqId) ?? reqId} » dans Cahier d’exigence ↗'
+                                      : (_resolveRequirementCode(
+                                              project,
+                                              reqId,
+                                            ) ??
+                                            reqId),
+                                  child: _CompactBadge(
+                                    key: ValueKey(
+                                      'ux-screen-header-req-badge-$reqId',
+                                    ),
+                                    icon: Icons.check_circle_outline_rounded,
+                                    label:
+                                        _resolveRequirementCode(
+                                          project,
+                                          reqId,
+                                        ) ??
+                                        reqId,
+                                    backgroundColor:
+                                        colors.surfaceContainerHighest,
+                                    foregroundColor: colors.onSurfaceVariant,
+                                    onTap: widget.onJumpToSpecStage == null
+                                        ? null
+                                        : () => _jumpToSpecStage(
+                                            SpecForgeStage.specifications,
+                                          ),
+                                  ),
                                 ),
                             ],
                           ),
@@ -1234,7 +1421,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                         ),
                       ],
                     );
-                    if (constraints.maxWidth >= 440) {
+                    if (constraints.maxWidth >= 680) {
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1264,6 +1451,10 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                 const Tab(text: 'Zones & Blueprint'),
                 Tab(text: 'Actions & RG (${screen.actions.length})'),
                 const Tab(text: 'États UX'),
+                Tab(
+                  key: const ValueKey('ux-screen-repositories-tab'),
+                  text: 'Repositories (${repoSummary.totalCount})',
+                ),
               ],
             ),
             const Divider(height: 1),
@@ -1282,16 +1473,58 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                     zone: zone,
                   ),
                   onUpdateScreen: (updated) => _replaceScreen(project, updated),
+                  onJumpToBusinessObject: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessObject,
                 ),
                 1 => _ScreenActionsTab(
                   project: project,
                   screen: screen,
                   onUpdateScreen: (updated) => _replaceScreen(project, updated),
+                  onJumpToEventStormStep: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecEventStormStep,
+                  onJumpToBusinessRule: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessRule,
+                  onJumpToBusinessObject: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessObject,
+                  onJumpToRoute: (route) =>
+                      _jumpToUxRoute(project, route, preferScreen: true),
                 ),
-                _ => _ScreenStatesTab(
+                2 => _ScreenStatesTab(
                   project: project,
                   screen: screen,
                   onUpdateScreen: (updated) => _replaceScreen(project, updated),
+                  onJumpToBusinessRule: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessRule,
+                ),
+                _ => UxScreenRepositoriesTab(
+                  project: project,
+                  screen: screen,
+                  summary: repoSummary,
+                  modelPreferences: widget.controller.modelPreferences,
+                  onSelectZone: (zone) {
+                    _tabController.animateTo(0);
+                    widget.controller.focusUxItem(
+                      journeyId: widget.controller.focusedJourneyId,
+                      routeId: screen.routeId.isNotEmpty
+                          ? screen.routeId
+                          : widget.controller.focusedRouteId,
+                      screenId: screen.id,
+                      zone: zone,
+                    );
+                  },
+                  onOpenScreenMeta: () =>
+                      _openEditScreenMetaDialog(context, project, screen),
+                  onJumpToBusinessObject: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessObject,
+                  onJumpToBusinessRule: widget.onJumpToSpecStage == null
+                      ? null
+                      : _jumpToSpecBusinessRule,
                 ),
               },
             ),
@@ -1313,6 +1546,7 @@ class _ZonesBlueprintTab extends StatelessWidget {
     required this.selectedZone,
     required this.onSelectZone,
     required this.onUpdateScreen,
+    this.onJumpToBusinessObject,
   });
 
   final SpecForgeProject project;
@@ -1320,6 +1554,7 @@ class _ZonesBlueprintTab extends StatelessWidget {
   final UxLayoutZoneName selectedZone;
   final ValueChanged<UxLayoutZoneName> onSelectZone;
   final Future<void> Function(UxScreenSpec updated) onUpdateScreen;
+  final ValueChanged<String>? onJumpToBusinessObject;
 
   @override
   Widget build(BuildContext context) {
@@ -1413,6 +1648,7 @@ class _ZonesBlueprintTab extends StatelessWidget {
           zone: selectedZone,
           zoneSpec: screen.zoneFor(selectedZone),
           onUpdateScreen: onUpdateScreen,
+          onJumpToBusinessObject: onJumpToBusinessObject,
         ),
       ],
     );
@@ -1718,6 +1954,7 @@ class _ZoneInspectorCard extends StatefulWidget {
     required this.zone,
     required this.zoneSpec,
     required this.onUpdateScreen,
+    this.onJumpToBusinessObject,
   });
 
   final SpecForgeProject project;
@@ -1725,6 +1962,7 @@ class _ZoneInspectorCard extends StatefulWidget {
   final UxLayoutZoneName zone;
   final UxScreenZoneSpec? zoneSpec;
   final Future<void> Function(UxScreenSpec updated) onUpdateScreen;
+  final ValueChanged<String>? onJumpToBusinessObject;
 
   @override
   State<_ZoneInspectorCard> createState() => _ZoneInspectorCardState();
@@ -2050,6 +2288,7 @@ class _ZoneInspectorCardState extends State<_ZoneInspectorCard> {
                       slot: slot,
                       onEdit: () => _openSlotDialog(existing: slot),
                       onDelete: () => _deleteSlot(slot),
+                      onJumpToBusinessObject: widget.onJumpToBusinessObject,
                     ),
                 ],
               ),
@@ -2067,6 +2306,7 @@ class _ZoneSlotTile extends StatelessWidget {
     required this.slot,
     required this.onEdit,
     required this.onDelete,
+    this.onJumpToBusinessObject,
   });
 
   final SpecForgeProject project;
@@ -2074,6 +2314,7 @@ class _ZoneSlotTile extends StatelessWidget {
   final UxZoneWidgetSlot slot;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final ValueChanged<String>? onJumpToBusinessObject;
 
   @override
   Widget build(BuildContext context) {
@@ -2120,11 +2361,22 @@ class _ZoneSlotTile extends StatelessWidget {
                       ),
                     ),
                     if (explicitObj != null)
-                      _CompactBadge(
-                        icon: Icons.hub_outlined,
-                        label: explicitObj.name,
-                        backgroundColor: colors.tertiaryContainer,
-                        foregroundColor: colors.onTertiaryContainer,
+                      Tooltip(
+                        message: onJumpToBusinessObject != null
+                            ? 'Ouvrir « ${explicitObj.name} » dans Objets métiers ↗'
+                            : explicitObj.name,
+                        child: _CompactBadge(
+                          key: ValueKey(
+                            'ux-slot-object-badge-${slot.id}-${explicitObj.id}',
+                          ),
+                          icon: Icons.hub_outlined,
+                          label: explicitObj.name,
+                          backgroundColor: colors.tertiaryContainer,
+                          foregroundColor: colors.onTertiaryContainer,
+                          onTap: onJumpToBusinessObject == null
+                              ? null
+                              : () => onJumpToBusinessObject!(explicitObj.id),
+                        ),
                       )
                     else if (slot.businessObjectId.trim().isNotEmpty)
                       _CompactBadge(
@@ -2152,11 +2404,22 @@ class _ZoneSlotTile extends StatelessWidget {
                         ),
                       )
                     else if (inheritedObj != null)
-                      _CompactBadge(
-                        icon: Icons.hub_outlined,
-                        label: '${inheritedObj.name} (écran)',
-                        backgroundColor: colors.surfaceContainerHighest,
-                        foregroundColor: colors.onSurfaceVariant,
+                      Tooltip(
+                        message: onJumpToBusinessObject != null
+                            ? 'Ouvrir « ${inheritedObj.name} » dans Objets métiers ↗'
+                            : '${inheritedObj.name} (écran)',
+                        child: _CompactBadge(
+                          key: ValueKey(
+                            'ux-slot-inherited-object-badge-${slot.id}-${inheritedObj.id}',
+                          ),
+                          icon: Icons.hub_outlined,
+                          label: '${inheritedObj.name} (écran)',
+                          backgroundColor: colors.surfaceContainerHighest,
+                          foregroundColor: colors.onSurfaceVariant,
+                          onTap: onJumpToBusinessObject == null
+                              ? null
+                              : () => onJumpToBusinessObject!(inheritedObj.id),
+                        ),
                       ),
                   ],
                 ),
@@ -2214,11 +2477,20 @@ class _ScreenActionsTab extends StatelessWidget {
     required this.project,
     required this.screen,
     required this.onUpdateScreen,
+    this.onJumpToEventStormStep,
+    this.onJumpToBusinessRule,
+    this.onJumpToBusinessObject,
+    this.onJumpToRoute,
   });
 
   final SpecForgeProject project;
   final UxScreenSpec screen;
   final Future<void> Function(UxScreenSpec updated) onUpdateScreen;
+  final void Function(String documentId, int stepNumber)?
+  onJumpToEventStormStep;
+  final ValueChanged<String>? onJumpToBusinessRule;
+  final ValueChanged<String>? onJumpToBusinessObject;
+  final ValueChanged<UxRouteNode>? onJumpToRoute;
 
   Future<void> _openActionDialog(
     BuildContext context, {
@@ -2344,6 +2616,10 @@ class _ScreenActionsTab extends StatelessWidget {
               action: action,
               onEdit: () => _openActionDialog(context, existing: action),
               onDelete: () => _deleteAction(action),
+              onJumpToEventStormStep: onJumpToEventStormStep,
+              onJumpToBusinessRule: onJumpToBusinessRule,
+              onJumpToBusinessObject: onJumpToBusinessObject,
+              onJumpToRoute: onJumpToRoute,
             ),
       ],
     );
@@ -2357,6 +2633,10 @@ class _ActionCard extends StatelessWidget {
     required this.action,
     required this.onEdit,
     required this.onDelete,
+    this.onJumpToEventStormStep,
+    this.onJumpToBusinessRule,
+    this.onJumpToBusinessObject,
+    this.onJumpToRoute,
   });
 
   final SpecForgeProject project;
@@ -2364,6 +2644,11 @@ class _ActionCard extends StatelessWidget {
   final UxScreenAction action;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final void Function(String documentId, int stepNumber)?
+  onJumpToEventStormStep;
+  final ValueChanged<String>? onJumpToBusinessRule;
+  final ValueChanged<String>? onJumpToBusinessObject;
+  final ValueChanged<UxRouteNode>? onJumpToRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -2395,6 +2680,9 @@ class _ActionCard extends StatelessWidget {
 
     final targetRoute = action.targetRouteId.trim().isNotEmpty
         ? project.uxSpec.navigation.findRoute(action.targetRouteId)
+        : null;
+    final esResolved = action.eventStormStepRef.trim().isNotEmpty
+        ? project.eventStorming.resolveStepRef(action.eventStormStepRef)
         : null;
 
     return Card(
@@ -2429,41 +2717,51 @@ class _ActionCard extends StatelessWidget {
                         ),
                       ),
                       if (action.targetRouteId.trim().isNotEmpty)
-                        _CompactBadge(
-                          key: targetRoute == null
-                              ? ValueKey(
-                                  'ux-action-broken-route-badge-${action.id}',
-                                )
-                              : null,
-                          icon: Icons.arrow_forward_rounded,
-                          label: targetRoute != null
-                              ? '${targetRoute.path} (${targetRoute.title})'
-                              : action.targetRouteId,
-                          backgroundColor: targetRoute != null
-                              ? colors.tertiaryContainer
-                              : colors.errorContainer,
-                          foregroundColor: targetRoute != null
-                              ? colors.onTertiaryContainer
-                              : colors.onErrorContainer,
-                          onTap: targetRoute == null
-                              ? () => showSpecAnomalyDialog(
-                                  context,
-                                  title:
-                                      'Route cible introuvable — Action « ${action.label} »',
-                                  subtitle: '${screen.code} · ${screen.name}',
-                                  items: <SpecAnomalyCauseItem>[
-                                    SpecAnomalyCauseItem(
-                                      code: action.targetRouteId,
-                                      title:
-                                          'La route cible « ${action.targetRouteId} » n’existe pas',
-                                      description:
-                                          'L’action « ${action.label} » redirige vers la route « ${action.targetRouteId} », '
-                                          'qui est introuvable dans la Navigation UX.',
-                                      suggestion: 'Éditez l’action pour sélectionner une route cible existante ou retirez la redirection.',
-                                    ),
-                                  ],
-                                )
-                              : null,
+                        Tooltip(
+                          message: targetRoute != null
+                              ? 'Ouvrir l’écran / la route « ${targetRoute.path} » ↗'
+                              : 'Route cible introuvable : ${action.targetRouteId} (cliquer pour détails)',
+                          child: _CompactBadge(
+                            key: targetRoute == null
+                                ? ValueKey(
+                                    'ux-action-broken-route-badge-${action.id}',
+                                  )
+                                : ValueKey(
+                                    'ux-action-route-badge-${action.id}',
+                                  ),
+                            icon: Icons.arrow_forward_rounded,
+                            label: targetRoute != null
+                                ? '${targetRoute.path} (${targetRoute.title})'
+                                : action.targetRouteId,
+                            backgroundColor: targetRoute != null
+                                ? colors.tertiaryContainer
+                                : colors.errorContainer,
+                            foregroundColor: targetRoute != null
+                                ? colors.onTertiaryContainer
+                                : colors.onErrorContainer,
+                            onTap: targetRoute == null
+                                ? () => showSpecAnomalyDialog(
+                                    context,
+                                    title:
+                                        'Route cible introuvable — Action « ${action.label} »',
+                                    subtitle: '${screen.code} · ${screen.name}',
+                                    items: <SpecAnomalyCauseItem>[
+                                      SpecAnomalyCauseItem(
+                                        code: action.targetRouteId,
+                                        title:
+                                            'La route cible « ${action.targetRouteId} » n’existe pas',
+                                        description:
+                                            'L’action « ${action.label} » redirige vers la route « ${action.targetRouteId} », '
+                                            'qui est introuvable dans la Navigation UX.',
+                                        suggestion:
+                                            'Éditez l’action pour sélectionner une route cible existante ou retirez la redirection.',
+                                      ),
+                                    ],
+                                  )
+                                : (onJumpToRoute == null
+                                      ? null
+                                      : () => onJumpToRoute!(targetRoute)),
+                          ),
                         ),
                     ],
                   ),
@@ -2482,6 +2780,59 @@ class _ActionCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (action.description.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                action.description.trim(),
+                key: ValueKey('ux-action-description-${action.id}'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (esResolved != null) ...[
+              const SizedBox(height: 8),
+              _ActionEventStormBridgeBox(
+                project: project,
+                actionId: action.id,
+                document: esResolved.document,
+                step: esResolved.step,
+                onJumpToEventStormStep: onJumpToEventStormStep == null
+                    ? null
+                    : () => onJumpToEventStormStep!(
+                        esResolved.document.id,
+                        esResolved.step.step,
+                      ),
+                onJumpToBusinessObject: onJumpToBusinessObject,
+              ),
+            ] else if (action.eventStormStepRef.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _CompactBadge(
+                key: ValueKey('ux-action-broken-es-badge-${action.id}'),
+                icon: Icons.link_off_rounded,
+                label: 'Event Storming : ${action.eventStormStepRef.trim()}',
+                backgroundColor: colors.errorContainer,
+                foregroundColor: colors.onErrorContainer,
+                onTap: () => showSpecAnomalyDialog(
+                  context,
+                  title:
+                      'Étape Event Storming introuvable — Action « ${action.label} »',
+                  subtitle: '${screen.code} · ${screen.name}',
+                  items: <SpecAnomalyCauseItem>[
+                    SpecAnomalyCauseItem(
+                      code: action.eventStormStepRef.trim(),
+                      title:
+                          'L’étape « ${action.eventStormStepRef.trim()} » n’existe pas dans Event Storming',
+                      description:
+                          'L’action « ${action.label} » référence la commande/étape Event Storming « ${action.eventStormStepRef.trim()} », '
+                          'qui est introuvable dans les documents Event Storming du projet.',
+                      suggestion:
+                          'Éditez l’action pour sélectionner une étape Event Storming existante ou retirez le lien.',
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (action.businessRuleIds.isNotEmpty) ...[
               const SizedBox(height: 8),
               Wrap(
@@ -2494,14 +2845,16 @@ class _ActionCard extends StatelessWidget {
                         final rule = _resolveRule(project, ruleRef);
                         return Tooltip(
                           message: rule != null
-                              ? '${rule.code} — ${rule.title}'
+                              ? '${rule.code} — ${rule.title}${onJumpToBusinessRule != null ? '\nCliquer pour ouvrir dans Règles de gestion ↗' : ''}'
                               : 'Règle introuvable : $ruleRef (cliquer pour détails)',
                           child: _CompactBadge(
                             key: rule == null
                                 ? ValueKey(
                                     'ux-action-broken-rule-badge-${action.id}-$ruleRef',
                                   )
-                                : null,
+                                : ValueKey(
+                                    'ux-action-rule-badge-${action.id}-${rule.id}',
+                                  ),
                             icon: Icons.gavel_rounded,
                             label: rule != null ? rule.code : ruleRef,
                             backgroundColor: rule != null
@@ -2529,7 +2882,9 @@ class _ActionCard extends StatelessWidget {
                                       ),
                                     ],
                                   )
-                                : null,
+                                : (onJumpToBusinessRule == null
+                                      ? null
+                                      : () => onJumpToBusinessRule!(rule.id)),
                           ),
                         );
                       },
@@ -2566,6 +2921,252 @@ class _ActionCard extends StatelessWidget {
   }
 }
 
+class _ActionEventStormBridgeBox extends StatelessWidget {
+  const _ActionEventStormBridgeBox({
+    required this.actionId,
+    required this.document,
+    required this.step,
+    this.project,
+    this.onJumpToEventStormStep,
+    this.onJumpToBusinessObject,
+  });
+
+  final String actionId;
+  final EventStormDocument document;
+  final EventStormStep step;
+  final SpecForgeProject? project;
+  final VoidCallback? onJumpToEventStormStep;
+  final ValueChanged<String>? onJumpToBusinessObject;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final aggregateLabel = step.aggregate.trim().isNotEmpty
+        ? (document.catalog.findAggregate(step.aggregate)?.name ??
+              step.aggregate.trim())
+        : null;
+    final matchedAggregateObj = aggregateLabel != null && project != null
+        ? (project!.findBusinessObject(aggregateLabel) ??
+              project!.findBusinessObject(step.aggregate.trim()))
+        : null;
+    final extSystemLabel = step.externalSystem.trim().isNotEmpty
+        ? (document.catalog.findExternalSystem(step.externalSystem)?.name ??
+              step.externalSystem.trim())
+        : null;
+    final esJumpTooltip =
+        'Ouvrir l’étape #${step.step} dans Event Storming (${document.meta.boundedContext}) ↗';
+
+    return Container(
+      key: ValueKey('ux-action-event-storm-box-$actionId'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Tooltip(
+                      message: onJumpToEventStormStep != null
+                          ? esJumpTooltip
+                          : step.command.name,
+                      child: _CompactBadge(
+                        key: ValueKey('ux-action-es-cmd-badge-$actionId'),
+                        icon: Icons.bolt_rounded,
+                        label: 'CMD · ${step.command.name}',
+                        backgroundColor: colors.primaryContainer,
+                        foregroundColor: colors.onPrimaryContainer,
+                        onTap: onJumpToEventStormStep,
+                      ),
+                    ),
+                    Tooltip(
+                      message: onJumpToEventStormStep != null
+                          ? esJumpTooltip
+                          : '${document.meta.boundedContext} · #${step.step}',
+                      child: _CompactBadge(
+                        label: '${document.meta.boundedContext} · #${step.step}',
+                        backgroundColor: colors.surfaceContainerHighest,
+                        foregroundColor: colors.onSurfaceVariant,
+                        onTap: onJumpToEventStormStep,
+                      ),
+                    ),
+                    if (aggregateLabel != null)
+                      Tooltip(
+                        message: matchedAggregateObj != null &&
+                                onJumpToBusinessObject != null
+                            ? 'Ouvrir « ${matchedAggregateObj.name} » dans Objets métiers ↗'
+                            : (onJumpToEventStormStep != null
+                                  ? esJumpTooltip
+                                  : aggregateLabel),
+                        child: _CompactBadge(
+                          key: ValueKey('ux-action-es-agg-badge-$actionId'),
+                          icon: Icons.hub_outlined,
+                          label: aggregateLabel,
+                          backgroundColor: colors.tertiaryContainer.withValues(
+                            alpha: 0.75,
+                          ),
+                          foregroundColor: colors.onTertiaryContainer,
+                          onTap: matchedAggregateObj != null &&
+                                  onJumpToBusinessObject != null
+                              ? () => onJumpToBusinessObject!(
+                                  matchedAggregateObj.id,
+                                )
+                              : onJumpToEventStormStep,
+                        ),
+                      ),
+                    if (extSystemLabel != null)
+                      Tooltip(
+                        message: onJumpToEventStormStep != null
+                            ? esJumpTooltip
+                            : extSystemLabel,
+                        child: _CompactBadge(
+                          icon: Icons.cloud_outlined,
+                          label: extSystemLabel,
+                          backgroundColor: colors.secondaryContainer.withValues(
+                            alpha: 0.75,
+                          ),
+                          foregroundColor: colors.onSecondaryContainer,
+                          onTap: onJumpToEventStormStep,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (onJumpToEventStormStep != null)
+                Tooltip(
+                  message: esJumpTooltip,
+                  child: IconButton(
+                    key: ValueKey('ux-action-jump-es-btn-$actionId'),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onJumpToEventStormStep,
+                  ),
+                ),
+            ],
+          ),
+          if (step.command.payload.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Entrées :',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                for (final field in step.command.payload)
+                  _CompactBadge(
+                    label: field,
+                    backgroundColor: colors.surface,
+                    foregroundColor: colors.onSurface,
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 6),
+          if (step.hasOutcomes)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final outcome in step.outcomes)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Tooltip(
+                          message: [
+                            if (outcome.domainEvent.data.isNotEmpty)
+                              'Données émises : ${outcome.domainEvent.data.join(', ')}',
+                            if (onJumpToEventStormStep != null) esJumpTooltip,
+                          ].join('\n'),
+                          child: _CompactBadge(
+                            key: ValueKey(
+                              'ux-action-es-evt-badge-$actionId-${outcome.domainEvent.id}',
+                            ),
+                            icon: outcome.isError
+                                ? Icons.error_outline_rounded
+                                : Icons.check_circle_outline_rounded,
+                            label:
+                                '${outcome.domainEvent.id} · ${outcome.domainEvent.name}',
+                            backgroundColor: outcome.isError
+                                ? colors.errorContainer
+                                : colors.tertiaryContainer,
+                            foregroundColor: outcome.isError
+                                ? colors.onErrorContainer
+                                : colors.onTertiaryContainer,
+                            onTap: onJumpToEventStormStep,
+                          ),
+                        ),
+                        Text(
+                          outcome.condition,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            )
+          else if (step.domainEvent != null)
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Produit :',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Tooltip(
+                  message: [
+                    if (step.domainEvent!.data.isNotEmpty)
+                      'Données émises : ${step.domainEvent!.data.join(', ')}'
+                    else
+                      step.domainEvent!.name,
+                    if (onJumpToEventStormStep != null) esJumpTooltip,
+                  ].join('\n'),
+                  child: _CompactBadge(
+                    key: ValueKey(
+                      'ux-action-es-evt-badge-$actionId-${step.domainEvent!.id}',
+                    ),
+                    icon: Icons.flag_outlined,
+                    label:
+                        '${step.domainEvent!.id} · ${step.domainEvent!.name}',
+                    backgroundColor: colors.tertiaryContainer,
+                    foregroundColor: colors.onTertiaryContainer,
+                    onTap: onJumpToEventStormStep,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 // =============================================================================
 // TAB 3 — ÉTATS UX (VIDE, CHARGEMENT, ERREURS, LECTURE SEULE)
 // =============================================================================
@@ -2575,11 +3176,13 @@ class _ScreenStatesTab extends StatefulWidget {
     required this.project,
     required this.screen,
     required this.onUpdateScreen,
+    this.onJumpToBusinessRule,
   });
 
   final SpecForgeProject project;
   final UxScreenSpec screen;
   final Future<void> Function(UxScreenSpec updated) onUpdateScreen;
+  final ValueChanged<String>? onJumpToBusinessRule;
 
   @override
   State<_ScreenStatesTab> createState() => _ScreenStatesTabState();
@@ -2674,6 +3277,43 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
     final nextStates = _buildDraftStates();
     if (nextStates == widget.screen.states) return;
     await widget.onUpdateScreen(widget.screen.copyWith(states: nextStates));
+  }
+
+  Future<void> _openAddReadOnlyRuleDialog() async {
+    final selected = await showDialog<List<String>>(
+      context: context,
+      builder: (ctx) => _ReadOnlyRulePickerDialog(
+        rules: widget.project.businessRules,
+        existingRuleRefs: _readOnlyRuleIds,
+      ),
+    );
+    if (selected == null || selected.isEmpty || !mounted) return;
+
+    var next = List<String>.from(_readOnlyRuleIds);
+    for (final ref in selected) {
+      final resolved = _resolveRule(widget.project, ref);
+      if (resolved != null) {
+        next = _toggleRuleRef(next, resolved, selected: true);
+      } else if (!next.any((r) => r.toLowerCase() == ref.toLowerCase())) {
+        next.add(ref);
+      }
+    }
+    setState(() => _readOnlyRuleIds = next);
+    await _commitStatesIfChanged();
+  }
+
+  Future<void> _removeReadOnlyRuleRef(String ruleRef) async {
+    final resolved = _resolveRule(widget.project, ruleRef);
+    final next = resolved != null
+        ? _toggleRuleRef(_readOnlyRuleIds, resolved, selected: false)
+        : _readOnlyRuleIds
+              .where(
+                (r) =>
+                    r.trim().toLowerCase() != ruleRef.trim().toLowerCase(),
+              )
+              .toList();
+    setState(() => _readOnlyRuleIds = next);
+    await _commitStatesIfChanged();
   }
 
   @override
@@ -2772,41 +3412,65 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Règles de lecture seule (readOnlyRuleIds)',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                const Divider(height: 28),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Règles de lecture seule (${_readOnlyRuleIds.length})',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Tooltip(
+                      message: widget.project.businessRules.isEmpty
+                          ? 'Aucune règle RG définie dans le projet / évolution'
+                          : 'Associer une ou plusieurs règles RG verrouillant cet écran en lecture seule',
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('ux-add-readonly-rule-btn'),
+                        onPressed: widget.project.businessRules.isEmpty
+                            ? null
+                            : _openAddReadOnlyRuleDialog,
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('+ Ajouter une règle'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                if (widget.project.businessRules.isEmpty)
-                  Text(
-                    'Aucune règle de gestion définie dans le projet / évolution. Utilisez « Règles RG ↗ » dans la barre supérieure pour gérer les règles métier.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                const SizedBox(height: 10),
+                if (_readOnlyRuleIds.isEmpty)
+                  Container(
+                    key: const ValueKey('ux-readonly-rules-empty-box'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: Text(
+                      widget.project.businessRules.isEmpty
+                          ? 'Aucune règle de gestion définie dans le projet / évolution. Utilisez « Règles RG ↗ » dans la barre supérieure pour gérer les règles métier.'
+                          : 'Aucune règle de lecture seule définie sur cet écran.\nCliquez sur « + Ajouter une règle » pour rattacher les règles RG-xxx qui verrouillent l’édition.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   )
                 else
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
+                  Column(
                     children: [
-                      for (final rule in widget.project.businessRules)
-                        FilterChip(
-                          key: ValueKey('ux-readonly-rule-chip-${rule.id}'),
-                          label: Text('${rule.code} · ${rule.title}'),
-                          selected: _containsRuleRef(_readOnlyRuleIds, rule),
-                          onSelected: (selected) {
-                            setState(() {
-                              _readOnlyRuleIds = _toggleRuleRef(
-                                _readOnlyRuleIds,
-                                rule,
-                                selected: selected,
-                              );
-                            });
-                            _commitStatesIfChanged();
-                          },
+                      for (final ruleRef in _readOnlyRuleIds)
+                        _ReadOnlyRuleTile(
+                          project: widget.project,
+                          screen: widget.screen,
+                          ruleRef: ruleRef,
+                          onDelete: () => _removeReadOnlyRuleRef(ruleRef),
+                          onJumpToBusinessRule: widget.onJumpToBusinessRule,
                         ),
                     ],
                   ),
@@ -2822,6 +3486,345 @@ class _ScreenStatesTabState extends State<_ScreenStatesTab> {
                 ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReadOnlyRuleTile extends StatelessWidget {
+  const _ReadOnlyRuleTile({
+    required this.project,
+    required this.screen,
+    required this.ruleRef,
+    required this.onDelete,
+    this.onJumpToBusinessRule,
+  });
+
+  final SpecForgeProject project;
+  final UxScreenSpec screen;
+  final String ruleRef;
+  final VoidCallback onDelete;
+  final ValueChanged<String>? onJumpToBusinessRule;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final rule = _resolveRule(project, ruleRef);
+
+    final summaryParts = <String>[
+      if (rule != null && rule.condition.trim().isNotEmpty)
+        'Si ${rule.condition.trim()}',
+      if (rule != null && rule.effect.trim().isNotEmpty)
+        'Alors ${rule.effect.trim()}',
+    ];
+    final subtitle = rule == null
+        ? 'Règle absente des Règles de gestion (cliquer sur le badge pour détails).'
+        : (summaryParts.isNotEmpty
+              ? summaryParts.join(' → ')
+              : rule.description.trim());
+
+    return Container(
+      key: ValueKey('ux-readonly-rule-tile-${rule?.id ?? ruleRef}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: rule == null
+              ? colors.error.withValues(alpha: 0.5)
+              : colors.outlineVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Tooltip(
+                      message: rule != null
+                          ? '${rule.code} — ${rule.title}${onJumpToBusinessRule != null ? '\nCliquer pour ouvrir dans Règles de gestion ↗' : ''}'
+                          : 'Règle introuvable : $ruleRef (cliquer pour détails)',
+                      child: _CompactBadge(
+                        key: rule == null
+                            ? ValueKey('ux-readonly-broken-rule-badge-$ruleRef')
+                            : ValueKey('ux-readonly-rule-badge-${rule.id}'),
+                        icon: rule != null
+                            ? Icons.gavel_rounded
+                            : Icons.link_off_rounded,
+                        label: rule != null
+                            ? (rule.code.trim().isNotEmpty
+                                  ? rule.code.trim()
+                                  : rule.id)
+                            : ruleRef,
+                        backgroundColor: rule != null
+                            ? colors.secondaryContainer
+                            : colors.errorContainer,
+                        foregroundColor: rule != null
+                            ? colors.onSecondaryContainer
+                            : colors.onErrorContainer,
+                        onTap: rule == null
+                            ? () => showSpecAnomalyDialog(
+                                context,
+                                title:
+                                    'Règle de lecture seule introuvable — $ruleRef',
+                                subtitle: '${screen.code} · ${screen.name}',
+                                items: <SpecAnomalyCauseItem>[
+                                  SpecAnomalyCauseItem(
+                                    code: ruleRef,
+                                    title:
+                                        'La règle « $ruleRef » est absente des Règles de gestion',
+                                    description:
+                                        'L’état UX de l’écran « ${screen.name} » (${screen.code}) référence la règle de lecture seule « $ruleRef », '
+                                        'qui n’existe pas (ou a été supprimée) dans l’étape Règles de gestion.',
+                                    suggestion:
+                                        'Retirez cette règle de l’écran ou recréez la règle « $ruleRef » dans le Wizard Métier.',
+                                  ),
+                                ],
+                              )
+                            : (onJumpToBusinessRule == null
+                                  ? null
+                                  : () => onJumpToBusinessRule!(rule.id)),
+                      ),
+                    ),
+                    Text(
+                      rule?.title ?? 'Règle introuvable',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: rule == null ? colors.error : null,
+                      ),
+                    ),
+                    if (rule != null)
+                      _CompactBadge(
+                        label: rule.category.label,
+                        backgroundColor: colors.surfaceContainerHighest,
+                        foregroundColor: colors.onSurfaceVariant,
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                key: ValueKey('ux-readonly-rule-delete-${rule?.id ?? ruleRef}'),
+                tooltip: 'Retirer cette règle de lecture seule',
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                visualDensity: VisualDensity.compact,
+                onPressed: onDelete,
+              ),
+            ],
+          ),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ReadOnlyRulePickerDialog extends StatefulWidget {
+  const _ReadOnlyRulePickerDialog({
+    required this.rules,
+    required this.existingRuleRefs,
+  });
+
+  final List<BusinessRuleSpec> rules;
+  final List<String> existingRuleRefs;
+
+  @override
+  State<_ReadOnlyRulePickerDialog> createState() =>
+      _ReadOnlyRulePickerDialogState();
+}
+
+class _ReadOnlyRulePickerDialogState extends State<_ReadOnlyRulePickerDialog> {
+  final TextEditingController _searchCtrl = TextEditingController();
+  final Set<String> _selectedRuleIds = <String>{};
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final availableRules = <BusinessRuleSpec>[
+      for (final rule in widget.rules)
+        if (!_containsRuleRef(widget.existingRuleRefs, rule)) rule,
+    ];
+    final query = _searchCtrl.text.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? availableRules
+        : availableRules.where((rule) {
+            return rule.code.toLowerCase().contains(query) ||
+                rule.title.toLowerCase().contains(query) ||
+                rule.category.label.toLowerCase().contains(query) ||
+                rule.condition.toLowerCase().contains(query) ||
+                rule.effect.toLowerCase().contains(query);
+          }).toList();
+
+    return AlertDialog(
+      title: const Text('Ajouter des règles de lecture seule'),
+      content: SizedBox(
+        width: 560,
+        height: 420,
+        child: availableRules.isEmpty
+            ? Center(
+                child: Text(
+                  'Toutes les règles de gestion du projet sont déjà associées en lecture seule sur cet écran.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    key: const ValueKey('ux-readonly-rule-search-field'),
+                    controller: _searchCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      hintText: 'Filtrer par code RG, intitulé ou condition…',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Effacer le filtre',
+                              icon: const Icon(Icons.clear_rounded, size: 16),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() {});
+                              },
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Text(
+                              'Aucune règle ne correspond à « ${_searchCtrl.text.trim()} ».',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final rule = filtered[index];
+                              final isSelected = _selectedRuleIds.contains(
+                                rule.id,
+                              );
+                              final codeLabel = rule.code.trim().isNotEmpty
+                                  ? rule.code.trim()
+                                  : rule.id;
+                              final details = <String>[
+                                if (rule.condition.trim().isNotEmpty)
+                                  'Si ${rule.condition.trim()}',
+                                if (rule.effect.trim().isNotEmpty)
+                                  'Alors ${rule.effect.trim()}',
+                              ].join(' → ');
+                              return CheckboxListTile(
+                                key: ValueKey(
+                                  'ux-readonly-picker-rule-${rule.id}',
+                                ),
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                value: isSelected,
+                                onChanged: (checked) => setState(() {
+                                  if (checked == true) {
+                                    _selectedRuleIds.add(rule.id);
+                                  } else {
+                                    _selectedRuleIds.remove(rule.id);
+                                  }
+                                }),
+                                title: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    _CompactBadge(
+                                      icon: Icons.gavel_rounded,
+                                      label: codeLabel,
+                                      backgroundColor:
+                                          colors.secondaryContainer,
+                                      foregroundColor:
+                                          colors.onSecondaryContainer,
+                                    ),
+                                    Text(
+                                      rule.title,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                                subtitle: details.isEmpty
+                                    ? null
+                                    : Text(
+                                        details,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          key: const ValueKey('ux-readonly-rule-dialog-add-btn'),
+          onPressed: _selectedRuleIds.isEmpty
+              ? null
+              : () {
+                  final canonicalRefs = <String>[
+                    for (final rule in availableRules)
+                      if (_selectedRuleIds.contains(rule.id))
+                        rule.code.trim().isNotEmpty
+                            ? rule.code.trim()
+                            : rule.id,
+                  ];
+                  Navigator.of(context).pop(canonicalRefs);
+                },
+          child: Text(
+            _selectedRuleIds.isEmpty
+                ? 'Ajouter'
+                : 'Ajouter (${_selectedRuleIds.length})',
           ),
         ),
       ],
@@ -3182,6 +4185,7 @@ class _ScreenMetaDialogState extends State<_ScreenMetaDialog> {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3591,6 +4595,7 @@ class _ZoneSlotDialogState extends State<_ZoneSlotDialog> {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3763,9 +4768,11 @@ class _ScreenActionDialog extends StatefulWidget {
 
 class _ScreenActionDialogState extends State<_ScreenActionDialog> {
   late final TextEditingController _labelCtrl;
+  late final TextEditingController _descriptionCtrl;
   late final TextEditingController _confirmCtrl;
   late UxActionHierarchy _hierarchy;
   late String _targetRouteId;
+  late String _eventStormStepRef;
   late List<String> _businessRuleIds;
   String? _errorText;
 
@@ -3774,6 +4781,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
     super.initState();
     final existing = widget.existing;
     _labelCtrl = TextEditingController(text: existing?.label ?? '');
+    _descriptionCtrl = TextEditingController(text: existing?.description ?? '');
     _confirmCtrl = TextEditingController(
       text: existing?.confirmationMessage ?? '',
     );
@@ -3785,6 +4793,19 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
         : (widget.project.uxSpec.navigation.findRoute(rawRoute)?.id ??
               rawRoute);
 
+    final rawEsRef = existing?.eventStormStepRef.trim() ?? '';
+    if (rawEsRef.isEmpty) {
+      _eventStormStepRef = '';
+    } else {
+      final resolved = widget.project.eventStorming.resolveStepRef(rawEsRef);
+      _eventStormStepRef = resolved != null
+          ? EventStormingSpec.stepRefFor(
+              resolved.document.id,
+              resolved.step.step,
+            )
+          : rawEsRef;
+    }
+
     _businessRuleIds = List<String>.from(
       existing?.businessRuleIds ?? const <String>[],
     );
@@ -3793,6 +4814,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
   @override
   void dispose() {
     _labelCtrl.dispose();
+    _descriptionCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
   }
@@ -3815,6 +4837,8 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
         id: id,
         label: label,
         hierarchy: _hierarchy,
+        description: _descriptionCtrl.text.trim(),
+        eventStormStepRef: _eventStormStepRef,
         businessRuleIds: _businessRuleIds,
         targetRouteId: _targetRouteId,
         confirmationMessage: _confirmCtrl.text.trim(),
@@ -3826,6 +4850,21 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
   Widget build(BuildContext context) {
     final routes = widget.project.uxSpec.navigation.routes;
     final rules = widget.project.businessRules;
+    final esDocs = widget.project.eventStorming.documents;
+    final esStepOptions = <({String ref, EventStormDocument doc, EventStormStep step})>[
+      for (final doc in esDocs)
+        for (final step in doc.sortedSteps)
+          (
+            ref: EventStormingSpec.stepRefFor(doc.id, step.step),
+            doc: doc,
+            step: step,
+          ),
+    ];
+    final selectedEsOption = _eventStormStepRef.isEmpty
+        ? null
+        : esStepOptions
+              .where((o) => o.ref == _eventStormStepRef)
+              .firstOrNull;
 
     final routeItems = <DropdownMenuItem<String>>[
       const DropdownMenuItem<String>(
@@ -3851,6 +4890,33 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
         ),
     ];
 
+    final eventStormItems = <DropdownMenuItem<String>>[
+      const DropdownMenuItem<String>(
+        value: '',
+        child: Text(
+          'Aucune commande Event Storming liée',
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      for (final opt in esStepOptions)
+        DropdownMenuItem<String>(
+          value: opt.ref,
+          child: Text(
+            '[${opt.doc.meta.boundedContext}] #${opt.step.step} · ${opt.step.command.name} → ${opt.step.emittedEvents.map((e) => e.id).join(' / ')}',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      if (_eventStormStepRef.isNotEmpty &&
+          !esStepOptions.any((o) => o.ref == _eventStormStepRef))
+        DropdownMenuItem<String>(
+          value: _eventStormStepRef,
+          child: Text(
+            '$_eventStormStepRef (introuvable)',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ];
+
     return AlertDialog(
       title: Text(
         widget.existing == null
@@ -3860,6 +4926,7 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
+          padding: const EdgeInsets.only(top: 10),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -3871,6 +4938,18 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
                   labelText: 'Libellé du bouton / action *',
                   errorText: _errorText,
                   border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('ux-action-description-field'),
+                controller: _descriptionCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Effet attendu / ce que l’action produit',
+                  hintText:
+                      'Ex. Vérifie les identifiants ReachFive, bloque après 5 échecs ou ouvre la session 30 jours.',
+                  border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
@@ -3893,6 +4972,39 @@ class _ScreenActionDialogState extends State<_ScreenActionDialog> {
                   if (val != null) setState(() => _hierarchy = val);
                 },
               ),
+              if (esStepOptions.isNotEmpty || _eventStormStepRef.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: const ValueKey('ux-action-event-storm-dropdown'),
+                  initialValue: _eventStormStepRef,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Commande Event Storming liée (eventStormStepRef)',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: eventStormItems,
+                  onChanged: (val) {
+                    if (val == null) return;
+                    setState(() {
+                      _eventStormStepRef = val;
+                      final picked = esStepOptions
+                          .where((o) => o.ref == val)
+                          .firstOrNull;
+                      if (picked != null && _labelCtrl.text.trim().isEmpty) {
+                        _labelCtrl.text = picked.step.command.name;
+                      }
+                    });
+                  },
+                ),
+                if (selectedEsOption != null) ...[
+                  const SizedBox(height: 8),
+                  _ActionEventStormBridgeBox(
+                    actionId: 'dialog_preview',
+                    document: selectedEsOption.doc,
+                    step: selectedEsOption.step,
+                  ),
+                ],
+              ],
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const ValueKey('ux-action-route-dropdown'),

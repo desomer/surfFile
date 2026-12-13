@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../super_app.dart';
 import '../../widgets/appearance/appearance_scope.dart';
+import '../../widgets/appearance/state_machine_scope.dart';
 import '../../widgets/appearance/super_shell_scope.dart';
 import '../component_behavior.dart';
 import '../editor_page_config.dart';
@@ -80,14 +81,49 @@ class GoToPageAction extends BehaviorAction {
   IconData get icon => Icons.alt_route;
 
   @override
-  Future<void> execute(BuildContext context) async {
-    final path = pagePath.trim();
+  Future<void> execute(BuildContext context) => _executeInternal(context);
+
+  @override
+  Future<void> executeWithData(
+    BuildContext context,
+    BehaviorExecutionData data,
+  ) => _executeInternal(
+    context,
+    origin:
+        'Composant "${data.componentId}" (${data.event.name} → goToPage ${pagePath.trim()})',
+  );
+
+  Future<void> _executeInternal(
+    BuildContext context, {
+    String? origin,
+  }) async {
+    var path = pagePath.trim();
     if (path.isEmpty) return;
 
     final app = SuperApp.maybeOf(context);
     final pageRouting = app?.pageRouting;
     final router = pageRouting?.router ?? app?.router ?? GoRouter.maybeOf(context);
     if (router == null) return;
+
+    final coordinator = AppStateMachineScope.coordinatorReadOf(context);
+    if (coordinator != null) {
+      final fromPath =
+          pageRouting?.currentUri.path ??
+          router.routeInformationProvider.value.uri.path;
+      final guardResult = await coordinator.evaluateNavigation(
+        fromPath: fromPath,
+        targetPath: path,
+        origin: origin ?? 'Action goToPage ($path)',
+      );
+      if (!context.mounted) return;
+      if (!guardResult.isAllowed) {
+        if (guardResult.isRedirected) {
+          path = guardResult.redirectLocation!;
+        } else {
+          return;
+        }
+      }
+    }
 
     final catalog = AppearanceScope.controllerOf(context)?.value.pageCatalog;
     final targetUri = Uri.tryParse(path);

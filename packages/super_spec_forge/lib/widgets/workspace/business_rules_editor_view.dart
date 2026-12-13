@@ -11,6 +11,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_focus_highlight.dart';
 import '../spec_forge_prism_scope.dart';
 import 'business_rule_detail_dialog.dart';
 import 'spec_forge_notions_help_dialog.dart';
@@ -37,7 +38,26 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
     final project = widget.controller.project;
     if (project == null) return const SizedBox.shrink();
 
+    final focusedRuleRef = widget.controller.focusedBusinessRuleId?.trim();
+    BusinessRuleSpec? focusedRule;
+    if (focusedRuleRef != null && focusedRuleRef.isNotEmpty) {
+      final needle = focusedRuleRef.toLowerCase();
+      for (final rule in project.businessRules) {
+        if (rule.id.toLowerCase() == needle ||
+            rule.code.trim().toLowerCase() == needle) {
+          focusedRule = rule;
+          break;
+        }
+      }
+    }
+
+    final highlightTarget = widget.controller.focusHighlightTargetKey;
+    final highlightRevision = widget.controller.focusHighlightRevision;
+
     final filtered = project.businessRules.where((rule) {
+      if (focusedRule != null && rule.id == focusedRule.id) {
+        return true;
+      }
       if (_categoryFilter != null && rule.category != _categoryFilter) {
         return false;
       }
@@ -90,18 +110,45 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (focusedRule != null)
+                InputChip(
+                  key: const ValueKey('business-rules-focused-rule-chip'),
+                  avatar: Icon(
+                    Icons.gavel_rounded,
+                    size: 16,
+                    color: colors.onPrimaryContainer,
+                  ),
+                  label: Text(
+                    'Règle ciblée : ${focusedRule.code.isNotEmpty ? focusedRule.code : focusedRule.id}',
+                  ),
+                  selected: true,
+                  onPressed: () => widget.controller.triggerFocusHighlight(
+                    'rule:${focusedRule!.id}',
+                  ),
+                  onDeleted: () {
+                    widget.controller.focusBusinessRule(null);
+                    widget.controller.clearFocusHighlight();
+                  },
+                  deleteButtonTooltipMessage: 'Retirer la mise en évidence',
+                ),
               FilterChip(
                 label: const Text('Toutes'),
-                selected: _categoryFilter == null,
-                onSelected: (_) => setState(() => _categoryFilter = null),
+                selected: focusedRule == null && _categoryFilter == null,
+                onSelected: (_) {
+                  widget.controller.focusBusinessRule(null);
+                  setState(() => _categoryFilter = null);
+                },
               ),
               for (final cat in BusinessRuleCategory.values)
                 FilterChip(
                   label: Text(cat.label),
-                  selected: _categoryFilter == cat,
-                  onSelected: (_) => setState(
-                    () => _categoryFilter = _categoryFilter == cat ? null : cat,
-                  ),
+                  selected: focusedRule == null && _categoryFilter == cat,
+                  onSelected: (_) {
+                    widget.controller.focusBusinessRule(null);
+                    setState(
+                      () => _categoryFilter = _categoryFilter == cat ? null : cat,
+                    );
+                  },
                 ),
               if (!isLight && project.businessObjects.isNotEmpty)
                 DropdownButton<String?>(
@@ -122,7 +169,10 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                         child: Text(obj.name),
                       ),
                   ],
-                  onChanged: (val) => setState(() => _objectFilter = val),
+                  onChanged: (val) {
+                    widget.controller.focusBusinessRule(null);
+                    setState(() => _objectFilter = val);
+                  },
                 ),
             ],
           ),
@@ -150,37 +200,61 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                     textAlign: TextAlign.center,
                   ),
                 )
-              : ListView.builder(
+              : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final rule = filtered[index];
-                    return PrismCardExpertScope(
-                      toggleKey: ValueKey('prism-card-expert-rule-${rule.id}'),
-                      builder: (cardCtx, expertToggle, isLocalExpert) {
-                        final cardPrism = SpecForgePrismScope.of(cardCtx);
-                        final cardIsLight = cardPrism.infoLevel.isLight;
-                        final cardIsExpert = cardPrism.infoLevel.isExpert;
-                        final cardShowClauses =
-                            !cardIsLight &&
-                            SpecForgePageVisibilityScope.isNotionVisible(
-                              cardCtx,
-                              descriptor:
-                                  SpecForgePageVisibilityCatalog.specWizard,
-                              notionId: SpecWizardNotions.rulesFormalClauses,
-                            );
-                        return Card(
-                          elevation: 0,
-                          margin: const EdgeInsets.only(bottom: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(
-                              color: isLocalExpert
-                                  ? colors.primary.withValues(alpha: 0.65)
-                                  : colors.outlineVariant,
-                            ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final rule in filtered)
+                        PrismCardExpertScope(
+                          toggleKey: ValueKey(
+                            'prism-card-expert-rule-${rule.id}',
                           ),
-                          child: Padding(
+                          builder: (cardCtx, expertToggle, isLocalExpert) {
+                            final cardPrism = SpecForgePrismScope.of(cardCtx);
+                            final cardIsLight = cardPrism.infoLevel.isLight;
+                            final cardIsExpert = cardPrism.infoLevel.isExpert;
+                            final cardShowClauses =
+                                !cardIsLight &&
+                                SpecForgePageVisibilityScope.isNotionVisible(
+                                  cardCtx,
+                                  descriptor: SpecForgePageVisibilityCatalog
+                                      .specWizard,
+                                  notionId:
+                                      SpecWizardNotions.rulesFormalClauses,
+                                );
+                            final isFocused = focusedRule?.id == rule.id;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: SpecFocusHighlight(
+                                key: ValueKey(
+                                  'spec-focus-highlight-rule-${rule.id}',
+                                ),
+                                active: highlightTarget == 'rule:${rule.id}',
+                                revision: highlightRevision,
+                                borderRadius: 12,
+                                child: Card(
+                                  elevation: 0,
+                                  margin: EdgeInsets.zero,
+                                  color: isFocused
+                                      ? colors.primaryContainer.withValues(
+                                          alpha: 0.22,
+                                        )
+                                      : null,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    side: BorderSide(
+                                      color: isFocused
+                                          ? colors.primary
+                                          : (isLocalExpert
+                                                ? colors.primary.withValues(
+                                                    alpha: 0.65,
+                                                  )
+                                                : colors.outlineVariant),
+                                      width: isFocused ? 1.6 : 1.0,
+                                    ),
+                                  ),
+                                  child: Padding(
                             padding: const EdgeInsets.all(14),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -340,10 +414,13 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                               ],
                             ),
                           ),
-                        );
-                      },
+                        ),
+                      ),
                     );
-                  },
+                          },
+                        ),
+                    ],
+                  ),
                 ),
         ),
       ],

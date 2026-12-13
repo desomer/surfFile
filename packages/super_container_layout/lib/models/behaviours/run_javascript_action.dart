@@ -8,6 +8,7 @@ import '../../services/diagnostics/debug_entry.dart';
 import '../../services/repositories/json_list_scope.dart';
 import '../../services/repositories/json_repository_scope.dart';
 import '../component_behavior.dart';
+import '../json_text_binding.dart';
 
 /// Exécute un script JavaScript qui peut modifier des valeurs JSON via
 /// `ctx.set(path, value)`.
@@ -31,7 +32,7 @@ class RunJavaScriptAction extends BehaviorAction {
     }
     final id = repositoryId?.trim();
     if (id != null && id.isNotEmpty) {
-      if (id != repositoryId || !RegExp(r'^[a-z0-9_]{1,32}$').hasMatch(id)) {
+      if (id != repositoryId || !isValidRepositoryId(id)) {
         throw const FormatException('ID de repository invalide.');
       }
     }

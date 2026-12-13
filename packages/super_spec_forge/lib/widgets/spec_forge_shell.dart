@@ -1,11 +1,17 @@
 /// Shell Desktop principal de `super_spec_forge` ([SpecForgeShell]).
 library;
 
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/architecture_decision_record.dart';
+import '../models/business_object_model_preferences.dart';
 import '../models/cost/cost_forge_stage.dart';
+import '../models/domain_catalog.dart';
+import '../models/glossary_governance.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/run/run_request.dart';
 import '../models/run/user_story_wizard_models.dart';
@@ -14,9 +20,12 @@ import '../models/spec_forge_prism.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../models/ux/ux_forge_spec.dart';
+import '../models/ux/ux_screen_spec.dart';
 import '../models/architecture_plan_graph.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
+import '../services/glossary_governance_analyzer.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
@@ -298,6 +307,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _activeSpecLinkId;
   bool _wizardOpenedFromInitiatives = false;
   String? _lexiconReturnSpecLinkId;
+  final List<_SpecBackNavigationEntry> _specBackStack =
+      <_SpecBackNavigationEntry>[];
   String? _activeDesignLinkId;
   String? _activeBuildLinkId;
   String? _activeRunLinkId;
@@ -306,6 +317,151 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _initialAdrId;
   ({SpecProjectStore workspace, String domainId, String? entryId})?
   _designDetail;
+
+  // Cache du rapport Gouvernance Glossaire et des sections Design pour rendre
+  // l'ouverture de l'onglet Design du NavigationRail instantanée (Isolate sur gros projets).
+  GlossaryGovernanceCatalog? _cachedDesignGovCatalog;
+  SpecForgeProject? _cachedDesignGovProject;
+  DomainCatalog? _cachedDesignGovDomains;
+  BusinessObjectModelPreferences? _cachedDesignGovPrefs;
+  GlossaryGovernanceReport? _designGovReport;
+  bool _scanningDesignGov = false;
+  int _designGovGeneration = 0;
+
+  DomainCatalog? _cachedDesignSecDomains;
+  AdrCatalog? _cachedDesignSecAdrs;
+  GlossaryGovernanceCatalog? _cachedDesignSecGov;
+  BusinessObjectModelPreferences? _cachedDesignSecPrefs;
+  GlossaryGovernanceReport? _cachedDesignSecGovReport;
+  bool _cachedDesignSecGovScanning = false;
+  SpecForgeProject? _cachedDesignSecProject;
+  String? _cachedDesignSecDomainId;
+  UxForgeSpec? _cachedDesignSecUx;
+  List<DesignLinkSection>? _cachedDesignSections;
+
+  ({GlossaryGovernanceReport? report, bool isScanning})
+  _resolveDesignGovernanceReport({
+    required GlossaryGovernanceCatalog glossaryGovernance,
+    required SpecForgeProject? activeProject,
+    required DomainCatalog domainCatalog,
+    required BusinessObjectModelPreferences modelPreferences,
+  }) {
+    final needsScan =
+        glossaryGovernance.rules.isNotEmpty ||
+        glossaryGovernance.policy.syncWithModelDictionary;
+    if (!needsScan) {
+      return (report: null, isScanning: false);
+    }
+
+    if (identical(_cachedDesignGovCatalog, glossaryGovernance) &&
+        identical(_cachedDesignGovProject, activeProject) &&
+        identical(_cachedDesignGovDomains, domainCatalog) &&
+        identical(_cachedDesignGovPrefs, modelPreferences)) {
+      return (report: _designGovReport, isScanning: _scanningDesignGov);
+    }
+
+    _cachedDesignGovCatalog = glossaryGovernance;
+    _cachedDesignGovProject = activeProject;
+    _cachedDesignGovDomains = domainCatalog;
+    _cachedDesignGovPrefs = modelPreferences;
+
+    final featureCount = activeProject?.totalFeatureCount ?? 0;
+    final contractsCount = domainCatalog.domains.fold<int>(
+      0,
+      (sum, d) =>
+          sum +
+          (d.contracts?.groups.fold<int>(0, (s, g) => s + g.children.length) ??
+              0),
+    );
+    final isLarge =
+        featureCount >= GlossaryGovernanceAnalyzer.isolateFeatureThreshold ||
+        contractsCount >= 30;
+
+    if (!isLarge) {
+      _designGovGeneration++;
+      _scanningDesignGov = false;
+      _designGovReport = GlossaryGovernanceAnalyzer.scanWorkspace(
+        catalog: glossaryGovernance,
+        projects: <SpecForgeProject>[?activeProject],
+        domainCatalog: domainCatalog,
+        modelPreferences: modelPreferences,
+      );
+      return (report: _designGovReport, isScanning: false);
+    }
+
+    final gen = ++_designGovGeneration;
+    _designGovReport = null;
+    _scanningDesignGov = true;
+    unawaited(
+      GlossaryGovernanceAnalyzer.scanWorkspaceAsync(
+        catalog: glossaryGovernance,
+        projects: <SpecForgeProject>[?activeProject],
+        domainCatalog: domainCatalog,
+        modelPreferences: modelPreferences,
+      ).then((report) {
+        if (!mounted || gen != _designGovGeneration) return;
+        setState(() {
+          _designGovReport = report;
+          _scanningDesignGov = false;
+        });
+      }),
+    );
+    return (report: null, isScanning: true);
+  }
+
+  List<DesignLinkSection> _resolveDesignLinkSections(
+    SpecForgeProject? activeProject,
+  ) {
+    final domainCatalog = widget.controller.domainCatalog;
+    final adrCatalog = widget.controller.adrCatalog;
+    final glossaryGovernance = widget.controller.glossaryGovernance;
+    final modelPreferences = widget.controller.modelPreferences;
+    final activeDesignDomainId = widget.controller.activeDesignDomainId;
+    final uxSpec = activeProject?.uxSpec;
+
+    final govState = _resolveDesignGovernanceReport(
+      glossaryGovernance: glossaryGovernance,
+      activeProject: activeProject,
+      domainCatalog: domainCatalog,
+      modelPreferences: modelPreferences,
+    );
+
+    if (_cachedDesignSections != null &&
+        identical(_cachedDesignSecDomains, domainCatalog) &&
+        identical(_cachedDesignSecAdrs, adrCatalog) &&
+        identical(_cachedDesignSecGov, glossaryGovernance) &&
+        identical(_cachedDesignSecPrefs, modelPreferences) &&
+        identical(_cachedDesignSecGovReport, govState.report) &&
+        _cachedDesignSecGovScanning == govState.isScanning &&
+        identical(_cachedDesignSecProject, activeProject) &&
+        _cachedDesignSecDomainId == activeDesignDomainId &&
+        identical(_cachedDesignSecUx, uxSpec)) {
+      return _cachedDesignSections!;
+    }
+
+    _cachedDesignSecDomains = domainCatalog;
+    _cachedDesignSecAdrs = adrCatalog;
+    _cachedDesignSecGov = glossaryGovernance;
+    _cachedDesignSecPrefs = modelPreferences;
+    _cachedDesignSecGovReport = govState.report;
+    _cachedDesignSecGovScanning = govState.isScanning;
+    _cachedDesignSecProject = activeProject;
+    _cachedDesignSecDomainId = activeDesignDomainId;
+    _cachedDesignSecUx = uxSpec;
+    _cachedDesignSections = DesignLinksView.buildDefaultSections(
+      domainCatalog: domainCatalog,
+      adrCatalog: adrCatalog,
+      glossaryGovernance: glossaryGovernance,
+      modelPreferences: modelPreferences,
+      glossaryGovernanceReport: govState.report,
+      isGlossaryGovernanceScanning: govState.isScanning,
+      activeProject: activeProject,
+      activeDesignDomainId: activeDesignDomainId,
+      uxSpec: uxSpec,
+      activeProjectName: activeProject?.name,
+    );
+    return _cachedDesignSections!;
+  }
 
   @override
   void dispose() {
@@ -348,6 +504,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         _activeSpecLinkId = null;
         _wizardOpenedFromInitiatives = false;
         _lexiconReturnSpecLinkId = null;
+        _specBackStack.clear();
       }
       if (index == _railDesign && _selectedRailIndex == _railDesign) {
         _activeDesignLinkId = null;
@@ -414,12 +571,82 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _activeSpecLinkId = 'project_lexicon';
   });
 
+  void _pushCurrentSpecBackTarget({required String tooltip}) {
+    final currentLinkId = _activeSpecLinkId;
+    final project = widget.controller.project;
+    if (currentLinkId == null || project == null) return;
+    if (_specBackStack.length >= 20) {
+      _specBackStack.removeAt(0);
+    }
+    _specBackStack.add(
+      _SpecBackNavigationEntry(
+        specLinkId: currentLinkId,
+        tooltip: tooltip,
+        uxStage: currentLinkId == 'ux_wizard'
+            ? project.uxSpec.currentStage
+            : null,
+        qaStage: currentLinkId == 'qa_wizard'
+            ? project.qaSpec.currentStage
+            : null,
+        focusedJourneyId: widget.controller.focusedJourneyId,
+        focusedRouteId: widget.controller.focusedRouteId,
+        focusedScreenId: widget.controller.focusedScreenId,
+        focusedDocumentId: widget.controller.focusedDocumentId,
+        focusedScreenZone: widget.controller.focusedScreenZone,
+        focusedScreenTabIndex: widget.controller.focusedScreenTabIndex,
+      ),
+    );
+  }
+
+  void _popSpecBackTarget() {
+    if (_specBackStack.isEmpty) return;
+    final entry = _specBackStack.removeLast();
+    if (entry.specLinkId == 'ux_wizard') {
+      widget.controller.focusUxItem(
+        journeyId: entry.focusedJourneyId,
+        routeId: entry.focusedRouteId,
+        screenId: entry.focusedScreenId,
+        documentId: entry.focusedDocumentId,
+        zone: entry.focusedScreenZone,
+      );
+      if (entry.focusedScreenTabIndex != null) {
+        widget.controller.setFocusedScreenTabIndex(
+          entry.focusedScreenTabIndex!,
+          notify: true,
+        );
+      }
+      if (entry.uxStage != null) {
+        widget.controller.goToUxStage(entry.uxStage!);
+      }
+    } else if (entry.specLinkId == 'qa_wizard' && entry.qaStage != null) {
+      widget.controller.goToQaStage(entry.qaStage!);
+    }
+    setState(() {
+      _activeSpecLinkId = entry.specLinkId;
+      _lexiconReturnSpecLinkId = null;
+    });
+  }
+
+  void _jumpToSpecStageWithReturn(
+    SpecForgeStage targetStage, {
+    String? objectId,
+    required String returnTooltip,
+  }) {
+    _pushCurrentSpecBackTarget(tooltip: returnTooltip);
+    if (objectId != null && objectId.isNotEmpty) {
+      widget.controller.focusBusinessObject(objectId);
+    }
+    widget.controller.goToStage(targetStage);
+    setState(() => _activeSpecLinkId = 'wizard');
+  }
+
   void _openSolutionDestination(SpecForgeSolutionDestination destination) {
     final hasProject = widget.controller.project != null;
     setState(() {
       _showLandingPage = false;
       _wizardOpenedFromInitiatives = false;
       _lexiconReturnSpecLinkId = null;
+      _specBackStack.clear();
       _designDetail = null;
       _modelsNavController.reset();
       _inboundNavController.reset();
@@ -591,6 +818,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           _activeSpecLinkId = null;
           _wizardOpenedFromInitiatives = false;
           _lexiconReturnSpecLinkId = null;
+          _specBackStack.clear();
         });
         if (_activeSpecLinkId == 'project_lexicon' &&
             _lexiconReturnSpecLinkId != null &&
@@ -611,6 +839,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               _activeSpecLinkId = target;
               _lexiconReturnSpecLinkId = null;
             }),
+            menuTooltip: 'Menu Spec',
+            onMainMenu: goToSpecMenu,
+          );
+        }
+        if (_specBackStack.isNotEmpty && widget.controller.project != null) {
+          final top = _specBackStack.last;
+          return (
+            tooltip: top.tooltip,
+            onBack: _popSpecBackTarget,
             menuTooltip: 'Menu Spec',
             onMainMenu: goToSpecMenu,
           );
@@ -1023,14 +1260,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                         ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
-                if (widget.controller.isSaving) ...[
-                  const SizedBox(width: 12),
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ],
+                ValueListenableBuilder<bool>(
+                  valueListenable: widget.controller.isSavingListenable,
+                  builder: (_, isSaving, _) => isSaving
+                      ? const Padding(
+                          padding: EdgeInsets.only(left: 12),
+                          child: SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ],
             ),
             actions: [
@@ -1989,16 +2231,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     final activeProject = widget.controller.project;
     return DesignLinksView(
       key: const ValueKey('spec-forge-design-view'),
-      sections: DesignLinksView.buildDefaultSections(
-        domainCatalog: widget.controller.domainCatalog,
-        adrCatalog: widget.controller.adrCatalog,
-        glossaryGovernance: widget.controller.glossaryGovernance,
-        modelPreferences: widget.controller.modelPreferences,
-        activeProject: activeProject,
-        activeDesignDomainId: widget.controller.activeDesignDomainId,
-        uxSpec: activeProject?.uxSpec,
-        activeProjectName: activeProject?.name,
-      ),
+      sections: _resolveDesignLinkSections(activeProject),
       onOpenLandingPage: () => setState(() => _showLandingPage = true),
       onLinkTap: (item) {
         if (item.id == 'domain_management' ||
@@ -2358,6 +2591,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             setState(() {
               _wizardOpenedFromInitiatives = false;
               _lexiconReturnSpecLinkId = null;
+              _specBackStack.clear();
               _activeSpecLinkId = item.id;
             });
             return;
@@ -3137,24 +3371,25 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       UxForgeStage.screenBlueprints => UxScreensEditorView(
         key: ValueKey('ux-ws-screens-$activeFeatKey'),
         controller: widget.controller,
-        onJumpToSpecStage: (targetStage, {objectId}) {
-          if (objectId != null && objectId.isNotEmpty) {
-            widget.controller.focusBusinessObject(objectId);
-          }
-          widget.controller.goToStage(targetStage);
-          setState(() => _activeSpecLinkId = 'wizard');
-        },
+        onJumpToSpecStage: (targetStage, {objectId}) =>
+            _jumpToSpecStageWithReturn(
+              targetStage,
+              objectId: objectId,
+              returnTooltip: 'Retour à UX · Écrans, Zones & Interactions',
+            ),
+        onBeforeIntraUxNavigation: () => _pushCurrentSpecBackTarget(
+          tooltip: 'Retour à UX · Écrans, Zones & Interactions',
+        ),
       ),
       UxForgeStage.documentBlueprints => UxDocumentsEditorView(
         key: ValueKey('ux-ws-docs-$activeFeatKey'),
         controller: widget.controller,
-        onJumpToSpecStage: (targetStage, {objectId}) {
-          if (objectId != null && objectId.isNotEmpty) {
-            widget.controller.focusBusinessObject(objectId);
-          }
-          widget.controller.goToStage(targetStage);
-          setState(() => _activeSpecLinkId = 'wizard');
-        },
+        onJumpToSpecStage: (targetStage, {objectId}) =>
+            _jumpToSpecStageWithReturn(
+              targetStage,
+              objectId: objectId,
+              returnTooltip: 'Retour à UX · Documents & Éditions A4',
+            ),
       ),
       UxForgeStage.uxReviewExport => UxReviewExportView(
         key: ValueKey('ux-ws-review-$activeFeatKey'),
@@ -3339,13 +3574,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
     QaForgeStage.tddSuites => QaTddEditorView(
       controller: widget.controller,
-      onJumpToSpecStage: (targetStage, {objectId}) {
-        if (objectId != null && objectId.isNotEmpty) {
-          widget.controller.focusBusinessObject(objectId);
-        }
-        widget.controller.goToStage(targetStage);
-        setState(() => _activeSpecLinkId = 'wizard');
-      },
+      onJumpToSpecStage: (targetStage, {objectId}) =>
+          _jumpToSpecStageWithReturn(
+            targetStage,
+            objectId: objectId,
+            returnTooltip: 'Retour à QA · Suites TDD',
+          ),
     ),
     QaForgeStage.qaReviewExport => QaReviewExportView(
       controller: widget.controller,
@@ -3811,6 +4045,32 @@ class _RailDestinationButton extends StatelessWidget {
   }
 }
 
+class _SpecBackNavigationEntry {
+  const _SpecBackNavigationEntry({
+    required this.specLinkId,
+    required this.tooltip,
+    this.uxStage,
+    this.qaStage,
+    this.focusedJourneyId,
+    this.focusedRouteId,
+    this.focusedScreenId,
+    this.focusedDocumentId,
+    this.focusedScreenZone,
+    this.focusedScreenTabIndex,
+  });
+
+  final String specLinkId;
+  final String tooltip;
+  final UxForgeStage? uxStage;
+  final QaForgeStage? qaStage;
+  final String? focusedJourneyId;
+  final String? focusedRouteId;
+  final String? focusedScreenId;
+  final String? focusedDocumentId;
+  final UxLayoutZoneName? focusedScreenZone;
+  final int? focusedScreenTabIndex;
+}
+
 class _ActiveFeatureAppBarMenu extends StatelessWidget {
   const _ActiveFeatureAppBarMenu({
     required this.project,
@@ -3831,10 +4091,19 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final activeFeat = project.activeFeature;
+    final maxMenuWidth = (MediaQuery.sizeOf(context).width - 32).clamp(
+      280.0,
+      640.0,
+    );
+    final minMenuWidth = maxMenuWidth < 420.0 ? maxMenuWidth : 420.0;
 
     return PopupMenuButton<String>(
       key: const ValueKey('spec-appbar-feature-switcher'),
       enabled: !disabled,
+      constraints: BoxConstraints(
+        minWidth: minMenuWidth,
+        maxWidth: maxMenuWidth,
+      ),
       tooltip:
           'Feature active : ${activeFeat.displayLabel} — changer de feature ou gérer les initiatives',
       onSelected: (value) {

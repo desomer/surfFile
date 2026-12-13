@@ -50,7 +50,7 @@ mixin _SpecForgeUxChatMixin
       userDisplayText: switch (stage) {
         UxForgeStage.userJourneys => 'Modéliser les parcours utilisateurs à partir des personas et du cahier d’exigence.',
         UxForgeStage.iaNavigation => 'Structurer l’architecture de navigation, les routes et la matrice d’accès.',
-        UxForgeStage.appShell => 'Concevoir les cadres applicatifs partagés (Shells compatibles SuperDesigner) et le thème visuel.',
+        UxForgeStage.appShell => 'Concevoir les cadres applicatifs partagés (Shells compatibles SuperDesigner).',
         UxForgeStage.screenBlueprints =>
           'Concevoir les schémas directeurs d’écrans, zones et interactions.',
         UxForgeStage.documentBlueprints => 'Concevoir les modèles de documents éditables A4 / PDF, sections et mentions RG.',
@@ -389,8 +389,12 @@ mixin _SpecForgeUxChatMixin
 
           var updatedProject = workingProject;
           var patchSummary = '';
+          final sanitizedUxPatch = _sanitizeUxPatchForStage(
+            stage,
+            response.uxPatch,
+          );
           final hasUxPatch =
-              response.uxPatch != null && response.uxPatch!.isNotEmpty;
+              sanitizedUxPatch != null && sanitizedUxPatch.isNotEmpty;
           final hasSpecPatch =
               response.specPatch != null && response.specPatch!.isNotEmpty;
 
@@ -403,7 +407,7 @@ mixin _SpecForgeUxChatMixin
               );
               final uxApplied = UxPatchApplier.apply(
                 projected,
-                uxPatch: response.uxPatch,
+                uxPatch: sanitizedUxPatch,
                 specPatch: null,
               );
               var routed = UxProjectAggregator.applyConsolidatedUxSpecToProject(
@@ -431,7 +435,7 @@ mixin _SpecForgeUxChatMixin
             } else {
               applied = UxPatchApplier.apply(
                 workingProject,
-                uxPatch: response.uxPatch,
+                uxPatch: sanitizedUxPatch,
                 specPatch: response.specPatch,
               );
             }
@@ -502,7 +506,10 @@ mixin _SpecForgeUxChatMixin
           final salvage = UxPatchApplier.salvageFailedAttempt(
             workingProject: workingProject,
             rawResponse: parser.rawText,
-            decodedUxPatch: parsedResponse?.uxPatch,
+            decodedUxPatch: _sanitizeUxPatchForStage(
+              stage,
+              parsedResponse?.uxPatch,
+            ),
             decodedSpecPatch: parsedResponse?.specPatch,
           );
           if (salvage.hasCheckpoint) {
@@ -602,5 +609,29 @@ mixin _SpecForgeUxChatMixin
       _streamingToolTraces = const <VibeToolTrace>[];
       notifyListeners();
     }
+  }
+
+  /// Filtre un `uxPatch` selon l'étape UX active : sur [UxForgeStage.appShell],
+  /// toute clé `visualTheme` éventuellement émise par l'IA est ignorée.
+  static Map<String, Object?>? _sanitizeUxPatchForStage(
+    UxForgeStage stage,
+    Map<String, Object?>? uxPatch,
+  ) {
+    if (uxPatch == null || stage != UxForgeStage.appShell) return uxPatch;
+    final sanitized = Map<String, Object?>.from(uxPatch)..remove('visualTheme');
+    final rawNav = sanitized['navigation'];
+    if (rawNav is Map) {
+      final navCopy = <String, Object?>{
+        for (final entry in rawNav.entries)
+          if (entry.key is String && entry.key != 'visualTheme')
+            entry.key as String: entry.value,
+      };
+      if (navCopy.isEmpty) {
+        sanitized.remove('navigation');
+      } else {
+        sanitized['navigation'] = navCopy;
+      }
+    }
+    return sanitized;
   }
 }

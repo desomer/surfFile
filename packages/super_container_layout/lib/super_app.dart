@@ -39,9 +39,12 @@ import 'services/pages/editor_page_router.dart';
 import 'services/repositories/json_repository_store.dart';
 import 'services/repositories/json_repository_scope.dart';
 import 'services/spec_bridge/spec_bridge_session_controller.dart';
+import 'services/state_machines/app_state_machine_runtime.dart';
+import 'services/state_machines/route_guard_coordinator.dart';
 import 'services/window/window_transparency.dart';
 import 'widgets/appearance/application_selector_dialog.dart'
     show DirectoryPickerCallback;
+import 'widgets/appearance/state_machine_scope.dart';
 import 'theme/appearance.dart';
 import 'theme/container_style.dart';
 import 'theme/neon_style.dart';
@@ -169,6 +172,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       widget.fontManager ?? DynamicFontManager.shared;
   final _styleEditMode = ValueNotifier(false);
   final _behaviorRuntimeState = BehaviorRuntimeStateController();
+  late AppStateMachineRuntime _stateMachineRuntime;
+  late RouteGuardCoordinator _routeGuardCoordinator;
   final _viewportPreview = ValueNotifier<ResponsiveBreakpoint?>(null);
   final _appearanceToolbarPosition = ValueNotifier<Offset?>(null);
   final _messenger = GlobalKey<ScaffoldMessengerState>();
@@ -195,9 +200,28 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
     unawaited(_repositories.providers.ensureLoaded());
     unawaited(_fontManager.loadCachedFonts());
     _appearance = _createAppearanceController();
+    _stateMachineRuntime = _createStateMachineRuntime();
+    _routeGuardCoordinator = RouteGuardCoordinator(
+      runtime: _stateMachineRuntime,
+      isEditMode: () => _styleEditMode.value,
+    );
+    _stateMachineRuntime.synchronizeCatalog(_appearance.value.stateMachines);
     _editorHistory = _createEditorHistory();
     widget.registry?.bindAppearance(_appearance);
     _restore();
+  }
+
+  AppStateMachineRuntime _createStateMachineRuntime() => AppStateMachineRuntime(
+    repositoryStore: _repositories,
+    behaviorRuntimeState: _behaviorRuntimeState,
+    eventBus: widget.eventBus,
+    pageRouting: widget.pageRouting,
+    scaffoldMessengerKey: _messenger,
+    isEditMode: () => _styleEditMode.value,
+  );
+
+  void _stateMachinesChanged() {
+    _stateMachineRuntime.synchronizeCatalog(_appearance.value.stateMachines);
   }
 
   void _checkPageRouting() {
@@ -349,7 +373,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
             widget.pageRouting?.validate(value.pageCatalog),
       )
       ..addListener(_updateWindow)
-      ..addListener(_pagesChanged);
+      ..addListener(_pagesChanged)
+      ..addListener(_stateMachinesChanged);
   }
 
   void _pagesChanged() {
@@ -385,8 +410,10 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       _editorHistory.dispose();
       _appearance.removeListener(_updateWindow);
       _appearance.removeListener(_pagesChanged);
+      _appearance.removeListener(_stateMachinesChanged);
       _appearance.dispose();
       _appearance = _createAppearanceController();
+      _stateMachineRuntime.synchronizeCatalog(_appearance.value.stateMachines);
       _editorHistory = _createEditorHistory();
       widget.registry?.bindAppearance(_appearance);
       _restore();
@@ -504,6 +531,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       await _preloadInitialPageIfNeeded();
       if (!mounted) return;
       widget.pageRouting?.synchronize(_appearance.value.pageCatalog);
+      _stateMachineRuntime.synchronizeCatalog(_appearance.value.stateMachines);
       await _applyRequestedInitialLocation();
       if (!mounted) return;
       _editorHistory.clear();
@@ -522,21 +550,60 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _applyRequestedInitialLocation() async {
-    final target = widget.initialLocation?.trim();
+  Future<void> _ensureLocationPageLoaded(String location) async {
     final routing = widget.pageRouting;
-    if (target == null || target.isEmpty || routing == null) return;
-    final uri = Uri.tryParse(target);
+    if (routing == null) return;
+    final uri = Uri.tryParse(location);
     if (uri == null) return;
-    final catalog = _appearance.value.pageCatalog;
-    final matchedPage = routing.pageAt(uri, catalog: catalog);
+    final matchedPage = routing.pageAt(
+      uri,
+      catalog: _appearance.value.pageCatalog,
+    );
     if (matchedPage != null) {
       await _appearance.ensurePageLoaded(matchedPage.id);
-      if (!mounted) return;
     }
-    final match = routing.router.configuration.findMatch(uri);
+  }
+
+  Future<void> _applyRequestedInitialLocation() async {
+    final routing = widget.pageRouting;
+    if (routing == null) return;
+    final requested = widget.initialLocation?.trim();
+    final hasExplicitRequest = requested != null && requested.isNotEmpty;
+    final target = hasExplicitRequest ? requested : routing.currentUri.toString();
+    final uri = Uri.tryParse(target);
+    if (uri == null) return;
+
+    await _ensureLocationPageLoaded(target);
+    if (!mounted) return;
+
+    // Évalue les gardes canActivate / resolve dès l'ouverture initiale de la route.
+    final guardResult = await _routeGuardCoordinator.evaluateNavigation(
+      fromPath: routing.currentUri.path,
+      targetPath: target,
+      evaluateDeactivate: false,
+      origin: hasExplicitRequest
+          ? 'Ouverture initiale ($target)'
+          : 'Démarrage application ($target)',
+    );
+    if (!mounted) return;
+
+    final String? effectiveDestination;
+    if (guardResult.isAllowed) {
+      effectiveDestination = hasExplicitRequest ? target : null;
+    } else if (guardResult.isRedirected) {
+      effectiveDestination = guardResult.redirectLocation;
+    } else {
+      return;
+    }
+
+    if (effectiveDestination == null || effectiveDestination.isEmpty) return;
+    final destUri = Uri.tryParse(effectiveDestination);
+    if (destUri == null) return;
+    await _ensureLocationPageLoaded(effectiveDestination);
+    if (!mounted) return;
+    final match = routing.router.configuration.findMatch(destUri);
     if (!match.isError) {
-      routing.openLocation(target);
+      routing.openLocation(effectiveDestination);
     }
   }
 
@@ -566,8 +633,11 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
     _appearance
       ..removeListener(_updateWindow)
       ..removeListener(_pagesChanged)
+      ..removeListener(_stateMachinesChanged)
       ..dispose();
     _styleEditMode.dispose();
+    _routeGuardCoordinator.dispose();
+    _stateMachineRuntime.dispose();
     _behaviorRuntimeState.dispose();
     _viewportPreview.dispose();
     _appearanceToolbarPosition.dispose();
@@ -586,9 +656,12 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) => SuperAppScope(
     app: widget,
     appearanceToolbarPosition: _appearanceToolbarPosition,
-    child: BehaviorRuntimeStateScope(
-      controller: _behaviorRuntimeState,
-      child: DynamicFontScope(
+    child: AppStateMachineScope(
+      runtime: _stateMachineRuntime,
+      guardCoordinator: _routeGuardCoordinator,
+      child: BehaviorRuntimeStateScope(
+        controller: _behaviorRuntimeState,
+        child: DynamicFontScope(
         manager: _fontManager,
         child: JsonRepositoryScope(
           store: _repositories,
@@ -627,6 +700,7 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
           ),
           ),
         ),
+      ),
       ),
     ),
   );

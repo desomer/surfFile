@@ -17,6 +17,7 @@ import '../../../models/component_config.dart';
 import '../../../models/datasources/datasource_config.dart';
 import '../../../models/editor_page_config.dart';
 import '../../../models/json_text_binding.dart';
+import '../../../models/state_machines/state_machine_models.dart';
 import '../../../models/native_component_config.dart';
 import '../../../models/super_action_config.dart';
 import '../../../models/super_conditional_config.dart';
@@ -48,6 +49,7 @@ import 'collection_behavior_settings.dart';
 import 'datasource_action_settings.dart';
 import 'search_provider_settings.dart';
 import 'state_behavior_settings.dart';
+import 'state_machine_behavior_settings.dart';
 import 'style_behavior_settings.dart';
 
 export 'behavior_event_picker.dart';
@@ -322,6 +324,8 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
     CopyToClipboardAction() => BehaviorCatalog.copyToClipboard,
     TooltipAction() => BehaviorCatalog.onTooltip,
     StateBindingAction() => BehaviorCatalog.bindState,
+    StateMachineBindingAction() => BehaviorCatalog.bindMachineState,
+    SendStateEventAction() => BehaviorCatalog.sendStateEvent,
     ZoneSizeBindingAction() => BehaviorCatalog.zoneSize,
     SearchProviderAction() => BehaviorCatalog.searchProvider,
     DatasourceAction() => BehaviorCatalog.datasource,
@@ -387,6 +391,16 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
         case EmitEventAction a:
           _eventIdController.text = a.eventId;
           _customJsonController.text = jsonEncode(a.custom);
+        case SendStateEventAction a:
+          _stateMachineId = a.machineId;
+          _stateMachineEvent = a.eventType;
+        case StateMachineBindingAction a:
+          _stateMachineId = a.machineId;
+          _machineBoundState = a.state;
+          _machineMatchMode = a.matchMode;
+          _machineMatchValue = a.matchValue;
+          _machineInvert = a.invert;
+          _machineMaintainSize = a.maintainSize;
         case TooltipAction a:
           _tooltipMessage.text = a.message;
           _tooltipBinding = a.binding;
@@ -480,6 +494,18 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
 
   bool get _isZoneSize => _selectedCatalogItem.actionType == 'bindZoneSize';
   bool get _isBindState => _selectedCatalogItem.actionType == 'bindState';
+  bool get _isSendStateEvent =>
+      _selectedCatalogItem.actionType == 'sendStateEvent';
+  bool get _isBindMachineState =>
+      _selectedCatalogItem.actionType == 'bindMachineState';
+
+  String _stateMachineId = '';
+  String _stateMachineEvent = '';
+  BehaviorBoundState _machineBoundState = BehaviorBoundState.disabled;
+  StateMachineMatchMode _machineMatchMode = StateMachineMatchMode.state;
+  String _machineMatchValue = '';
+  bool _machineInvert = false;
+  bool _machineMaintainSize = false;
   bool get _isSearchProvider =>
       _selectedCatalogItem.actionType == 'searchProvider';
   bool get _isDatasource => _selectedCatalogItem.actionType == 'datasource';
@@ -905,6 +931,13 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
       ? _isFilterCollectionActionStepValid
       : _isBindState
       ? _stateBinding != null
+      : _isSendStateEvent
+      ? _stateMachineId.trim().isNotEmpty &&
+            _stateMachineEvent.trim().isNotEmpty
+      : _isBindMachineState
+      ? _stateMachineId.trim().isNotEmpty &&
+            (_machineMatchMode == StateMachineMatchMode.transient ||
+                _machineMatchValue.trim().isNotEmpty)
       : _isZoneSize
       ? _zoneBinding != null && _durationMs != null
       : _isEvent
@@ -1033,6 +1066,22 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
             maintainSize:
                 _boundState == BehaviorBoundState.invisible &&
                 _stateMaintainSize,
+          )
+        : _isSendStateEvent
+        ? SendStateEventAction(
+            machineId: _stateMachineId.trim(),
+            eventType: _stateMachineEvent.trim(),
+          )
+        : _isBindMachineState
+        ? StateMachineBindingAction(
+            state: _machineBoundState,
+            machineId: _stateMachineId.trim(),
+            matchMode: _machineMatchMode,
+            matchValue: _machineMatchValue.trim(),
+            invert: _machineInvert,
+            maintainSize:
+                _machineBoundState == BehaviorBoundState.invisible &&
+                _machineMaintainSize,
           )
         : _isZoneSize
         ? ZoneSizeBindingAction(
@@ -2132,6 +2181,49 @@ class _ComponentBehaviorWizardState extends State<ComponentBehaviorWizard> {
     }
     if (_isCreationDefault) return _buildCreationDefaultSettings(context);
     if (_isBindState) return _buildBindStateSettings(context);
+    if (_isSendStateEvent) {
+      final catalog =
+          AppearanceScope.controllerOf(widget.ownerContext)?.value.stateMachines ??
+          const AppStateMachineCatalog.empty();
+      if (_stateMachineId.isEmpty && catalog.machines.isNotEmpty) {
+        _stateMachineId = catalog.machines.keys.first;
+      }
+      return SingleChildScrollView(
+        child: SendStateEventSettings(
+          catalog: catalog,
+          machineId: _stateMachineId,
+          eventType: _stateMachineEvent,
+          onMachineChanged: (id) => setState(() => _stateMachineId = id),
+          onEventChanged: (ev) => setState(() => _stateMachineEvent = ev),
+        ),
+      );
+    }
+    if (_isBindMachineState) {
+      final catalog =
+          AppearanceScope.controllerOf(widget.ownerContext)?.value.stateMachines ??
+          const AppStateMachineCatalog.empty();
+      if (_stateMachineId.isEmpty && catalog.machines.isNotEmpty) {
+        _stateMachineId = catalog.machines.keys.first;
+      }
+      return SingleChildScrollView(
+        child: StateMachineBindingSettings(
+          catalog: catalog,
+          boundState: _machineBoundState,
+          machineId: _stateMachineId,
+          matchMode: _machineMatchMode,
+          matchValue: _machineMatchValue,
+          invert: _machineInvert,
+          maintainSize: _machineMaintainSize,
+          onBoundStateChanged: (s) => setState(() => _machineBoundState = s),
+          onMachineChanged: (id) => setState(() => _stateMachineId = id),
+          onMatchModeChanged: (m) => setState(() => _machineMatchMode = m),
+          onMatchValueChanged: (v) => setState(() => _machineMatchValue = v),
+          onInvertChanged: (v) => setState(() => _machineInvert = v),
+          onMaintainSizeChanged: (v) =>
+              setState(() => _machineMaintainSize = v),
+        ),
+      );
+    }
     if (_isEvent) return _buildEventSettings(context);
     if (_isZoneSize) return _buildZoneSizeSettings(context);
     final theme = Theme.of(context);

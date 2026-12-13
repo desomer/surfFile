@@ -609,17 +609,27 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                       ),
                       child: Text(
                         bc.strategicType.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelSmall?.copyWith(
                           color: accent,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      bc.code,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Tooltip(
+                        message: bc.code,
+                        child: Text(
+                          bc.code,
+                          textAlign: TextAlign.end,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -654,6 +664,8 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                 ),
                 Text(
                   '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s) · ${bc.systemIds.length} App.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colors.primary,
                     fontWeight: FontWeight.w600,

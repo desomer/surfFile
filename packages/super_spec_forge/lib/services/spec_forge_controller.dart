@@ -398,6 +398,9 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String? _focusedObjectId;
   List<String> _focusedAttributePath = const <String>[];
   String _businessObjectFilter = '';
+  String? _focusedBusinessRuleId;
+  String? _focusHighlightTargetKey;
+  int _focusHighlightRevision = 0;
   String? _focusedEventStormFlowId;
   String? _focusedEventStormNodeId;
   String? _focusedExampleStoryId;
@@ -406,6 +409,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String? _focusedScreenId;
   String? _focusedDocumentId;
   UxLayoutZoneName? _focusedScreenZone;
+  int _focusedScreenTabIndex = 0;
   UxWorkspaceScopeMode _uxScopeMode = UxWorkspaceScopeMode.activeFeature;
   String? _focusedFixtureId;
   String? _focusedFeatureId;
@@ -477,7 +481,9 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   final Map<String, DomainSystemKind?> _systemsServicesActiveFilter = {};
   final Map<String, double> _panelWidths = <String, double>{};
   String? _lastError;
-  bool _isSaving = false;
+  final ValueNotifier<bool> _isSavingNotifier = ValueNotifier<bool>(false);
+  bool get _isSaving => _isSavingNotifier.value;
+  set _isSaving(bool value) => _isSavingNotifier.value = value;
   int _saveGeneration = 0;
   bool _stopRequested = false;
   StreamSubscription<GeminiStreamEvent>? _activeStreamSubscription;
@@ -566,6 +572,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     if (completer != null && !completer.isCompleted) {
       completer.complete();
     }
+    _isSavingNotifier.dispose();
     super.dispose();
   }
 
@@ -920,7 +927,11 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String? get lastError => _lastError;
 
   /// Vrai lorsqu'une sauvegarde disque est en cours.
-  bool get isSaving => _isSaving;
+  bool get isSaving => _isSavingNotifier.value;
+
+  /// Écouteur dédié à l'indicateur de sauvegarde disque (évite de reconstruire
+  /// toute l'interface du shell et l'atelier actif lors des bascules `_isSaving`).
+  ValueListenable<bool> get isSavingListenable => _isSavingNotifier;
 
   /// Indique si un retour arrière Undo est disponible.
   bool get canUndo => _undoStack.isNotEmpty;
@@ -1004,19 +1015,26 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
 
   Future<void> _persistProject(SpecForgeProject project) async {
     final gen = ++_saveGeneration;
-    _isSaving = true;
-    notifyListeners();
+    _isSavingNotifier.value = true;
     try {
       await _store.saveProject(project);
       _workspaceProjectsCache[project.id] = (
         updatedAt: project.updatedAt,
         project: project,
       );
-      _recentProjects = await _store.listProjects();
+      final existingIdx = _recentProjects.indexWhere((s) => s.id == project.id);
+      if (existingIdx >= 0) {
+        final nextRecent = List<SpecProjectSummary>.from(_recentProjects);
+        nextRecent[existingIdx] = _store.summaryForProject(project);
+        nextRecent.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+        _recentProjects = List<SpecProjectSummary>.unmodifiable(nextRecent);
+      } else {
+        _recentProjects = await _store.listProjects();
+        notifyListeners();
+      }
     } finally {
       if (gen == _saveGeneration) {
-        _isSaving = false;
-        notifyListeners();
+        _isSavingNotifier.value = false;
       }
     }
   }

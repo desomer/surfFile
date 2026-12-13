@@ -166,6 +166,8 @@ void main() {
       expect(UxForgeStage.iaNavigation.next, UxForgeStage.appShell);
       expect(UxForgeStage.appShell.stepNumber, 3);
       expect(UxForgeStage.appShell.shortLabel, 'Cadre applicatif');
+      expect(UxForgeStage.appShell.title, 'Cadre applicatif');
+      expect(UxForgeStage.appShell.agentSubtitle, isNot(contains('thème')));
       expect(UxForgeStage.appShell.next, UxForgeStage.screenBlueprints);
       expect(UxForgeStage.screenBlueprints.stepNumber, 4);
       expect(UxForgeStage.documentBlueprints.stepNumber, 5);
@@ -262,6 +264,8 @@ void main() {
       );
 
       final nav = applied.project.uxSpec.navigation;
+      expect(applied.summary, isNot(contains('thème')));
+      expect(applied.summary, contains('navigation (3 route(s), 1 cadre(s))'));
       expect(nav.shells, hasLength(1));
       expect(nav.shells.single.id, 'shell_main');
       expect(nav.rootShellId, 'shell_main');
@@ -454,6 +458,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // La carte Identité visuelle Material 3 & DESIGN.md est retirée de l'étape Cadre applicatif.
+      expect(find.text('Cadre applicatif'), findsOneWidget);
+      expect(find.text('Cadre applicatif & Thème'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('ux-shell-visual-theme-card')),
+        findsNothing,
+      );
+      expect(
+        find.text('Identité visuelle Material 3 & DESIGN.md'),
+        findsNothing,
+      );
+
       // Aucun shell initialement -> bouton d'initialisation visible.
       expect(find.byKey(const ValueKey('ux-seed-shell-btn')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('ux-seed-shell-btn')));
@@ -620,6 +636,41 @@ void main() {
       expect(vibeContext, contains('headerSpan `contentOnly`'));
       expect(vibeContext, contains('scaffold:outlet'));
       expect(vibeContext, contains('"type": "layout"'));
+    });
+
+    test('Étape UX 3 exclut l’identité visuelle des prompts IA, du contexte compact et des actions rapides', () {
+      final project = _buildProjectWithShells();
+
+      final agent = UxStageAgent.forStage(UxForgeStage.appShell);
+      expect(agent.systemInstruction, isNot(contains('Cadre applicatif & Thème')));
+      expect(agent.patchSchemaGuide, isNot(contains('"visualTheme"')));
+      expect(agent.patchSchemaGuide, isNot(contains('accentHex')));
+
+      final kickoff = UxPromptBuilder.buildStageKickoffPrompt(
+        project,
+        UxForgeStage.appShell,
+      );
+      expect(kickoff, contains('Cadre applicatif'));
+      expect(kickoff, isNot(contains('Cadre applicatif & Thème')));
+      expect(kickoff, isNot(contains('Material 3')));
+
+      final compactNav =
+          project.uxSpec.toCompactContextJson(UxForgeStage.appShell)['navigation']
+              as Map<String, Object?>;
+      expect(compactNav.containsKey('visualTheme'), isFalse);
+
+      final actions = buildUxStageQuickActions(
+        project: project,
+        stage: UxForgeStage.appShell,
+        onSendPrompt: (_) {},
+      );
+      expect(
+        actions.map((a) => a.id),
+        isNot(contains('ux-chat-appShell-theme-action')),
+      );
+      for (final action in actions) {
+        expect(action.label.toLowerCase(), isNot(contains('thème')));
+      }
     });
   });
 }

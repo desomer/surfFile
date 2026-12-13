@@ -409,10 +409,10 @@ class SpecForgeAugmentedWorkshopsView extends StatefulWidget {
             ),
             AugmentedWorkshopStep(
               stepNumber: 3,
-              title: 'Cadre applicatif & Thème',
+              title: 'Cadre applicatif',
               agentRole: 'Architecte Cadre applicatif',
               digitalFactoryUtility:
-                  'Standardise la coquille applicative partagée (régions de navigation, barre d’action, thème clair/sombre et tokens visuels).',
+                  'Standardise la coquille applicative partagée (régions de navigation, barre d’application, panneaux latéraux et rattachement des pages).',
             ),
             AugmentedWorkshopStep(
               stepNumber: 4,

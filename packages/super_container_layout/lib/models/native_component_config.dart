@@ -45,6 +45,8 @@ class NativeComponentConfig extends ComponentConfig {
       descriptor.id: descriptor,
     for (final descriptor in superBottomNavigationBarPropertyDescriptors)
       descriptor.id: descriptor,
+    for (final descriptor in superNavigationRailPropertyDescriptors)
+      descriptor.id: descriptor,
     for (final descriptor in superExpansiblePropertyDescriptors)
       descriptor.id: descriptor,
     for (final descriptor in superMenuAnchorPropertyDescriptors)

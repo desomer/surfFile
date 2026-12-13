@@ -941,5 +941,114 @@ void main() {
       expect(afterRestore.violations.length, 1);
       expect(afterRestore.dismissedViolations, isEmpty);
     });
+
+    test(
+      'scanWorkspaceAsync (Isolate) produit un résultat identique à scanWorkspace et DesignLinksView supporte le mode non-bloquant',
+      () async {
+        final catalog = GlossaryGovernanceCatalog(
+          policy: GlossaryGovernancePolicy(
+            enforcementMode: GlossaryEnforcementMode.block,
+          ),
+          rules: <GlossaryToxicSynonymRule>[
+            GlossaryToxicSynonymRule(
+              id: 'gg_amount',
+              canonicalTerm: 'amount',
+              toxicSynonyms: const ['price', 'tarif', 'montant'],
+            ),
+            GlossaryToxicSynonymRule(
+              id: 'gg_customer',
+              canonicalTerm: 'customer',
+              toxicSynonyms: const ['client', 'acheteur'],
+            ),
+          ],
+        );
+
+        final project = SpecForgeProject.fromIdea(
+          id: 'proj_gov_async',
+          name: 'Multi-FEAT Gov',
+          idea: 'Test scan asynchrone',
+        ).copyWith(
+          initiatives: [
+            SpecInitiative(
+              id: 'init_1',
+              code: 'INIT-01',
+              name: 'Socle',
+              features: [
+                for (var f = 0; f < 4; f++)
+                  SpecFeatureSpec(
+                    id: 'feat_$f',
+                    code: 'FEAT-0${f + 1}',
+                    name: 'Feature $f',
+                    businessObjects: [
+                      BusinessObjectSpec(
+                        id: 'bo_$f',
+                        name: 'Objet $f',
+                        technicalName: 'Order$f',
+                        attributes: [
+                          BusinessAttribute(
+                            id: 'attr_ok_$f',
+                            name: 'totalAmount',
+                            type: BusinessAttributeType.number,
+                          ),
+                          BusinessAttribute(
+                            id: 'attr_bad_$f',
+                            name: 'unitPriceHt',
+                            type: BusinessAttributeType.number,
+                          ),
+                          BusinessAttribute(
+                            id: 'attr_bad2_$f',
+                            name: 'nbClients',
+                            type: BusinessAttributeType.integer,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+          activeFeatureId: 'feat_0',
+        );
+
+        // 4 features >= isolateFeatureThreshold (3) => exerce Isolate.run.
+        final syncReport = GlossaryGovernanceAnalyzer.scanWorkspace(
+          catalog: catalog,
+          projects: [project],
+        );
+        final asyncReport = await GlossaryGovernanceAnalyzer.scanWorkspaceAsync(
+          catalog: catalog,
+          projects: [project],
+        );
+
+        expect(asyncReport.violations.length, syncReport.violations.length);
+        expect(asyncReport.violations.length, 8);
+        expect(
+          asyncReport.violations.map((v) => v.id).toList(),
+          syncReport.violations.map((v) => v.id).toList(),
+        );
+
+        // Sous-titre intermédiaire non-bloquant pendant le scan Isolate.
+        final loadingSections = DesignLinksView.buildDefaultSections(
+          glossaryGovernance: catalog,
+          isGlossaryGovernanceScanning: true,
+          activeProject: project,
+        );
+        final govLoadingItem = loadingSections.first.items.firstWhere(
+          (i) => i.id == 'glossary_governance',
+        );
+        expect(govLoadingItem.subtitle, '2 règle(s) · Analyse… · Blocage');
+
+        // Sous-titre final depuis le rapport pré-calculé.
+        final readySections = DesignLinksView.buildDefaultSections(
+          glossaryGovernance: catalog,
+          glossaryGovernanceReport: asyncReport,
+          activeProject: project,
+        );
+        final govReadyItem = readySections.first.items.firstWhere(
+          (i) => i.id == 'glossary_governance',
+        );
+        expect(govReadyItem.subtitle, '2 règle(s) · 8 violation(s) · Blocage');
+      },
+    );
   });
 }

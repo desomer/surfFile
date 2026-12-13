@@ -15,6 +15,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../models/spec_bridge/spec_bridge_models.dart';
+import '../../models/state_machines/state_machine_models.dart';
 import '../appearance/appearance_codec.dart';
 import '../pages/editor_page_graph.dart';
 
@@ -264,6 +265,17 @@ class SpecBridgeFolderStore {
       }
     }
 
+    // 3 bis. Machines à états & gardes de navigation optionnelles
+    final stateMachinesFile = File('${root.path}${sep}state_machines.json');
+    if (bundle.stateMachines != null && bundle.stateMachines!.isNotEmpty) {
+      await _writeAtomically(
+        stateMachinesFile,
+        '${_prettyJson.convert(bundle.stateMachines!.toJson())}\n',
+      );
+    } else if (await stateMachinesFile.exists()) {
+      await stateMachinesFile.delete();
+    }
+
     // 4. Manifeste écrit en dernier (commit logique).
     await _writeAtomically(
       manifestFileFor(root),
@@ -403,12 +415,22 @@ class SpecBridgeFolderStore {
       pages.add(pageSpec);
     }
 
+    AppStateMachineCatalog? stateMachines;
+    if (manifest.stateMachinesPath != null) {
+      final smFile = _resolveSafeChildFile(root, manifest.stateMachinesPath!);
+      if (await smFile.exists()) {
+        final rawSm = jsonDecode(await smFile.readAsString(encoding: utf8));
+        stateMachines = AppStateMachineCatalog.fromJson(rawSm);
+      }
+    }
+
     final bundle = SpecBridgeBundle(
       manifest: manifest,
       repositories: repositories,
       pages: pages,
       designMarkdown: designMarkdown,
       tokensJson: tokensJson,
+      stateMachines: stateMachines,
       rootDirectory: root,
     );
     bundle.validate();

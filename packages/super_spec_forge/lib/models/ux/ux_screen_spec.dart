@@ -574,7 +574,8 @@ class UxScreenZoneSpec {
   );
 }
 
-/// Action utilisateur exposée sur un écran et rattachée aux règles de gestion (`RG-xxx`).
+/// Action utilisateur exposée sur un écran et rattachée aux règles de gestion (`RG-xxx`)
+/// ainsi qu'optionnellement à une commande/étape Event Storming.
 @immutable
 class UxScreenAction {
   /// Construit une action d'écran immuable.
@@ -582,6 +583,8 @@ class UxScreenAction {
     required this.id,
     required this.label,
     this.hierarchy = UxActionHierarchy.secondary,
+    this.description = '',
+    this.eventStormStepRef = '',
     List<String> businessRuleIds = const <String>[],
     this.targetRouteId = '',
     this.confirmationMessage = '',
@@ -595,6 +598,12 @@ class UxScreenAction {
 
   /// Hiérarchie visuelle de l'action (`primary`, `secondary`, `destructive`, `inline`).
   final UxActionHierarchy hierarchy;
+
+  /// Effet fonctionnel et retour UI attendus lorsque l'utilisateur déclenche l'action.
+  final String description;
+
+  /// Référence optionnelle vers l'étape Event Storming associée (`"<docId>#<step>"`).
+  final String eventStormStepRef;
 
   /// Identifiants ou codes des règles de gestion (`RG-xxx`) déclenchées ou vérifiées.
   final List<String> businessRuleIds;
@@ -622,6 +631,8 @@ class UxScreenAction {
     String? id,
     String? label,
     UxActionHierarchy? hierarchy,
+    String? description,
+    String? eventStormStepRef,
     List<String>? businessRuleIds,
     String? targetRouteId,
     String? confirmationMessage,
@@ -629,6 +640,8 @@ class UxScreenAction {
     id: id ?? this.id,
     label: label ?? this.label,
     hierarchy: hierarchy ?? this.hierarchy,
+    description: description ?? this.description,
+    eventStormStepRef: eventStormStepRef ?? this.eventStormStepRef,
     businessRuleIds: businessRuleIds ?? this.businessRuleIds,
     targetRouteId: targetRouteId ?? this.targetRouteId,
     confirmationMessage: confirmationMessage ?? this.confirmationMessage,
@@ -639,6 +652,9 @@ class UxScreenAction {
     'id': id,
     'label': label,
     'hierarchy': hierarchy.name,
+    if (description.trim().isNotEmpty) 'description': description,
+    if (eventStormStepRef.trim().isNotEmpty)
+      'eventStormStepRef': eventStormStepRef,
     'businessRuleIds': businessRuleIds,
     'targetRouteId': targetRouteId,
     'confirmationMessage': confirmationMessage,
@@ -655,10 +671,23 @@ class UxScreenAction {
         '';
     final label = rawLabel.isEmpty ? 'Action' : rawLabel;
     final rawId = (raw['id'] as String?)?.trim() ?? '';
+    final rawDescription =
+        (raw['description'] as String?)?.trim() ??
+        (raw['expectedOutcome'] as String?)?.trim() ??
+        (raw['outcome'] as String?)?.trim() ??
+        (raw['effect'] as String?)?.trim() ??
+        '';
+    final rawEsRef =
+        (raw['eventStormStepRef'] as String?)?.trim() ??
+        (raw['eventStormStepId'] as String?)?.trim() ??
+        (raw['commandRef'] as String?)?.trim() ??
+        '';
     final action = UxScreenAction(
       id: rawId.isEmpty ? 'act_${label.hashCode.abs()}' : rawId,
       label: label,
       hierarchy: UxActionHierarchy.fromJson(raw['hierarchy']),
+      description: rawDescription,
+      eventStormStepRef: rawEsRef,
       businessRuleIds: _stringList(raw['businessRuleIds']),
       targetRouteId: (raw['targetRouteId'] as String?)?.trim() ?? '',
       confirmationMessage:
@@ -675,6 +704,8 @@ class UxScreenAction {
           other.id == id &&
           other.label == label &&
           other.hierarchy == hierarchy &&
+          other.description == description &&
+          other.eventStormStepRef == eventStormStepRef &&
           listEquals(other.businessRuleIds, businessRuleIds) &&
           other.targetRouteId == targetRouteId &&
           other.confirmationMessage == confirmationMessage;
@@ -684,6 +715,8 @@ class UxScreenAction {
     id,
     label,
     hierarchy,
+    description,
+    eventStormStepRef,
     Object.hashAll(businessRuleIds),
     targetRouteId,
     confirmationMessage,

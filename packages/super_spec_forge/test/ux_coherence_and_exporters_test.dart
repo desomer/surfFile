@@ -1463,4 +1463,150 @@ void main() {
       }
     });
   });
+
+  group('Pont Actions UX ↔ Event Storming', () {
+    EventStormingSpec buildSampleEventStorming() => EventStormingSpec(
+      documents: [
+        EventStormDocument(
+          id: 'auth-cse',
+          meta: const EventStormMeta(
+            domain: 'OpenCE',
+            boundedContext: 'Authentification',
+            date: '2026-12-12',
+          ),
+          catalog: EventStormCatalog(
+            aggregates: const [
+              EventStormCatalogItem(id: 'AGG-01', name: 'SessionSalarié'),
+            ],
+            externalSystems: const [
+              EventStormCatalogItem(id: 'EXT-01', name: 'ReachFive OIDC'),
+            ],
+          ),
+          flow: [
+            EventStormStep(
+              step: 1,
+              command: EventStormCommand(
+                name: 'Authentifier le salarié',
+                payload: const ['email', 'password'],
+              ),
+              aggregate: 'AGG-01',
+              externalSystem: 'EXT-01',
+              outcomes: [
+                EventStormOutcome(
+                  condition: 'Identifiants valides',
+                  isError: false,
+                  domainEvent: EventStormDomainEvent(
+                    id: 'EVT-01A',
+                    name: 'Session ouverte',
+                    data: const ['sessionToken'],
+                  ),
+                ),
+                EventStormOutcome(
+                  condition: 'Seuil force brute atteint',
+                  isError: true,
+                  domainEvent: EventStormDomainEvent(
+                    id: 'EVT-01B',
+                    name: 'Compte temporairement bloqué',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    test('resolveStepRef, round-trip UxScreenAction, cohérence, prompt et exporteurs', () {
+      final es = buildSampleEventStorming();
+
+      // Résolution canonique, numéro seul, EVT-id et nom de commande.
+      expect(es.resolveStepRef('auth-cse#1')?.step.step, 1);
+      expect(es.resolveStepRef('1')?.document.id, 'auth-cse');
+      expect(es.resolveStepRef('EVT-01B')?.step.step, 1);
+      expect(es.resolveStepRef('Authentifier le salarié')?.step.step, 1);
+      expect(es.resolveStepRef('auth-cse#99'), isNull);
+
+      // Round-trip JSON + alias tolérants.
+      final parsedAlias = UxScreenAction.fromJson(<String, Object?>{
+        'id': 'act_login',
+        'label': 'Se connecter',
+        'hierarchy': 'primary',
+        'expectedOutcome': 'Ouvre une session 30j ou bloque en force brute.',
+        'commandRef': 'auth-cse#1',
+      });
+      expect(
+        parsedAlias.description,
+        'Ouvre une session 30j ou bloque en force brute.',
+      );
+      expect(parsedAlias.eventStormStepRef, 'auth-cse#1');
+      expect(UxScreenAction.fromJson(parsedAlias.toJson()), parsedAlias);
+
+      // Cohérence UX : lien valide OK, lien cassé détecté en COH-UX-SCR-001.
+      final base = buildCoherentUxProject().copyWith(eventStorming: es);
+      final validScreen = base.uxSpec.screens.first.copyWith(
+        actions: [
+          base.uxSpec.screens.first.actions.first.copyWith(
+            description: 'Déclenche la validation métier et émet EVT-01A.',
+            eventStormStepRef: 'auth-cse#1',
+          ),
+          ...base.uxSpec.screens.first.actions.skip(1),
+        ],
+      );
+      final validProject = base.copyWith(
+        uxSpec: base.uxSpec.copyWith(
+          screens: [validScreen, ...base.uxSpec.screens.skip(1)],
+        ),
+      );
+      expect(
+        UxCoherenceAnalyzer.analyze(
+          validProject,
+          companyGlossary: buildSampleGlossary(),
+        ),
+        isEmpty,
+      );
+
+      final brokenScreen = base.uxSpec.screens.first.copyWith(
+        actions: [
+          base.uxSpec.screens.first.actions.first.copyWith(
+            eventStormStepRef: 'auth-cse#99',
+          ),
+          ...base.uxSpec.screens.first.actions.skip(1),
+        ],
+      );
+      final brokenProject = base.copyWith(
+        uxSpec: base.uxSpec.copyWith(
+          screens: [brokenScreen, ...base.uxSpec.screens.skip(1)],
+        ),
+      );
+      final brokenIssues = UxCoherenceAnalyzer.analyze(
+        brokenProject,
+        companyGlossary: buildSampleGlossary(),
+      );
+      expect(
+        brokenIssues.any(
+          (i) =>
+              i.code == 'COH-UX-SCR-001' &&
+              i.id.startsWith('ux_scr_act_unknown_es_'),
+        ),
+        isTrue,
+      );
+
+      // Catalogue IA compact + exporteurs Markdown & SuperDesigner.
+      final catalog = UxPromptBuilder.buildCompactSpecCatalogJson(validProject);
+      expect(catalog['eventStorming'], isA<List<Object?>>());
+      expect(jsonEncode(catalog['eventStorming']), contains('auth-cse#1'));
+
+      final sdPrompt = UxSuperDesignerPromptExporter.export(validProject);
+      expect(
+        sdPrompt,
+        contains('Déclenche la validation métier et émet EVT-01A.'),
+      );
+      expect(sdPrompt, contains('CMD « Authentifier le salarié »'));
+      expect(sdPrompt, contains('EVT-01B:Compte temporairement bloqué'));
+
+      final md = UxMarkdownExporter.export(validProject);
+      expect(md, contains('Effet attendu & Event Storming'));
+      expect(md, contains('CMD « Authentifier le salarié » (`auth-cse#1`)'));
+    });
+  });
 }

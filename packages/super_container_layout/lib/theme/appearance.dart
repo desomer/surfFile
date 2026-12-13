@@ -28,6 +28,7 @@ import '../models/super_table_config.dart';
 import '../models/super_tree_view_config.dart';
 import '../models/editor_page_config.dart';
 import '../models/responsive_layout_config.dart';
+import '../models/state_machines/state_machine_models.dart';
 import 'container_fill.dart';
 import 'container_style.dart';
 import 'neon_style.dart';
@@ -64,6 +65,7 @@ class Appearance {
     Map<String, ComponentUsage> usages = const {},
     this.pageCatalog = const EditorPageCatalog.empty(),
     this.responsiveLayout = const ResponsiveLayoutConfig(),
+    this.stateMachines = const AppStateMachineCatalog.empty(),
   }) : styles = Map.unmodifiable(styles),
        components = Map.unmodifiable(_mergeComponents(components, layouts)),
        behaviors = Map.unmodifiable({
@@ -88,6 +90,7 @@ class Appearance {
     required this.usages,
     required this.pageCatalog,
     required this.responsiveLayout,
+    required this.stateMachines,
   }) {
     _validateInvariants();
   }
@@ -181,6 +184,9 @@ class Appearance {
   /// Configuration responsive globale (mode conteneur, max-width, gutters, breakpoints).
   final ResponsiveLayoutConfig responsiveLayout;
 
+  /// Catalogue des machines à états applicatives (format XState v5 JSON) et gardes de navigation.
+  final AppStateMachineCatalog stateMachines;
+
   /// Résout la configuration responsive effective pour la page [pageId].
   ResponsiveLayoutConfig effectiveResponsiveLayoutForPage(String pageId) {
     for (final page in pageCatalog.pages) {
@@ -219,6 +225,7 @@ class Appearance {
       usages: Map.unmodifiable(next),
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
   }
 
@@ -246,6 +253,7 @@ class Appearance {
       usages: usages,
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
   }
 
@@ -312,6 +320,7 @@ class Appearance {
         usages: usages,
         pageCatalog: pageCatalog,
         responsiveLayout: responsiveLayout,
+        stateMachines: stateMachines,
       );
     }
     value.validate();
@@ -332,6 +341,7 @@ class Appearance {
       usages: usages,
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
   }
 
@@ -501,6 +511,7 @@ class Appearance {
     Map<String, ComponentUsage>? usages,
     EditorPageCatalog? pageCatalog,
     ResponsiveLayoutConfig? responsiveLayout,
+    AppStateMachineCatalog? stateMachines,
   }) {
     final nextStyles = backgroundStyle == null
         ? (styles == null ? this.styles : Map<String, ContainerStyle>.unmodifiable(styles))
@@ -546,6 +557,7 @@ class Appearance {
       usages: nextUsages,
       pageCatalog: pageCatalog ?? this.pageCatalog,
       responsiveLayout: responsiveLayout ?? this.responsiveLayout,
+      stateMachines: stateMachines ?? this.stateMachines,
     );
   }
 
@@ -567,6 +579,7 @@ class Appearance {
         usages: usages,
         pageCatalog: pageCatalog,
         responsiveLayout: responsiveLayout,
+        stateMachines: stateMachines,
       );
     }
     if (styles[id] == value) return this;
@@ -585,6 +598,7 @@ class Appearance {
       usages: usages,
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
   }
 
@@ -600,6 +614,29 @@ class Appearance {
       copyWith(pageCatalog: value);
   Appearance withResponsiveLayout(ResponsiveLayoutConfig value) =>
       copyWith(responsiveLayout: value);
+
+  /// Remplace le catalogue des machines à états applicatives.
+  Appearance withStateMachines(AppStateMachineCatalog value) {
+    value.validate();
+    return copyWith(stateMachines: value);
+  }
+
+  /// Ajoute ou remplace une machine à états dans le catalogue.
+  Appearance withStateMachine(StateMachineConfig machine) {
+    machine.validate();
+    return copyWith(stateMachines: stateMachines.withMachine(machine));
+  }
+
+  /// Supprime une machine à états du catalogue.
+  Appearance withoutStateMachine(
+    String machineId, {
+    bool removeLinkedGuards = true,
+  }) => copyWith(
+    stateMachines: stateMachines.withoutMachine(
+      machineId,
+      removeLinkedGuards: removeLinkedGuards,
+    ),
+  );
   Appearance withScaffoldPage(String id, ScaffoldPageConfig value) =>
       withNativeComponent(id, value.native);
   Appearance withNativeComponent(String id, NativeComponentConfig value) =>

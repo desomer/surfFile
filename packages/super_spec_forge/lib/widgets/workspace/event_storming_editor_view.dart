@@ -17,6 +17,7 @@ import '../../models/spec_forge_stage.dart';
 import '../../services/exporters/event_storming_dsl_codec.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_focus_highlight.dart';
 import '../spec_split_handle.dart';
 import 'event_storming/event_storming_dialogs.dart';
 import 'event_storming/event_storming_step_column.dart';
@@ -1429,19 +1430,28 @@ class _EventStormTimelineContent extends StatelessWidget {
                                       color: colors.outline,
                                     ),
                                   ),
-                                EventStormStepColumn(
+                                SpecFocusHighlight(
                                   key: ValueKey(
-                                    '$keyPrefix-step-${doc.id}-${steps[i].step}',
+                                    'spec-focus-highlight-es-${doc.id}-${steps[i].step}',
                                   ),
-                                  document: doc,
-                                  step: steps[i],
-                                  isFocused: focusedStepNum == steps[i].step,
-                                  isDark: isDark,
-                                  onTap: () =>
-                                      controller.focusEventStormSelection(
-                                        flowId: doc.id,
-                                        nodeId: steps[i].step.toString(),
-                                      ),
+                                  active:
+                                      controller.focusHighlightTargetKey ==
+                                      'es:${doc.id}#${steps[i].step}',
+                                  revision: controller.focusHighlightRevision,
+                                  borderRadius: 14,
+                                  child: EventStormStepColumn(
+                                    key: ValueKey(
+                                      '$keyPrefix-step-${doc.id}-${steps[i].step}',
+                                    ),
+                                    document: doc,
+                                    step: steps[i],
+                                    isFocused: focusedStepNum == steps[i].step,
+                                    isDark: isDark,
+                                    onTap: () =>
+                                        controller.focusEventStormSelection(
+                                          flowId: doc.id,
+                                          nodeId: steps[i].step.toString(),
+                                        ),
                                   onMoveLeft: i == 0
                                       ? null
                                       : () => onSwapSteps(i, i - 1),
@@ -1460,6 +1470,7 @@ class _EventStormTimelineContent extends StatelessWidget {
                                   onArbitrateHotspotWithAi: (hs) =>
                                       onArbitrateHotspotWithAi(steps[i], hs),
                                   isAiBusy: controller.isSending,
+                                  ),
                                 ),
                               ],
                             ],

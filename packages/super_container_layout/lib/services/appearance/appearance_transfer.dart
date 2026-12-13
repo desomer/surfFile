@@ -41,7 +41,8 @@ class AppearanceTransfer {
       key == 'components' ||
           key == 'pageCatalog' ||
           key == 'usages' ||
-          key == 'responsiveLayout'
+          key == 'responsiveLayout' ||
+          key == 'stateMachines'
       ? TransferGroup.layouts
       : TransferGroup.styles;
 
@@ -628,6 +629,17 @@ class AppearanceTransfer {
                 }
               : <String, dynamic>{...raw, 'merge': true})
           ..remove('verifyRender');
+    final hasDataKeys = payload.keys.any(
+      (k) => k != 'vibe' && k != 'merge' && k != 'version',
+    );
+    if (!hasDataKeys) {
+      if (!normalizeRoundTrip) return current;
+      final encoded = codec.encode(current);
+      final result = codec.decode(encoded);
+      validateComponentRegions(result, previous: current);
+      codec.restoreAdditional(encoded);
+      return _keepBoundUsages(current, result);
+    }
     if (!normalizeRoundTrip) {
       final version = raw['version'] is int
           ? raw['version'] as int

@@ -13,7 +13,9 @@ import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../models/business_object_model_preferences.dart';
 import '../../models/business_object_spec.dart';
+import '../../models/domain_catalog.dart';
 import '../../models/feature_object_sync_baseline.dart';
 import '../../models/glossary_governance.dart';
 import '../../models/reverse_spec_moderation.dart';
@@ -21,6 +23,7 @@ import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
+import '../../models/value_object_spec.dart';
 import '../../services/business_object_diff_analyzer.dart';
 import '../../services/business_object_operations.dart';
 import '../../services/cross_feature_object_analyzer.dart';
@@ -30,6 +33,7 @@ import '../../services/feature_object_sync_engine.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
+import '../spec_focus_highlight.dart';
 import '../../services/spec_schema_dsl_bridge.dart';
 import '../design/glossary_governance_guard_banner.dart';
 import '../spec_anomaly_dialog.dart';
@@ -101,9 +105,125 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   String? _selectedNodePath;
   bool _showFilterBar = false;
   bool _yamlDirty = false;
+  bool _yamlNeedsSync = false;
   String? _treeBuildError;
   double _treePaneFraction = 5 / 11;
   double _treeDragOffset = SpecSplitHandle.width / 2;
+
+  // Caches d'analyse inter-features / diff hors build() pour éviter de rescanner
+  // toutes les features sœurs à chaque sélection d'attribut ou rebuild UI.
+  SpecForgeProject? _cachedCrossReportProject;
+  FeatureCrossObjectReport? _cachedCrossReport;
+  SpecForgeProject? _cachedDiffProject;
+  DomainCatalog? _cachedDiffCatalog;
+  Map<String, ObjectMultiSourceDiffBundle>? _cachedDiffBundles;
+  DomainCatalog? _cachedVoCatalog;
+  List<ValueObjectSpec> _cachedValueObjects = const <ValueObjectSpec>[];
+  Map<String, ValueObjectScope> _cachedValueObjectScopes =
+      const <String, ValueObjectScope>{};
+  List<BusinessObjectSpec>? _cachedReposObjects;
+  BusinessObjectModelPreferences? _cachedReposPrefs;
+  DomainCatalog? _cachedReposVoCatalog;
+  SuperDesignerExportBundle? _cachedReposBundle;
+
+  ({List<ValueObjectSpec> specs, Map<String, ValueObjectScope> scopes})
+  _resolveWorkspaceValueObjects() {
+    final catalog = widget.controller.domainCatalog;
+    if (identical(_cachedVoCatalog, catalog)) {
+      return (specs: _cachedValueObjects, scopes: _cachedValueObjectScopes);
+    }
+    final specs = <ValueObjectSpec>[];
+    final scopes = <String, ValueObjectScope>{};
+    final seenIds = <String>{};
+    final seenTech = <String>{};
+    for (final vo in catalog.sharedValueObjects) {
+      if (seenIds.add(vo.id) && seenTech.add(vo.technicalName.toLowerCase())) {
+        specs.add(vo);
+        scopes[vo.id] = ValueObjectScope.shared;
+      }
+    }
+    for (final domain in catalog.domains) {
+      for (final vo in domain.valueObjects) {
+        if (seenIds.add(vo.id) && seenTech.add(vo.technicalName.toLowerCase())) {
+          specs.add(vo);
+          scopes[vo.id] = ValueObjectScope.domain;
+        }
+      }
+    }
+    _cachedVoCatalog = catalog;
+    _cachedValueObjects = List<ValueObjectSpec>.unmodifiable(specs);
+    _cachedValueObjectScopes = Map<String, ValueObjectScope>.unmodifiable(
+      scopes,
+    );
+    return (specs: _cachedValueObjects, scopes: _cachedValueObjectScopes);
+  }
+
+  SuperDesignerExportBundle _resolveRepositoriesBundle(
+    SpecForgeProject project,
+  ) {
+    final prefs = widget.controller.modelPreferences;
+    final catalog = widget.controller.domainCatalog;
+    if (_cachedReposBundle != null &&
+        listEquals(_cachedReposObjects, project.businessObjects) &&
+        _cachedReposPrefs == prefs &&
+        identical(_cachedReposVoCatalog, catalog)) {
+      return _cachedReposBundle!;
+    }
+    final vos = _resolveWorkspaceValueObjects();
+    final bundle = SpecSuperDesignerExporter.toRepositoriesBundle(
+      project,
+      modelPreferencesOverride: prefs,
+      valueObjects: vos.specs,
+      valueObjectScopes: vos.scopes,
+    );
+    _cachedReposObjects = project.businessObjects;
+    _cachedReposPrefs = prefs;
+    _cachedReposVoCatalog = catalog;
+    _cachedReposBundle = bundle;
+    return bundle;
+  }
+
+  FeatureCrossObjectReport _resolveCrossReport(SpecForgeProject project) {
+    if (identical(_cachedCrossReportProject, project) &&
+        _cachedCrossReport != null) {
+      return _cachedCrossReport!;
+    }
+    _cachedCrossReportProject = project;
+    final report = CrossFeatureObjectAnalyzer.analyzeFeature(project);
+    _cachedCrossReport = report;
+    return report;
+  }
+
+  Map<String, ObjectMultiSourceDiffBundle> _resolveDiffBundles(
+    SpecForgeProject project,
+    DomainCatalog domainCatalog,
+  ) {
+    if (identical(_cachedDiffProject, project) &&
+        identical(_cachedDiffCatalog, domainCatalog) &&
+        _cachedDiffBundles != null) {
+      return _cachedDiffBundles!;
+    }
+    _cachedDiffProject = project;
+    _cachedDiffCatalog = domainCatalog;
+    final bundles = BusinessObjectDiffAnalyzer.analyzeActiveFeature(
+      project: project,
+      domainCatalog: domainCatalog,
+    );
+    _cachedDiffBundles = bundles;
+    return bundles;
+  }
+
+  void _ensureYamlSynced(SpecForgeProject project) {
+    if (!_yamlNeedsSync || _yamlDirty) return;
+    _yamlNeedsSync = false;
+    final vos = _resolveWorkspaceValueObjects();
+    _yamlText = SpecSchemaDslBridge.toYamlLight(
+      project,
+      valueObjects: vos.specs,
+    );
+    _yamlErrorNotifier.value = '';
+    _codeEditorConfig.repaintCode();
+  }
 
   String _repoIdForObject(String objectId) =>
       _repoIdByObjectId.putIfAbsent(objectId, () => 'repo_${_nextRepoSeq++}');
@@ -261,9 +381,17 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     }
     _lastFocusedAttrPath = List<String>.unmodifiable(focusedAttrPath);
 
+    final vos = _resolveWorkspaceValueObjects();
+    final resolvedAliases = SpecSuperDesignerExporter.resolveRepositoryAliases(
+      project,
+    );
+
     List<Map<String, Object?>> rootNodes = const <Map<String, Object?>>[];
     try {
-      rootNodes = SpecSchemaDslBridge.buildTreeNodes(project);
+      rootNodes = SpecSchemaDslBridge.buildTreeNodes(
+        project,
+        valueObjects: vos.specs,
+      );
       _treeBuildError = null;
     } on FormatException catch (e) {
       _treeBuildError = e.message;
@@ -286,6 +414,10 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         project,
         obj,
         modelPreferencesOverride: widget.controller.modelPreferences,
+        valueObjects: vos.specs,
+        valueObjectScopes: vos.scopes,
+        aliasOverride: resolvedAliases[obj.id],
+        resolvedAliases: resolvedAliases,
       );
 
       final rootNode =
@@ -508,10 +640,8 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
     }
 
     if (!_yamlDirty || forceYaml) {
-      _yamlText = SpecSchemaDslBridge.toYamlLight(project);
-      _yamlErrorNotifier.value = '';
       _yamlDirty = false;
-      _codeEditorConfig.repaintCode();
+      _yamlNeedsSync = true;
     }
   }
 
@@ -610,7 +740,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
         final colors = theme.colorScheme;
         final isDark = theme.brightness == Brightness.dark;
         final objects = project.businessObjects;
-        final crossReport = CrossFeatureObjectAnalyzer.analyzeFeature(project);
+        final crossReport = _resolveCrossReport(project);
         final hasSiblingObjects = project.allFeatures.any(
           (f) =>
               f.id != project.activeFeatureId &&
@@ -848,22 +978,31 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                     ),
                     KeyedSubtree(
                       key: const ValueKey('spec-objects-examples-tab-content'),
-                      child: _buildJsonExamplesTab(project),
+                      child: Builder(
+                        builder: (_) => _buildJsonExamplesTab(project),
+                      ),
                     ),
                     if (showRepositoriesTab)
                       KeyedSubtree(
                         key: const ValueKey('spec-objects-schema-tab-content'),
-                        child: _buildJsonSchemaAndSeedTab(project),
+                        child: Builder(
+                          builder: (_) => _buildJsonSchemaAndSeedTab(project),
+                        ),
                       ),
                     if (showDslTab)
                       KeyedSubtree(
                         key: const ValueKey('spec-objects-dsl-tab-content'),
-                        child: _buildYamlSourceTab(
-                          context,
-                          project,
-                          colors,
-                          theme,
-                          canEdit: canEdit,
+                        child: Builder(
+                          builder: (tabCtx) {
+                            _ensureYamlSynced(project);
+                            return _buildYamlSourceTab(
+                              tabCtx,
+                              project,
+                              colors,
+                              theme,
+                              canEdit: canEdit,
+                            );
+                          },
                         ),
                       ),
                   ],
@@ -966,9 +1105,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       );
     }
 
-    final diffBundles = BusinessObjectDiffAnalyzer.analyzeActiveFeature(
-      project: project,
-      domainCatalog: widget.controller.domainCatalog,
+    final diffBundles = _resolveDiffBundles(
+      project,
+      widget.controller.domainCatalog,
     );
     _diffBundles = diffBundles;
 
@@ -1811,6 +1950,50 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
       });
     }
 
+    final baseHeaderDelegate = syncBadge == null
+        ? RepoStickyHeaderDelegate(
+            entry: entry,
+            isExpanded: isExpanded,
+            isObjectSelected: isObjectSelected,
+            isHeaderHighlighted: isHeaderHighlighted,
+            overAttrLimit: overAttrLimit,
+            borderColor: borderColor,
+            borderWidth: borderWidth,
+            theme: theme,
+            colors: colors,
+            showTechnicalInfo: showTechnicalInfo,
+            onSelectObject: handleSelectObject,
+            onToggleExpanded: handleToggleExpanded,
+          )
+        : _RepoStickyHeaderWithSyncBadgeDelegate(
+            entry: entry,
+            isExpanded: isExpanded,
+            isObjectSelected: isObjectSelected,
+            isHeaderHighlighted: isHeaderHighlighted,
+            overAttrLimit: overAttrLimit,
+            borderColor: borderColor,
+            borderWidth: borderWidth,
+            theme: theme,
+            colors: colors,
+            showTechnicalInfo: showTechnicalInfo,
+            syncBadge: syncBadge,
+            badgeSignature: badgeSignature,
+            moderationEntry: project.activeFeature.reverseSpecModeration
+                .entryFor(
+                  ReverseSpecArtifactKind.businessObject,
+                  entry.object.id,
+                ),
+            onModerate: (status, {reviewerNote}) => widget.controller
+                .moderateReverseSpecArtifact(
+                  kind: ReverseSpecArtifactKind.businessObject,
+                  artifactId: entry.object.id,
+                  status: status,
+                  reviewerNote: reviewerNote,
+                ),
+            onSelectObject: handleSelectObject,
+            onToggleExpanded: handleToggleExpanded,
+          );
+
     return [
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
@@ -1818,51 +2001,14 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           slivers: [
             SliverPersistentHeader(
               pinned: true,
-              delegate: syncBadge == null
-                  ? RepoStickyHeaderDelegate(
-                      entry: entry,
-                      isExpanded: isExpanded,
-                      isObjectSelected: isObjectSelected,
-                      isHeaderHighlighted: isHeaderHighlighted,
-                      overAttrLimit: overAttrLimit,
-                      borderColor: borderColor,
-                      borderWidth: borderWidth,
-                      theme: theme,
-                      colors: colors,
-                      showTechnicalInfo: showTechnicalInfo,
-                      onSelectObject: handleSelectObject,
-                      onToggleExpanded: handleToggleExpanded,
-                    )
-                  : _RepoStickyHeaderWithSyncBadgeDelegate(
-                      entry: entry,
-                      isExpanded: isExpanded,
-                      isObjectSelected: isObjectSelected,
-                      isHeaderHighlighted: isHeaderHighlighted,
-                      overAttrLimit: overAttrLimit,
-                      borderColor: borderColor,
-                      borderWidth: borderWidth,
-                      theme: theme,
-                      colors: colors,
-                      showTechnicalInfo: showTechnicalInfo,
-                      syncBadge: syncBadge,
-                      badgeSignature: badgeSignature,
-                      moderationEntry: project
-                          .activeFeature
-                          .reverseSpecModeration
-                          .entryFor(
-                            ReverseSpecArtifactKind.businessObject,
-                            entry.object.id,
-                          ),
-                      onModerate: (status, {reviewerNote}) => widget.controller
-                          .moderateReverseSpecArtifact(
-                            kind: ReverseSpecArtifactKind.businessObject,
-                            artifactId: entry.object.id,
-                            status: status,
-                            reviewerNote: reviewerNote,
-                          ),
-                      onSelectObject: handleSelectObject,
-                      onToggleExpanded: handleToggleExpanded,
-                    ),
+              delegate: _HighlightedStickyHeaderDelegate(
+                inner: baseHeaderDelegate,
+                objectId: entry.object.id,
+                highlightActive:
+                    widget.controller.focusHighlightTargetKey ==
+                    'object:${entry.object.id}',
+                highlightRevision: widget.controller.focusHighlightRevision,
+              ),
             ),
             if (isExpanded)
               SliverToBoxAdapter(
@@ -2203,7 +2349,11 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                     OutlinedButton.icon(
                       onPressed: () {
                         _yamlDirty = false;
-                        _yamlText = SpecSchemaDslBridge.toYamlLight(project);
+                        final vos = _resolveWorkspaceValueObjects();
+                        _yamlText = SpecSchemaDslBridge.toYamlLight(
+                          project,
+                          valueObjects: vos.specs,
+                        );
                         _yamlErrorNotifier.value = '';
                         _codeEditorConfig.repaintCode();
                         setState(() {});
@@ -2243,10 +2393,13 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   }
 
   Widget _buildJsonExamplesTab(SpecForgeProject project) {
+    final vos = _resolveWorkspaceValueObjects();
     return BusinessObjectsJsonExamplesView(
       key: const ValueKey('spec-objects-examples-viewer'),
       project: project,
       modelPreferencesOverride: widget.controller.modelPreferences,
+      valueObjects: vos.specs,
+      valueObjectScopes: vos.scopes,
     );
   }
 
@@ -2274,10 +2427,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   }
 
   Widget _buildJsonSchemaAndSeedTab(SpecForgeProject project) {
-    final bundle = SpecSuperDesignerExporter.toBundle(
-      project,
-      modelPreferencesOverride: widget.controller.modelPreferences,
-    );
+    final bundle = _resolveRepositoriesBundle(project);
     final safeProject = _safeFileSlug(project.name);
     final safeId = _safeFileSlug(project.id);
     return SpecJsonSchemaViewerView(
@@ -2354,6 +2504,9 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
   }) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final techCtrl = TextEditingController(text: existing?.technicalName ?? '');
+    final aliasCtrl = TextEditingController(
+      text: existing?.repositoryAlias ?? '',
+    );
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     var aggregateRoot = existing?.aggregateRoot ?? true;
 
@@ -2391,7 +2544,29 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                   GlossaryTargetKind.specBusinessObjectTechnicalName,
                 )
               : null;
+          final rawAlias = aliasCtrl.text.trim();
+          final aliasInvalid =
+              rawAlias.isNotEmpty && !isValidRepositoryId(rawAlias);
+          final previewTech = techCtrl.text.trim().isNotEmpty
+              ? techCtrl.text.trim()
+              : BusinessAttribute.toPascalCaseDslIdentifier(
+                  nameCtrl.text.trim(),
+                );
+          final previewProbe = BusinessObjectSpec(
+            id: existing?.id ?? 'preview',
+            name: nameCtrl.text.trim().isEmpty ? 'Objet' : nameCtrl.text.trim(),
+            technicalName: BusinessAttribute.isValidDslIdentifier(previewTech)
+                ? previewTech
+                : 'Objet',
+          );
+          final autoAlias = SpecSuperDesignerExporter.repoAliasFor(
+            previewProbe,
+          );
+          final autoTruncated =
+              rawAlias.isEmpty &&
+              SpecSuperDesignerExporter.isAutoAliasTruncated(previewProbe);
           final isBlocked =
+              aliasInvalid ||
               (nameCheck?.hasBlockingViolation ?? false) ||
               (techCheck?.hasBlockingViolation ?? false);
 
@@ -2448,6 +2623,24 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
                           setDialogState(() {});
                         },
                       ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      key: const ValueKey('spec-object-repo-alias-field'),
+                      controller: aliasCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Alias de repository (optionnel)',
+                        hintText: autoAlias,
+                        helperText: autoTruncated
+                            ? 'Attention : alias auto « $autoAlias » tronqué à $repositoryIdMaxLength car. — saisissez un alias court si besoin.'
+                            : 'Auto : $autoAlias (a-z, 0-9, _, max $repositoryIdMaxLength car.)',
+                        helperMaxLines: 2,
+                        errorText: aliasInvalid
+                            ? 'Format requis : a-z, 0-9 et _ (1 à $repositoryIdMaxLength car.)'
+                            : null,
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
                   ],
                   const SizedBox(height: 10),
                   TextField(
@@ -2497,10 +2690,12 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
           : (BusinessAttribute.isValidDslIdentifier(rawTech)
                 ? rawTech
                 : BusinessAttribute.toPascalCaseDslIdentifier(rawTech));
+      final rawAlias = aliasCtrl.text.trim();
       final obj = BusinessObjectSpec(
         id: existing?.id ?? 'obj_${shortid.generate()}',
         name: nameCtrl.text.trim(),
         technicalName: effectiveTech,
+        repositoryAlias: rawAlias.isEmpty ? null : rawAlias,
         description: descCtrl.text.trim(),
         aggregateRoot: aggregateRoot,
         attributes: existing?.attributes ?? const [],
@@ -2519,6 +2714,7 @@ class _BusinessObjectsEditorViewState extends State<BusinessObjectsEditorView>
 
     nameCtrl.dispose();
     techCtrl.dispose();
+    aliasCtrl.dispose();
     descCtrl.dispose();
   }
 
@@ -3122,6 +3318,47 @@ class _RepoStickyHeaderWithSyncBadgeDelegate
         oldDelegate.moderationEntry != moderationEntry ||
         oldDelegate.theme.brightness != theme.brightness;
   }
+}
+
+class _HighlightedStickyHeaderDelegate extends SliverPersistentHeaderDelegate {
+  const _HighlightedStickyHeaderDelegate({
+    required this.inner,
+    required this.objectId,
+    required this.highlightActive,
+    required this.highlightRevision,
+  });
+
+  final SliverPersistentHeaderDelegate inner;
+  final String objectId;
+  final bool highlightActive;
+  final int highlightRevision;
+
+  @override
+  double get minExtent => inner.minExtent;
+
+  @override
+  double get maxExtent => inner.maxExtent;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => SpecFocusHighlight(
+    key: ValueKey('spec-focus-highlight-object-$objectId'),
+    active: highlightActive,
+    revision: highlightRevision,
+    borderRadius: 10,
+    child: inner.build(context, shrinkOffset, overlapsContent),
+  );
+
+  @override
+  bool shouldRebuild(covariant _HighlightedStickyHeaderDelegate oldDelegate) =>
+      oldDelegate.objectId != objectId ||
+      oldDelegate.highlightActive != highlightActive ||
+      oldDelegate.highlightRevision != highlightRevision ||
+      oldDelegate.inner.runtimeType != inner.runtimeType ||
+      inner.shouldRebuild(oldDelegate.inner);
 }
 
 

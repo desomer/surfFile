@@ -16,6 +16,7 @@ import '../../models/editor_page_config.dart';
 import '../../models/native_component_config.dart';
 import '../../models/registry.dart';
 import '../../models/scaffold_page_config.dart';
+import '../../models/state_machines/state_machine_models.dart';
 import '../../models/super_layout_config.dart';
 import '../../super_app.dart';
 import '../../super_page.dart';
@@ -24,6 +25,7 @@ import '../../widgets/appearance/super_shell_scope.dart';
 import '../../widgets/components/a4_document_page.dart';
 import '../../widgets/components/super_layout/super_layout.dart';
 import '../appearance/appearance_store.dart';
+import '../state_machines/route_guard_coordinator.dart';
 
 /// A route declared in the application's code, exposed for navigation only.
 class EditorCodedRoute {
@@ -535,6 +537,35 @@ class EditorPageRouter {
       router.go(_home(_catalog));
     }
     unawaited(router.push<Object?>(location));
+  }
+
+  /// Navigue vers [location] en passant par le [coordinator] de gardes de route
+  /// (`canDeactivate` → `canActivate` → `resolve`).
+  ///
+  /// Retourne le [RouteGuardEvaluationResult] appliqué.
+  Future<RouteGuardEvaluationResult> openLocationGuarded(
+    String location, {
+    RouteGuardCoordinator? coordinator,
+    String? origin,
+  }) async {
+    if (coordinator == null) {
+      openLocation(location);
+      return RouteGuardEvaluationResult(
+        decision: RouteGuardDecision.allow,
+        targetPath: location,
+      );
+    }
+    final result = await coordinator.evaluateNavigation(
+      fromPath: currentUri.path,
+      targetPath: location,
+      origin: origin ?? 'Routeur openLocationGuarded ($location)',
+    );
+    if (result.isAllowed) {
+      openLocation(location);
+    } else if (result.isRedirected) {
+      openLocation(result.redirectLocation!);
+    }
+    return result;
   }
 
   /// Restaure la navigation vers [previousLocation] en dépilant d'abord les

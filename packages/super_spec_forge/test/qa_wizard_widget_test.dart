@@ -1518,4 +1518,80 @@ void main() {
       expect(clearQaBtn, findsNothing);
     },
   );
+
+  testWidgets(
+    '6. Bouton Aide BDD vs TDD présent sur les étapes Gherkin BDD et Suites TDD',
+    (WidgetTester tester) async {
+      _configureDesktopViewport(tester);
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = _createController(store: memStore);
+      addTearDown(controller.dispose);
+
+      final project = _buildSampleProject();
+      memStore.seedProject(project);
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+      await tester.pumpAndSettle();
+
+      // 6a. Étape 2 : Gherkin BDD
+      await tester.tap(
+        find.byKey(const ValueKey('qa-step-tile-gherkinFeatures')),
+      );
+      await tester.pumpAndSettle();
+
+      final bddHelpBtn = find.byKey(const ValueKey('qa-bdd-tdd-help-btn-bdd'));
+      final seedGherkinBtn = find.byKey(const ValueKey('qa-seed-gherkin-btn'));
+      expect(bddHelpBtn, findsOneWidget);
+      expect(
+        tester.getTopLeft(bddHelpBtn).dx,
+        lessThan(tester.getTopLeft(seedGherkinBtn).dx),
+      );
+
+      await tester.tap(bddHelpBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('qa-bdd-tdd-help-dialog')), findsOneWidget);
+      expect(find.text('Philosophie : BDD vs TDD'), findsOneWidget);
+      expect(find.text('Étape QA 2 · Gherkin BDD'), findsOneWidget);
+      expect(find.textContaining('Construire le bon produit'), findsWidgets);
+      expect(find.textContaining('Bien construire le produit'), findsWidgets);
+      expect(find.textContaining('Double Boucle'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('qa-bdd-tdd-help-close-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('qa-bdd-tdd-help-dialog')), findsNothing);
+
+      // 6b. Étape 3 : Suites TDD
+      await tester.tap(find.byKey(const ValueKey('qa-step-tile-tddSuites')));
+      await tester.pumpAndSettle();
+
+      final tddHelpBtn = find.byKey(const ValueKey('qa-bdd-tdd-help-btn-tdd'));
+      final seedTddBtn = find.byKey(const ValueKey('qa-seed-tdd-btn'));
+      expect(tddHelpBtn, findsOneWidget);
+      final tddHelpPos = tester.getTopLeft(tddHelpBtn);
+      final seedTddPos = tester.getTopLeft(seedTddBtn);
+      expect(
+        tddHelpPos.dy < seedTddPos.dy ||
+            (tddHelpPos.dy == seedTddPos.dy && tddHelpPos.dx < seedTddPos.dx),
+        isTrue,
+      );
+
+      await tester.tap(tddHelpBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('qa-bdd-tdd-help-dialog')), findsOneWidget);
+      expect(find.text('Étape QA 3 · Suites TDD'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('qa-bdd-tdd-help-close-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('qa-bdd-tdd-help-dialog')), findsNothing);
+    },
+  );
 }

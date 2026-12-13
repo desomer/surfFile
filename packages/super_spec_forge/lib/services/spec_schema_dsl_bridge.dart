@@ -147,6 +147,7 @@ abstract final class SpecSchemaDslBridge {
         id: prev?.id ?? 'obj_${_sanitizeId(root.name).toLowerCase()}',
         name: prev?.name ?? root.name,
         technicalName: root.name,
+        repositoryAlias: prev?.repositoryAlias,
         description: prev?.description ?? '',
         aggregateRoot: prev?.aggregateRoot ?? true,
         attributes: attrs,

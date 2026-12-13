@@ -983,6 +983,167 @@ class NotBehaviorValidator extends BehaviorValidator {
   int get hashCode => Object.hash(type, validator);
 }
 
+/// Opérateur de vérification sur une machine à états applicative.
+enum StateMachineValidatorOperator {
+  /// Vérifie que la machine se trouve dans l'état [StateMachineBehaviorValidator.statePath].
+  inState('machineInState', 'Est dans l’état'),
+
+  /// Vérifie que la machine n'est PAS dans l'état [StateMachineBehaviorValidator.statePath].
+  notInState('machineNotInState', 'N’est pas dans l’état'),
+
+  /// Vérifie qu'un état actif porte le tag [StateMachineBehaviorValidator.tag].
+  hasTag('machineHasTag', 'Possède le tag'),
+
+  /// Vérifie qu'une clé du `context` vaut [StateMachineBehaviorValidator.expectedValue].
+  contextEquals('machineContextEquals', 'Contexte égal à');
+
+  /// Construit un opérateur de validateur machine à états.
+  const StateMachineValidatorOperator(this.jsonType, this.label);
+
+  /// Type JSON canonique.
+  final String jsonType;
+
+  /// Libellé français.
+  final String label;
+}
+
+/// Validateur conditionnant un comportement à l'état courant ou au contexte
+/// d'une machine à états applicative (`machineInState`, `machineNotInState`,
+/// `machineHasTag`, `machineContextEquals`).
+@immutable
+class StateMachineBehaviorValidator extends BehaviorValidator {
+  /// Crée un validateur de machine à états.
+  StateMachineBehaviorValidator({
+    required String machineId,
+    required this.operator,
+    String? statePath,
+    String? tag,
+    String? contextKey,
+    this.expectedValue,
+  }) : machineId = machineId.trim(),
+       statePath = (statePath == null || statePath.trim().isEmpty)
+           ? null
+           : statePath.trim(),
+       tag = (tag == null || tag.trim().isEmpty) ? null : tag.trim(),
+       contextKey = (contextKey == null || contextKey.trim().isEmpty)
+           ? null
+           : contextKey.trim();
+
+  /// Identifiant de la machine observée.
+  final String machineId;
+
+  /// Opérateur appliqué.
+  final StateMachineValidatorOperator operator;
+
+  /// Chemin d'état attendu (pour `inState` / `notInState`).
+  final String? statePath;
+
+  /// Tag attendu (pour `hasTag`).
+  final String? tag;
+
+  /// Clé de contexte inspectée (pour `contextEquals`).
+  final String? contextKey;
+
+  /// Valeur attendue pour `contextEquals`.
+  final Object? expectedValue;
+
+  @override
+  String get type => operator.jsonType;
+
+  @override
+  String get label => operator.label;
+
+  @override
+  String get description => switch (operator) {
+    StateMachineValidatorOperator.inState => '$machineId == $statePath',
+    StateMachineValidatorOperator.notInState => '$machineId != $statePath',
+    StateMachineValidatorOperator.hasTag => '$machineId a le tag "$tag"',
+    StateMachineValidatorOperator.contextEquals =>
+      '$machineId.context.$contextKey == $expectedValue',
+  };
+
+  @override
+  void validate() {
+    if (machineId.isEmpty) {
+      throw const FormatException(
+        'machineId est requis pour un validateur de machine à états.',
+      );
+    }
+    switch (operator) {
+      case StateMachineValidatorOperator.inState:
+      case StateMachineValidatorOperator.notInState:
+        if (statePath == null || statePath!.isEmpty) {
+          throw FormatException(
+            'statePath est requis pour le validateur "${operator.jsonType}".',
+          );
+        }
+      case StateMachineValidatorOperator.hasTag:
+        if (tag == null || tag!.isEmpty) {
+          throw const FormatException(
+            'tag est requis pour le validateur "machineHasTag".',
+          );
+        }
+      case StateMachineValidatorOperator.contextEquals:
+        if (contextKey == null || contextKey!.isEmpty) {
+          throw const FormatException(
+            'contextKey est requis pour le validateur "machineContextEquals".',
+          );
+        }
+    }
+  }
+
+  @override
+  Map<String, Object?> toJson() {
+    validate();
+    return <String, Object?>{
+      'type': type,
+      'machineId': machineId,
+      if (statePath != null) 'statePath': statePath,
+      if (tag != null) 'tag': tag,
+      if (contextKey != null) 'contextKey': contextKey,
+      if (operator == StateMachineValidatorOperator.contextEquals)
+        'value': expectedValue,
+    };
+  }
+
+  @override
+  Map<String, Object?> toCompactJson() => toJson();
+
+  /// Décode depuis JSON.
+  factory StateMachineBehaviorValidator.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['type'] as String?)?.trim() ?? '';
+    final op = StateMachineValidatorOperator.values
+        .where((candidate) => candidate.jsonType == rawType)
+        .firstOrNull;
+    if (op == null) {
+      throw FormatException('Validateur machine à états inconnu : "$rawType".');
+    }
+    return StateMachineBehaviorValidator(
+      machineId: (json['machineId'] as String?) ?? '',
+      operator: op,
+      statePath: (json['statePath'] ?? json['state']) as String?,
+      tag: json['tag'] as String?,
+      contextKey: json['contextKey'] as String?,
+      expectedValue: json['value'],
+    )..validate();
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StateMachineBehaviorValidator &&
+          other.machineId == machineId &&
+          other.operator == operator &&
+          other.statePath == statePath &&
+          other.tag == tag &&
+          other.contextKey == contextKey &&
+          other.expectedValue == expectedValue;
+
+  @override
+  int get hashCode =>
+      Object.hash(machineId, operator, statePath, tag, contextKey, expectedValue);
+}
+
 /// Registre extensible pour décoder les validateurs polymorphes depuis JSON.
 abstract final class BehaviorValidatorCatalog {
   static final Map<String, BehaviorValidator Function(Map<String, dynamic>)>
@@ -1066,6 +1227,11 @@ abstract final class BehaviorValidatorCatalog {
         return AnyBehaviorValidator.fromJson(json);
       case 'not':
         return NotBehaviorValidator.fromJson(json);
+      case 'machineInState':
+      case 'machineNotInState':
+      case 'machineHasTag':
+      case 'machineContextEquals':
+        return StateMachineBehaviorValidator.fromJson(json);
       case 'value':
         return _decodeGenericValue(json);
     }

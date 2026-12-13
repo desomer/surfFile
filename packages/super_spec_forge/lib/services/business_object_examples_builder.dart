@@ -103,11 +103,17 @@ abstract final class BusinessObjectExamplesBuilder {
     int exampleCount = defaultExampleCount,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    Map<String, String>? resolvedAliases,
   }) {
     final count = exampleCount.clamp(1, 20);
     final prefs =
         modelPreferencesOverride ?? project.businessObjectModelPreferences;
     final locale = prefs.localeProfile;
+    final aliases =
+        resolvedAliases ??
+        SpecSuperDesignerExporter.resolveRepositoryAliases(project);
 
     // Pré-alloue les identifiants par objet pour assurer la cohérence
     // des références croisées (ex. budgetExerciseId, parentNodeId).
@@ -120,12 +126,16 @@ abstract final class BusinessObjectExamplesBuilder {
 
     for (var objIdx = 0; objIdx < project.businessObjects.length; objIdx++) {
       final obj = project.businessObjects[objIdx];
+      final alias = aliases[obj.id] ?? SpecSuperDesignerExporter.repoAliasFor(obj);
       previewsByObjectId[obj.id] =
           SpecSuperDesignerExporter.buildRepositoryPreview(
             project,
             obj,
             modelPreferencesOverride: prefs,
             valueObjects: valueObjects,
+            valueObjectScopes: valueObjectScopes,
+            aliasOverride: alias,
+            resolvedAliases: aliases,
           );
       idsByObjectId[obj.id] = [
         for (var i = 0; i < count; i++)
@@ -272,20 +282,34 @@ abstract final class BusinessObjectExamplesBuilder {
       final isList =
           rel.cardinality == BusinessRelationCardinality.oneToMany ||
           rel.cardinality == BusinessRelationCardinality.manyToMany;
-      final value = (target != null && !visited.contains(target.id))
-          ? _buildRecord(
-              project,
-              target,
-              objectIndex: project.businessObjects.indexOf(target),
-              exampleIndex: exampleIndex,
-              totalCount: totalCount,
-              visited: {...visited, target.id},
-              idsByObjectId: idsByObjectId,
-              localeProfile: localeProfile,
-              valueObjects: valueObjects,
-            )
-          : (idsByObjectId[rel.targetObjectId]?[exampleIndex % totalCount] ??
-                'ref_${exampleIndex + 1}');
+      final Object? value;
+      if (target != null && target.aggregateRoot) {
+        final rawId =
+            idsByObjectId[target.id]?[exampleIndex % totalCount] ??
+            'ref_${exampleIndex + 1}';
+        final targetIdAttr = target.attributes
+            .where((a) => a.name == 'id')
+            .firstOrNull;
+        value = targetIdAttr?.type == BusinessAttributeType.integer
+            ? (int.tryParse(rawId) ?? (exampleIndex + 1))
+            : rawId;
+      } else if (target != null && !visited.contains(target.id)) {
+        value = _buildRecord(
+          project,
+          target,
+          objectIndex: project.businessObjects.indexOf(target),
+          exampleIndex: exampleIndex,
+          totalCount: totalCount,
+          visited: {...visited, target.id},
+          idsByObjectId: idsByObjectId,
+          localeProfile: localeProfile,
+          valueObjects: valueObjects,
+        );
+      } else {
+        value =
+            idsByObjectId[rel.targetObjectId]?[exampleIndex % totalCount] ??
+            'ref_${exampleIndex + 1}';
+      }
       record[rel.name] = isList ? [value] : value;
     }
 

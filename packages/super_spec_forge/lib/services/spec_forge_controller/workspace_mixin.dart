@@ -11,6 +11,32 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
   /// Filtre texte courant sur les objets métiers et attributs dans « Arbre & Inspecteur ».
   String get businessObjectFilter => _businessObjectFilter;
 
+  /// Identifiant de la règle de gestion (`RG-xxx`) focalisée dans l'atelier.
+  String? get focusedBusinessRuleId => _focusedBusinessRuleId;
+
+  /// Clé logique de l'élément à mettre en évidence par défilement + clignotement 3s
+  /// (ex. `rule:<id>`, `es:<docId>#<step>`, `object:<id>`, `route:<id>`, `screen:<id>`).
+  String? get focusHighlightTargetKey => _focusHighlightTargetKey;
+
+  /// Révision monotone incrémentée à chaque saut contextuel déclenchant un clignotement.
+  int get focusHighlightRevision => _focusHighlightRevision;
+
+  /// Déclenche le défilement et le clignotement temporaire (3s) sur la cible [targetKey].
+  void triggerFocusHighlight(String targetKey) {
+    final normalized = targetKey.trim();
+    if (normalized.isEmpty) return;
+    _focusHighlightTargetKey = normalized;
+    _focusHighlightRevision++;
+    notifyListeners();
+  }
+
+  /// Efface la cible de clignotement courante.
+  void clearFocusHighlight() {
+    if (_focusHighlightTargetKey == null) return;
+    _focusHighlightTargetKey = null;
+    notifyListeners();
+  }
+
   /// Identifiant du flux Event Storming focalisé dans l'atelier.
   String? get focusedEventStormFlowId => _focusedEventStormFlowId;
 
@@ -34,6 +60,17 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
 
   /// Zone cardinale focalisée sur l'écran courant dans l'atelier UX.
   UxLayoutZoneName? get focusedScreenZone => _focusedScreenZone;
+
+  /// Index d'onglet actif dans l'inspecteur d'écran UX (`0..3`).
+  int get focusedScreenTabIndex => _focusedScreenTabIndex;
+
+  /// Mémorise l'onglet actif (`0..3`) dans l'inspecteur d'écran UX.
+  void setFocusedScreenTabIndex(int index, {bool notify = false}) {
+    final clamped = index.clamp(0, 3);
+    if (_focusedScreenTabIndex == clamped) return;
+    _focusedScreenTabIndex = clamped;
+    if (notify) notifyListeners();
+  }
 
   /// Portée d'affichage active dans le Wizard UX (`FEAT en cours` ou `Tout le projet`).
   UxWorkspaceScopeMode get uxScopeMode => _uxScopeMode;
@@ -347,6 +384,13 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     notifyListeners();
   }
 
+  /// Met à jour la règle de gestion (`RG-xxx`) focalisée dans l'atelier.
+  void focusBusinessRule(String? ruleId) {
+    if (_focusedBusinessRuleId == ruleId) return;
+    _focusedBusinessRuleId = ruleId;
+    notifyListeners();
+  }
+
   /// Met à jour le flux Event Storming sélectionné dans l'atelier.
   void focusEventStormFlow(String? flowId) =>
       focusEventStormSelection(flowId: flowId);
@@ -616,6 +660,8 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _focusedObjectId = null;
     _focusedAttributePath = const <String>[];
     _businessObjectFilter = '';
+    _focusedBusinessRuleId = null;
+    _focusHighlightTargetKey = null;
     _focusedEventStormFlowId = null;
     _focusedEventStormNodeId = null;
     _focusedExampleStoryId = null;
@@ -624,6 +670,7 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _focusedScreenId = null;
     _focusedDocumentId = null;
     _focusedScreenZone = null;
+    _focusedScreenTabIndex = 0;
     _focusedFixtureId = null;
     _focusedFeatureId = null;
     _focusedScenarioId = null;

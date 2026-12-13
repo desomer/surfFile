@@ -25,6 +25,7 @@ import '../../models/super_text_field_config.dart';
 import '../../models/super_tree_view_config.dart';
 import '../../models/super_value_config.dart';
 import '../../theme/appearance.dart';
+import '../../widgets/appearance/state_machine_scope.dart';
 import '../repositories/json_list_scope.dart';
 import '../repositories/json_repository_store.dart';
 import '../repositories/json_schema_field_resolver.dart';
@@ -112,6 +113,8 @@ abstract final class BehaviorValidatorEvaluator {
       case NotBehaviorValidator():
         final res = tryEvaluateSync(validator.validator, ctx);
         return res == null ? null : !res;
+      case StateMachineBehaviorValidator():
+        return _evaluateStateMachineValidator(validator, ctx);
       case ValueBehaviorValidator():
         final resolved = _tryResolveValueSync(validator, ctx);
         if (resolved == null) return null;
@@ -146,6 +149,8 @@ abstract final class BehaviorValidatorEvaluator {
         return false;
       case NotBehaviorValidator():
         return !await evaluate(validator.validator, ctx);
+      case StateMachineBehaviorValidator():
+        return _evaluateStateMachineValidator(validator, ctx);
       case ValueBehaviorValidator():
         final resolved = await _resolveValue(validator, ctx);
         final expected = await _resolveExpectedValue(validator, ctx);
@@ -161,6 +166,27 @@ abstract final class BehaviorValidatorEvaluator {
         );
         return false;
     }
+  }
+
+  static bool _evaluateStateMachineValidator(
+    StateMachineBehaviorValidator validator,
+    BehaviorValidationContext ctx,
+  ) {
+    final runtime = AppStateMachineScope.maybeReadOf(ctx.context);
+    final snapshot = runtime?.snapshotFor(validator.machineId);
+    if (snapshot == null) return false;
+    return switch (validator.operator) {
+      StateMachineValidatorOperator.inState =>
+        snapshot.matches(validator.statePath ?? ''),
+      StateMachineValidatorOperator.notInState =>
+        !snapshot.matches(validator.statePath ?? ''),
+      StateMachineValidatorOperator.hasTag =>
+        snapshot.hasTag(validator.tag ?? ''),
+      StateMachineValidatorOperator.contextEquals =>
+        snapshot.context[validator.contextKey] == validator.expectedValue ||
+            '${snapshot.context[validator.contextKey]}' ==
+                '${validator.expectedValue}',
+    };
   }
 
   /// Indique si [value] est considérée comme vide selon la sémantique GenUI.

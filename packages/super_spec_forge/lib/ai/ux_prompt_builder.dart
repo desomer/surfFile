@@ -7,6 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/business_object_model_preferences.dart';
 import '../models/company_glossary.dart';
+import '../models/event_storming_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
@@ -78,13 +79,14 @@ abstract final class UxPromptBuilder {
             'En t’appuyant sur les modules, les parcours utilisateurs JRN-xxx et les règles d’habilitation RG-xxx, '
             'pose tes questions ou structure l’arborescence des routes (standard, modales, et éventuelles routes a4Document pour les éditions PDF traitées à l’étape 5) ainsi que la matrice d’accès.',
       UxForgeStage.appShell =>
-        'Nous passons à l’étape UX 3 (Cadre applicatif & Thème) $targetLabel.$featureScopeNote '
+        'Nous passons à l’étape UX 3 (Cadre applicatif) $targetLabel.$featureScopeNote '
             'En t’appuyant sur les parcours JRN-xxx et l’arborescence des routes définies, '
-            'pose tes questions ou conçois les cadres applicatifs partagés (Shells compatibles SuperDesigner : régions SuperScaffold appBar, sidebarStart, sidebarEnd, drawer, bottomNavigationBar, headerSpan, repli responsive), rattache les routes non modales aux cadres pertinents et calibre la graine de thème visuel Material 3.',
+            'pose tes questions ou conçois les cadres applicatifs partagés (Shells compatibles SuperDesigner : régions SuperScaffold appBar, sidebarStart, sidebarEnd, drawer, bottomNavigationBar, headerSpan, repli responsive) et rattache les routes non modales aux cadres pertinents (sans traiter l’identité visuelle ni le thème).',
       UxForgeStage.screenBlueprints =>
         'Nous passons à l’étape UX 4 (Écrans, Zones & Interactions) $targetLabel.$featureScopeNote '
-            'En t’appuyant sur les parcours JRN-xxx, les routes d’écrans interactifs définies (en excluant strictement les routes a4Document et tout document A4 / PDF, qui relèvent exclusivement de l’étape UX 5 Documents), les cadres applicatifs, les objets métiers et les règles de gestion RG-xxx, '
-            'conçois ou clarifie les schémas directeurs d’écrans interactifs (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions et les états UX (sans jamais générer de pattern documentA4 ici).\n\n'
+            'En t’appuyant sur les parcours JRN-xxx, les routes d’écrans interactifs définies (en excluant strictement les routes a4Document et tout document A4 / PDF, qui relèvent exclusivement de l’étape UX 5 Documents), les cadres applicatifs, les objets métiers, les règles de gestion RG-xxx'
+            '${project.eventStorming.hasContent ? ' et les commandes / événements de l’Event Storming' : ''}, '
+            'conçois ou clarifie les schémas directeurs d’écrans interactifs (SCR-001…), leurs patterns spatiaux, leurs zones, leurs liaisons d’attributs atomiques, la hiérarchie d’actions (avec leur effet attendu `description` et leur lien Event Storming `eventStormStepRef` le cas échéant) et les états UX (sans jamais générer de pattern documentA4 ici).\n\n'
             '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
       UxForgeStage.documentBlueprints =>
         'Nous passons à l’étape UX 5 (Documents & Éditions A4) $targetLabel.$featureScopeNote '
@@ -141,6 +143,7 @@ abstract final class UxPromptBuilder {
   static String buildActiveFeatureAndSiblingsUxDirective(
     SpecForgeProject rawProject, {
     UxWorkspaceScopeMode scopeMode = UxWorkspaceScopeMode.activeFeature,
+    UxForgeStage? stage,
   }) {
     if (rawProject.hasSingleDefaultFeature) return '';
 
@@ -191,9 +194,18 @@ abstract final class UxPromptBuilder {
             .join(', ');
         final jrnCodes = ux.journeys.take(6).map((j) => j.code).join(', ');
         final docCodes = ux.documents.take(6).map((d) => d.code).join(', ');
-        final themeInfo = !ux.navigation.visualTheme.isDefault
-            ? 'thème ${ux.navigation.visualTheme.accentHex} / ${ux.navigation.visualTheme.surfaceSystem} / shell ${ux.navigation.shellPattern.name}'
-            : 'shell ${ux.navigation.shellPattern.name}';
+        final shellIds = ux.navigation.shells
+            .take(4)
+            .map((s) => s.id)
+            .join(', ');
+        final isAppShellStage = stage == UxForgeStage.appShell;
+        final themeInfo = isAppShellStage
+            ? (shellIds.isNotEmpty
+                  ? 'cadre(s) [$shellIds] / shell ${ux.navigation.shellPattern.name}'
+                  : 'shell ${ux.navigation.shellPattern.name}')
+            : (!ux.navigation.visualTheme.isDefault
+                  ? 'thème ${ux.navigation.visualTheme.accentHex} / ${ux.navigation.visualTheme.surfaceSystem} / shell ${ux.navigation.shellPattern.name}'
+                  : 'shell ${ux.navigation.shellPattern.name}');
         buf.writeln(
           '- **${feat.displayLabel}** (${init.code.isNotEmpty ? init.code : init.name}) : '
           '$themeInfo ; '
@@ -219,7 +231,9 @@ abstract final class UxPromptBuilder {
           '2. **Continuité des codes & unicité des routes** : pour éviter toute collision à l’échelle du projet, numérote les nouveaux éléments à partir de `$nextJrn`, `$nextScr`, `$nextDoc`, et n’utilise pas un chemin `/route` non modal déjà pris par une autre feature sauf s’il s’agit volontairement de la route d’accueil `/` partagée.',
         )
         ..write(
-          '3. **Cohérence du Shell & Design System** : si une feature sœur a déjà défini un shell et un `visualTheme` personnalisés alors que ceux de **${activeFeat.displayLabel}** sont encore par défaut, reprends les mêmes tokens visuels pour garantir une application unifiée.',
+          stage == UxForgeStage.appShell
+              ? '3. **Cohérence du Cadre applicatif (Shell)** : si une feature sœur a déjà défini un cadre applicatif partagé (`shells` / `rootShellId`), réutilise le même cadre pour garantir une navigation unifiée à l’échelle de l’application.'
+              : '3. **Cohérence du Shell & Design System** : si une feature sœur a déjà défini un shell et un `visualTheme` personnalisés alors que ceux de **${activeFeat.displayLabel}** sont encore par défaut, reprends les mêmes tokens visuels pour garantir une application unifiée.',
         );
 
       if (scopeMode == UxWorkspaceScopeMode.activeFeature) {
@@ -415,6 +429,38 @@ abstract final class UxPromptBuilder {
             'targetAttributes': r.targetAttributes,
         },
     ],
+    if (project.eventStorming.hasContent) ...<String, Object?>{
+      'eventStormingHint':
+          'Relie chaque action UX déclenchant une commande métier à son `ref` (`"<docId>#<step>"`) via `action.eventStormStepRef` et décris l’effet produit dans `action.description`.',
+      'eventStorming': [
+        for (final doc in project.eventStorming.documents)
+          <String, Object?>{
+            'id': doc.id,
+            'boundedContext': doc.meta.boundedContext,
+            'steps': [
+              for (final step in doc.sortedSteps)
+                <String, Object?>{
+                  'ref': EventStormingSpec.stepRefFor(doc.id, step.step),
+                  'step': step.step,
+                  'command': step.command.name,
+                  if (step.command.payload.isNotEmpty)
+                    'payload': step.command.payload,
+                  if (step.actor.isNotEmpty) 'actor': step.actor,
+                  if (step.aggregate.isNotEmpty) 'aggregate': step.aggregate,
+                  if (step.externalSystem.isNotEmpty)
+                    'externalSystem': step.externalSystem,
+                  if (step.readModel != null) 'readModel': step.readModel!.name,
+                  'emits': [
+                    if (step.domainEvent != null)
+                      '${step.domainEvent!.id}: ${step.domainEvent!.name}',
+                    for (final o in step.outcomes)
+                      '${o.isError ? '[erreur] ' : ''}${o.condition} -> ${o.domainEvent.id}: ${o.domainEvent.name}',
+                  ],
+                },
+            ],
+          },
+      ],
+    },
   };
   }
 
@@ -494,6 +540,7 @@ abstract final class UxPromptBuilder {
     final featureScopeBlock = buildActiveFeatureAndSiblingsUxDirective(
       project,
       scopeMode: scopeMode,
+      stage: stage,
     );
     if (featureScopeBlock.isNotEmpty) {
       buffer

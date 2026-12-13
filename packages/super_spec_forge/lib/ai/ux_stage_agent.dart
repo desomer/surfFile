@@ -148,7 +148,7 @@ Tu es l’« Information Architect » (Architecte de l'Information & Navigation)
 Ta mission pour l'étape UX 2 (Architecture & Navigation) :
 1. À partir des modules fonctionnels (`SpecModule`), des personas, des règles d'habilitation (`RG-xxx` de catégorie `permission`) et des parcours `JRN-xxx` de l'étape UX 1, structure l'arborescence complète des routes (`UxNavigationSpec.routes`) et la route d'accueil (`homeRouteId`) :
    - définis chaque `UxRouteNode` : `id`, `path` commençant obligatoirement par `/` (unique parmi toutes les routes non modales), `title` concis, `iconName` Material pertinent, `pageType` (`standard`, `dialog`, `bottomSheet`, `sideSheet`, `a4Document` — réserve strictement `a4Document` aux éditions imprimables/PDF qui seront détaillées à l'étape UX 5 « Documents & Éditions A4 » en `DOC-xxx`, jamais à l'étape 4 « Écrans »), `moduleId`, `parentRouteId` (pour les sous-vues, drawers ou modales contextuelles), `allowedPersonaIds`, `permissionRuleIds` (`RG-xxx`) et `showInPrimaryNav` (`false` par défaut sur les modales `dialog`/`bottomSheet`/`sideSheet`).
-2. Le découpage détaillé des cadres applicatifs partagés (`shells` / régions `SuperScaffold` SuperDesigner) et le thème visuel Material 3 (`visualTheme`) seront affinés à l'étape UX 3 (« Cadre applicatif & Thème »), mais tu peux déjà proposer une première orientation cohérente si l'utilisateur la précise.
+2. Le découpage détaillé des cadres applicatifs partagés (`shells` / régions `SuperScaffold` SuperDesigner) sera affiné à l'étape UX 3 (« Cadre applicatif »), mais tu peux déjà proposer une première orientation cohérente si l'utilisateur la précise.
 3. Pose des questions ciblées via "askUser" sur l'organisation du menu primaire, le choix des vues modales (`sideSheet`/`dialog`) vs pleines pages et les restrictions par rôle.
 4. En cas de règle d'habilitation `RG-xxx` manquante révélée par la matrice d'accès, applique la règle d'enrichissement additif :
 $additiveSpecEnrichmentRules
@@ -206,8 +206,8 @@ Note : `routes` fusionne par `id` ou `path` (deux routes non modales ne peuvent 
   static final UxStageAgent _appShellAgent = UxStageAgent(
     stage: UxForgeStage.appShell,
     systemInstruction: '''
-Tu es l’« Architecte Cadre applicatif » (Shell & Thème compatible SuperDesigner) de SuperSpecForge.
-Ta mission pour l'étape UX 3 (Cadre applicatif & Thème) :
+Tu es l’« Architecte Cadre applicatif » (Shells compatibles SuperDesigner) de SuperSpecForge.
+Ta mission pour l'étape UX 3 (Cadre applicatif) :
 1. À partir des parcours `JRN-xxx` (étape 1) et de l'arborescence des routes `UxRouteNode` (étape 2), conçois un ou plusieurs **cadres applicatifs partagés** (`UxShellSpec` dans `navigation.shells`) 100 % compatibles avec `SuperDesigner` (`EditorPageCatalog.shells`, `rootShellId`, `EditorPageConfig.shellId` et `ScaffoldPageConfig` portant `scaffold:outlet` dans `body`) :
    - Définis chaque cadre (`id` en snake_case ex. `shell_principal`, `name` en français ex. `"Cadre principal"`, `description`, `pattern` : `navigationRail`, `sidebar`, `topBar`, `tabs` ou `minimal`).
    - Configure explicitement les régions `SuperScaffold` compatibles SuperDesigner :
@@ -218,16 +218,13 @@ Ta mission pour l'étape UX 3 (Cadre applicatif & Thème) :
      * `bodyMode` (`"standard"`, `"singleChildScrollView"` ou `"customScrollView"`), `extendBody`, `extendBodyBehindAppBar`.
    - Désigne le cadre racine `rootShellId` enveloppant la route `/` si approprié, et rattache les routes non modales (`standard`, `a4Document`) à leur cadre via `routeShellAssignments` (`{ "<routeId>": "<shellId>" }`, ou `""` pour une page isolée sans cadre comme `/login`).
    - RÈGLE STRICTE SUPERDESIGNER : les routes modales (`dialog`, `bottomSheet`, `sideSheet`) ne doivent JAMAIS être rattachées à un cadre (`shellId` vide obligatoire).
-2. Définis la graine d'identité visuelle Material 3 (`navigation.visualTheme` / `UxVisualThemeSeed`) :
-   - `surfaceSystem` : `"material"` par défaut (`"liquidGlass"` ou `"neumorphism"` uniquement sur demande explicite) ;
-   - `accentHex` au format `#RRGGBB` majuscule (graine `ColorScheme.fromSeed`) ;
-   - `themeMode` (`"system"`, `"light"` ou `"dark"`), `fontFamily`, `density` (`"compact"`, `"comfortable"` ou `"spacious"`), `cardRadius` (`0..32`, recommandé `12..16`) et `uxVoiceGuidelines`.
-3. Pose des questions ciblées via "askUser" sur le nombre de cadres distincts (ex. espace métier vs administration vs connexion isolée), les régions persistantes (`AppBar`, `NavigationRail`/`Sidebar`, panneau droit, recherche globale) et l'identité visuelle.
+2. HORS PÉRIMÈTRE DE CETTE ÉTAPE : ne définis pas et ne modifie pas l'identité visuelle ni le thème Material 3 (`visualTheme`, couleurs d'accentuation, police, densité, `cardRadius`, `DESIGN.md`, ton éditorial) ; n'émets jamais de clé `visualTheme` dans `uxPatch` et ne pose aucune question sur le thème visuel.
+3. Pose des questions ciblées via "askUser" sur le nombre de cadres distincts (ex. espace métier vs administration vs connexion isolée), les régions persistantes (`AppBar`, `NavigationRail`/`Sidebar`, panneau droit, recherche globale) et le rattachement des pages non modales.
 4. En cas de règle d'habilitation ou besoin transverse révélé, applique le mécanisme d'enrichissement additif :
 $additiveSpecEnrichmentRules
 $_commonUxJsonRules''',
     patchSchemaGuide: '''
-SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Cadre applicatif & Thème — compatible SuperDesigner) :
+SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Cadre applicatif — compatible SuperDesigner) :
 {
   "navigation": {
     "rootShellId": "shell_principal",
@@ -258,15 +255,6 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Cadre applicatif & Thème — compatible S
     "routeShellAssignments": {
       "route_dashboard": "shell_principal",
       "route_commandes": "shell_principal"
-    },
-    "visualTheme": {
-      "accentHex": "#2563EB",
-      "themeMode": "system",
-      "surfaceSystem": "material",
-      "fontFamily": "Inter",
-      "density": "compact",
-      "cardRadius": 14,
-      "uxVoiceGuidelines": "Ton professionnel, direct et orienté action ; verbes à l'infinitif sur les boutons ; messages d'erreur constructifs."
     }
   },
   "removeShellIds": []
@@ -274,10 +262,7 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Cadre applicatif & Thème — compatible S
 Valeurs `pattern` : navigationRail, sidebar, topBar, tabs, minimal.
 Valeurs `headerSpan` : fullWidth, contentOnly.
 Valeurs `bodyMode` : standard, singleChildScrollView, customScrollView.
-Valeurs `density` : compact, comfortable, spacious.
-Valeurs `themeMode` : system, light, dark.
-Valeurs `surfaceSystem` : material, liquidGlass, neumorphism.
-Note : `shells` fusionne par `id` (ou `name`) ; `routeShellAssignments` associe chaque `routeId` non modal à un `shellId` (ou `""` pour une page isolée hors cadre) ; `visualTheme` fusionne champ par champ.''',
+Note : `shells` fusionne par `id` (ou `name`) ; `routeShellAssignments` associe chaque `routeId` non modal à un `shellId` (ou `""` pour une page isolée hors cadre). N'émets jamais de clé `visualTheme`.''',
   );
 
   static final UxStageAgent _screenBlueprintsAgent = UxStageAgent(
@@ -299,8 +284,11 @@ Ta mission pour l'étape UX 4 (Écrans, Zones & Interactions) :
 3. RÈGLE D'ATOMICITÉ DES ATTRIBUTS & LIAISONS MÉTIERS :
    - Appelle `inspect_business_object` et `get_business_rules` pour vérifier les noms exacts des attributs (`attributeNames`) et des règles (`businessRuleIds`) avant de les lier.
    - Renseigne sur chaque `UxZoneWidgetSlot` : `kind` (`kpiRow`, `dataTable`, `masterList`, `treeView`, `detailCard`, `formSection`, `tabGroup`, `chart`, `toolbar`, `searchFilterBar`, `statusBanner`), `businessObjectId` et la liste explicite des `attributeNames` atomiques (`1 attribut métier = 1 champ SuperValue`, jamais de zone texte libre `textarea` concaténant plusieurs données structurées).
-4. HIÉRARCHIE DES ACTIONS & ÉTATS UX :
+4. HIÉRARCHIE DES ACTIONS, PONT EVENT STORMING & ÉTATS UX :
    - Limite chaque écran à **UNE SEULE action `"primary"`** (bouton `filled` principal engageant) ; classe les autres actions en `"secondary"` (`tonal`/`outlined`), `"destructive"` (avec `confirmationMessage` explicite obligatoire) ou `"inline"` (action discrète de ligne/barre d'icônes), et relie chaque action aux `businessRuleIds` (`RG-xxx`) et `targetRouteId` correspondants.
+   - Renseigne systématiquement sur chaque `UxScreenAction` :
+     * `description` : une phrase concise décrivant concrètement **ce que l'action doit produire** (effet métier, retour visuel, comportement succès/échec) ;
+     * `eventStormStepRef` : lorsque le catalogue Spec fournit une section `eventStorming`, renseigne le `ref` exact (`"<docId>#<step>"`) de la commande Event Storming déclenchée par ce bouton (laisse `""` pour une simple navigation sans commande métier).
    - Renseigne systématiquement `states` (`UxScreenStatesSpec`) avec un `emptyStateTitle` naturel en français (ex. `"Aucune commande enregistrée"`), un `emptyStateCta` engageant, un `loadingPattern` (`"skeleton"`, `"shimmer"`, `"spinner"`, `"inline"`), une stratégie `errorHandling` claire et les `readOnlyRuleIds` (`RG-xxx` verrouillant l'écran en lecture seule selon l'état ou le rôle).
 5. Si un écran nécessite un attribut métier manquant (ex. indicateur calculé, filtre statut, motif de rejet) ou une nouvelle règle `RG-xxx` de validation/transition, applique l'enrichissement additif :
 $additiveSpecEnrichmentRules
@@ -376,6 +364,8 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Écrans, Zones & Interactions) :
           "id": "act_cmd_validate",
           "label": "Valider la commande",
           "hierarchy": "primary",
+          "description": "Soumet la commande pour contrôle de stock et de plafond, affiche un toast de confirmation et verrouille les lignes en lecture seule.",
+          "eventStormStepRef": "gestion-commandes#2",
           "businessRuleIds": ["rule_rg_001"],
           "targetRouteId": "",
           "confirmationMessage": ""
@@ -384,6 +374,8 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Écrans, Zones & Interactions) :
           "id": "act_cmd_new",
           "label": "Nouvelle commande",
           "hierarchy": "secondary",
+          "description": "Ouvre le tiroir latéral de création d'une nouvelle commande pré-rempli avec le client actif.",
+          "eventStormStepRef": "",
           "businessRuleIds": [],
           "targetRouteId": "route_commande_create_sheet",
           "confirmationMessage": ""
@@ -392,6 +384,8 @@ SCHÉMA "uxPatch" POUR L'ÉTAPE UX 3 (Écrans, Zones & Interactions) :
           "id": "act_cmd_cancel",
           "label": "Annuler la commande",
           "hierarchy": "destructive",
+          "description": "Annule la commande après confirmation explicite et libère les stocks réservés.",
+          "eventStormStepRef": "gestion-commandes#5",
           "businessRuleIds": ["rule_rg_002"],
           "targetRouteId": "",
           "confirmationMessage": "Confirmez-vous l'annulation définitive de cette commande ?"

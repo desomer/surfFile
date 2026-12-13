@@ -1171,5 +1171,295 @@ erDiagram
         expect(html, contains('decorateErEntities'));
       },
     );
+
+    test(
+      'SpecSuperDesignerExporter gère alias 64 car., accents, pluralisation, déduplication, surcharge repositoryAlias, relations DDD, Value Objects et toRepositoriesBundle',
+      () {
+        // 1. Pluralisation et translittération / acronymes
+        expect(
+          SpecSuperDesignerExporter.collectionKeyFor('delivery_address'),
+          'delivery_addresses',
+        );
+        expect(
+          SpecSuperDesignerExporter.collectionKeyFor('company'),
+          'companies',
+        );
+        expect(
+          SpecSuperDesignerExporter.collectionKeyFor('order_status'),
+          'order_statuses',
+        );
+        expect(
+          SpecSuperDesignerExporter.collectionKeyFor('settings'),
+          'settings',
+        );
+        expect(
+          SpecSuperDesignerExporter.repoAliasFor(
+            BusinessObjectSpec(
+              id: 'obj_sso',
+              name: 'Configuration SSO',
+              technicalName: 'SSOAutologinConfig',
+            ),
+          ),
+          'sso_autologin_config',
+        );
+        expect(
+          SpecSuperDesignerExporter.repoAliasFor(
+            BusinessObjectSpec(
+              id: 'obj_sal',
+              name: 'Salarié',
+              technicalName: 'Salarie',
+            ),
+          ),
+          'salarie',
+        );
+
+        // 2. Surcharge repositoryAlias (validation + aller-retour JSON)
+        final customObj = BusinessObjectSpec(
+          id: 'obj_custom',
+          name: 'Modération Profil Salarié',
+          technicalName: 'EmployeeProfileModerationGovernanceRequest',
+          repositoryAlias: 'profile_moderation',
+        );
+        expect(SpecSuperDesignerExporter.repoAliasFor(customObj), 'profile_moderation');
+        expect(SpecSuperDesignerExporter.isAutoAliasTruncated(customObj), isFalse);
+        expect(
+          BusinessObjectSpec.fromJson(customObj.toJson()),
+          customObj,
+        );
+        expect(
+          () => BusinessObjectSpec(
+            id: 'obj_bad_alias',
+            name: 'Invalide',
+            technicalName: 'Invalide',
+            repositoryAlias: 'Bad-Alias!',
+          ).validate(),
+          throwsFormatException,
+        );
+
+        // 3. Troncature > 64 car. sans trailing `_` + déduplication de collisions
+        const veryLongA =
+            'VeryLongEnterpriseGovernanceComplianceVerificationAuditTrailRecordAlpha';
+        const veryLongB =
+            'VeryLongEnterpriseGovernanceComplianceVerificationAuditTrailRecordBeta';
+        final longObjA = BusinessObjectSpec(
+          id: 'obj_long_a',
+          name: 'Audit A',
+          technicalName: veryLongA,
+          attributes: [
+            BusinessAttribute(
+              id: 'a_la_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+          ],
+        );
+        final longObjB = BusinessObjectSpec(
+          id: 'obj_long_b',
+          name: 'Audit B',
+          technicalName: veryLongB,
+          attributes: [
+            BusinessAttribute(
+              id: 'a_lb_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+          ],
+        );
+        expect(SpecSuperDesignerExporter.isAutoAliasTruncated(longObjA), isTrue);
+        expect(
+          SpecSuperDesignerExporter.repoAliasFor(longObjA).endsWith('_'),
+          isFalse,
+        );
+
+        // 4. Relations DDD (agrégat racine -> référence par ID avec x-ref-repository ;
+        //    entité liée aggregateRoot=false -> composition imbriquée) + Value Objects
+        final moneyVo = ValueObjectSpec(
+          id: 'vo_money',
+          name: 'Montant',
+          technicalName: 'Money',
+          kind: ValueObjectKind.composite,
+          fields: [
+            BusinessAttribute(
+              id: 'f_amt',
+              name: 'amount',
+              type: BusinessAttributeType.number,
+              required: true,
+              schemaConstraints: JsonSchemaConstraints(minimum: 0),
+            ),
+            BusinessAttribute(
+              id: 'f_cur',
+              name: 'currency',
+              type: BusinessAttributeType.enumeration,
+              required: true,
+              enumValues: const ['EUR', 'USD'],
+            ),
+          ],
+        );
+        final clientAggregate = BusinessObjectSpec(
+          id: 'obj_client',
+          name: 'Client',
+          technicalName: 'Client',
+          aggregateRoot: true,
+          attributes: [
+            BusinessAttribute(
+              id: 'a_cli_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'a_cli_name',
+              name: 'companyName',
+              type: BusinessAttributeType.string,
+              required: true,
+            ),
+          ],
+        );
+        final lineEntity = BusinessObjectSpec(
+          id: 'obj_line',
+          name: 'Ligne Commande',
+          technicalName: 'OrderLine',
+          aggregateRoot: false,
+          attributes: [
+            BusinessAttribute(
+              id: 'a_ln_sku',
+              name: 'sku',
+              type: BusinessAttributeType.string,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'a_ln_total',
+              name: 'lineTotal',
+              type: BusinessAttributeType.valueObject,
+              valueObjectId: 'vo_money',
+              required: true,
+            ),
+          ],
+        );
+        final orderAggregate = BusinessObjectSpec(
+          id: 'obj_order',
+          name: 'Commande',
+          technicalName: 'Order',
+          aggregateRoot: true,
+          attributes: [
+            BusinessAttribute(
+              id: 'a_ord_id',
+              name: 'id',
+              type: BusinessAttributeType.uuid,
+              required: true,
+            ),
+            BusinessAttribute(
+              id: 'a_ord_total',
+              name: 'totalAmount',
+              type: BusinessAttributeType.valueObject,
+              valueObjectId: 'vo_money',
+              required: true,
+            ),
+          ],
+          relations: const [
+            BusinessRelation(
+              id: 'rel_client',
+              name: 'client',
+              targetObjectId: 'obj_client',
+              cardinality: BusinessRelationCardinality.oneToOne,
+              required: true,
+            ),
+            BusinessRelation(
+              id: 'rel_lines',
+              name: 'lines',
+              targetObjectId: 'obj_line',
+              cardinality: BusinessRelationCardinality.oneToMany,
+              required: true,
+            ),
+          ],
+        );
+
+        final project = buildSampleProject().copyWith(
+          businessObjects: [
+            clientAggregate,
+            lineEntity,
+            orderAggregate,
+            longObjA,
+            longObjB,
+          ],
+        );
+
+        final aliases = SpecSuperDesignerExporter.resolveRepositoryAliases(
+          project,
+        );
+        expect(aliases.values.toSet(), hasLength(5));
+        expect(aliases['obj_long_a'], isNot(aliases['obj_long_b']));
+        expect(aliases['obj_long_b']!.endsWith('_2'), isTrue);
+        for (final alias in aliases.values) {
+          expect(isValidRepositoryId(alias), isTrue, reason: alias);
+        }
+
+        // toRepositoriesBundle : léger (sans Markdown/Appearance), seeds multi-lignes (5),
+        // VOs résolus et métadonnées de traçabilité x-object-id / x-technical-name / x-aggregate-root.
+        final lightBundle = SpecSuperDesignerExporter.toRepositoriesBundle(
+          project,
+          valueObjects: [moneyVo],
+          valueObjectScopes: const {'vo_money': ValueObjectScope.shared},
+        );
+        expect(lightBundle.yamlLightSchema, isEmpty);
+        expect(lightBundle.designMarkdown, isNull);
+        expect(lightBundle.initialAppearance, isNull);
+        expect(lightBundle.repositoriesJsonSchemas, hasLength(5));
+
+        final orderSchema = lightBundle.repositoriesJsonSchemas['order']!;
+        final orderSeed = lightBundle.repositoriesSeedData['order']!;
+        expect(orderSchema['x-object-id'], 'obj_order');
+        expect(orderSchema['x-technical-name'], 'Order');
+        expect(orderSchema['x-aggregate-root'], isTrue);
+        expect(
+          lightBundle.repositoriesJsonSchemas['order_line']!['x-aggregate-root'],
+          isFalse,
+        );
+        expect(
+          lightBundle.repositoriesJsonSchemas[aliases['obj_long_a']!]![
+              'x-alias-truncated'],
+          isTrue,
+        );
+
+        final orderItemProps =
+            (((orderSchema['properties'] as Map)['orders'] as Map)['items']
+                as Map)['properties'] as Map;
+        // Relation vers Client (aggregateRoot = true) -> référence par UUID + x-ref-repository
+        final clientRelSchema = orderItemProps['client'] as Map;
+        expect(clientRelSchema['type'], 'string');
+        expect(clientRelSchema['format'], 'uuid');
+        expect(clientRelSchema['x-ref-repository'], 'client');
+        expect(clientRelSchema['x-ref-object-id'], 'obj_client');
+        // Relation vers OrderLine (aggregateRoot = false) -> tableau d'objets imbriqués
+        final linesRelSchema = orderItemProps['lines'] as Map;
+        expect(linesRelSchema['type'], 'array');
+        expect((linesRelSchema['items'] as Map)['type'], 'object');
+        // Value Object Money résolu dans Order
+        final totalSchema = orderItemProps['totalAmount'] as Map;
+        expect(totalSchema['type'], 'object');
+        expect(totalSchema['x-value-object'], 'Money');
+        expect(totalSchema['x-value-object-scope'], 'shared');
+
+        // Validation JSON Schema sur les 5 enregistrements générés + cohérence des IDs croisés
+        for (final entry in lightBundle.repositoriesJsonSchemas.entries) {
+          final seed = lightBundle.repositoriesSeedData[entry.key]!;
+          final res = JsonSchemaValidator.validate(seed, entry.value);
+          expect(res.isValid, isTrue, reason: '${entry.key}: ${res.formatSummary()}');
+        }
+        final clientRows =
+            (lightBundle.repositoriesSeedData['client']!['clients'] as List)
+                .cast<Map>();
+        final orderRows = (orderSeed['orders'] as List).cast<Map>();
+        expect(orderRows, hasLength(5));
+        final clientIds = {for (final r in clientRows) r['id']};
+        for (final row in orderRows) {
+          expect(clientIds, contains(row['client']));
+          expect(row['totalAmount'], isA<Map>());
+          expect((row['lines'] as List).first, isA<Map>());
+        }
+      },
+    );
   });
 }

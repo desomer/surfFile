@@ -482,6 +482,74 @@ void main() {
       expect((sampledProduits.last as Map)['id'], 'PRD-5');
       expect(_containsKeyStartingWithAt(fileDesc['data']), isFalse);
     });
+
+    test(
+      'includedRepositoryKeys ne sérialise que les repositories utiles à l’écran et omet les schémas/données des autres',
+      () async {
+        final (:store, dir: _) = _createTempStore('vibe_prompt_filtered_');
+        const orderId = '11111111222222223333333344444444';
+        const customerId = 'aaaaaaaabbbbbbbbccccccccdddddddd';
+        await store.createWithId(
+          'order',
+          id: orderId,
+          initialDocument: <String, Object?>{
+            'orders': <Object?>[
+              <String, Object?>{'reference': 'CMD-1', 'totalHt': 150},
+            ],
+          },
+        );
+        await store.createWithId(
+          'customer',
+          id: customerId,
+          initialDocument: <String, Object?>{
+            'customers': <Object?>[
+              <String, Object?>{'companyName': 'ACME Secret Corp'},
+            ],
+          },
+        );
+
+        final filtered = await VibeRepositoryPromptFormatter.formatStoreContext(
+          store,
+          includedRepositoryKeys: const <String>{'order'},
+        );
+        expect(filtered, contains(orderId));
+        expect(filtered, contains('CMD-1'));
+        expect(filtered, isNot(contains(customerId)));
+        expect(filtered, isNot(contains('ACME Secret Corp')));
+        expect(filtered, contains('omis pour alléger le prompt [1]'));
+
+        final emptyFilter =
+            await VibeRepositoryPromptFormatter.formatStoreContext(
+              store,
+              includedRepositoryKeys: const <String>{},
+            );
+        expect(emptyFilter, contains('Aucun repository du store n’est lié'));
+        expect(emptyFilter, isNot(contains('CMD-1')));
+        expect(emptyFilter, isNot(contains('ACME Secret Corp')));
+
+        // extractReferencedRepositoryKeys collecte repositoryId et préfixes sans préfixes système
+        final extracted = VibeRepositoryApplier.extractReferencedRepositoryKeys(
+          <String, Object?>{
+            'components': <String, Object?>{
+              'v1': <String, Object?>{
+                'type': 'value',
+                'binding': '$orderId:orders[?].reference',
+                'color': 'theme:primary',
+              },
+              'v2': <String, Object?>{
+                'type': 'conditional',
+                'binding': <String, Object?>{
+                  'repositoryId': 'order',
+                  'path': 'orders[?].totalHt',
+                },
+              },
+            },
+          },
+        );
+        expect(extracted, containsAll(<String>[orderId, 'order']));
+        expect(extracted, isNot(contains('theme')));
+      },
+    );
   });
 
   group('VibeRepositoryPatchValidator', () {

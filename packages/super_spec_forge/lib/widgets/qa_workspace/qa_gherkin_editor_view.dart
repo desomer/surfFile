@@ -22,6 +22,7 @@ import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
 import 'qa_bdd_step_catalog_pane.dart';
+import 'qa_bdd_tdd_help_dialog.dart';
 
 /// Vue Maître / Détail permettant d'éditer les fonctionnalités Gherkin BDD
 /// ([GherkinFeatureSpec]), leurs scénarios ([GherkinScenarioSpec]), leurs étapes
@@ -701,6 +702,9 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  const QaBddTddPhilosophyHelpButton(
+                    initialFocus: QaBddTddHelpFocus.bdd,
+                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('qa-seed-gherkin-btn'),
                     onPressed: () => _seedFeatures(context),

@@ -234,23 +234,29 @@ class UxForgeSpec {
   }
 
   /// Produit un instantané JSON concis adapté à l'injection dans le prompt de [stage].
-  Map<String, Object?> toCompactContextJson(UxForgeStage stage) =>
-      <String, Object?>{
-        'currentUxStage': stage.name,
-        'journeys': [for (final j in journeys) j.toJson()],
-        if (stage.index >= UxForgeStage.iaNavigation.index ||
-            navigation.hasContent)
-          'navigation': navigation.toJson(),
-        if (stage.index >= UxForgeStage.screenBlueprints.index ||
-            screens.isNotEmpty)
-          'screens': [for (final s in screens) s.toJson()],
-        if (stage.index >= UxForgeStage.documentBlueprints.index ||
-            documents.isNotEmpty)
-          'documents': [for (final d in documents) d.toJson()],
-        if (stage == UxForgeStage.uxReviewExport &&
-            coherenceIssues.isNotEmpty)
-          'coherenceIssues': [for (final i in coherenceIssues) i.toJson()],
-      };
+  Map<String, Object?> toCompactContextJson(UxForgeStage stage) {
+    Map<String, Object?>? navJson;
+    if (stage.index >= UxForgeStage.iaNavigation.index ||
+        navigation.hasContent) {
+      navJson = Map<String, Object?>.from(navigation.toJson());
+      if (stage == UxForgeStage.appShell) {
+        navJson.remove('visualTheme');
+      }
+    }
+    return <String, Object?>{
+      'currentUxStage': stage.name,
+      'journeys': [for (final j in journeys) j.toJson()],
+      'navigation': ?navJson,
+      if (stage.index >= UxForgeStage.screenBlueprints.index ||
+          screens.isNotEmpty)
+        'screens': [for (final s in screens) s.toJson()],
+      if (stage.index >= UxForgeStage.documentBlueprints.index ||
+          documents.isNotEmpty)
+        'documents': [for (final d in documents) d.toJson()],
+      if (stage == UxForgeStage.uxReviewExport && coherenceIssues.isNotEmpty)
+        'coherenceIssues': [for (final i in coherenceIssues) i.toJson()],
+    };
+  }
 
   /// Retourne une copie modifiée.
   UxForgeSpec copyWith({

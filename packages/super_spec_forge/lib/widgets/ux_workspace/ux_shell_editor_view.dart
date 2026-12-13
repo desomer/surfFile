@@ -1,5 +1,5 @@
 /// Atelier structuré de l'étape UX 3 : Cadres applicatifs partagés (Shells
-/// compatibles SuperDesigner) et identité visuelle Material 3 ([UxShellEditorView]).
+/// compatibles SuperDesigner) ([UxShellEditorView]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +12,10 @@ import '../../models/ux/ux_shell_spec.dart';
 import '../../services/spec_forge_controller.dart';
 import 'ux_super_designer_preview_dialog.dart';
 
-/// Vue d'édition des cadres applicatifs partagés ([UxShellSpec]) et de la
-/// graine visuelle ([UxVisualThemeSeed]), compatible avec `EditorShellConfig`
-/// et `ScaffoldPageConfig` de `SuperDesigner`.
+/// Vue d'édition des cadres applicatifs partagés ([UxShellSpec]), compatible
+/// avec `EditorShellConfig` et `ScaffoldPageConfig` de `SuperDesigner`.
 class UxShellEditorView extends StatefulWidget {
-  /// Crée l'atelier Cadre applicatif & Thème connecté au [controller].
+  /// Crée l'atelier Cadre applicatif connecté au [controller].
   const UxShellEditorView({required this.controller, super.key});
 
   /// Contrôleur principal orchestrant l'état du projet et l'historique Undo/Redo.
@@ -28,26 +27,6 @@ class UxShellEditorView extends StatefulWidget {
 
 class _UxShellEditorViewState extends State<UxShellEditorView> {
   String? _selectedShellId;
-
-  static const List<({String hex, String label})> _accentPresets = [
-    (hex: '#2563EB', label: 'Bleu'),
-    (hex: '#3F51B5', label: 'Indigo'),
-    (hex: '#0D9488', label: 'Sarcelle'),
-    (hex: '#16A34A', label: 'Émeraude'),
-    (hex: '#D97706', label: 'Ambre'),
-    (hex: '#DC2626', label: 'Carmin'),
-    (hex: '#7C3AED', label: 'Violet'),
-    (hex: '#334155', label: 'Ardoise'),
-  ];
-
-  static const List<String> _fontPresets = [
-    'Inter',
-    'Plus Jakarta Sans',
-    'Geist',
-    'Rubik',
-    'Nunito',
-    'Roboto',
-  ];
 
   String _generateShellId(String name, List<UxShellSpec> existing) {
     final slug = name
@@ -361,7 +340,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Cadre applicatif & Thème',
+                            'Cadre applicatif',
                             style: theme.textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -426,12 +405,6 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
                   shell: selectedShell,
                 ),
               ],
-              const SizedBox(height: 16),
-              _buildVisualThemeCard(
-                context,
-                project: project,
-                nav: nav,
-              ),
             ],
           ),
         );
@@ -726,10 +699,7 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
               ],
             ),
             const SizedBox(height: 14),
-            _ShellWireframePreview(
-              shell: shell,
-              accentHex: nav.visualTheme.accentHex,
-            ),
+            _ShellWireframePreview(shell: shell),
             const SizedBox(height: 16),
             Text(
               'Pattern de navigation',
@@ -1094,227 +1064,18 @@ class _UxShellEditorViewState extends State<UxShellEditorView> {
       ),
     );
   }
-
-  Widget _buildVisualThemeCard(
-    BuildContext context, {
-    required SpecForgeProject project,
-    required UxNavigationSpec nav,
-  }) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final seed = nav.visualTheme;
-
-    void updateTheme(UxVisualThemeSeed nextSeed) {
-      _updateNavigation(project, nav.copyWith(visualTheme: nextSeed));
-    }
-
-    return Card(
-      key: const ValueKey('ux-shell-visual-theme-card'),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.palette_outlined, size: 20, color: colors.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Identité visuelle Material 3 & DESIGN.md',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Couleur d’accentuation (${seed.accentHex})',
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final preset in _accentPresets)
-                  ChoiceChip(
-                    key: ValueKey('ux-theme-accent-${preset.hex}'),
-                    selected:
-                        seed.accentHex.toUpperCase() ==
-                        preset.hex.toUpperCase(),
-                    avatar: CircleAvatar(
-                      radius: 8,
-                      backgroundColor: _parseColor(preset.hex),
-                    ),
-                    label: Text(preset.label),
-                    onSelected: (_) =>
-                        updateTheme(seed.copyWith(accentHex: preset.hex)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              spacing: 14,
-              runSpacing: 12,
-              children: [
-                SizedBox(
-                  width: 190,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey('ux-theme-mode-${seed.themeMode}'),
-                    initialValue: seed.themeMode,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Mode lumineux',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'system', child: Text('Système')),
-                      DropdownMenuItem(value: 'light', child: Text('Clair')),
-                      DropdownMenuItem(value: 'dark', child: Text('Sombre')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        updateTheme(seed.copyWith(themeMode: v));
-                      }
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey('ux-theme-surface-${seed.surfaceSystem}'),
-                    initialValue: seed.surfaceSystem,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Système de surface',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'material',
-                        child: Text('Material 3'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'liquidGlass',
-                        child: Text('Liquid Glass'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'neumorphism',
-                        child: Text('Neumorphism'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        updateTheme(seed.copyWith(surfaceSystem: v));
-                      }
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<UxDensityProfile>(
-                    key: ValueKey('ux-theme-density-${seed.density.name}'),
-                    initialValue: seed.density,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Densité spatiale',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final d in UxDensityProfile.values)
-                        DropdownMenuItem(
-                          value: d,
-                          child: Text(d.label, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        updateTheme(seed.copyWith(density: v));
-                      }
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 210,
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey('ux-theme-font-${seed.fontFamily}'),
-                    initialValue: _fontPresets.contains(seed.fontFamily)
-                        ? seed.fontFamily
-                        : _fontPresets.first,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Police typographique',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    items: [
-                      for (final f in _fontPresets)
-                        DropdownMenuItem(
-                          value: f,
-                          child: Text(f, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        updateTheme(seed.copyWith(fontFamily: v));
-                      }
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _WidthSliderRow(
-              label: 'Rayon des cartes principales (cardRadius)',
-              value: seed.cardRadius.clamp(0.0, 32.0),
-              min: 0,
-              max: 32,
-              onChanged: (v) =>
-                  updateTheme(seed.copyWith(cardRadius: v.roundToDouble())),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static Color _parseColor(String hex) {
-    final cleaned = hex.replaceFirst('#', '');
-    final value = int.tryParse('FF$cleaned', radix: 16);
-    return value == null ? Colors.indigo : Color(value);
-  }
 }
 
 class _ShellWireframePreview extends StatelessWidget {
-  const _ShellWireframePreview({
-    required this.shell,
-    required this.accentHex,
-  });
+  const _ShellWireframePreview({required this.shell});
 
   final UxShellSpec shell;
-  final String accentHex;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final cleanedHex = accentHex.replaceFirst('#', '');
-    final accentColor = Color(
-      int.tryParse('FF$cleanedHex', radix: 16) ?? colors.primary.toARGB32(),
-    );
+    final accentColor = colors.primary;
 
     Widget buildAppBarBox() => Container(
       height: 28,

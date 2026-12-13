@@ -14,6 +14,7 @@ import 'package:super_container_layout/models/component_config.dart';
 import 'package:super_container_layout/models/automatic_state.dart';
 import 'package:super_container_layout/models/editor_page_config.dart';
 import 'package:super_container_layout/models/responsive_layout_config.dart';
+import 'package:super_container_layout/models/state_machines/state_machine_models.dart';
 import 'package:super_container_layout/models/json_syntax.dart';
 import 'package:super_container_layout/models/native_component_config.dart';
 import 'package:super_container_layout/models/scaffold_page_config.dart';
@@ -128,6 +129,7 @@ class AppearanceCodec {
     },
     'pageCatalog': a.pageCatalog.toJson(),
     'responsiveLayout': a.responsiveLayout.toJson(),
+    'stateMachines': a.stateMachines.toJson(),
   };
 
   /// Sérialise une représentation compacte de [a] en omettant les valeurs par défaut.
@@ -170,6 +172,8 @@ class AppearanceCodec {
         'pageCatalog': a.pageCatalog.toJson(),
       if (!a.responsiveLayout.isDefault)
         'responsiveLayout': a.responsiveLayout.toCompactJson(),
+      if (a.stateMachines.isNotEmpty)
+        'stateMachines': a.stateMachines.toCompactJson(),
     };
   }
 
@@ -268,6 +272,7 @@ class AppearanceCodec {
       'usages',
       'pageCatalog',
       'responsiveLayout',
+      'stateMachines',
       ...additionalKeys,
     };
     if (json.keys.any((key) => !known.contains(key))) {
@@ -379,6 +384,9 @@ class AppearanceCodec {
       responsiveLayout: json.containsKey('responsiveLayout')
           ? ResponsiveLayoutConfig.fromJson(json['responsiveLayout'])
           : const ResponsiveLayoutConfig(),
+      stateMachines: json.containsKey('stateMachines')
+          ? AppStateMachineCatalog.fromJson(json['stateMachines'])
+          : const AppStateMachineCatalog.empty(),
     );
   }
 
@@ -501,6 +509,7 @@ class AppearanceCodec {
       'usages',
       'pageCatalog',
       'responsiveLayout',
+      'stateMachines',
       'vibe',
       'merge',
       ...additionalKeys,
@@ -776,6 +785,13 @@ class AppearanceCodec {
           : current.responsiveLayout.patchFromJson(patch['responsiveLayout']);
     }
 
+    var stateMachines = current.stateMachines;
+    if (patch.containsKey('stateMachines')) {
+      stateMachines = patch['stateMachines'] == null
+          ? const AppStateMachineCatalog.empty()
+          : current.stateMachines.patchFromJson(patch['stateMachines']);
+    }
+
     final behaviors = Map<String, List<ComponentBehavior>>.of(current.behaviors)
       ..removeWhere(
         (id, _) =>
@@ -869,6 +885,7 @@ class AppearanceCodec {
       usages: usages,
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
   }
 
@@ -893,6 +910,7 @@ class AppearanceCodec {
       'usages',
       'pageCatalog',
       'responsiveLayout',
+      'stateMachines',
       'vibe',
       'merge',
       ...additionalKeys,
@@ -1286,6 +1304,25 @@ class AppearanceCodec {
       }
     }
 
+    var stateMachines = current.stateMachines;
+    if (patch.containsKey('stateMachines')) {
+      try {
+        stateMachines = patch['stateMachines'] == null
+            ? const AppStateMachineCatalog.empty()
+            : current.stateMachines.patchFromJson(patch['stateMachines']);
+        applied['stateMachines'] = patch['stateMachines'];
+      } on FormatException catch (error) {
+        rejected.add(
+          PatchRejectedEntry(
+            section: 'stateMachines',
+            key: 'stateMachines',
+            message: error.message,
+            rawValue: patch['stateMachines'],
+          ),
+        );
+      }
+    }
+
     final behaviors = Map<String, List<ComponentBehavior>>.of(current.behaviors)
       ..removeWhere(
         (id, _) =>
@@ -1418,6 +1455,7 @@ class AppearanceCodec {
       usages: usages,
       pageCatalog: pageCatalog,
       responsiveLayout: responsiveLayout,
+      stateMachines: stateMachines,
     );
     return PartialPatchResult(
       appearance: nextAppearance,

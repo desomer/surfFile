@@ -12,6 +12,7 @@ import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
+import '../../models/spec_initiative.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
@@ -54,6 +55,22 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
   List<SpecForgeProject> _workspaceProjects = const <SpecForgeProject>[];
   bool _loadingWorkspaceProjects = false;
   int _projectsLoadGeneration = 0;
+  String _lastRecentProjectsSignature = '';
+
+  // Caches hors build() pour éviter tout recalcul synchrone sur recherche/filtre/rebuild.
+  SpecForgeProject? _cachedUsageProject;
+  CompanyGlossary? _cachedUsageGlossary;
+  List<SpecForgeProject> _cachedUsageWorkspaceProjects =
+      const <SpecForgeProject>[];
+  LexiconUsageSummary _usageSummary = LexiconUsageSummary.empty;
+  bool _usageIsActiveFeatureOnly = false;
+  bool _analyzingUsage = false;
+  int _usageComputeGeneration = 0;
+
+  SpecLexicon? _cachedMatchesLexicon;
+  CompanyGlossary? _cachedMatchesGlossary;
+  Map<LexiconTerm, CompanyGlossaryMatch?> _matchesByTerm =
+      const <LexiconTerm, CompanyGlossaryMatch?>{};
 
   @override
   void initState() {
@@ -71,6 +88,7 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
+      _lastRecentProjectsSignature = '';
       _refreshWorkspaceProjects();
     }
   }
@@ -81,12 +99,29 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
     super.dispose();
   }
 
+  String _computeRecentProjectsSignature() {
+    final recents = widget.controller.recentProjects;
+    if (recents.isEmpty) return '';
+    final sb = StringBuffer();
+    for (final s in recents) {
+      sb
+        ..write(s.id)
+        ..write(':')
+        ..write(s.updatedAt.microsecondsSinceEpoch)
+        ..write(';');
+    }
+    return sb.toString();
+  }
+
   void _initWorkspaceProjects() {
     final cached = widget.controller.cachedWorkspaceProjects;
     _workspaceProjects = cached;
-    _loadingWorkspaceProjects =
-        widget.controller.recentProjects.length > cached.length;
-    unawaited(_fetchWorkspaceProjects());
+    _lastRecentProjectsSignature = _computeRecentProjectsSignature();
+    final needsLoad = widget.controller.recentProjects.length > cached.length;
+    _loadingWorkspaceProjects = needsLoad;
+    if (needsLoad) {
+      unawaited(_fetchWorkspaceProjects());
+    }
   }
 
   void _onControllerChanged() {
@@ -95,16 +130,20 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
 
   Future<void> _refreshWorkspaceProjects() async {
     final cached = widget.controller.cachedWorkspaceProjects;
-    final shouldLoad =
-        widget.controller.recentProjects.length > cached.length;
+    final signature = _computeRecentProjectsSignature();
+    final needsLoad =
+        widget.controller.recentProjects.length > cached.length ||
+        signature != _lastRecentProjectsSignature;
     if (mounted &&
         (!listEquals(_workspaceProjects, cached) ||
-            _loadingWorkspaceProjects != shouldLoad)) {
+            _loadingWorkspaceProjects != needsLoad)) {
       setState(() {
         _workspaceProjects = cached;
-        _loadingWorkspaceProjects = shouldLoad;
+        _loadingWorkspaceProjects = needsLoad;
       });
     }
+    if (!needsLoad) return;
+    _lastRecentProjectsSignature = signature;
     await _fetchWorkspaceProjects();
   }
 
@@ -119,6 +158,161 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       });
     }
   }
+
+  static List<SpecForgeProject> _dedupeWorkspaceProjects(
+    SpecForgeProject activeProject,
+    List<SpecForgeProject> primary,
+    List<SpecForgeProject> secondary,
+  ) {
+    final byId = <String, SpecForgeProject>{activeProject.id: activeProject};
+    for (final p in primary) {
+      byId.putIfAbsent(p.id, () => p);
+    }
+    for (final p in secondary) {
+      byId.putIfAbsent(p.id, () => p);
+    }
+    return byId.values.toList(growable: false);
+  }
+
+  static bool _sameInitiativeRefs(
+    List<SpecInitiative> a,
+    List<SpecInitiative> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _sameProjectRefs(
+    List<SpecForgeProject> a,
+    List<SpecForgeProject> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  Map<LexiconTerm, CompanyGlossaryMatch?> _resolveMatchesByTerm(
+    SpecLexicon lexicon,
+    CompanyGlossary glossary,
+  ) {
+    if (identical(_cachedMatchesLexicon, lexicon) &&
+        identical(_cachedMatchesGlossary, glossary)) {
+      return _matchesByTerm;
+    }
+    _cachedMatchesLexicon = lexicon;
+    _cachedMatchesGlossary = glossary;
+    _matchesByTerm = <LexiconTerm, CompanyGlossaryMatch?>{
+      for (final t in lexicon.terms) t: glossary.matchLexiconTerm(t),
+    };
+    return _matchesByTerm;
+  }
+
+  LexiconUsageSummary _resolveUsageSummary(
+    SpecForgeProject project,
+    CompanyGlossary glossary,
+  ) {
+    final deduped = _dedupeWorkspaceProjects(
+      project,
+      _workspaceProjects,
+      widget.controller.cachedWorkspaceProjects,
+    );
+    if (identical(_cachedUsageProject, project) &&
+        identical(_cachedUsageGlossary, glossary) &&
+        _sameProjectRefs(_cachedUsageWorkspaceProjects, deduped)) {
+      return _usageSummary;
+    }
+
+    final previousProject = _cachedUsageProject;
+    final previousGlossary = _cachedUsageGlossary;
+    final previousWorkspaceProjects = _cachedUsageWorkspaceProjects;
+    _cachedUsageProject = project;
+    _cachedUsageGlossary = glossary;
+    _cachedUsageWorkspaceProjects = deduped;
+
+    // Si seul activeFeatureId a changé et qu'une synthèse complète est déjà en
+    // cache pour le même contenu projet + workspace + glossaire, réutilisation O(1).
+    final sameProjectContent =
+        previousProject != null &&
+        previousProject.id == project.id &&
+        previousProject.name == project.name &&
+        identical(previousProject.lexicon, project.lexicon) &&
+        _sameInitiativeRefs(previousProject.initiatives, project.initiatives);
+    final sameOtherWorkspaceProjects =
+        previousWorkspaceProjects.length == deduped.length &&
+        deduped.every(
+          (p) =>
+              p.id == project.id ||
+              previousWorkspaceProjects.any((prev) => identical(prev, p)),
+        );
+    if (sameProjectContent &&
+        sameOtherWorkspaceProjects &&
+        identical(previousGlossary, glossary) &&
+        !_usageIsActiveFeatureOnly &&
+        !_analyzingUsage) {
+      return _usageSummary;
+    }
+
+    final totalFeatures = deduped.fold<int>(
+      0,
+      (sum, p) => sum + p.totalFeatureCount,
+    );
+    final workload = project.lexicon.terms.length * totalFeatures;
+
+    if (workload <= LexiconUsageAnalyzer.isolateWorkloadThreshold) {
+      _usageComputeGeneration++;
+      _analyzingUsage = false;
+      _usageIsActiveFeatureOnly = false;
+      _usageSummary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+        activeProject: project,
+        workspaceProjects: deduped,
+        companyGlossary: glossary,
+      );
+      return _usageSummary;
+    }
+
+    // Phase 1 instantanée : si on change de projet/feature/lexique, calcule
+    // immédiatement la seule feature active (~quelques ms) pour débloquer
+    // le filtre « Utiles dans FEAT-xx » dès la première frame.
+    if (!sameProjectContent ||
+        _usageIsActiveFeatureOnly ||
+        _usageSummary.isEmpty) {
+      _usageSummary = LexiconUsageAnalyzer.analyzeProjectLexiconForActiveFeature(
+        activeProject: project,
+        companyGlossary: glossary,
+      );
+      _usageIsActiveFeatureOnly = true;
+    }
+
+    // Phase 2 asynchrone en Isolate : analyse complète multi-features & workspace.
+    final gen = ++_usageComputeGeneration;
+    _analyzingUsage = true;
+    unawaited(
+      LexiconUsageAnalyzer.analyzeProjectLexiconAsync(
+        activeProject: project,
+        workspaceProjects: deduped,
+        companyGlossary: glossary,
+      ).then((fullSummary) {
+        if (!mounted || gen != _usageComputeGeneration) return;
+        setState(() {
+          _usageSummary = fullSummary;
+          _usageIsActiveFeatureOnly = false;
+          _analyzingUsage = false;
+        });
+      }),
+    );
+
+    return _usageSummary;
+  }
+
+  /// Nombre maximal de termes au-delà duquel la liste bascule en rendu
+  /// virtualisé (`CustomScrollView` + `SliverList.builder`).
+  static const int _virtualizationThreshold = 20;
 
   @override
   Widget build(BuildContext context) {
@@ -135,19 +329,8 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
         final prism = SpecForgePrismScope.of(context);
-        final usageSummary = LexiconUsageAnalyzer.analyzeProjectLexicon(
-          activeProject: project,
-          workspaceProjects: <SpecForgeProject>[
-            project,
-            ..._workspaceProjects,
-            ...widget.controller.cachedWorkspaceProjects,
-          ],
-          companyGlossary: glossary,
-        );
-
-        final matchesByTerm = <LexiconTerm, CompanyGlossaryMatch?>{
-          for (final t in lexicon.terms) t: glossary.matchLexiconTerm(t),
-        };
+        final usageSummary = _resolveUsageSummary(project, glossary);
+        final matchesByTerm = _resolveMatchesByTerm(lexicon, glossary);
         final activeFeature = project.activeFeature;
         final featureShortLabel = activeFeature.code.trim().isNotEmpty
             ? activeFeature.code.trim()
@@ -202,11 +385,9 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               (match?.term.term.toLowerCase().contains(query) ?? false);
         }).toList();
 
-        return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        final headerColumn = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         if (project.reverseSpecModeration
             .entriesForKinds(const {ReverseSpecArtifactKind.lexiconTerm})
             .isNotEmpty) ...[
@@ -366,286 +547,238 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
             title: 'Projets / Évolutions, features et RG utilisant ce lexique',
             emptyMessage:
                 'Aucune feature ni règle de gestion (RG) n’utilise encore les termes de ce lexique.',
-            isLoading: _loadingWorkspaceProjects,
+            isLoading: _loadingWorkspaceProjects || _analyzingUsage,
             isExpert: prism.infoLevel.isExpert,
           ),
           const SizedBox(height: 14),
         ],
-        if (filteredTerms.isEmpty)
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    lexicon.terms.isEmpty
-                        ? 'Aucun terme défini pour le moment.\nDiscutez avec l’agent Ubiquitous Language Expert à gauche ou cliquez sur « Nouveau terme ».'
-                        : _search.trim().isNotEmpty
-                        ? 'Aucun terme ne correspond à « $_search ».'
-                        : _onlyActiveFeature &&
-                              activeFeatureTermIds.isEmpty &&
-                              _companyFilter == _LexiconCompanyFilter.all &&
-                              !effectiveOnlyAiTurnChanges
-                        ? 'Aucun terme du lexique n’est encore utilisé dans « ${activeFeature.displayLabel} ».'
-                        : 'Aucun terme ne correspond au filtre sélectionné.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  if (lexicon.terms.isNotEmpty &&
-                      _onlyActiveFeature &&
-                      activeFeatureTermIds.length < lexicon.terms.length) ...[
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const ValueKey('spec-lexicon-show-all-terms'),
-                      onPressed: () =>
-                          setState(() => _onlyActiveFeature = false),
-                      icon: const Icon(Icons.visibility_outlined, size: 16),
-                      label: Text(
-                        'Afficher tout le lexique (${lexicon.terms.length})',
-                      ),
-                    ),
-                  ],
-                ],
+          ],
+        );
+
+        Widget buildTermCard(LexiconTerm term) => PrismCardExpertScope(
+          toggleKey: ValueKey('prism-card-expert-term-${term.id}'),
+          builder: (cardCtx, expertToggle, isLocalExpert) {
+            final cardPrism = SpecForgePrismScope.of(cardCtx);
+            final cardIsLight = cardPrism.infoLevel.isLight;
+            final cardIsExpert = cardPrism.infoLevel.isExpert;
+            final glossaryMatch = matchesByTerm[term];
+            final aiChange = aiTurnChanges.changeForTerm(term.id);
+            final aiPalette = aiChange == null
+                ? null
+                : _aiTurnPaletteFor(aiChange, colors);
+            return Card(
+              key: ValueKey('spec-lexicon-term-card-${term.id}'),
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 10),
+              color: aiPalette?.cardBg,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color:
+                      aiPalette?.cardBorder ??
+                      (isLocalExpert
+                          ? colors.primary.withValues(alpha: 0.65)
+                          : colors.outlineVariant),
+                  width: aiPalette != null ? 1.6 : 1.0,
+                ),
               ),
-            ),
-          )
-        else
-          for (final term in filteredTerms) ...[
-            PrismCardExpertScope(
-              toggleKey: ValueKey('prism-card-expert-term-${term.id}'),
-              builder: (cardCtx, expertToggle, isLocalExpert) {
-                final cardPrism = SpecForgePrismScope.of(cardCtx);
-                final cardIsLight = cardPrism.infoLevel.isLight;
-                final cardIsExpert = cardPrism.infoLevel.isExpert;
-                final glossaryMatch = matchesByTerm[term];
-                final aiChange = aiTurnChanges.changeForTerm(term.id);
-                final aiPalette = aiChange == null
-                    ? null
-                    : _aiTurnPaletteFor(aiChange, colors);
-                return Card(
-                  key: ValueKey('spec-lexicon-term-card-${term.id}'),
-                  elevation: 0,
-                  margin: const EdgeInsets.only(bottom: 10),
-                  color: aiPalette?.cardBg,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color:
-                          aiPalette?.cardBorder ??
-                          (isLocalExpert
-                              ? colors.primary.withValues(alpha: 0.65)
-                              : colors.outlineVariant),
-                      width: aiPalette != null ? 1.6 : 1.0,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Wrap(
-                                spacing: 8,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    term.term,
-                                    style: theme.textTheme.titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                  ReverseSpecModerationBadge(
-                                    entry: project.reverseSpecModeration
-                                        .entryFor(
-                                          ReverseSpecArtifactKind.lexiconTerm,
-                                          term.id,
-                                        ),
-                                    onModerate: (status, {reviewerNote}) =>
-                                        widget.controller
-                                            .moderateReverseSpecArtifact(
-                                              kind: ReverseSpecArtifactKind
-                                                  .lexiconTerm,
-                                              artifactId: term.id,
-                                              status: status,
-                                              reviewerNote: reviewerNote,
-                                            ),
-                                  ),
-                                  if (term.kind == LexiconTermKind.action)
-                                    Chip(
-                                      key: ValueKey(
-                                        'spec-lexicon-kind-${term.id}',
-                                      ),
-                                      avatar: const Icon(
-                                        Icons.bolt_rounded,
-                                        size: 14,
-                                      ),
-                                      label: Text(term.kind.label),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                  if (term.codeTerm.isNotEmpty)
-                                    Chip(
-                                      key: ValueKey(
-                                        'spec-lexicon-code-term-${term.id}',
-                                      ),
-                                      label: Text(
-                                        term.codeTerm,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(fontFamily: 'monospace'),
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                  if (aiChange != null)
-                                    _AiTurnChangeBadge(
-                                      badgeKey: ValueKey(
-                                        'spec-lexicon-ai-change-${term.id}',
-                                      ),
-                                      kind: aiChange,
-                                    ),
-                                  _CompanyGlossaryStatusBadge(
-                                    term: term,
-                                    match: glossaryMatch,
-                                  ),
-                                  if (term.domain.isNotEmpty)
-                                    Chip(
-                                      label: Text(term.domain),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                ],
-                              ),
-                            ),
-                            expertToggle,
-                            IconButton(
-                              key: ValueKey('spec-lexicon-promote-${term.id}'),
-                              tooltip: glossaryMatch == null
-                                  ? 'Promouvoir vers le glossaire d’entreprise'
-                                  : 'Mettre à jour dans le glossaire d’entreprise',
-                              icon: const Icon(Icons.publish_rounded, size: 18),
-                              onPressed: () async {
-                                final res = await widget.controller
-                                    .promoteLexiconTermToCompanyGlossary(term);
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.maybeOf(context)
-                                  ?..hideCurrentSnackBar()
-                                  ..showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        res.created
-                                            ? '« ${term.term} » ajouté au glossaire d’entreprise.'
-                                            : '« ${term.term} » mis à jour dans le glossaire d’entreprise.',
-                                      ),
-                                      behavior: SnackBarBehavior.floating,
-                                    ),
-                                  );
-                              },
-                            ),
-                            if (cardPrism.canEdit) ...[
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                onPressed: () => _editTermDialog(
-                                  context,
-                                  project,
-                                  existing: term,
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                ),
-                                onPressed: () {
-                                  final next = lexicon.terms
-                                      .where((t) => t.id != term.id)
-                                      .toList();
-                                  widget.controller.updateProject(
-                                    project.copyWith(
-                                      lexicon: lexicon.copyWith(terms: next),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (term.definition.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(term.definition),
-                        ],
-                        if (!cardIsLight && term.synonyms.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
-                                'Synonymes unifiés :',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
+                                term.term,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              for (final s in term.synonyms)
+                              ReverseSpecModerationBadge(
+                                entry: project.reverseSpecModeration.entryFor(
+                                  ReverseSpecArtifactKind.lexiconTerm,
+                                  term.id,
+                                ),
+                                onModerate: (status, {reviewerNote}) => widget
+                                    .controller
+                                    .moderateReverseSpecArtifact(
+                                      kind: ReverseSpecArtifactKind.lexiconTerm,
+                                      artifactId: term.id,
+                                      status: status,
+                                      reviewerNote: reviewerNote,
+                                    ),
+                              ),
+                              if (term.kind == LexiconTermKind.action)
                                 Chip(
-                                  label: Text(s),
+                                  key: ValueKey('spec-lexicon-kind-${term.id}'),
+                                  avatar: const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 14,
+                                  ),
+                                  label: Text(term.kind.label),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              if (term.codeTerm.isNotEmpty)
+                                Chip(
+                                  key: ValueKey(
+                                    'spec-lexicon-code-term-${term.id}',
+                                  ),
+                                  label: Text(
+                                    term.codeTerm,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                              if (aiChange != null)
+                                _AiTurnChangeBadge(
+                                  badgeKey: ValueKey(
+                                    'spec-lexicon-ai-change-${term.id}',
+                                  ),
+                                  kind: aiChange,
+                                ),
+                              _CompanyGlossaryStatusBadge(
+                                term: term,
+                                match: glossaryMatch,
+                              ),
+                              if (term.domain.isNotEmpty)
+                                Chip(
+                                  label: Text(term.domain),
                                   visualDensity: VisualDensity.compact,
                                 ),
                             ],
                           ),
-                        ],
-                        if (!cardIsLight && term.examples.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          for (final ex in term.examples)
-                            Text(
-                              '• $ex',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
+                        ),
+                        expertToggle,
+                        IconButton(
+                          key: ValueKey('spec-lexicon-promote-${term.id}'),
+                          tooltip: glossaryMatch == null
+                              ? 'Promouvoir vers le glossaire d’entreprise'
+                              : 'Mettre à jour dans le glossaire d’entreprise',
+                          icon: const Icon(Icons.publish_rounded, size: 18),
+                          onPressed: () async {
+                            final res = await widget.controller
+                                .promoteLexiconTermToCompanyGlossary(term);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.maybeOf(context)
+                              ?..hideCurrentSnackBar()
+                              ..showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    res.created
+                                        ? '« ${term.term} » ajouté au glossaire d’entreprise.'
+                                        : '« ${term.term} » mis à jour dans le glossaire d’entreprise.',
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                          },
+                        ),
+                        if (cardPrism.canEdit) ...[
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () => _editTermDialog(
+                              context,
+                              project,
+                              existing: term,
                             ),
-                        ],
-                        if (cardIsExpert) ...[
-                          const SizedBox(height: 10),
-                          LexiconTermUsageSection(
-                            usage: usageSummary.usageForTerm(
-                              term.id,
-                              termLabel: term.term,
-                            ),
-                            keyPrefix: 'spec-lexicon-term',
-                            isLight: cardIsLight,
-                            isExpert: true,
                           ),
-                        ],
-                        if (cardIsExpert) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            'id=${term.id}'
-                            '${term.domain.isNotEmpty ? ' · domain=${term.domain}' : ''}'
-                            ' · syn=${term.synonyms.length} · ex=${term.examples.length}',
-                            key: ValueKey('lexicon-term-expert-meta-${term.id}'),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontFamily: 'monospace',
-                              fontSize: 10.5,
-                              color: colors.onSurfaceVariant,
+                          IconButton(
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
                             ),
+                            onPressed: () {
+                              final next = lexicon.terms
+                                  .where((t) => t.id != term.id)
+                                  .toList();
+                              widget.controller.updateProject(
+                                project.copyWith(
+                                  lexicon: lexicon.copyWith(terms: next),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ],
                     ),
-                  ),
-                );
-              },
-            ),
-          ],
-        const SizedBox(height: 12),
-        Row(
+                    if (term.definition.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(term.definition),
+                    ],
+                    if (!cardIsLight && term.synonyms.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Synonymes unifiés :',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          for (final s in term.synonyms)
+                            Chip(
+                              label: Text(s),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (!cardIsLight && term.examples.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      for (final ex in term.examples)
+                        Text(
+                          '• $ex',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                    if (cardIsExpert) ...[
+                      const SizedBox(height: 10),
+                      LexiconTermUsageSection(
+                        usage: usageSummary.usageForTerm(
+                          term.id,
+                          termLabel: term.term,
+                        ),
+                        keyPrefix: 'spec-lexicon-term',
+                        isLight: cardIsLight,
+                        isExpert: true,
+                      ),
+                    ],
+                    if (cardIsExpert) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'id=${term.id}'
+                        '${term.domain.isNotEmpty ? ' · domain=${term.domain}' : ''}'
+                        ' · syn=${term.synonyms.length} · ex=${term.examples.length}',
+                        key: ValueKey('lexicon-term-expert-meta-${term.id}'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontSize: 10.5,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+
+        final footerRow = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
@@ -708,10 +841,95 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
               ),
             ),
           ],
-        ),
-      ],
-      ),
-    );
+        );
+
+        if (filteredTerms.length > _virtualizationThreshold) {
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                sliver: SliverToBoxAdapter(child: headerColumn),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                sliver: SliverList.builder(
+                  itemCount: filteredTerms.length,
+                  itemBuilder: (context, index) =>
+                      buildTermCard(filteredTerms[index]),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                sliver: SliverToBoxAdapter(child: footerRow),
+              ),
+            ],
+          );
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              headerColumn,
+              if (filteredTerms.isEmpty)
+                Card(
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(color: colors.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          lexicon.terms.isEmpty
+                              ? 'Aucun terme défini pour le moment.\nDiscutez avec l’agent Ubiquitous Language Expert à gauche ou cliquez sur « Nouveau terme ».'
+                              : _search.trim().isNotEmpty
+                              ? 'Aucun terme ne correspond à « $_search ».'
+                              : _onlyActiveFeature &&
+                                    activeFeatureTermIds.isEmpty &&
+                                    _companyFilter ==
+                                        _LexiconCompanyFilter.all &&
+                                    !effectiveOnlyAiTurnChanges
+                              ? 'Aucun terme du lexique n’est encore utilisé dans « ${activeFeature.displayLabel} ».'
+                              : 'Aucun terme ne correspond au filtre sélectionné.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        if (lexicon.terms.isNotEmpty &&
+                            _onlyActiveFeature &&
+                            activeFeatureTermIds.length <
+                                lexicon.terms.length) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            key: const ValueKey('spec-lexicon-show-all-terms'),
+                            onPressed: () =>
+                                setState(() => _onlyActiveFeature = false),
+                            icon: const Icon(
+                              Icons.visibility_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              'Afficher tout le lexique (${lexicon.terms.length})',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else
+                for (final term in filteredTerms) buildTermCard(term),
+              const SizedBox(height: 12),
+              footerRow,
+            ],
+          ),
+        );
       },
     );
   }
@@ -1062,16 +1280,11 @@ class _LexiconEditorViewState extends State<LexiconEditorView> {
       );
       await widget.controller.updateProject(updatedProject);
       if (existing == null && _onlyActiveFeature && context.mounted) {
-        final summary = LexiconUsageAnalyzer.analyzeProjectLexicon(
-          activeProject: updatedProject,
+        final usedInActive = LexiconUsageAnalyzer.isTermUsedInActiveFeature(
+          project: updatedProject,
+          term: item,
           companyGlossary: widget.controller.companyGlossary,
         );
-        final usedInActive = summary
-            .usageForTerm(item.id, termLabel: item.term)
-            .isUsedInFeature(
-              projectId: updatedProject.id,
-              featureId: updatedProject.activeFeatureId,
-            );
         if (!usedInActive) {
           final featCode = updatedProject.activeFeature.code.trim().isNotEmpty
               ? updatedProject.activeFeature.code.trim()

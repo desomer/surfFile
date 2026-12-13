@@ -220,7 +220,9 @@ class _RenderSlotFlex extends RenderBox
         _configuration.crossAxisAlignment == CrossAxisAlignment.stretch;
     final bounds = <(double, double, double?, double, double, double?)>[];
     for (final (index, _) in children.indexed) {
-      final legacy = preferences[index];
+      final legacy = sizeConstraints[index]?.fitContent == false
+          ? null
+          : preferences[index];
       final configured = sizeConstraints[index]?.hasSizeConstraints ?? false
           ? sizeConstraints[index]
           : null;

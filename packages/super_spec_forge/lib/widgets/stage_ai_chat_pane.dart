@@ -294,6 +294,7 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           actions: buildSpecStageQuickActions(
             project: project,
             stage: stage,
+            adrCatalog: widget.controller.adrCatalog,
             onComplementLexicon: () => widget.controller
                 .requestLexiconComplementForActiveFeature(
                   navigateToStage: !widget.isStandaloneProjectView,

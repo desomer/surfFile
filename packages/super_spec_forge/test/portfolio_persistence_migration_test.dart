@@ -318,5 +318,99 @@ void main() {
         );
       },
     );
+
+    test(
+      'selectActiveFeature utilise le fast-path saveProject (ne réécrit pas les dossiers features), ne déclenche pas de double notifyListeners pour isSaving et recharge fidèlement via Isolate',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp('ssf_fastpath_');
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+
+        final store = SpecProjectStore(tempDir);
+        final now = DateTime.utc(2026, 7, 1);
+        final project = SpecForgeProject(
+          id: 'proj_fastpath',
+          name: 'Projet Multi-FEAT',
+          initialIdea: 'Test fast-path ouverture FEAT',
+          createdAt: now,
+          updatedAt: now,
+          initiatives: [
+            for (var i = 0; i < 2; i++)
+              SpecInitiative(
+                id: 'init_$i',
+                code: 'INIT-0${i + 1}',
+                name: 'Initiative $i',
+                features: [
+                  for (var f = 0; f < 3; f++)
+                    SpecFeatureSpec(
+                      id: 'feat_${i}_$f',
+                      code: 'FEAT-0${i * 3 + f + 1}',
+                      name: 'Feature $i-$f',
+                      vision: SpecVision(ideaSummary: 'Vision $i-$f'),
+                    ),
+                ],
+              ),
+          ],
+          activeFeatureId: 'feat_0_0',
+        );
+
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await store.saveProject(project);
+        await controller.initialize(restoreLastProject: true);
+        expect(controller.project?.activeFeatureId, 'feat_0_0');
+
+        // Vérifie la préservation d'identité des initiatives sur selectFeature.
+        final beforeSwitch = controller.project!;
+        final orderFile = File(
+          '${tempDir.path}${Platform.pathSeparator}projects${Platform.pathSeparator}proj_fastpath${Platform.pathSeparator}initiatives${Platform.pathSeparator}_order.json',
+        );
+        expect(await orderFile.exists(), isTrue);
+        final orderMtimeBefore = (await orderFile.stat()).modified;
+
+        // Attend un léger délai afin qu'une éventuelle réécriture change le mtime.
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+
+        var controllerNotifications = 0;
+        var savingChanges = 0;
+        controller.addListener(() => controllerNotifications++);
+        controller.isSavingListenable.addListener(() => savingChanges++);
+
+        await controller.selectActiveFeature('feat_1_2');
+
+        expect(controller.project?.activeFeatureId, 'feat_1_2');
+        expect(
+          controller.project!.initiatives.length,
+          beforeSwitch.initiatives.length,
+        );
+        for (var i = 0; i < beforeSwitch.initiatives.length; i++) {
+          expect(
+            identical(
+              beforeSwitch.initiatives[i],
+              controller.project!.initiatives[i],
+            ),
+            isTrue,
+          );
+        }
+        // Une seule notification globale (le changement de feature), pas de
+        // double rebuild parasite pour isSaving=true/false.
+        expect(controllerNotifications, 1);
+        expect(savingChanges, 2);
+        // initiatives/_order.json n'a pas été réécrit par selectActiveFeature.
+        expect((await orderFile.stat()).modified, orderMtimeBefore);
+
+        // Recharge depuis un store vierge (6 features >= seuil => Isolate.run).
+        final reloaded = await SpecProjectStore(
+          tempDir,
+        ).loadProject('proj_fastpath');
+        expect(reloaded, isNotNull);
+        expect(reloaded!.activeFeatureId, 'feat_1_2');
+        expect(reloaded.totalFeatureCount, 6);
+        expect(reloaded.featureById('feat_1_2')!.vision.ideaSummary, 'Vision 1-2');
+      },
+    );
   });
 }

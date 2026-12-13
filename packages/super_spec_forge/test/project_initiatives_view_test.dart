@@ -359,9 +359,11 @@ void main() {
         find.byKey(const ValueKey('spec-appbar-feature-switcher')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('spec-appbar-feature-item-feat_parc')),
+      final featureMenuItem = find.byKey(
+        const ValueKey('spec-appbar-feature-item-feat_parc'),
       );
+      expect(tester.getSize(featureMenuItem).width, greaterThanOrEqualTo(420));
+      await tester.tap(featureMenuItem);
       await tester.pumpAndSettle();
 
       expect(controller.project!.activeFeatureId, 'feat_parc');
@@ -2355,6 +2357,86 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(featTileFinder, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'AppBar feature switcher : élargit le menu déroulant pour les libellés longs de FEAT',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+
+      final now = DateTime.utc(2026, 12, 12);
+      final longFeat = SpecFeatureSpec.create(
+        id: 'feat_auth_mfa',
+        code: 'FEAT-01',
+        name:
+            'Authentification multi-canaux, sécurité anti-fraude & MFA navigateur',
+      );
+      final project = SpecForgeProject(
+        id: 'proj_wide_menu',
+        name: 'OpenCE',
+        initialIdea: 'Plateforme CSE',
+        createdAt: now,
+        updatedAt: now,
+        activeFeatureId: longFeat.id,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_sec',
+            code: 'INIT-01',
+            name: 'Socle Identité, Accès Multi-Canaux & Sécurité',
+            features: [longFeat],
+          ),
+        ],
+      );
+
+      final store = _MemorySpecProjectStore();
+      await store.saveProject(project);
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+      await controller.openProject(project.id);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(
+          controller: controller,
+          restoreLastProject: false,
+          persistPrism: false,
+          persistPageVisibility: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('spec-link-initiatives')));
+      await tester.pumpAndSettle();
+
+      final specCard = find.byKey(const ValueKey('portfolio-open-wizard-spec'));
+      await tester.ensureVisible(specCard);
+      await tester.pumpAndSettle();
+      await tester.tap(specCard);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-appbar-feature-switcher')),
+      );
+      await tester.pumpAndSettle();
+
+      final longItem = find.byKey(
+        ValueKey('spec-appbar-feature-item-${longFeat.id}'),
+      );
+      expect(longItem, findsOneWidget);
+      final itemWidth = tester.getSize(longItem).width;
+      expect(itemWidth, greaterThan(500));
+      expect(itemWidth, lessThanOrEqualTo(640));
     },
   );
 }

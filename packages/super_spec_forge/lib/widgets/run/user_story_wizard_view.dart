@@ -129,7 +129,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
   final Set<String> _pinnedRequestIds = <String>{};
   final Set<String> _unlinkedDraftIds = <String>{};
 
-  // État Chat IA (colonne dédiée gauche de l'étape 3, avec métriques & Context)
+  // État Chat IA (colonne dédiée gauche des étapes 3 et 4, avec métriques & Context)
   static const String _chatKeyPrefix = 'us-wizard-chat';
   final List<SpecChatMessage> _chatMessages = <SpecChatMessage>[];
   bool _runningAi = false;
@@ -511,7 +511,10 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       if (_chatPaneFraction <= 0.0) {
         _chatPaneFraction = _defaultChatFraction;
       }
-      _step = _UserStoryWizardStep.workshop;
+      if (_step != _UserStoryWizardStep.workshop &&
+          _step != _UserStoryWizardStep.coverageInvest) {
+        _step = _UserStoryWizardStep.workshop;
+      }
     });
     _scrollChatToBottom();
 
@@ -861,7 +864,119 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
   }
 
   List<({String label, String prompt, IconData icon})>
+  _buildCoverageInvestQuickActions(FeatureCoverageReport? coverage) {
+    final actions = <({String label, String prompt, IconData icon})>[];
+    if (coverage == null) return actions;
+
+    final maxScn = _config.granularity.maxScenariosPerStory;
+    final orphanCount = coverage.totalUncoveredCount;
+    final investCount = coverage.investIssues.length;
+
+    final orphanBreakdownParts = <String>[
+      if (coverage.uncoveredRequirementIds.isNotEmpty)
+        '${coverage.uncoveredRequirementIds.length} EXF',
+      if (coverage.uncoveredRuleIds.isNotEmpty)
+        '${coverage.uncoveredRuleIds.length} RG',
+      if (coverage.uncoveredScreenIds.isNotEmpty)
+        '${coverage.uncoveredScreenIds.length} SCR',
+      if (coverage.uncoveredScenarioIds.isNotEmpty)
+        '${coverage.uncoveredScenarioIds.length} SCN',
+    ];
+    final orphanBreakdown = orphanBreakdownParts.isEmpty
+        ? 'EXF, RG, SCR, SCN'
+        : orphanBreakdownParts.join(', ');
+
+    final sizeIssues = coverage.investIssues
+        .where((i) => i.criterion == 'S')
+        .toList();
+    final depIssues = coverage.investIssues
+        .where((i) => i.criterion == 'DEP' || i.criterion == 'I')
+        .toList();
+
+    // 1. Action complète si orphelins ET alertes INVEST coexistent
+    if (orphanCount > 0 && investCount > 0) {
+      actions.add((
+        label: 'Tout corriger ($orphanCount orph. + $investCount INVEST)',
+        prompt:
+            'Résous l’ensemble des points de l’étape Couverture & INVEST : '
+            '1) couvre les $orphanCount artefact(s) orphelin(s) ($orphanBreakdown) en les rattachant aux User Stories existantes les plus cohérentes ou en créant des US dédiées si nécessaire pour atteindre 100 % de couverture ; '
+            '2) corrige les $investCount constat(s) INVEST & Dépendances (scinder les US > 5 j/h ou > $maxScn scénarios, compléter les récits, renforcer la testabilité Gherkin et supprimer tout cycle de dépendances).',
+        icon: Icons.auto_fix_high_rounded,
+      ));
+    }
+
+    // 2. Actions de résorption des artefacts orphelins
+    if (orphanCount > 0) {
+      actions.add((
+        label: 'Rattacher $orphanCount orphelin(s)',
+        prompt:
+            'Rattache les $orphanCount artefact(s) orphelin(s) ($orphanBreakdown) aux User Stories existantes les plus cohérentes afin d’atteindre 100 % de couverture, sans dépasser $maxScn scénarios ni 5 j/h par US (crée une nouvelle US uniquement si aucun regroupement existant n’est pertinent).',
+        icon: Icons.link_rounded,
+      ));
+      actions.add((
+        label: 'Créer US pour orphelins',
+        prompt:
+            'Regroupe les $orphanCount artefact(s) orphelin(s) ($orphanBreakdown) en une ou plusieurs nouvelles User Stories verticales INVEST (récit complet, effort réaliste, sous-tâches et dépendances propres) sans casser la couverture des User Stories existantes.',
+        icon: Icons.add_task_rounded,
+      ));
+      actions.add((
+        label: 'Arbitrer orphelins (askUser)',
+        prompt:
+            'Analyse les $orphanCount artefact(s) orphelin(s) ($orphanBreakdown) — en particulier ceux pouvant relever d’une autre feature ou d’un lot ultérieur — et pose-moi des questions d’arbitrage via askUser (rattacher à une US existante, créer une US dédiée ou laisser hors périmètre) avant d’appliquer les modifications.',
+        icon: Icons.quiz_outlined,
+      ));
+    }
+
+    // 3. Actions ciblées sur le contrôle qualité INVEST & Dépendances
+    if (sizeIssues.isNotEmpty) {
+      actions.add((
+        label: 'Scinder ${sizeIssues.length} US volumineuse(s)',
+        prompt:
+            'Scinde les ${sizeIssues.length} User Story(ies) signalées en alerte de taille (critère S : complexité élevée et effort > 5 j/h ou > $maxScn scénarios) en tranches verticales SPIDR plus fines livrables en un sprint (≤ 5 j/h, ≤ $maxScn scénarios), en conservant 100 % des EXF, RG, SCR et SCN couverts et un chaînage de dépendances propre.',
+        icon: Icons.call_split_rounded,
+      ));
+    }
+    if (investCount > 0) {
+      actions.add((
+        label: 'Corriger $investCount alerte(s) INVEST',
+        prompt:
+            'Corrige les $investCount constat(s) INVEST & Dépendances listés dans coverageAndInvest.investIssues (récits complets En tant que / Je veux / Afin de, testabilité Gherkin, découpage des US trop grosses, effort indicatif et indépendance sans cycle).',
+        icon: Icons.fact_check_outlined,
+      ));
+    }
+    if (depIssues.isNotEmpty) {
+      actions.add((
+        label: 'Assainir dépendances',
+        prompt:
+            'Supprime tout cycle de dépendances (DEP) et réduis le couplage entre User Stories (critère I) afin de rendre chaque US livrable de manière indépendante dans un ordre d’exécution clair.',
+        icon: Icons.account_tree_outlined,
+      ));
+    }
+
+    // 4. Lorsque la couverture est déjà à 100 % sans alerte INVEST
+    if (orphanCount == 0 && investCount == 0) {
+      actions.add((
+        label: 'Audit final Couverture & INVEST',
+        prompt:
+            'Réalise une revue finale Product Owner de la matrice de couverture 100 % et de la qualité INVEST des ${_drafts.length} User Stories (équilibre des efforts, qualité des récits et critères d’acceptation, cohérence des sous-tâches) avant la création dans le Backlog.',
+        icon: Icons.verified_outlined,
+      ));
+      actions.add((
+        label: 'Optimiser ordre & dépendances',
+        prompt:
+            'Vérifie et optimise l’ordre de livraison (order 1..N) et les dépendances entre les ${_drafts.length} User Stories pour prioriser la valeur métier MVP et éviter toute dépendance superflue.',
+        icon: Icons.low_priority_rounded,
+      ));
+    }
+
+    return actions;
+  }
+
+  List<({String label, String prompt, IconData icon})>
   _buildContextualQuickActions(FeatureCoverageReport? coverage) {
+    if (_step == _UserStoryWizardStep.coverageInvest) {
+      return _buildCoverageInvestQuickActions(coverage);
+    }
     final actions = <({String label, String prompt, IconData icon})>[];
     final prios = _config.includedPriorities.map((p) => p.code).join(', ');
     final maxScn = _config.granularity.maxScenariosPerStory;
@@ -967,7 +1082,23 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
     final initiative = _selectedInitiative;
     final feature = _selectedFeature;
     final canSend = feature != null && !_runningAi;
+    final isCoverageStep = _step == _UserStoryWizardStep.coverageInvest;
     final quickActions = _buildContextualQuickActions(coverage);
+    final headerSubtitle = isCoverageStep && coverage != null
+        ? 'Couverture ${coverage.overallCoveragePercent}% · ${coverage.totalUncoveredCount} orph. · ${coverage.investIssues.length} INVEST'
+        : '${_config.strategy.shortLabel} · ${_config.granularity.label}';
+    final quickActionsHeading = isCoverageStep
+        ? 'Actions rapides (Couverture & INVEST)'
+        : 'Actions rapides (${_config.strategy.shortLabel})';
+    final askMorePrompt = isCoverageStep
+        ? 'Pose-moi 2 à 4 questions d’arbitrage (via askUser avec valeurs par défaut) sur les artefacts orphelins à rattacher/exclure ou sur le découpage des User Stories signalées en alerte INVEST avant de modifier le backlog.'
+        : 'Pose-moi 2 à 4 questions de cadrage (via askUser avec valeurs par défaut) pour lever les ambiguïtés sur le découpage SPIDR/INVEST, les priorités ou les dépendances avant de modifier les User Stories.';
+    final emptyChatHint = isCoverageStep
+        ? 'Utilisez une action rapide ci-dessus ou saisissez une consigne pour résorber les orphelins et corriger les alertes INVEST de ${feature?.displayLabel ?? 'la Feature'}.'
+        : 'Utilisez une action rapide ci-dessus ou saisissez une consigne pour affiner les ${_drafts.length} User Stories de ${feature?.displayLabel ?? 'la Feature'}.';
+    final composerHint = isCoverageStep
+        ? 'Résorber des orphelins, scinder une US ou corriger INVEST…'
+        : 'Demander un découpage ou affiner les User Stories…';
 
     void openContextDialog() {
       if (project == null || initiative == null || feature == null) return;
@@ -1015,7 +1146,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                             ),
                           ),
                           Text(
-                            '${_config.strategy.shortLabel} · ${_config.granularity.label}',
+                            headerSubtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(
@@ -1056,8 +1187,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                       key: const ValueKey('$_chatKeyPrefix-ask-more-btn'),
                       onPressed: canSend
                           ? () => _runAiRefinement(
-                              instructionOverride:
-                                  'Pose-moi 2 à 4 questions de cadrage (via askUser avec valeurs par défaut) pour lever les ambiguïtés sur le découpage SPIDR/INVEST, les priorités ou les dépendances avant de modifier les User Stories.',
+                              instructionOverride: askMorePrompt,
                             )
                           : null,
                       style: OutlinedButton.styleFrom(
@@ -1073,7 +1203,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
           ),
           const Divider(height: 1, thickness: 1),
 
-          // Actions rapides contextuelles (issues des étapes 1 & 2)
+          // Actions rapides contextuelles (adaptées à l'étape Atelier ou Couverture & INVEST)
           Container(
             key: const ValueKey('us-wizard-chat-quick-actions'),
             color: colors.surfaceContainerLowest.withValues(alpha: 0.65),
@@ -1083,7 +1213,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
               spacing: 6,
               children: [
                 Text(
-                  'Actions rapides (${_config.strategy.shortLabel})',
+                  quickActionsHeading,
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: colors.onSurfaceVariant,
@@ -1127,7 +1257,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
               children: [
                 if (_chatMessages.isEmpty && !_runningAi)
                   Text(
-                    'Utilisez une action rapide ci-dessus ou saisissez une consigne pour affiner les ${_drafts.length} User Stories de ${feature?.displayLabel ?? 'la Feature'}.',
+                    emptyChatHint,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -1181,7 +1311,9 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                 if (_runningAi)
                   SpecStreamingBubble(
                     agentTitle: 'Assistant User Stories',
-                    status: 'Raffinement SPIDR / INVEST…',
+                    status: isCoverageStep
+                        ? 'Correction Couverture & INVEST…'
+                        : 'Raffinement SPIDR / INVEST…',
                     partialText: _aiLiveMessage,
                     toolTraces: const [],
                     startedAt: _aiTurnStartedAt,
@@ -1199,8 +1331,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             keyPrefix: _chatKeyPrefix,
             sending: _runningAi,
             conversationUsages: _chatMessages.map((m) => m.usage),
-            hintText:
-                'Demander un découpage ou affiner les User Stories…',
+            hintText: composerHint,
             onSend: (text, attachments) {
               if (feature != null) {
                 unawaited(
@@ -2302,12 +2433,27 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
       },
     );
 
+    return _buildStepWithAiChatSplit(
+      context,
+      coverage: coverage,
+      workspace: workshopListAndDetail,
+    );
+  }
+
+  /// Encapsule le contenu principal d'une étape (Atelier ou Couverture & INVEST)
+  /// avec la colonne gauche redimensionnable/repliable du Chat IA User Stories.
+  Widget _buildStepWithAiChatSplit(
+    BuildContext context, {
+    required FeatureCoverageReport? coverage,
+    required Widget workspace,
+    double minWorkspaceWidth = 560.0,
+  }) {
+    final colors = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         const dividerWidth = SpecSplitHandle.width;
         const collapsedRailWidth = 38.0;
         const minChatWidth = 240.0;
-        const minWorkspaceWidth = 560.0;
         final availableWidth = (constraints.maxWidth - dividerWidth).clamp(
           0.0,
           double.infinity,
@@ -2399,7 +2545,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                 });
               },
             ),
-            Expanded(child: workshopListAndDetail),
+            Expanded(child: workspace),
           ],
         );
       },
@@ -3227,7 +3373,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
         for (final s in bdd.scenarios) s.id: s,
     };
 
-    return SingleChildScrollView(
+    final coverageWorkspace = SingleChildScrollView(
       key: const ValueKey('us-wizard-step4-body'),
       padding: const EdgeInsets.all(20),
       child: Center(
@@ -3504,7 +3650,38 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                   style: theme.textTheme.bodySmall,
                                 ),
                               ),
-                              if (issue.draftId.isNotEmpty)
+                              if (issue.draftId.isNotEmpty) ...[
+                                IconButton(
+                                  key: ValueKey(
+                                    'us-wizard-invest-ai-fix-${issue.criterion}-${issue.draftId}',
+                                  ),
+                                  tooltip: 'Corriger ce constat avec l’IA',
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 16,
+                                    color: colors.primary,
+                                  ),
+                                  onPressed: _runningAi
+                                      ? null
+                                      : () {
+                                          final draftTitle =
+                                              _drafts
+                                                  .where(
+                                                    (d) =>
+                                                        d.id == issue.draftId,
+                                                  )
+                                                  .firstOrNull
+                                                  ?.title ??
+                                              issue.draftId;
+                                          unawaited(
+                                            _runAiRefinement(
+                                              instructionOverride:
+                                                  'Corrige le constat INVEST [${issue.criterion}] sur la User Story « $draftTitle » (id: ${issue.draftId}) : ${issue.message}. Conserve 100 % des artefacts déjà couverts et un chaînage de dépendances propre.',
+                                            ),
+                                          );
+                                        },
+                                ),
                                 TextButton(
                                   onPressed: () {
                                     setState(() {
@@ -3515,6 +3692,7 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
                                   },
                                   child: const Text('Corriger'),
                                 ),
+                              ],
                             ],
                           ),
                     ],
@@ -3525,6 +3703,13 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
           ),
         ),
       ),
+    );
+
+    return _buildStepWithAiChatSplit(
+      context,
+      coverage: coverage,
+      minWorkspaceWidth: 480.0,
+      workspace: coverageWorkspace,
     );
   }
 

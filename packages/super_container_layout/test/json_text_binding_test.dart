@@ -411,4 +411,36 @@ void main() {
       },
     );
   });
+
+  test('repositoryId accepts up to repositoryIdMaxLength (64) chars and rejects longer IDs', () {
+    final valid48 = 'committee_administrator_profile_moderation_event';
+    expect(valid48.length, 48);
+    expect(isValidRepositoryId(valid48), isTrue);
+
+    final valid64 = 'a' * repositoryIdMaxLength;
+    expect(isValidRepositoryId(valid64), isTrue);
+    expect(isValidRepositoryId('a' * (repositoryIdMaxLength + 1)), isFalse);
+
+    final compact = JsonTextBinding.fromJson('$valid48:items[?].status');
+    expect(compact.repositoryId, valid48);
+    expect(compact.path, 'items[?].status');
+
+    final repo = RepositoryImpl(id: valid64, json: {'items': []});
+    expect(repo.id, valid64);
+
+    expect(
+      () => RepositoryImpl(
+        id: 'a' * (repositoryIdMaxLength + 1),
+        json: {'items': []},
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => JsonTextBinding(
+        repositoryId: 'a' * (repositoryIdMaxLength + 1),
+        path: 'items',
+      ).validate(),
+      throwsFormatException,
+    );
+  });
 }

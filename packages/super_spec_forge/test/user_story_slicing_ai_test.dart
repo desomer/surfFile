@@ -87,6 +87,37 @@ void main() {
       expect(prompt, contains('Découper en tranches SPIDR'));
     });
 
+    test(
+      'inclut coverageAndInvest (orphelins et constats INVEST) dans le prompt dès qu’il existe des brouillons',
+      () {
+        final project = buildProject();
+        final prompt = UserStorySlicingAiAgent.buildPrompt(
+          project: project,
+          initiative: project.activeInitiative,
+          feature: project.activeFeature,
+          config: UserStorySlicingConfig(),
+          currentDrafts: [
+            UserStoryDraft(
+              id: 'us_big',
+              title: 'Facturation complète',
+              asA: 'Comptable',
+              iWant: 'émettre une facture',
+              soThat: 'facturer le client',
+              complexity: RunRequestLevel.high,
+              estimatedEffortDays: 6.0,
+              requirementIds: const ['req_emit'],
+            ),
+          ],
+          userInstruction: 'Couvrir les orphelins et corriger INVEST',
+        );
+        expect(prompt, contains('"coverageAndInvest"'));
+        expect(prompt, contains('"uncoveredRuleIds"'));
+        expect(prompt, contains('rg_tva'));
+        expect(prompt, contains('"investIssues"'));
+        expect(prompt, contains('"criterion": "S"'));
+      },
+    );
+
     test('résout les codes EXF/RG/SCR/SCN et filtre les IDs hallucinés', () {
       final project = buildProject();
       final feature = project.activeFeature;

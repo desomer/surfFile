@@ -102,18 +102,54 @@ Appearance _resetBackgroundStyle(Appearance appearance) =>
 
 /// Contrôleur externe optionnel permettant à un hôte parent (par ex. une
 /// fenêtre modale d'aperçu) de vider et sauvegarder les modifications en attente
-/// d'un [SuperDesignerApp] avant fermeture ou bascule de session.
+/// d'un [SuperDesignerApp] avant fermeture ou bascule de session, et d'inspecter
+/// la route courante ainsi que le contexte IA `SpecBridge` actif.
 class SuperDesignerSessionController {
   Future<void> Function()? _flushDelegate;
+  String? Function()? _currentLocationDelegate;
+  SpecBridgeSessionController? Function()? _specBridgeControllerDelegate;
+  SpecBridgePageSpec? Function()? _activeSpecBridgePageDelegate;
 
-  void _attach(Future<void> Function() flushDelegate) {
+  void _attach({
+    required Future<void> Function() flushDelegate,
+    required String? Function() currentLocationDelegate,
+    required SpecBridgeSessionController? Function()
+    specBridgeControllerDelegate,
+    required SpecBridgePageSpec? Function() activeSpecBridgePageDelegate,
+  }) {
     _flushDelegate = flushDelegate;
+    _currentLocationDelegate = currentLocationDelegate;
+    _specBridgeControllerDelegate = specBridgeControllerDelegate;
+    _activeSpecBridgePageDelegate = activeSpecBridgePageDelegate;
   }
 
   void _detach(Future<void> Function() flushDelegate) {
     if (identical(_flushDelegate, flushDelegate)) {
       _flushDelegate = null;
+      _currentLocationDelegate = null;
+      _specBridgeControllerDelegate = null;
+      _activeSpecBridgePageDelegate = null;
     }
+  }
+
+  /// Route actuellement affichée dans [SuperDesignerApp], ou `null` si non monté.
+  String? get currentLocation => _currentLocationDelegate?.call();
+
+  /// Contrôleur `SpecBridge` actif dans [SuperDesignerApp], ou `null` si non monté.
+  SpecBridgeSessionController? get specBridgeController =>
+      _specBridgeControllerDelegate?.call();
+
+  /// Résout la [SpecBridgePageSpec] correspondant à la route actuellement ouverte.
+  SpecBridgePageSpec? resolveActiveSpecBridgePage() =>
+      _activeSpecBridgePageDelegate?.call();
+
+  /// Construit le contexte Markdown `SpecBridge` exactement injecté dans Vibe IA
+  /// pour la page courante (ou `null` si aucun bundle/page n'est résolu).
+  String? buildActivePageVibeContext() {
+    final controller = specBridgeController;
+    final page = resolveActiveSpecBridgePage();
+    if (controller == null || page == null) return null;
+    return controller.buildVibeContextForPage(page);
   }
 
   /// Enregistre immédiatement sur disque l'apparence et les liaisons de repositories en attente.
@@ -139,6 +175,8 @@ class SuperDesignerApp extends StatefulWidget {
     this.embedded = false,
     this.allowApplicationSwitch,
     this.sessionController,
+    this.customDesignGuide,
+    this.replaceDefaultDesignGuide = false,
   });
 
   /// Active la restauration et l'enregistrement automatique des données.
@@ -172,6 +210,12 @@ class SuperDesignerApp extends StatefulWidget {
 
   /// Contrôleur optionnel permettant à l'hôte parent de forcer un `flush()`.
   final SuperDesignerSessionController? sessionController;
+
+  /// Directives de design ou contexte applicatif transmis à `SuperApp` / `VibeChatDialog`.
+  final String? customDesignGuide;
+
+  /// Indique si [customDesignGuide] remplace le guide de design par défaut au lieu de le compléter.
+  final bool replaceDefaultDesignGuide;
 
   @override
   State<SuperDesignerApp> createState() => _SuperDesignerAppState();
@@ -247,10 +291,66 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
 
   Future<void> _flushFromSessionController() => _flushActiveApplication(null);
 
+  String? _currentLocationFromSessionController() {
+    try {
+      final path = _pageRouting.router.routeInformationProvider.value.uri.path
+          .trim();
+      return path.isEmpty ? '/' : path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  SpecBridgeSessionController? _specBridgeFromSessionController() =>
+      _specBridgeController;
+
+  SpecBridgePageSpec? _activeSpecBridgePageFromSessionController() {
+    final navContext = _pageRouting.router.routerDelegate.navigatorKey
+        .currentContext;
+    final pageCatalog = navContext != null && navContext.mounted
+        ? AppearanceScope.controllerOf(navContext)?.value.pageCatalog
+        : null;
+    return _specBridgeController.resolveActivePage(
+      pageRouting: _pageRouting,
+      pageCatalog: pageCatalog,
+    );
+  }
+
+  void _attachSessionController(SuperDesignerSessionController? controller) {
+    controller?._attach(
+      flushDelegate: _flushFromSessionController,
+      currentLocationDelegate: _currentLocationFromSessionController,
+      specBridgeControllerDelegate: _specBridgeFromSessionController,
+      activeSpecBridgePageDelegate: _activeSpecBridgePageFromSessionController,
+    );
+  }
+
+  Future<void> _loadSpecBridgeForStore(
+    SpecBridgeSessionController controller,
+    Directory bridgeDir,
+    JsonRepositoryStore? repoStore,
+  ) async {
+    Map<String, String>? aliasToRepoId;
+    if (repoStore != null) {
+      try {
+        final entries = await repoStore.catalog();
+        aliasToRepoId = <String, String>{
+          for (final entry in entries) entry.name: entry.id,
+        };
+      } catch (_) {
+        // Tolérant si le catalogue de repositories n'est pas encore lisible.
+      }
+    }
+    await controller.loadReadOnlyFromDirectory(
+      bridgeDir,
+      aliasToRepositoryId: aliasToRepoId,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
-    widget.sessionController?._attach(_flushFromSessionController);
+    _attachSessionController(widget.sessionController);
     if (!widget.embedded &&
         (widget.persistRepository || widget.applicationDirectory != null)) {
       // Annule la fermeture si des saisies ou leur sauvegarde échouent.
@@ -273,7 +373,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.sessionController, widget.sessionController)) {
       oldWidget.sessionController?._detach(_flushFromSessionController);
-      widget.sessionController?._attach(_flushFromSessionController);
+      _attachSessionController(widget.sessionController);
     }
   }
 
@@ -319,10 +419,10 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     );
     _repositoryStore = SandboxedApplicationStore.repositoryStoreFor(targetDir);
     if (manifest.specBridgeDirectory != null) {
-      unawaited(
-        _specBridgeController.loadReadOnlyFromDirectory(
-          Directory(manifest.specBridgeDirectory!),
-        ),
+      await _loadSpecBridgeForStore(
+        _specBridgeController,
+        Directory(manifest.specBridgeDirectory!),
+        _repositoryStore,
       );
     }
   }
@@ -399,8 +499,10 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
 
     if (manifest.specBridgeDirectory != null) {
       unawaited(
-        nextSpecBridge.loadReadOnlyFromDirectory(
+        _loadSpecBridgeForStore(
+          nextSpecBridge,
           Directory(manifest.specBridgeDirectory!),
+          nextRepositoryStore,
         ),
       );
     }
@@ -555,6 +657,8 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     registry: _registry,
     appearanceStore: _appearanceStore,
     repositoryStore: _repositoryStore,
+    customDesignGuide: widget.customDesignGuide,
+    replaceDefaultDesignGuide: widget.replaceDefaultDesignGuide,
     customDesignSystemStore: _globalDesignSystemStore,
     specBridgeController: _specBridgeController,
     pickDirectory: widget.pickDirectory,

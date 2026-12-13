@@ -30,6 +30,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart';
@@ -608,10 +609,41 @@ class SpecProjectStore {
     return candidateDir;
   }
 
+  static bool _sameInitiativeRefs(
+    List<SpecInitiative> a,
+    List<SpecInitiative> b,
+  ) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
   /// Sauvegarde incrémentalement et atomiquement les fichiers modifiés de [project],
   /// puis mémorise [project] comme dernier projet actif dans `.local/state.json`.
   Future<void> saveProject(SpecForgeProject project) {
-    project.validate();
+    final prevSnapshot = _persistedSnapshots[project.id];
+    final canSkipDeepValidation =
+        prevSnapshot != null &&
+        _sameInitiativeRefs(prevSnapshot.initiatives, project.initiatives) &&
+        identical(prevSnapshot.lexicon, project.lexicon) &&
+        identical(
+          prevSnapshot.businessObjectModelPreferences,
+          project.businessObjectModelPreferences,
+        ) &&
+        identical(prevSnapshot.projectAudit, project.projectAudit);
+    if (canSkipDeepValidation) {
+      if (project.id.trim().isEmpty ||
+          project.name.trim().isEmpty ||
+          project.initialIdea.trim().isEmpty ||
+          project.featureById(project.activeFeatureId) == null) {
+        project.validate();
+      }
+    } else {
+      project.validate();
+    }
     return _enqueueProjectOp(project.id, () async {
       final projectDir = await _resolveOrAllocateProjectDir(project);
       final prev = _persistedSnapshots[project.id];
@@ -753,32 +785,13 @@ class SpecProjectStore {
         );
       }
 
-      if (project.hasSingleDefaultFeature) {
-        final rootFeature = project.activeFeature;
-        final prevRoot = prev?.featureById(SpecFeatureSpec.defaultFeatureId);
-        final rootTouchedChats = await _planFeatureArtifactWrites(
-          baseDir: projectDir,
-          feature: rootFeature,
-          prev: prevRoot,
-          attachmentsToWrite: attachmentsToWrite,
-          writes: writes,
-        );
-        if (rootTouchedChats) anyChatOrAttachmentDirty = true;
+      final initiativesUnchanged =
+          prev != null &&
+          _sameInitiativeRefs(prev.initiatives, project.initiatives);
 
-        final initDir = _initiativesDir(projectDir);
-        if (await initDir.exists()) {
-          anyChatOrAttachmentDirty = true;
-          writes.add(() async {
-            try {
-              await initDir.delete(recursive: true);
-            } catch (_) {}
-          }());
-        }
-      } else {
-        final rootFeature = project.featureById(
-          SpecFeatureSpec.defaultFeatureId,
-        );
-        if (rootFeature != null) {
+      if (!initiativesUnchanged) {
+        if (project.hasSingleDefaultFeature) {
+          final rootFeature = project.activeFeature;
           final prevRoot = prev?.featureById(SpecFeatureSpec.defaultFeatureId);
           final rootTouchedChats = await _planFeatureArtifactWrites(
             baseDir: projectDir,
@@ -788,20 +801,49 @@ class SpecProjectStore {
             writes: writes,
           );
           if (rootTouchedChats) anyChatOrAttachmentDirty = true;
-        } else if (prev == null ||
-            prev.featureById(SpecFeatureSpec.defaultFeatureId) != null) {
-          anyChatOrAttachmentDirty = true;
-          writes.add(_pruneRootFeatureOnlyArtifacts(projectDir));
-        }
 
-        final portfolioTouchedChats = await _syncInitiativesPortfolio(
-          projectDir: projectDir,
-          project: project,
-          prev: prev,
-          attachmentsToWrite: attachmentsToWrite,
-          writes: writes,
-        );
-        if (portfolioTouchedChats) anyChatOrAttachmentDirty = true;
+          final initDir = _initiativesDir(projectDir);
+          if (await initDir.exists()) {
+            anyChatOrAttachmentDirty = true;
+            writes.add(() async {
+              try {
+                await initDir.delete(recursive: true);
+              } catch (_) {}
+            }());
+          }
+        } else {
+          final rootFeature = project.featureById(
+            SpecFeatureSpec.defaultFeatureId,
+          );
+          if (rootFeature != null) {
+            final prevRoot = prev?.featureById(
+              SpecFeatureSpec.defaultFeatureId,
+            );
+            if (!identical(prevRoot, rootFeature)) {
+              final rootTouchedChats = await _planFeatureArtifactWrites(
+                baseDir: projectDir,
+                feature: rootFeature,
+                prev: prevRoot,
+                attachmentsToWrite: attachmentsToWrite,
+                writes: writes,
+              );
+              if (rootTouchedChats) anyChatOrAttachmentDirty = true;
+            }
+          } else if (prev == null ||
+              prev.featureById(SpecFeatureSpec.defaultFeatureId) != null) {
+            anyChatOrAttachmentDirty = true;
+            writes.add(_pruneRootFeatureOnlyArtifacts(projectDir));
+          }
+
+          final portfolioTouchedChats = await _syncInitiativesPortfolio(
+            projectDir: projectDir,
+            project: project,
+            prev: prev,
+            attachmentsToWrite: attachmentsToWrite,
+            writes: writes,
+          );
+          if (portfolioTouchedChats) anyChatOrAttachmentDirty = true;
+        }
       }
 
       if (anyChatOrAttachmentDirty || attachmentsToWrite.isNotEmpty) {
@@ -936,7 +978,9 @@ class SpecProjectStore {
     var touchedChats = false;
     final sep = Platform.pathSeparator;
     final initiativesDir = _initiativesDir(projectDir);
-    await initiativesDir.create(recursive: true);
+    if (prev == null || prev.hasSingleDefaultFeature) {
+      await initiativesDir.create(recursive: true);
+    }
 
     final initDirMap = _assignUniqueSubdirs<SpecInitiative>(
       project.initiatives,
@@ -944,27 +988,65 @@ class SpecProjectStore {
       idFor: (i) => i.id,
       fallback: 'initiative',
     );
+    final prevInitDirMap = (prev == null || prev.hasSingleDefaultFeature)
+        ? null
+        : _assignUniqueSubdirs<SpecInitiative>(
+            prev.initiatives,
+            labelFor: (i) =>
+                i.code.trim().isNotEmpty ? '${i.code} ${i.name}' : i.name,
+            idFor: (i) => i.id,
+            fallback: 'initiative',
+          );
+    final prevInitDirById = prevInitDirMap == null
+        ? const <String, String>{}
+        : <String, String>{
+            for (final e in prevInitDirMap.entries) e.value.id: e.key,
+          };
 
-    writes.add(
-      _writeJson(
-        File('${initiativesDir.path}${sep}_order.json'),
-        <String, Object?>{
-          'format': orderFormat,
-          'version': storageVersion,
-          'ids': [for (final i in project.initiatives) i.id],
-        },
-      ),
-    );
+    final initOrderOrDirsChanged =
+        prevInitDirMap == null ||
+        prevInitDirMap.length != initDirMap.length ||
+        !listEquals(
+          [for (final i in prev!.initiatives) i.id],
+          [for (final i in project.initiatives) i.id],
+        ) ||
+        !listEquals(
+          prevInitDirMap.keys.toList(growable: false),
+          initDirMap.keys.toList(growable: false),
+        );
+
+    if (initOrderOrDirsChanged) {
+      await initiativesDir.create(recursive: true);
+      writes.add(
+        _writeJson(
+          File('${initiativesDir.path}${sep}_order.json'),
+          <String, Object?>{
+            'format': orderFormat,
+            'version': storageVersion,
+            'ids': [for (final i in project.initiatives) i.id],
+          },
+        ),
+      );
+    }
 
     final keepInitDirsLower = <String>{
       for (final dirName in initDirMap.keys) dirName.toLowerCase(),
     };
 
     for (final initEntry in initDirMap.entries) {
-      final initDir = Directory('${initiativesDir.path}$sep${initEntry.key}');
       final init = initEntry.value;
       final prevInit = prev?.initiativeById(init.id);
-      final initExisted = await _initiativeMetaFile(initDir).exists();
+      if (prevInit != null &&
+          identical(prevInit, init) &&
+          prevInitDirById[init.id] == initEntry.key) {
+        // Initiative strictement identique en mémoire et au même chemin disque.
+        continue;
+      }
+
+      final initDir = Directory('${initiativesDir.path}$sep${initEntry.key}');
+      final initDirSameAsPrev = prevInitDirById[init.id] == initEntry.key;
+      final initExisted =
+          initDirSameAsPrev || await _initiativeMetaFile(initDir).exists();
 
       if (!initExisted || prevInit == null || !prevInit.hasSameMetadata(init)) {
         writes.add(
@@ -977,8 +1059,6 @@ class SpecProjectStore {
       }
 
       final featuresDir = _initiativeFeaturesDir(initDir);
-      await featuresDir.create(recursive: true);
-
       final featDirMap = _assignUniqueSubdirs<SpecFeatureSpec>(
         init.features,
         labelFor: (f) =>
@@ -986,27 +1066,66 @@ class SpecProjectStore {
         idFor: (f) => f.id,
         fallback: 'feature',
       );
+      final prevFeatDirMap = (!initDirSameAsPrev || prevInit == null)
+          ? null
+          : _assignUniqueSubdirs<SpecFeatureSpec>(
+              prevInit.features,
+              labelFor: (f) =>
+                  f.code.trim().isNotEmpty ? '${f.code} ${f.name}' : f.name,
+              idFor: (f) => f.id,
+              fallback: 'feature',
+            );
+      final prevFeatDirById = prevFeatDirMap == null
+          ? const <String, String>{}
+          : <String, String>{
+              for (final e in prevFeatDirMap.entries) e.value.id: e.key,
+            };
 
-      writes.add(
-        _writeJson(
-          File('${featuresDir.path}${sep}_order.json'),
-          <String, Object?>{
-            'format': orderFormat,
-            'version': storageVersion,
-            'ids': [for (final f in init.features) f.id],
-          },
-        ),
-      );
+      final featOrderOrDirsChanged =
+          prevFeatDirMap == null ||
+          prevFeatDirMap.length != featDirMap.length ||
+          !listEquals(
+            [for (final f in prevInit!.features) f.id],
+            [for (final f in init.features) f.id],
+          ) ||
+          !listEquals(
+            prevFeatDirMap.keys.toList(growable: false),
+            featDirMap.keys.toList(growable: false),
+          );
+
+      if (featOrderOrDirsChanged) {
+        await featuresDir.create(recursive: true);
+        writes.add(
+          _writeJson(
+            File('${featuresDir.path}${sep}_order.json'),
+            <String, Object?>{
+              'format': orderFormat,
+              'version': storageVersion,
+              'ids': [for (final f in init.features) f.id],
+            },
+          ),
+        );
+      }
 
       final keepFeatDirsLower = <String>{
         for (final dirName in featDirMap.keys) dirName.toLowerCase(),
       };
 
       for (final featEntry in featDirMap.entries) {
-        final featDir = Directory('${featuresDir.path}$sep${featEntry.key}');
         final feat = featEntry.value;
         final prevFeat = prev?.featureById(feat.id);
-        final featMetaExisted = await _featureMetaFile(featDir).exists();
+        final featDirSameAsPrev =
+            initDirSameAsPrev && prevFeatDirById[feat.id] == featEntry.key;
+        if (prevFeat != null &&
+            identical(prevFeat, feat) &&
+            featDirSameAsPrev) {
+          // Feature strictement identique en mémoire et au même chemin disque.
+          continue;
+        }
+
+        final featDir = Directory('${featuresDir.path}$sep${featEntry.key}');
+        final featMetaExisted =
+            featDirSameAsPrev || await _featureMetaFile(featDir).exists();
 
         if (!featMetaExisted ||
             prevFeat == null ||
@@ -1021,7 +1140,8 @@ class SpecProjectStore {
         }
 
         if (!feat.usesProjectRootStorage) {
-          final specAlreadyInDir = await _specDir(featDir).exists();
+          final specAlreadyInDir =
+              featDirSameAsPrev || await _specDir(featDir).exists();
           final featTouched = await _planFeatureArtifactWrites(
             baseDir: featDir,
             feature: feat,
@@ -1033,10 +1153,14 @@ class SpecProjectStore {
         }
       }
 
-      writes.add(_pruneUnexpectedSubdirs(featuresDir, keepFeatDirsLower));
+      if (featOrderOrDirsChanged) {
+        writes.add(_pruneUnexpectedSubdirs(featuresDir, keepFeatDirsLower));
+      }
     }
 
-    writes.add(_pruneUnexpectedSubdirs(initiativesDir, keepInitDirsLower));
+    if (initOrderOrDirsChanged) {
+      writes.add(_pruneUnexpectedSubdirs(initiativesDir, keepInitDirsLower));
+    }
     if (prev != null && prev.totalFeatureCount != project.totalFeatureCount) {
       touchedChats = true;
     }
@@ -1881,6 +2005,40 @@ class SpecProjectStore {
     await SpecStorageIo.pruneUnexpectedFiles(dir, keepFiles);
   }
 
+  /// Seuil minimal de features au-delà duquel [loadProject] déporte les lectures
+  /// et le décodage JSON/YAML dans un [Isolate] dédié.
+  static const int _isolateLoadFeatureThreshold = 3;
+
+  /// Concurrence maximale pour le chargement parallèle des features d'un projet.
+  static const int _featureLoadConcurrency = 6;
+
+  static Future<List<R>> _mapWithConcurrency<T, R>(
+    List<T> items,
+    int concurrency,
+    Future<R> Function(T item) mapper,
+  ) async {
+    if (items.isEmpty) return <R>[];
+    if (items.length == 1 || concurrency <= 1) {
+      return <R>[for (final item in items) await mapper(item)];
+    }
+    final results = List<R?>.filled(items.length, null);
+    var nextIndex = 0;
+    final workerCount = items.length < concurrency ? items.length : concurrency;
+
+    Future<void> runWorker() async {
+      while (true) {
+        final idx = nextIndex++;
+        if (idx >= items.length) return;
+        results[idx] = await mapper(items[idx]);
+      }
+    }
+
+    await Future.wait<void>([
+      for (var w = 0; w < workerCount; w++) runWorker(),
+    ]);
+    return <R>[for (final r in results) r as R];
+  }
+
   /// Charge un projet depuis son [projectId], ou retourne `null` s'il est introuvable.
   Future<SpecForgeProject?> loadProject(String projectId) {
     return _enqueueProjectOp(projectId, () async {
@@ -1915,127 +2073,181 @@ class SpecProjectStore {
         return SpecForgeProject.fromJson(manifestRaw);
       }
 
-      final id = (manifestRaw['id'] as String?)?.trim() ?? '';
-      final name = (manifestRaw['name'] as String?)?.trim() ?? '';
-      final initialIdea = (manifestRaw['initialIdea'] as String?)?.trim() ?? '';
-      final now = DateTime.now().toUtc();
-      final createdAt = _parseDateTime(manifestRaw['createdAt']) ?? now;
-      final updatedAt = _parseDateTime(manifestRaw['updatedAt']) ?? createdAt;
-      final currentStage = SpecForgeStage.fromJson(manifestRaw['currentStage']);
+      final declaredFeatures = _parseManifestCount(
+        manifestRaw['specFeatureCount'],
+      );
+      final useIsolate =
+          initiativesDirExists &&
+          declaredFeatures >= _isolateLoadFeatureThreshold;
 
-      final attachmentsDir = _attachmentsDir(projectDir);
+      final ({SpecForgeProject project, bool cacheSnapshot}) loaded;
+      if (useIsolate) {
+        loaded = await _loadProjectInIsolate(
+          rootPath: rootDirectory.path,
+          projectDirPath: projectDir.path,
+          manifestRaw: manifestRaw,
+          specDirExists: specDirExists,
+          initiativesDirExists: initiativesDirExists,
+        );
+      } else {
+        loaded = await _loadProjectFromDir(
+          projectDir: projectDir,
+          manifestRaw: manifestRaw,
+          specDirExists: specDirExists,
+          initiativesDirExists: initiativesDirExists,
+        );
+      }
 
-      final lexiconFuture = _readOptionalJsonMap(_lexiconFile(projectDir));
-      final prefsFuture = _readOptionalJsonMap(
-        _modelPreferencesFile(projectDir),
-      );
-      final lexiconChatFuture = _readOptionalJsonMap(
-        _stageChatFile(projectDir, SpecForgeStage.lexicon),
-      );
-      final portfolioChatFuture = _readOptionalJsonMap(
-        _portfolioChatFile(projectDir),
-      );
-      final globalChatFuture = _readOptionalJsonMap(
-        _globalChatFile(projectDir),
-      );
-      final portfolioFuture = _loadInitiativesPortfolio(
-        projectDir: projectDir,
+      if (loaded.cacheSnapshot) {
+        _persistedSnapshots[loaded.project.id] = loaded.project;
+      }
+      return loaded.project;
+    });
+  }
+
+  static Future<({SpecForgeProject project, bool cacheSnapshot})>
+  _loadProjectInIsolate({
+    required String rootPath,
+    required String projectDirPath,
+    required Map<dynamic, dynamic> manifestRaw,
+    required bool specDirExists,
+    required bool initiativesDirExists,
+  }) => Isolate.run(
+    () => SpecProjectStore(Directory(rootPath))._loadProjectFromDir(
+      projectDir: Directory(projectDirPath),
+      manifestRaw: manifestRaw,
+      specDirExists: specDirExists,
+      initiativesDirExists: initiativesDirExists,
+    ),
+  );
+
+  Future<({SpecForgeProject project, bool cacheSnapshot})> _loadProjectFromDir({
+    required Directory projectDir,
+    required Map<dynamic, dynamic> manifestRaw,
+    required bool specDirExists,
+    required bool initiativesDirExists,
+  }) async {
+    final id = (manifestRaw['id'] as String?)?.trim() ?? '';
+    final name = (manifestRaw['name'] as String?)?.trim() ?? '';
+    final initialIdea = (manifestRaw['initialIdea'] as String?)?.trim() ?? '';
+    final now = DateTime.now().toUtc();
+    final createdAt = _parseDateTime(manifestRaw['createdAt']) ?? now;
+    final updatedAt = _parseDateTime(manifestRaw['updatedAt']) ?? createdAt;
+    final currentStage = SpecForgeStage.fromJson(manifestRaw['currentStage']);
+
+    final attachmentsDir = _attachmentsDir(projectDir);
+
+    final lexiconFuture = _readOptionalJsonMap(_lexiconFile(projectDir));
+    final prefsFuture = _readOptionalJsonMap(
+      _modelPreferencesFile(projectDir),
+    );
+    final lexiconChatFuture = _readOptionalJsonMap(
+      _stageChatFile(projectDir, SpecForgeStage.lexicon),
+    );
+    final portfolioChatFuture = _readOptionalJsonMap(
+      _portfolioChatFile(projectDir),
+    );
+    final globalChatFuture = _readOptionalJsonMap(
+      _globalChatFile(projectDir),
+    );
+    final portfolioFuture = _loadInitiativesPortfolio(
+      projectDir: projectDir,
+      attachmentsDir: attachmentsDir,
+      manifestFallback: manifestRaw,
+    );
+
+    await Future.wait<Object?>([
+      lexiconFuture,
+      prefsFuture,
+      lexiconChatFuture,
+      portfolioChatFuture,
+      globalChatFuture,
+      portfolioFuture,
+    ]);
+
+    final lexiconMap = await lexiconFuture;
+    final prefsMap = await prefsFuture;
+    final lexiconChatWrapper = await lexiconChatFuture;
+    final portfolioChatMap = await portfolioChatFuture;
+    final globalChatMap = await globalChatFuture;
+    final loadedPortfolio = await portfolioFuture;
+
+    late final SpecStageState lexiconStageState;
+    late final List<SpecChatMessage> portfolioChatMessages;
+    late final List<SpecChatMessage> globalChatMessages;
+
+    await Future.wait<void>([
+      (() async {
+        final rawData = lexiconChatWrapper?['data'];
+        if (rawData != null) {
+          lexiconStageState = await _deserializeStageState(
+            rawData,
+            fallbackStage: SpecForgeStage.lexicon,
+            attachmentsDir: attachmentsDir,
+          );
+        } else {
+          lexiconStageState = SpecStageState(stage: SpecForgeStage.lexicon);
+        }
+      })(),
+      _deserializeChatMessages(
+        portfolioChatMap?['items'],
         attachmentsDir: attachmentsDir,
+      ).then((msgs) => portfolioChatMessages = msgs),
+      _deserializeChatMessages(
+        globalChatMap?['items'],
+        attachmentsDir: attachmentsDir,
+      ).then((msgs) => globalChatMessages = msgs),
+    ]);
+
+    final List<SpecInitiative> initiatives;
+    final bool loadedFromLegacyInline;
+    if (loadedPortfolio != null && loadedPortfolio.initiatives.isNotEmpty) {
+      initiatives = loadedPortfolio.initiatives;
+      loadedFromLegacyInline = loadedPortfolio.loadedFromLegacyInline;
+    } else {
+      // Migration automatique transparente des projets v1..v3 (sans dossier initiatives/).
+      final rootLoaded = await _loadFeatureArtifacts(
+        baseDir: projectDir,
+        attachmentsDir: attachmentsDir,
+        metadataSeed: SpecFeatureSpec.createDefault(
+          currentStage: currentStage,
+          disabledSpecStages: SpecFeatureSpec.parseDisabledSpecStages(
+            manifestRaw['disabledSpecStages'],
+          ),
+        ),
         manifestFallback: manifestRaw,
       );
+      initiatives = <SpecInitiative>[
+        SpecInitiative.createDefault(feature: rootLoaded.feature),
+      ];
+      loadedFromLegacyInline = rootLoaded.loadedFromLegacyInline;
+    }
 
-      await Future.wait<Object?>([
-        lexiconFuture,
-        prefsFuture,
-        lexiconChatFuture,
-        portfolioChatFuture,
-        globalChatFuture,
-        portfolioFuture,
-      ]);
-
-      final lexiconMap = await lexiconFuture;
-      final prefsMap = await prefsFuture;
-      final lexiconChatWrapper = await lexiconChatFuture;
-      final portfolioChatMap = await portfolioChatFuture;
-      final globalChatMap = await globalChatFuture;
-      final loadedPortfolio = await portfolioFuture;
-
-      late final SpecStageState lexiconStageState;
-      late final List<SpecChatMessage> portfolioChatMessages;
-      late final List<SpecChatMessage> globalChatMessages;
-
-      await Future.wait<void>([
-        (() async {
-          final rawData = lexiconChatWrapper?['data'];
-          if (rawData != null) {
-            lexiconStageState = await _deserializeStageState(
-              rawData,
-              fallbackStage: SpecForgeStage.lexicon,
-              attachmentsDir: attachmentsDir,
-            );
-          } else {
-            lexiconStageState = SpecStageState(stage: SpecForgeStage.lexicon);
-          }
-        })(),
-        _deserializeChatMessages(
-          portfolioChatMap?['items'],
-          attachmentsDir: attachmentsDir,
-        ).then((msgs) => portfolioChatMessages = msgs),
-        _deserializeChatMessages(
-          globalChatMap?['items'],
-          attachmentsDir: attachmentsDir,
-        ).then((msgs) => globalChatMessages = msgs),
-      ]);
-
-      final List<SpecInitiative> initiatives;
-      final bool loadedFromLegacyInline;
-      if (loadedPortfolio != null && loadedPortfolio.initiatives.isNotEmpty) {
-        initiatives = loadedPortfolio.initiatives;
-        loadedFromLegacyInline = loadedPortfolio.loadedFromLegacyInline;
-      } else {
-        // Migration automatique transparente des projets v1..v3 (sans dossier initiatives/).
-        final rootLoaded = await _loadFeatureArtifacts(
-          baseDir: projectDir,
-          attachmentsDir: attachmentsDir,
-          metadataSeed: SpecFeatureSpec.createDefault(
-            currentStage: currentStage,
-            disabledSpecStages: SpecFeatureSpec.parseDisabledSpecStages(
-              manifestRaw['disabledSpecStages'],
-            ),
-          ),
-          manifestFallback: manifestRaw,
-        );
-        initiatives = <SpecInitiative>[
-          SpecInitiative.createDefault(feature: rootLoaded.feature),
-        ];
-        loadedFromLegacyInline = rootLoaded.loadedFromLegacyInline;
-      }
-
-      final project = SpecForgeProject(
-        id: id,
-        name: name,
-        initialIdea: initialIdea,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-        lexicon: SpecLexicon.fromJson(lexiconMap?['data']),
-        lexiconStageState: lexiconStageState,
-        businessObjectModelPreferences: BusinessObjectModelPreferences.fromJson(
-          prefsMap?['data'],
-        ),
-        globalChatMessages: globalChatMessages,
-        portfolioChatMessages: portfolioChatMessages,
-        reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
-          manifestRaw['reverseSpecModeration'],
-        ),
-        initiatives: initiatives,
-        activeFeatureId: (manifestRaw['activeFeatureId'] as String?)?.trim(),
-      );
-      project.validate();
-      if ((specDirExists || initiativesDirExists) && !loadedFromLegacyInline) {
-        _persistedSnapshots[project.id] = project;
-      }
-      return project;
-    });
+    final project = SpecForgeProject(
+      id: id,
+      name: name,
+      initialIdea: initialIdea,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      lexicon: SpecLexicon.fromJson(lexiconMap?['data']),
+      lexiconStageState: lexiconStageState,
+      businessObjectModelPreferences: BusinessObjectModelPreferences.fromJson(
+        prefsMap?['data'],
+      ),
+      globalChatMessages: globalChatMessages,
+      portfolioChatMessages: portfolioChatMessages,
+      reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
+        manifestRaw['reverseSpecModeration'],
+      ),
+      initiatives: initiatives,
+      activeFeatureId: (manifestRaw['activeFeatureId'] as String?)?.trim(),
+    );
+    project.validate();
+    return (
+      project: project,
+      cacheSnapshot:
+          (specDirExists || initiativesDirExists) && !loadedFromLegacyInline,
+    );
   }
 
   Future<({List<SpecInitiative> initiatives, bool loadedFromLegacyInline})?>
@@ -2061,16 +2273,22 @@ class SpecProjectStore {
       ).toLowerCase().compareTo(SpecStorageIo.fileNameOf(b.path).toLowerCase()),
     );
 
-    var anyLegacyInline = false;
-    final parsedInitiatives = <SpecInitiative>[];
-    for (final initDir in initSubdirs) {
+    // 1. Découverte parallèle des métadonnées d'initiatives et de leurs dossiers features.
+    final initDrafts = await _mapWithConcurrency<
+      Directory,
+      ({
+        Map<dynamic, dynamic> rawInitData,
+        Directory featuresDir,
+        List<Directory> featSubdirs,
+      })?
+    >(initSubdirs, _featureLoadConcurrency, (initDir) async {
       final rawInitWrapper = await _readOptionalJsonMap(
         _initiativeMetaFile(initDir),
       );
       final rawInitData = rawInitWrapper?['data'] is Map
           ? rawInitWrapper!['data'] as Map
           : rawInitWrapper;
-      if (rawInitData == null) continue;
+      if (rawInitData == null) return null;
 
       final featuresDir = _initiativeFeaturesDir(initDir);
       final featSubdirs = <Directory>[];
@@ -2086,55 +2304,89 @@ class SpecProjectStore {
           SpecStorageIo.fileNameOf(b.path).toLowerCase(),
         ),
       );
+      return (
+        rawInitData: rawInitData,
+        featuresDir: featuresDir,
+        featSubdirs: featSubdirs,
+      );
+    });
 
-      final parsedFeatures = <SpecFeatureSpec>[];
-      for (final featDir in featSubdirs) {
-        final rawFeatWrapper = await _readOptionalJsonMap(
-          _featureMetaFile(featDir),
-        );
-        final rawFeatData = rawFeatWrapper?['data'] is Map
-            ? rawFeatWrapper!['data'] as Map
-            : rawFeatWrapper;
-        if (rawFeatData == null) continue;
-        final featId = (rawFeatData['id'] as String?)?.trim() ?? '';
-        final featName = (rawFeatData['name'] as String?)?.trim() ?? '';
-        if (featId.isEmpty || featName.isEmpty) continue;
-        final seed = SpecFeatureSpec(
-          id: featId,
-          code: (rawFeatData['code'] as String?)?.trim() ?? '',
-          name: featName,
-          description: (rawFeatData['description'] as String?)?.trim() ?? '',
-          targetRelease:
-              (rawFeatData['targetRelease'] as String?)?.trim() ?? '',
-          priority: RequirementPriority.fromJson(rawFeatData['priority']),
-          status: SpecPortfolioStatus.fromJson(rawFeatData['status']),
-          currentStage: SpecForgeStage.fromJson(rawFeatData['currentStage']),
-          disabledSpecStages: SpecFeatureSpec.parseDisabledSpecStages(
-            rawFeatData['disabledSpecStages'],
-          ),
-        );
-        final artifactsBaseDir = seed.usesProjectRootStorage
-            ? projectDir
-            : featDir;
-        final loaded = await _loadFeatureArtifacts(
-          baseDir: artifactsBaseDir,
-          attachmentsDir: attachmentsDir,
-          metadataSeed: seed,
-          manifestFallback: seed.usesProjectRootStorage
-              ? manifestFallback
-              : null,
-        );
-        if (loaded.loadedFromLegacyInline) anyLegacyInline = true;
-        parsedFeatures.add(loaded.feature);
-      }
+    final validDrafts = [for (final d in initDrafts) ?d];
+    if (validDrafts.isEmpty) return null;
 
+    // 2. Chargement des features avec concurrence bornée globale sur tout le projet.
+    final featureTasks = <({int initIdx, Directory featDir})>[
+      for (var i = 0; i < validDrafts.length; i++)
+        for (final featDir in validDrafts[i].featSubdirs)
+          (initIdx: i, featDir: featDir),
+    ];
+
+    final loadedFeatureResults = await _mapWithConcurrency<
+      ({int initIdx, Directory featDir}),
+      ({int initIdx, SpecFeatureSpec feature, bool loadedFromLegacyInline})?
+    >(featureTasks, _featureLoadConcurrency, (task) async {
+      final rawFeatWrapper = await _readOptionalJsonMap(
+        _featureMetaFile(task.featDir),
+      );
+      final rawFeatData = rawFeatWrapper?['data'] is Map
+          ? rawFeatWrapper!['data'] as Map
+          : rawFeatWrapper;
+      if (rawFeatData == null) return null;
+      final featId = (rawFeatData['id'] as String?)?.trim() ?? '';
+      final featName = (rawFeatData['name'] as String?)?.trim() ?? '';
+      if (featId.isEmpty || featName.isEmpty) return null;
+      final seed = SpecFeatureSpec(
+        id: featId,
+        code: (rawFeatData['code'] as String?)?.trim() ?? '',
+        name: featName,
+        description: (rawFeatData['description'] as String?)?.trim() ?? '',
+        targetRelease: (rawFeatData['targetRelease'] as String?)?.trim() ?? '',
+        priority: RequirementPriority.fromJson(rawFeatData['priority']),
+        status: SpecPortfolioStatus.fromJson(rawFeatData['status']),
+        currentStage: SpecForgeStage.fromJson(rawFeatData['currentStage']),
+        disabledSpecStages: SpecFeatureSpec.parseDisabledSpecStages(
+          rawFeatData['disabledSpecStages'],
+        ),
+      );
+      final artifactsBaseDir = seed.usesProjectRootStorage
+          ? projectDir
+          : task.featDir;
+      final loaded = await _loadFeatureArtifacts(
+        baseDir: artifactsBaseDir,
+        attachmentsDir: attachmentsDir,
+        metadataSeed: seed,
+        manifestFallback: seed.usesProjectRootStorage ? manifestFallback : null,
+      );
+      return (
+        initIdx: task.initIdx,
+        feature: loaded.feature,
+        loadedFromLegacyInline: loaded.loadedFromLegacyInline,
+      );
+    });
+
+    var anyLegacyInline = false;
+    final featuresByInit = List<List<SpecFeatureSpec>>.generate(
+      validDrafts.length,
+      (_) => <SpecFeatureSpec>[],
+    );
+    for (final res in loadedFeatureResults) {
+      if (res == null) continue;
+      if (res.loadedFromLegacyInline) anyLegacyInline = true;
+      featuresByInit[res.initIdx].add(res.feature);
+    }
+
+    final parsedInitiatives = <SpecInitiative>[];
+    for (var i = 0; i < validDrafts.length; i++) {
       final orderedFeatures = await _orderByOrderJson<SpecFeatureSpec>(
-        featuresDir,
-        parsedFeatures,
+        validDrafts[i].featuresDir,
+        featuresByInit[i],
         idOf: (f) => f.id,
       );
       parsedInitiatives.add(
-        SpecInitiative.fromMetadataJson(rawInitData, features: orderedFeatures),
+        SpecInitiative.fromMetadataJson(
+          validDrafts[i].rawInitData,
+          features: orderedFeatures,
+        ),
       );
     }
 
@@ -3159,6 +3411,64 @@ class SpecProjectStore {
     final payload = <String, Object?>{'lastActiveProjectId': projectId};
     await _writeJson(_localStateFile, payload);
     _cachedLastActiveProjectId = projectId;
+  }
+
+  /// Construit en mémoire le [SpecProjectSummary] correspondant à [project]
+  /// (évite un re-scan disque complet de `projects/` après une sauvegarde).
+  SpecProjectSummary summaryForProject(SpecForgeProject project) {
+    final allFeats = project.allFeatures;
+    final totalObjects = project.hasSingleDefaultFeature
+        ? project.businessObjects.length
+        : allFeats.fold<int>(0, (sum, f) => sum + f.businessObjects.length);
+    final totalRules = project.hasSingleDefaultFeature
+        ? project.businessRules.length
+        : allFeats.fold<int>(0, (sum, f) => sum + f.businessRules.length);
+    final impactedDomains = <String>{
+      for (final f in allFeats) ...[
+        for (final baseline in f.objectSyncBaselines.values)
+          if (baseline.sourceKind == ObjectSyncSourceKind.designDomain &&
+              baseline.sourceDomainId.trim().isNotEmpty)
+            baseline.sourceDomainId.trim(),
+        for (final finding in f.impactAnalysis.findings)
+          if (finding.status != ImpactDecisionStatus.rejected &&
+              finding.targetDomainId.trim().isNotEmpty)
+            finding.targetDomainId.trim(),
+      ],
+    }.toList()..sort();
+    final cachedDir = _projectDirsById[project.id];
+    return SpecProjectSummary(
+      id: project.id,
+      name: project.name,
+      initialIdea: project.initialIdea,
+      currentStage: project.currentStage,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt,
+      objectCount: totalObjects,
+      ruleCount: totalRules,
+      exampleMapCount: project.exampleMappings.length,
+      journeyCount: project.uxSpec.journeys.length,
+      screenCount: project.uxSpec.screens.length,
+      currentUxStage: project.uxSpec.currentStage,
+      featureCount: project.qaSpec.features.length,
+      tddCaseCount: project.qaSpec.totalTddCaseCount,
+      currentQaStage: project.qaSpec.currentStage,
+      wbsItemCount: project.costSpec.wbsItems.length,
+      runItemCount: project.costSpec.runItems.length,
+      currentCostStage: project.costSpec.currentStage,
+      initiativeCount: project.hasSingleDefaultFeature
+          ? 1
+          : project.initiatives.length,
+      specFeatureCount: project.hasSingleDefaultFeature
+          ? 1
+          : project.totalFeatureCount,
+      activeFeatureName: project.hasSingleDefaultFeature
+          ? SpecFeatureSpec.defaultFeatureName
+          : project.activeFeature.name,
+      impactedDomainIds: impactedDomains,
+      folderName: cachedDir != null
+          ? SpecStorageIo.fileNameOf(cachedDir.path)
+          : null,
+    );
   }
 
   Map<String, Object?> _manifestToJson(SpecForgeProject project) {

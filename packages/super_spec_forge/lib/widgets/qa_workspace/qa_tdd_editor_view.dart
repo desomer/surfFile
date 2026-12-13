@@ -16,6 +16,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import 'qa_bdd_tdd_help_dialog.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, amorcer depuis les
 /// règles `RG-xxx` et ordonner les suites et cas unitaires TDD ([TddTestSuiteSpec]).
@@ -480,6 +481,9 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  const QaBddTddPhilosophyHelpButton(
+                    initialFocus: QaBddTddHelpFocus.tdd,
+                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('qa-seed-tdd-btn'),
                     onPressed: () => _seedSuitesFromRules(context),

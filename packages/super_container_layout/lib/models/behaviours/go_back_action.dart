@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../super_app.dart';
+import '../../widgets/appearance/state_machine_scope.dart';
 import '../component_behavior.dart';
 
 /// Action de retour à l'écran précédent (ou de redirection vers [fallbackPagePath]).
@@ -52,14 +53,58 @@ class GoBackAction extends BehaviorAction {
   IconData get icon => Icons.arrow_back;
 
   @override
-  Future<void> execute(BuildContext context) async {
+  Future<void> execute(BuildContext context) => _executeInternal(context);
+
+  @override
+  Future<void> executeWithData(
+    BuildContext context,
+    BehaviorExecutionData data,
+  ) => _executeInternal(
+    context,
+    origin: 'Composant "${data.componentId}" (${data.event.name} → goBack)',
+  );
+
+  Future<void> _executeInternal(
+    BuildContext context, {
+    String? origin,
+  }) async {
+    final app = SuperApp.maybeOf(context);
+    final coordinator = AppStateMachineScope.coordinatorReadOf(context);
+    final fallback = fallbackPagePath?.trim();
+    if (coordinator != null) {
+      final router =
+          app?.pageRouting?.router ?? app?.router ?? GoRouter.maybeOf(context);
+      final fromPath =
+          app?.pageRouting?.currentUri.path ??
+          router?.routeInformationProvider.value.uri.path ??
+          '/';
+      final targetPath = (fallback != null && fallback.isNotEmpty)
+          ? fallback
+          : '/';
+      final guardResult = await coordinator.evaluateNavigation(
+        fromPath: fromPath,
+        targetPath: targetPath,
+        origin: origin ?? 'Action goBack',
+      );
+      if (!context.mounted) return;
+      if (!guardResult.isAllowed) {
+        if (guardResult.isRedirected) {
+          if (app?.pageRouting != null) {
+            app!.pageRouting!.openLocation(guardResult.redirectLocation!);
+          } else {
+            router?.go(guardResult.redirectLocation!);
+          }
+        }
+        return;
+      }
+    }
+
     final nav = Navigator.maybeOf(context);
     if (nav != null && nav.canPop()) {
       nav.pop();
       return;
     }
 
-    final app = SuperApp.maybeOf(context);
     if (app?.pageRouting?.router.canPop() == true) {
       app!.pageRouting!.router.pop();
       return;
@@ -75,7 +120,6 @@ class GoBackAction extends BehaviorAction {
       return;
     }
 
-    final fallback = fallbackPagePath?.trim();
     if (fallback == null || fallback.isEmpty) return;
 
     if (app?.pageRouting != null) {

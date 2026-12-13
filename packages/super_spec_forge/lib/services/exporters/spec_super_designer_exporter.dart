@@ -29,6 +29,7 @@ import '../../models/ux/ux_navigation_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../models/value_object_spec.dart';
+import '../business_object_examples_builder.dart';
 import 'ux_design_md_exporter.dart';
 import 'ux_markdown_exporter.dart';
 import 'ux_super_designer_prompt_exporter.dart';
@@ -147,9 +148,52 @@ abstract final class SpecSuperDesignerExporter {
     return '${buf.toString().trimRight()}\n';
   }
 
-  /// Calcule l'alias snake_case du repository associé à [obj].
-  static String repoAliasFor(BusinessObjectSpec obj) =>
-      _toSnakeCase(obj.technicalName);
+  /// Calcule l'alias `snake_case` du repository associé à [obj].
+  ///
+  /// Utilise [BusinessObjectSpec.repositoryAlias] lorsqu'il est renseigné,
+  /// sinon dérive l'alias depuis [BusinessObjectSpec.technicalName] (sans
+  /// accents, tronqué proprement à [repositoryIdMaxLength] caractères).
+  static String repoAliasFor(BusinessObjectSpec obj) {
+    final custom = obj.repositoryAlias?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      return _toSnakeCase(custom);
+    }
+    return _toSnakeCase(obj.technicalName);
+  }
+
+  /// Indique si l'alias auto-dérivé de [obj] dépasse [repositoryIdMaxLength]
+  /// caractères et doit être tronqué (uniquement sans surcharge explicite).
+  static bool isAutoAliasTruncated(BusinessObjectSpec obj) {
+    final custom = obj.repositoryAlias?.trim();
+    if (custom != null && custom.isNotEmpty) return false;
+    return _toRawSnakeCase(obj.technicalName).length > repositoryIdMaxLength;
+  }
+
+  /// Résout la table complète `<objectId> -> <alias unique>` pour tous les
+  /// objets métiers de [project], en dédupliquant toute collision (`_2`, `_3`, …)
+  /// tout en respectant [repositoryIdMaxLength].
+  static Map<String, String> resolveRepositoryAliases(
+    SpecForgeProject project,
+  ) {
+    final used = <String>{};
+    final result = <String, String>{};
+    for (final obj in project.businessObjects) {
+      final base = repoAliasFor(obj);
+      var candidate = base;
+      var suffix = 2;
+      while (!used.add(candidate)) {
+        final suffixStr = '_$suffix';
+        final maxStem = repositoryIdMaxLength - suffixStr.length;
+        final rawStem =
+            base.length > maxStem ? base.substring(0, maxStem) : base;
+        final stem = rawStem.replaceAll(RegExp(r'_+$'), '');
+        candidate = '${stem.isEmpty ? 'entite' : stem}$suffixStr';
+        suffix++;
+      }
+      result[obj.id] = candidate;
+    }
+    return Map<String, String>.unmodifiable(result);
+  }
 
   /// Calcule la clé de collection plurielle associée à un [repoAlias].
   static String collectionKeyFor(String repoAlias) =>
@@ -168,12 +212,15 @@ abstract final class SpecSuperDesignerExporter {
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
     Map<String, ValueObjectScope> valueObjectScopes =
         const <String, ValueObjectScope>{},
+    String? aliasOverride,
+    Map<String, String>? resolvedAliases,
   }) {
     final prefs =
         modelPreferencesOverride ?? project.businessObjectModelPreferences;
     final strictObjects = prefs.schemaStrictness == JsonSchemaStrictness.strict;
     final locale = prefs.localeProfile;
-    final repoAlias = repoAliasFor(obj);
+    final aliases = resolvedAliases ?? resolveRepositoryAliases(project);
+    final repoAlias = aliasOverride ?? aliases[obj.id] ?? repoAliasFor(obj);
     final collectionKey = collectionKeyFor(repoAlias);
     final itemSchema = _objectToJsonSchema(
       project,
@@ -182,6 +229,7 @@ abstract final class SpecSuperDesignerExporter {
       strictObjects: strictObjects,
       valueObjects: valueObjects,
       valueObjectScopes: valueObjectScopes,
+      resolvedAliases: aliases,
     );
 
     final schema = <String, Object?>{
@@ -194,6 +242,10 @@ abstract final class SpecSuperDesignerExporter {
       'properties': <String, Object?>{
         collectionKey: <String, Object?>{'type': 'array', 'items': itemSchema},
       },
+      'x-object-id': obj.id,
+      'x-technical-name': obj.technicalName,
+      'x-aggregate-root': obj.aggregateRoot,
+      if (isAutoAliasTruncated(obj)) 'x-alias-truncated': true,
     };
 
     final seed = <String, Object?>{
@@ -211,32 +263,87 @@ abstract final class SpecSuperDesignerExporter {
     return (alias: repoAlias, schema: schema, seed: seed);
   }
 
-  /// Génère le JSON Schema Draft 2020-12 et les données de démarrage pour tous les objets métiers du projet.
-  static SuperDesignerExportBundle toBundle(
+  /// Génère uniquement les paires `(JSON Schema, Seed)` des repositories de [project],
+  /// sans recalculer le YAML Light, `DESIGN.md`, le prompt Vibe ni l'[Appearance] initiale.
+  ///
+  /// Idéal pour l'onglet « Repositories » et les aperçus réactifs. Lorsque
+  /// [seedCount] vaut plus de 1 (5 par défaut), les seeds sont produits via
+  /// [BusinessObjectExamplesBuilder] avec des données variées et des références
+  /// croisées cohérentes.
+  static SuperDesignerExportBundle toRepositoriesBundle(
     SpecForgeProject project, {
     BusinessObjectModelPreferences? modelPreferencesOverride,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    int seedCount = BusinessObjectExamplesBuilder.defaultExampleCount,
   }) {
+    final aliases = resolveRepositoryAliases(project);
     final schemas = <String, Map<String, Object?>>{};
     final seeds = <String, Map<String, Object?>>{};
 
-    for (final obj in project.businessObjects) {
-      final preview = buildRepositoryPreview(
+    if (seedCount > 1 && project.businessObjects.isNotEmpty) {
+      final exampleBundles = BusinessObjectExamplesBuilder.buildAll(
         project,
-        obj,
+        exampleCount: seedCount,
         modelPreferencesOverride: modelPreferencesOverride,
+        valueObjects: valueObjects,
+        valueObjectScopes: valueObjectScopes,
+        resolvedAliases: aliases,
       );
-      schemas[preview.alias] = preview.schema;
-      seeds[preview.alias] = preview.seed;
+      for (final item in exampleBundles) {
+        schemas[item.alias] = item.schema;
+        seeds[item.alias] = item.document;
+      }
+    } else {
+      for (final obj in project.businessObjects) {
+        final alias = aliases[obj.id] ?? repoAliasFor(obj);
+        final preview = buildRepositoryPreview(
+          project,
+          obj,
+          modelPreferencesOverride: modelPreferencesOverride,
+          valueObjects: valueObjects,
+          valueObjectScopes: valueObjectScopes,
+          aliasOverride: alias,
+          resolvedAliases: aliases,
+        );
+        schemas[preview.alias] = preview.schema;
+        seeds[preview.alias] = preview.seed;
+      }
     }
 
     return SuperDesignerExportBundle(
-      yamlLightSchema: toYamlLightSchema(project),
+      yamlLightSchema: '',
       repositoriesJsonSchemas: Map<String, Map<String, Object?>>.unmodifiable(
         schemas,
       ),
       repositoriesSeedData: Map<String, Map<String, Object?>>.unmodifiable(
         seeds,
       ),
+    );
+  }
+
+  /// Génère le JSON Schema Draft 2020-12 et les données de démarrage pour tous les objets métiers du projet.
+  static SuperDesignerExportBundle toBundle(
+    SpecForgeProject project, {
+    BusinessObjectModelPreferences? modelPreferencesOverride,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    int seedCount = 1,
+  }) {
+    final reposBundle = toRepositoriesBundle(
+      project,
+      modelPreferencesOverride: modelPreferencesOverride,
+      valueObjects: valueObjects,
+      valueObjectScopes: valueObjectScopes,
+      seedCount: seedCount,
+    );
+
+    return SuperDesignerExportBundle(
+      yamlLightSchema: toYamlLightSchema(project, valueObjects: valueObjects),
+      repositoriesJsonSchemas: reposBundle.repositoriesJsonSchemas,
+      repositoriesSeedData: reposBundle.repositoriesSeedData,
       designMarkdown: toDesignMarkdown(project),
       superDesignerChatPrompt: toSuperDesignerChatPrompt(project),
       initialAppearance: buildInitialAppearance(project),
@@ -329,6 +436,10 @@ abstract final class SpecSuperDesignerExporter {
     Directory targetDirectory, {
     BusinessObjectModelPreferences? modelPreferencesOverride,
     SandboxedApplicationStore? applicationStore,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    int seedCount = BusinessObjectExamplesBuilder.defaultExampleCount,
   }) async {
     final store = applicationStore ?? SandboxedApplicationStore();
     final inspection = await store.inspectDirectory(targetDirectory);
@@ -339,6 +450,9 @@ abstract final class SpecSuperDesignerExporter {
     final bundle = toBundle(
       project,
       modelPreferencesOverride: modelPreferencesOverride,
+      valueObjects: valueObjects,
+      valueObjectScopes: valueObjectScopes,
+      seedCount: seedCount,
     );
     final repoStore = SandboxedApplicationStore.repositoryStoreFor(
       targetDirectory,
@@ -425,6 +539,10 @@ abstract final class SpecSuperDesignerExporter {
     bool includeSandboxedApp = true,
     BusinessObjectModelPreferences? modelPreferencesOverride,
     SandboxedApplicationStore? applicationStore,
+    List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
+    Map<String, ValueObjectScope> valueObjectScopes =
+        const <String, ValueObjectScope>{},
+    int seedCount = BusinessObjectExamplesBuilder.defaultExampleCount,
   }) async {
     await targetDirectory.create(recursive: true);
     final sep = Platform.pathSeparator;
@@ -439,6 +557,9 @@ abstract final class SpecSuperDesignerExporter {
     final bundle = toBundle(
       project,
       modelPreferencesOverride: modelPreferencesOverride,
+      valueObjects: valueObjects,
+      valueObjectScopes: valueObjectScopes,
+      seedCount: seedCount,
     );
     final uxMarkdown = UxMarkdownExporter.export(project);
     final designMd = bundle.designMarkdown ?? toDesignMarkdown(project);
@@ -483,6 +604,9 @@ abstract final class SpecSuperDesignerExporter {
         Directory('${targetDirectory.path}${sep}super_designer_app'),
         modelPreferencesOverride: modelPreferencesOverride,
         applicationStore: applicationStore,
+        valueObjects: valueObjects,
+        valueObjectScopes: valueObjectScopes,
+        seedCount: seedCount,
       );
     }
   }
@@ -749,17 +873,33 @@ abstract final class SpecSuperDesignerExporter {
     List<ValueObjectSpec> valueObjects = const <ValueObjectSpec>[],
     Map<String, ValueObjectScope> valueObjectScopes =
         const <String, ValueObjectScope>{},
+    Map<String, String>? resolvedAliases,
   }) {
     final properties = <String, Object?>{};
     final required = <String>[];
 
     for (final attr in obj.attributes) {
-      properties[attr.name] = attributeToJsonSchema(
+      final attrSchema = attributeToJsonSchema(
         attr,
         strictObjects: strictObjects,
         valueObjects: valueObjects,
         valueObjectScopes: valueObjectScopes,
       );
+      if (attr.type == BusinessAttributeType.reference &&
+          attr.referenceObjectId.trim().isNotEmpty) {
+        final target = project.findBusinessObject(attr.referenceObjectId);
+        if (target != null) {
+          final targetAlias =
+              resolvedAliases?[target.id] ?? repoAliasFor(target);
+          final targetSchema = attr.isArray && attrSchema['items'] is Map
+              ? attrSchema['items']! as Map<String, Object?>
+              : attrSchema;
+          targetSchema['x-ref-repository'] = targetAlias;
+          targetSchema['x-ref-object-id'] = target.id;
+          targetSchema['x-ref-technical-name'] = target.technicalName;
+        }
+      }
+      properties[attr.name] = attrSchema;
       if (attr.required) required.add(attr.name);
     }
 
@@ -769,7 +909,25 @@ abstract final class SpecSuperDesignerExporter {
           rel.cardinality == BusinessRelationCardinality.oneToMany ||
           rel.cardinality == BusinessRelationCardinality.manyToMany;
       final Map<String, Object?> itemOrRefSchema;
-      if (target != null && !visited.contains(target.id)) {
+      if (target != null && target.aggregateRoot) {
+        // Relation vers un autre agrégat racine : référence par identifiant (DDD)
+        // afin d'éviter la duplication récursive d'agrégats entre repositories.
+        final targetIdAttr = target.attributes
+            .where((a) => a.name == 'id')
+            .firstOrNull;
+        final targetAlias =
+            resolvedAliases?[target.id] ?? repoAliasFor(target);
+        final isIntId = targetIdAttr?.type == BusinessAttributeType.integer;
+        final isUuidId = targetIdAttr?.type == BusinessAttributeType.uuid;
+        itemOrRefSchema = <String, Object?>{
+          'type': isIntId ? 'integer' : 'string',
+          if (isUuidId) 'format': 'uuid',
+          if (rel.description.isNotEmpty) 'description': rel.description,
+          'x-ref-repository': targetAlias,
+          'x-ref-object-id': target.id,
+          'x-ref-technical-name': target.technicalName,
+        };
+      } else if (target != null && !visited.contains(target.id)) {
         itemOrRefSchema = _objectToJsonSchema(
           project,
           target,
@@ -777,9 +935,13 @@ abstract final class SpecSuperDesignerExporter {
           strictObjects: strictObjects,
           valueObjects: valueObjects,
           valueObjectScopes: valueObjectScopes,
+          resolvedAliases: resolvedAliases,
         );
       } else {
-        itemOrRefSchema = <String, Object?>{'type': 'string'};
+        itemOrRefSchema = <String, Object?>{
+          'type': 'string',
+          if (rel.description.isNotEmpty) 'description': rel.description,
+        };
       }
       properties[rel.name] = isList
           ? <String, Object?>{'type': 'array', 'items': itemOrRefSchema}
@@ -963,18 +1125,45 @@ abstract final class SpecSuperDesignerExporter {
       final isList =
           rel.cardinality == BusinessRelationCardinality.oneToMany ||
           rel.cardinality == BusinessRelationCardinality.manyToMany;
-      final value = (target != null && !visited.contains(target.id))
-          ? _buildSampleRecord(
-              project,
-              target,
-              visited: {...visited, target.id},
-              localeProfile: localeProfile,
-              valueObjects: valueObjects,
-            )
-          : 'ref_1';
+      final Object? value;
+      if (target != null && target.aggregateRoot) {
+        value = _sampleReferenceIdForTarget(target);
+      } else if (target != null && !visited.contains(target.id)) {
+        value = _buildSampleRecord(
+          project,
+          target,
+          visited: {...visited, target.id},
+          localeProfile: localeProfile,
+          valueObjects: valueObjects,
+        );
+      } else {
+        value = 'ref_1';
+      }
       record[rel.name] = isList ? [value] : value;
     }
     return record;
+  }
+
+  static Object _sampleReferenceIdForTarget(BusinessObjectSpec target) {
+    final idAttr = target.attributes.where((a) => a.name == 'id').firstOrNull;
+    if (idAttr != null) {
+      if (idAttr.schemaConstraints.hasConst &&
+          idAttr.schemaConstraints.constValue != null) {
+        return idAttr.schemaConstraints.constValue!;
+      }
+      if (idAttr.schemaConstraints.examples.isNotEmpty) {
+        final firstExample = idAttr.schemaConstraints.examples.first;
+        if (firstExample != null) return firstExample;
+      }
+      if (idAttr.type == BusinessAttributeType.integer) {
+        final min = idAttr.schemaConstraints.minimum;
+        return min != null ? min.ceil() : 1;
+      }
+      if (idAttr.type == BusinessAttributeType.uuid) {
+        return '00000000-0000-4000-8000-000000000001';
+      }
+    }
+    return 'ref_1';
   }
 
   static List<Object?> _sampleArrayForAttribute(
@@ -1219,8 +1408,13 @@ abstract final class SpecSuperDesignerExporter {
     return candidate;
   }
 
-  static String _toSnakeCase(String input) {
-    final withUnderscores = input
+  static String _toRawSnakeCase(String input) {
+    final ascii = BusinessAttribute.foldLatinAccents(input);
+    final withUnderscores = ascii
+        .replaceAllMapped(
+          RegExp(r'([A-Z]+)([A-Z][a-z])'),
+          (m) => '${m[1]}_${m[2]}',
+        )
         .replaceAllMapped(
           RegExp(r'([a-z0-9])([A-Z])'),
           (m) => '${m[1]}_${m[2]}',
@@ -1228,12 +1422,43 @@ abstract final class SpecSuperDesignerExporter {
         .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '')
         .toLowerCase();
-    final base = withUnderscores.isEmpty ? 'entite' : withUnderscores;
-    return base.length > 32 ? base.substring(0, 32) : base;
+    return withUnderscores.isEmpty ? 'entite' : withUnderscores;
   }
 
-  static String _pluralizeSnake(String snake) =>
-      snake.endsWith('s') ? snake : '${snake}s';
+  static String _toSnakeCase(String input) {
+    final base = _toRawSnakeCase(input);
+    if (base.length <= repositoryIdMaxLength) return base;
+    final trimmed = base
+        .substring(0, repositoryIdMaxLength)
+        .replaceAll(RegExp(r'_+$'), '');
+    return trimmed.isEmpty ? 'entite' : trimmed;
+  }
+
+  static String _pluralizeSnake(String snake) {
+    if (snake.isEmpty) return 'entites';
+    final lastSep = snake.lastIndexOf('_');
+    final prefix = lastSep >= 0 ? snake.substring(0, lastSep + 1) : '';
+    final word = lastSep >= 0 ? snake.substring(lastSep + 1) : snake;
+    if (word.isEmpty) return snake;
+    if (word.endsWith('ss') ||
+        word.endsWith('sh') ||
+        word.endsWith('ch') ||
+        word.endsWith('us') ||
+        word.endsWith('x') ||
+        word.endsWith('z')) {
+      return '$prefix${word}es';
+    }
+    if (word.length >= 2 && word.endsWith('y')) {
+      final prev = word[word.length - 2];
+      if (!'aeiou'.contains(prev)) {
+        return '$prefix${word.substring(0, word.length - 1)}ies';
+      }
+    }
+    if (word.endsWith('s')) {
+      return snake;
+    }
+    return '$prefix${word}s';
+  }
 
   static String _toPascal(String input) {
     final words = input

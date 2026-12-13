@@ -2,6 +2,8 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show isValidRepositoryId, repositoryIdMaxLength;
 
 import 'json_schema_constraints.dart';
 
@@ -156,6 +158,9 @@ class BusinessAttribute {
   /// Indique si [candidate] est un identifiant ASCII valide pour le DSL YAML et `JsonAttributePath`.
   static bool isValidDslIdentifier(String candidate) =>
       validDslIdentifierPattern.hasMatch(candidate);
+
+  /// Transcrit les diacritiques latins/français courants en ASCII (ex. `Salarié` → `Salarie`).
+  static String foldLatinAccents(String input) => _foldLatinAccents(input);
 
   /// Transcrit les diacritiques latins/français courants en ASCII puis normalise en identifiant DSL valide.
   static String normalizeDslIdentifier(
@@ -727,6 +732,7 @@ class BusinessObjectSpec {
     required this.id,
     required this.name,
     String? technicalName,
+    String? repositoryAlias,
     this.description = '',
     this.aggregateRoot = true,
     List<BusinessAttribute> attributes = const <BusinessAttribute>[],
@@ -737,6 +743,9 @@ class BusinessObjectSpec {
   }) : technicalName = (technicalName == null || technicalName.trim().isEmpty)
            ? _toPascalCase(name)
            : technicalName.trim(),
+       repositoryAlias = (repositoryAlias == null || repositoryAlias.trim().isEmpty)
+           ? null
+           : repositoryAlias.trim(),
        attributes = List<BusinessAttribute>.unmodifiable(attributes),
        relations = List<BusinessRelation>.unmodifiable(relations),
        lifecycleStates = List<LifecycleState>.unmodifiable(lifecycleStates),
@@ -758,6 +767,11 @@ class BusinessObjectSpec {
 
   /// Nom technique PascalCase utilisé dans les exports YAML/JSON Schema (ex. `CommandeClient`).
   final String technicalName;
+
+  /// Surcharge optionnelle de l'alias `snake_case` du repository JSON (1 à 64 car. `a-z0-9_`).
+  ///
+  /// Lorsque `null`, l'alias est dérivé automatiquement de [technicalName].
+  final String? repositoryAlias;
 
   /// Description du rôle métier de l'entité.
   final String description;
@@ -795,6 +809,12 @@ class BusinessObjectSpec {
       throw FormatException(
         'Nom technique d’objet métier incompatible avec le DSL YAML : $technicalName '
         '(utilisez uniquement des caractères ASCII [A-Za-z_][A-Za-z0-9_-]*, sans accent ni espace).',
+      );
+    }
+    if (repositoryAlias != null && !isValidRepositoryId(repositoryAlias!)) {
+      throw FormatException(
+        'Alias de repository invalide sur « $name » : « $repositoryAlias » '
+        '(attendu : 1 à $repositoryIdMaxLength caractères parmi a-z, 0-9 et "_").',
       );
     }
     final totalAttrs = totalAttributeCount;
@@ -837,6 +857,8 @@ class BusinessObjectSpec {
     String? id,
     String? name,
     String? technicalName,
+    String? repositoryAlias,
+    bool clearRepositoryAlias = false,
     String? description,
     bool? aggregateRoot,
     List<BusinessAttribute>? attributes,
@@ -847,6 +869,9 @@ class BusinessObjectSpec {
     id: id ?? this.id,
     name: name ?? this.name,
     technicalName: technicalName ?? this.technicalName,
+    repositoryAlias: clearRepositoryAlias
+        ? null
+        : (repositoryAlias ?? this.repositoryAlias),
     description: description ?? this.description,
     aggregateRoot: aggregateRoot ?? this.aggregateRoot,
     attributes: attributes ?? this.attributes,
@@ -860,6 +885,7 @@ class BusinessObjectSpec {
     'id': id,
     'name': name,
     'technicalName': technicalName,
+    if (repositoryAlias != null) 'repositoryAlias': repositoryAlias,
     'description': description,
     'aggregateRoot': aggregateRoot,
     'attributes': [for (final a in attributes) a.toJson()],
@@ -881,6 +907,7 @@ class BusinessObjectSpec {
       id: id.isEmpty ? 'obj_${_sanitizeIdentifier(name).toLowerCase()}' : id,
       name: name.isEmpty ? 'Objet' : name,
       technicalName: (raw['technicalName'] as String?)?.trim(),
+      repositoryAlias: (raw['repositoryAlias'] as String?)?.trim(),
       description: (raw['description'] as String?)?.trim() ?? '',
       aggregateRoot: raw['aggregateRoot'] is bool
           ? raw['aggregateRoot'] as bool
@@ -917,6 +944,7 @@ class BusinessObjectSpec {
           other.id == id &&
           other.name == name &&
           other.technicalName == technicalName &&
+          other.repositoryAlias == repositoryAlias &&
           other.description == description &&
           other.aggregateRoot == aggregateRoot &&
           listEquals(other.attributes, attributes) &&
@@ -929,6 +957,7 @@ class BusinessObjectSpec {
     id,
     name,
     technicalName,
+    repositoryAlias,
     description,
     aggregateRoot,
     Object.hashAll(attributes),

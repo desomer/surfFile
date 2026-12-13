@@ -29,6 +29,8 @@ import 'package:super_container_layout/widgets/editing/history/editor_history.da
 import 'package:super_container_layout/widgets/editing/repositories/binding_save_timing_controls.dart';
 import 'package:super_container_layout/widgets/editing/repositories/json_repository_manager.dart';
 import 'package:super_container_layout/widgets/editing/slots/editor_slot.dart';
+import 'package:super_container_layout/widgets/editing/state_machines/app_state_machine_editor_dialog.dart';
+import 'package:super_container_layout/widgets/editing/state_machines/statechart_history_dialog.dart';
 import 'package:super_container_layout/widgets/components/super_layout/layout_selection.dart';
 
 import '../../appearance/appearance_scope.dart';
@@ -280,6 +282,35 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
     if (event.logicalKey == LogicalKeyboardKey.f3) {
       if (widget.onManagePages == null) return false;
       _openPagesManager();
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f4) {
+      final appearance = context
+          .getInheritedWidgetOfExactType<AppearanceScope>()
+          ?.notifier;
+      if (appearance == null || AppStateMachineEditorDialog.isOpen) {
+        return false;
+      }
+      final isEditing = StyleEditScope.maybeReadOf(context)?.value ?? false;
+      final target = widget.navigatorKey?.currentContext ?? context;
+      unawaited(
+        AppStateMachineEditorDialog.show(
+          target,
+          appearance: appearance,
+          initialMode: isEditing
+              ? AppStateMachineStudioMode.editor
+              : AppStateMachineStudioMode.runtime,
+        ),
+      );
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.f5) {
+      if (StatechartHistoryDialog.isOpen) {
+        return StatechartHistoryDialog.closeIfOpen();
+      }
+      final target = widget.navigatorKey?.currentContext ?? context;
+      if (Navigator.maybeOf(target) == null) return false;
+      unawaited(StatechartHistoryDialog.show(target));
       return true;
     }
     if (event.logicalKey == LogicalKeyboardKey.f12) {
@@ -584,6 +615,49 @@ class _StyleEditBannerState extends State<StyleEditBanner> {
                         color: scheme.onPrimary,
                         icon: const Icon(Icons.web_stories_outlined),
                         onPressed: _openPagesManager,
+                      ),
+                    if (appearance != null)
+                      IconButton(
+                        key: const ValueKey('style-edit-banner-state-machines'),
+                        tooltip: 'États & Transitions — XState / SCXML (F4)',
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 18,
+                        color: scheme.onPrimary,
+                        icon: appearance.value.stateMachines.machines.isNotEmpty
+                            ? Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  const Icon(Icons.account_tree_outlined),
+                                  Positioned(
+                                    right: -3,
+                                    top: -3,
+                                    child: Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: Colors.lightGreenAccent,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: scheme.primary,
+                                          width: 1.2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : const Icon(Icons.account_tree_outlined),
+                        onPressed: () {
+                          final target =
+                              widget.navigatorKey?.currentContext ?? context;
+                          unawaited(
+                            AppStateMachineEditorDialog.show(
+                              target,
+                              appearance: appearance,
+                              initialMode: AppStateMachineStudioMode.editor,
+                            ),
+                          );
+                        },
                       ),
                     if (EditorViewportPreviewScope.controllerOf(context)
                         case final viewportPreview?)

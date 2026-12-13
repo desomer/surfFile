@@ -562,6 +562,23 @@ abstract final class UxCoherenceAnalyzer {
                 'Déclarez cette route dans UxNavigationSpec ou corrigez targetRouteId.',
           );
         }
+
+        if (action.eventStormStepRef.trim().isNotEmpty &&
+            project.eventStorming.resolveStepRef(action.eventStormStepRef) ==
+                null) {
+          addIssue(
+            id: 'ux_scr_act_unknown_es_${screen.id}_${action.id}_${action.eventStormStepRef}',
+            severity: CoherenceSeverity.error,
+            stage: UxForgeStage.screenBlueprints,
+            code: 'COH-UX-SCR-001',
+            title: 'Étape Event Storming inconnue sur l’action « ${action.label} » ($screenRef)',
+            description:
+                'L’action « ${action.label} » de l’écran « ${screen.name} » référence l’étape Event Storming introuvable « ${action.eventStormStepRef} ».',
+            targetRef: '${screen.id}.${action.id}',
+            suggestion:
+                'Sélectionnez une étape Event Storming existante (`<docId>#<step>`) ou retirez le lien.',
+          );
+        }
       }
 
       for (final roRuleId in screen.states.readOnlyRuleIds) {

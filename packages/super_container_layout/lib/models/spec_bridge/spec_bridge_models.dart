@@ -16,6 +16,7 @@ import '../../services/appearance/appearance_codec.dart';
 import '../../services/pages/editor_page_graph.dart';
 import '../../theme/default_appearance.dart';
 import '../editor_page_config.dart';
+import '../state_machines/state_machine_models.dart';
 
 final RegExp _safeSlugPattern = RegExp(r'^[a-z0-9][a-z0-9_-]{0,79}$');
 final RegExp _windowsReservedName = RegExp(
@@ -1785,6 +1786,7 @@ class SpecBridgeManifest {
     List<SpecBridgePageRef> pages = const <SpecBridgePageRef>[],
     this.designMarkdownPath,
     this.tokensJsonPath,
+    this.stateMachinesPath,
     String? bundleFingerprint,
   }) : domainId = domainId.trim(),
        domainCode = domainCode.trim(),
@@ -1859,6 +1861,9 @@ class SpecBridgeManifest {
   /// Chemin relatif optionnel vers `design/tokens.json`.
   final String? tokensJsonPath;
 
+  /// Chemin relatif optionnel vers `state_machines.json` (machines à états et gardes de route).
+  final String? stateMachinesPath;
+
   /// Empreinte globale du bundle (permet la détection rapide d'une mise à jour disque).
   final String bundleFingerprint;
 
@@ -1906,6 +1911,9 @@ class SpecBridgeManifest {
     if (tokensJsonPath != null) {
       _validateSafeRelativePath(tokensJsonPath!, 'tokensJsonPath');
     }
+    if (stateMachinesPath != null) {
+      _validateSafeRelativePath(stateMachinesPath!, 'stateMachinesPath');
+    }
   }
 
   /// Sérialise en JSON.
@@ -1927,6 +1935,8 @@ class SpecBridgeManifest {
       'designMarkdownPath': designMarkdownPath,
     if (tokensJsonPath != null && tokensJsonPath!.trim().isNotEmpty)
       'tokensJsonPath': tokensJsonPath,
+    if (stateMachinesPath != null && stateMachinesPath!.trim().isNotEmpty)
+      'stateMachinesPath': stateMachinesPath,
     'bundleFingerprint': bundleFingerprint,
   };
 
@@ -1954,6 +1964,7 @@ class SpecBridgeManifest {
     final rawAppName = (raw['applicationName'] as String?)?.trim();
     final rawDesignPath = (raw['designMarkdownPath'] as String?)?.trim();
     final rawTokensPath = (raw['tokensJsonPath'] as String?)?.trim();
+    final rawStateMachinesPath = (raw['stateMachinesPath'] as String?)?.trim();
     final generatedAt =
         DateTime.tryParse((raw['generatedAt'] as String?) ?? '')?.toUtc() ??
         DateTime.now().toUtc();
@@ -1987,6 +1998,10 @@ class SpecBridgeManifest {
       tokensJsonPath: (rawTokensPath == null || rawTokensPath.isEmpty)
           ? null
           : rawTokensPath,
+      stateMachinesPath:
+          (rawStateMachinesPath == null || rawStateMachinesPath.isEmpty)
+          ? null
+          : rawStateMachinesPath,
       bundleFingerprint: (raw['bundleFingerprint'] as String?)?.trim(),
     );
     manifest.validate();
@@ -2008,6 +2023,7 @@ class SpecBridgeManifest {
           listEquals(other.pages, pages) &&
           other.designMarkdownPath == designMarkdownPath &&
           other.tokensJsonPath == tokensJsonPath &&
+          other.stateMachinesPath == stateMachinesPath &&
           other.bundleFingerprint == bundleFingerprint;
 
   @override
@@ -2023,6 +2039,7 @@ class SpecBridgeManifest {
     Object.hashAll(pages),
     designMarkdownPath,
     tokensJsonPath,
+    stateMachinesPath,
     bundleFingerprint,
   );
 }
@@ -2037,6 +2054,7 @@ class SpecBridgeBundle {
     required List<SpecBridgePageSpec> pages,
     this.designMarkdown,
     this.tokensJson,
+    this.stateMachines,
     this.rootDirectory,
   }) : repositories = Map<String, SpecBridgeRepositorySpec>.unmodifiable(
          repositories,
@@ -2045,6 +2063,9 @@ class SpecBridgeBundle {
 
   /// Manifeste racine.
   final SpecBridgeManifest manifest;
+
+  /// Catalogue optionnel de machines à états et gardes de navigation issu de SuperSpecForge.
+  final AppStateMachineCatalog? stateMachines;
 
   /// Carte `<repoAlias> -> SpecBridgeRepositorySpec`.
   final Map<String, SpecBridgeRepositorySpec> repositories;

@@ -21,6 +21,7 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
+import '../models/glossary_governance.dart';
 import '../models/project_search_filters.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
@@ -2103,6 +2104,7 @@ abstract final class SpecForgeToolRegistry {
     void Function(String? storyId)? onFocusExampleStory,
     void Function(String query)? onFilterBusinessObjects,
     CompanyGlossary Function()? readCompanyGlossary,
+    GlossaryGovernanceCatalog Function()? readGlossaryGovernance,
     DomainCatalog Function()? readDomainCatalog,
     BusinessObjectModelPreferences Function()? readModelPreferences,
     EnterpriseRateCard? Function()? readEnterpriseRateCard,
@@ -2200,6 +2202,7 @@ abstract final class SpecForgeToolRegistry {
     onFocusExampleStory: onFocusExampleStory,
     onFilterBusinessObjects: onFilterBusinessObjects,
     readCompanyGlossary: readCompanyGlossary,
+    readGlossaryGovernance: readGlossaryGovernance,
     readDomainCatalog: readDomainCatalog,
     readModelPreferences: readModelPreferences,
     readEnterpriseRateCard: readEnterpriseRateCard,
@@ -2255,6 +2258,7 @@ abstract final class SpecForgeToolRegistry {
     void Function(String? storyId)? onFocusExampleStory,
     void Function(String query)? onFilterBusinessObjects,
     CompanyGlossary Function()? readCompanyGlossary,
+    GlossaryGovernanceCatalog Function()? readGlossaryGovernance,
     DomainCatalog Function()? readDomainCatalog,
     BusinessObjectModelPreferences Function()? readModelPreferences,
     EnterpriseRateCard? Function()? readEnterpriseRateCard,
@@ -2809,6 +2813,7 @@ abstract final class SpecForgeToolRegistry {
           for (final issue in SpecCoherenceAnalyzer.analyze(
             project,
             companyGlossary: readCompanyGlossary?.call(),
+            glossaryGovernance: readGlossaryGovernance?.call(),
             modelPreferences: readModelPreferences?.call(),
           ))
             if (coherenceIssueFilter?.call(issue) ?? true) issue,

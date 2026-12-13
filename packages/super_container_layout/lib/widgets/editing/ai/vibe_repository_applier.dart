@@ -13,6 +13,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../../models/calculated_attribute_definition.dart';
+import '../../../models/json_text_binding.dart';
 import '../../../models/repository_json_schema.dart';
 import '../../../services/appearance/appearance_codec.dart'
     show PatchRejectedEntry;
@@ -20,7 +21,6 @@ import '../../../services/repositories/json_repository_store.dart';
 import '../../../services/repositories/json_schema_field_resolver.dart';
 import '../../../services/repositories/json_schema_validator.dart';
 
-final RegExp _repoKeyOrIdPattern = RegExp(r'^[a-z0-9_]{1,32}$');
 final RegExp _forbiddenJsonKeyChars = RegExp(r'[.\[\]?\s]');
 
 /// Callbacks compagnons d'annulation et de rétablissement des mutations de repositories d'un tour Vibe.
@@ -103,6 +103,11 @@ abstract final class VibeRepositoryPromptFormatter {
 
   /// Formate la liste descriptive et les échantillons bornés des repositories de [store].
   ///
+  /// Lorsque [includedRepositoryKeys] est non nul, seuls les repositories dont
+  /// l'identifiant technique (`entry.id`) ou le nom (`entry.name`) correspond
+  /// (insensible à la casse) sont sérialisés avec leur schéma et leurs données ;
+  /// les autres repositories du projet sont omis pour garder le prompt compact.
+  ///
   /// Tronque tout tableau JSON de longueur strictement supérieure à [maxArrayItems] sans
   /// injecter de fausse clé dans les données, et expose les longueurs réelles dans
   /// `"truncatedArrays"`. Réduit automatiquement [maxArrayItems] à `2` puis `1` si le
@@ -111,14 +116,45 @@ abstract final class VibeRepositoryPromptFormatter {
     JsonRepositoryStore store, {
     int maxArrayItems = 5,
     int maxTotalChars = 12000,
+    Set<String>? includedRepositoryKeys,
   }) async {
     final entries = await store.catalog();
     if (entries.isEmpty) {
       return emptyStoreMessage;
     }
 
+    final List<JsonRepositoryEntry> selectedEntries;
+    final List<JsonRepositoryEntry> omittedEntries;
+    if (includedRepositoryKeys == null) {
+      selectedEntries = entries;
+      omittedEntries = const <JsonRepositoryEntry>[];
+    } else {
+      final normalizedKeys = <String>{
+        for (final key in includedRepositoryKeys)
+          if (key.trim().isNotEmpty) key.trim().toLowerCase(),
+      };
+      selectedEntries = <JsonRepositoryEntry>[];
+      omittedEntries = <JsonRepositoryEntry>[];
+      for (final entry in entries) {
+        if (normalizedKeys.contains(entry.id.toLowerCase()) ||
+            normalizedKeys.contains(entry.name.toLowerCase())) {
+          selectedEntries.add(entry);
+        } else {
+          omittedEntries.add(entry);
+        }
+      }
+    }
+
+    final omittedFooter = _formatOmittedRepositoriesNote(omittedEntries);
+    if (selectedEntries.isEmpty) {
+      final base =
+          '$sectionHeader\n'
+          '[] (Aucun repository du store n’est lié à cet écran ; tu peux en créer un ou mentionner un alias existant si besoin.)';
+      return omittedFooter.isEmpty ? base : '$base\n$omittedFooter';
+    }
+
     final rawDocuments = <String, Object?>{};
-    for (final entry in entries) {
+    for (final entry in selectedEntries) {
       try {
         rawDocuments[entry.id] = await store.readDocument(entry.id);
       } on FormatException {
@@ -139,7 +175,7 @@ abstract final class VibeRepositoryPromptFormatter {
 
     for (final limit in candidateLimits) {
       final descriptors = <Map<String, Object?>>[
-        for (final entry in entries)
+        for (final entry in selectedEntries)
           _buildRepositoryDescriptor(
             store: store,
             entry: entry,
@@ -148,14 +184,33 @@ abstract final class VibeRepositoryPromptFormatter {
           ),
       ];
       lastDescriptors = descriptors;
-      formatted = '$sectionHeader\n${prettyEncoder.convert(descriptors)}';
+      final body = '$sectionHeader\n${prettyEncoder.convert(descriptors)}';
+      formatted = omittedFooter.isEmpty ? body : '$body\n$omittedFooter';
       if (formatted.length <= maxTotalChars) {
         return formatted;
       }
     }
 
-    final compact = '$sectionHeader\n${jsonEncode(lastDescriptors)}';
+    final compactBody = '$sectionHeader\n${jsonEncode(lastDescriptors)}';
+    final compact = omittedFooter.isEmpty
+        ? compactBody
+        : '$compactBody\n$omittedFooter';
     return compact.length < formatted.length ? compact : formatted;
+  }
+
+  static String _formatOmittedRepositoriesNote(
+    List<JsonRepositoryEntry> omittedEntries,
+  ) {
+    if (omittedEntries.isEmpty) return '';
+    const maxPreviewNames = 12;
+    final previewNames = omittedEntries
+        .take(maxPreviewNames)
+        .map((e) => e.name)
+        .join(', ');
+    final moreSuffix = omittedEntries.length > maxPreviewNames
+        ? ', … (+${omittedEntries.length - maxPreviewNames})'
+        : '';
+    return '(Autres repositories du projet non utilisés sur cet écran, omis pour alléger le prompt [${omittedEntries.length}] : $previewNames$moreSuffix)';
   }
 
   static Map<String, Object?> _buildRepositoryDescriptor({
@@ -302,10 +357,10 @@ abstract final class VibeRepositoryPatchValidator {
         'doit être émis comme clé racine de premier niveau, jamais à l’intérieur de "repositories".',
       );
     }
-    if (!_repoKeyOrIdPattern.hasMatch(repoKey)) {
+    if (!isValidRepositoryId(repoKey)) {
       throw FormatException(
         'Identifiant ou alias de repository invalide "$repoKey" '
-        '(attendu : 1 à 32 caractères parmi a-z, 0-9 et "_").',
+        '(attendu : 1 à $repositoryIdMaxLength caractères parmi a-z, 0-9 et "_").',
       );
     }
     if (rawValue is! Map) {
@@ -591,6 +646,7 @@ abstract final class VibeRepositoryApplier {
     'usages': 'usages',
     'pagecatalog': 'pageCatalog',
     'responsivelayout': 'responsiveLayout',
+    'statemachines': 'stateMachines',
   };
 
   static const Set<String> _repoEnvelopeHintKeys = <String>{
@@ -762,6 +818,67 @@ abstract final class VibeRepositoryApplier {
     'icon',
     'binding',
   };
+
+  /// Extrait récursivement tous les identifiants ou alias de repositories
+  /// référencés dans un fragment JSON d'apparence (`repositoryId` et préfixes
+  /// `'<repoIdOrAlias>:<chemin>'` dans les clés de liaison).
+  static Set<String> extractReferencedRepositoryKeys(Object? rawJson) {
+    final keys = <String>{};
+    _collectReferencedRepoKeys(rawJson, keys, parentKey: null);
+    return keys;
+  }
+
+  static void _collectReferencedRepoKeys(
+    Object? value,
+    Set<String> out, {
+    required String? parentKey,
+  }) {
+    if (value is List) {
+      for (final item in value) {
+        _collectReferencedRepoKeys(item, out, parentKey: parentKey);
+      }
+      return;
+    }
+    if (value is! Map) return;
+    final hasPath = value['path'] is String;
+    final isRunJsAction = value['type'] == 'runJavaScript';
+    final inPropertyBindings = parentKey == 'propertyBindings';
+    final inDynamicTab = parentKey == 'dynamicTab';
+
+    for (final entry in value.entries) {
+      final key = entry.key.toString();
+      final itemValue = entry.value;
+
+      if (key == 'repositoryId' &&
+          (hasPath || isRunJsAction) &&
+          itemValue is String) {
+        final trimmed = itemValue.trim();
+        if (trimmed.isNotEmpty &&
+            !_protectedPrefixes.contains(trimmed.toLowerCase())) {
+          out.add(trimmed);
+        }
+        continue;
+      }
+
+      if (itemValue is String &&
+          (inPropertyBindings ||
+              _directBindingKeys.contains(key) ||
+              (inDynamicTab && _dynamicTabBindingKeys.contains(key)))) {
+        final trimmed = itemValue.trim();
+        final colonIndex = trimmed.indexOf(':');
+        if (colonIndex > 0 && colonIndex < trimmed.length - 1) {
+          final prefix = trimmed.substring(0, colonIndex).trim();
+          if (prefix.isNotEmpty &&
+              !_protectedPrefixes.contains(prefix.toLowerCase())) {
+            out.add(prefix);
+          }
+        }
+        continue;
+      }
+
+      _collectReferencedRepoKeys(itemValue, out, parentKey: key);
+    }
+  }
 
   /// Réécrit dans [vibePatch] les références d'alias de repositories selon [aliasToActualId].
   ///

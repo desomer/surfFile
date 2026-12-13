@@ -80,6 +80,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     _gitService = widget.gitService ?? SpecGitService();
     _trackedWorkspacePath = widget.controller.workspaceDirectory.path;
     widget.controller.addListener(_onControllerChanged);
+    widget.controller.isSavingListenable.addListener(_onSavingChanged);
     unawaited(_refreshStatus());
   }
 
@@ -88,7 +89,9 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
+      oldWidget.controller.isSavingListenable.removeListener(_onSavingChanged);
       widget.controller.addListener(_onControllerChanged);
+      widget.controller.isSavingListenable.addListener(_onSavingChanged);
       _trackedWorkspacePath = widget.controller.workspaceDirectory.path;
       unawaited(_refreshStatus());
     }
@@ -97,11 +100,16 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    widget.controller.isSavingListenable.removeListener(_onSavingChanged);
     _initBranchController.dispose();
     _initRemoteController.dispose();
     _initCommitMessageController.dispose();
     _commitMessageController.dispose();
     super.dispose();
+  }
+
+  void _onSavingChanged() {
+    if (mounted) setState(() {});
   }
 
   Directory get _workspaceDir => widget.controller.workspaceDirectory;

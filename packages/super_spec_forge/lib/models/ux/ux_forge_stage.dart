@@ -31,14 +31,14 @@ enum UxForgeStage {
     icon: Icons.account_tree_outlined,
   ),
 
-  /// Étape 3 : Cadres applicatifs partagés (Shells SuperDesigner) et thème visuel.
+  /// Étape 3 : Cadres applicatifs partagés (Shells SuperDesigner).
   appShell(
     stepNumber: 3,
     shortLabel: 'Cadre applicatif',
-    title: 'Cadre applicatif & Thème',
+    title: 'Cadre applicatif',
     agentTitle: 'Architecte Cadre applicatif',
     agentSubtitle:
-        'Cadres partagés SuperDesigner (Scaffold), régions de navigation et thème visuel',
+        'Cadres partagés SuperDesigner (Scaffold) et régions de navigation',
     icon: Icons.web_outlined,
   ),
 
@@ -158,6 +158,7 @@ enum UxForgeStage {
         case 'cadre_applicatif':
         case 'cadre-applicatif':
         case 'cadre applicatif':
+        case 'cadre applicatif & thème':
         case 'coquille':
         case 'squelette':
           return UxForgeStage.appShell;

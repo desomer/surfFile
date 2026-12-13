@@ -17,6 +17,7 @@ import '../../models/ux/ux_document_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../models/ux/ux_shell_spec.dart';
 import '../../services/ux_super_designer_preview_service.dart';
+import 'ux_super_designer_ai_context_dialog.dart';
 
 /// Affiche la modale d'aperçu `SuperDesigner` pour l'écran [screen] de [project].
 Future<void> showUxSuperDesignerPreviewDialog(
@@ -179,14 +180,19 @@ class _UxSuperDesignerPreviewDialogState
   @override
   void initState() {
     super.initState();
-    _loadSession(regenerate: false);
+    _loadSession(regenerateScope: UxPreviewRegenerateScope.none);
   }
 
-  Future<void> _loadSession({required bool regenerate}) async {
+  Future<void> _loadSession({
+    UxPreviewRegenerateScope regenerateScope = UxPreviewRegenerateScope.none,
+    String? targetPageIdOverride,
+  }) async {
+    final isFullRegenerate =
+        regenerateScope == UxPreviewRegenerateScope.wholeProject;
     // Vide et démonte d'abord l'instance SuperDesignerApp active afin de libérer
     // proprement les stores disque sur Windows avant toute régénération.
     if (_session != null) {
-      if (!regenerate) {
+      if (!isFullRegenerate) {
         try {
           await _sessionController.flush();
         } catch (_) {
@@ -214,7 +220,7 @@ class _UxSuperDesignerPreviewDialogState
               project: widget.project,
               shell: widget.shell,
               wholeProject: widget.wholeProject,
-              regenerate: regenerate,
+              regenerateScope: regenerateScope,
               modelPreferencesOverride: widget.modelPreferences,
               applicationStore: _isolatedAppStore,
             )
@@ -224,7 +230,8 @@ class _UxSuperDesignerPreviewDialogState
                     project: widget.project,
                     document: widget.document!,
                     wholeProject: widget.wholeProject,
-                    regenerate: regenerate,
+                    regenerateScope: regenerateScope,
+                    targetPageIdOverride: targetPageIdOverride,
                     modelPreferencesOverride: widget.modelPreferences,
                     applicationStore: _isolatedAppStore,
                   )
@@ -233,7 +240,8 @@ class _UxSuperDesignerPreviewDialogState
                     project: widget.project,
                     screen: widget.screen!,
                     wholeProject: widget.wholeProject,
-                    regenerate: regenerate,
+                    regenerateScope: regenerateScope,
+                    targetPageIdOverride: targetPageIdOverride,
                     modelPreferencesOverride: widget.modelPreferences,
                     applicationStore: _isolatedAppStore,
                   ));
@@ -253,35 +261,124 @@ class _UxSuperDesignerPreviewDialogState
     }
   }
 
-  Future<void> _confirmAndRegenerate() async {
-    final kindLabel = widget._isShellMode
-        ? 'cadre applicatif UX'
-        : (widget._isDocument ? 'modèle de document A4' : 'schéma d’écran UX');
+  String get _activeFeatureShortLabel {
+    final code = widget.project.activeFeature.code.trim();
+    return code.isNotEmpty ? code : 'la FEAT';
+  }
+
+  String get _currentTargetButtonLabel => widget._isShellMode
+      ? 'Régénérer ce cadre'
+      : (widget._isDocument ? 'Régénérer ce document' : 'Régénérer cet écran');
+
+  Future<void> _confirmAndRegenerate(UxPreviewRegenerateScope scope) async {
+    final livePage = !widget._isShellMode
+        ? _sessionController.resolveActiveSpecBridgePage()
+        : null;
+    final activePageId = livePage?.pageId;
+    final activeCode = (livePage != null && livePage.code.trim().isNotEmpty)
+        ? livePage.code.trim()
+        : widget._targetCode;
+    final activeName = (livePage != null && livePage.name.trim().isNotEmpty)
+        ? livePage.name.trim()
+        : widget._targetName;
+
+    final feature = widget.project.activeFeature;
+    final featureCode = feature.code.trim();
+    final featureDisplay = featureCode.isNotEmpty
+        ? '$featureCode — ${feature.name}'
+        : feature.name;
+    final featurePageCount =
+        feature.uxSpec.screens.length + feature.uxSpec.documents.length;
+
+    final String title;
+    final String body;
+    final String confirmLabel;
+    final bool isDestructive;
+
+    switch (scope) {
+      case UxPreviewRegenerateScope.currentTarget:
+        final kindLabel = widget._isShellMode
+            ? 'le cadre applicatif UX'
+            : (widget._isDocument
+                  ? 'le document A4 UX'
+                  : 'l’écran UX en cours');
+        title = widget._isShellMode
+            ? 'Régénérer uniquement ce cadre ?'
+            : (widget._isDocument
+                  ? 'Régénérer uniquement ce document ?'
+                  : 'Régénérer uniquement cet écran ?');
+        body =
+            'Seul $kindLabel « $activeCode — $activeName » sera reconstruit '
+            'à partir de la spécification UX actuelle.\n\n'
+            'Les retouches visuelles des autres écrans, les autres features et '
+            'les données saisies dans les repositories seront conservées.';
+        confirmLabel = 'Régénérer';
+        isDestructive = false;
+      case UxPreviewRegenerateScope.activeFeature:
+        title = 'Régénérer la feature $_activeFeatureShortLabel ?';
+        final countHint = featurePageCount > 0
+            ? ' ($featurePageCount écran${featurePageCount > 1 ? 's' : ''}/document${featurePageCount > 1 ? 's' : ''})'
+            : '';
+        body =
+            'Toutes les pages de la feature active « $featureDisplay »$countHint '
+            'seront reconstruites à partir de leur spécification UX actuelle.\n\n'
+            'Les écrans des autres features ainsi que les données saisies dans '
+            'les repositories seront conservés.';
+        confirmLabel = 'Régénérer $_activeFeatureShortLabel';
+        isDestructive = false;
+      case UxPreviewRegenerateScope.wholeProject:
+        title = 'Tout régénérer depuis la spécification UX ?';
+        final scopeNote =
+            widget.wholeProject && !widget.project.hasSingleDefaultFeature
+            ? 'de toutes les features (${widget.project.totalFeatureCount}) du projet'
+            : 'du projet';
+        body =
+            'L’intégralité du bac à sable sera supprimée puis reconstruite à '
+            'partir de la spécification UX $scopeNote :\n'
+            '• tous les écrans et documents A4 ;\n'
+            '• tous les cadres applicatifs (Shells) et le thème ;\n'
+            '• toutes les données des repositories (réinitialisées depuis les seeds).\n\n'
+            'Toutes les retouches visuelles et données saisies dans l’aperçu seront perdues.';
+        confirmLabel = 'Tout régénérer';
+        isDestructive = true;
+      case UxPreviewRegenerateScope.none:
+        return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Régénérer depuis la spécification UX ?'),
-        content: Text(
-          'Le bac à sable sera reconstruit à partir de l’état actuel '
-          'du $kindLabel « ${widget._targetCode} — ${widget._targetName} ».\n\n'
-          'Les retouches visuelles et données saisies dans l’aperçu seront remplacées.',
-        ),
-        actions: [
-          TextButton(
-            key: const ValueKey('ux-preview-regenerate-cancel-btn'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Annuler'),
-          ),
-          FilledButton(
-            key: const ValueKey('ux-preview-regenerate-confirm-btn'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Régénérer'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final colors = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          key: ValueKey('ux-preview-regenerate-confirm-dialog-${scope.name}'),
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              key: const ValueKey('ux-preview-regenerate-cancel-btn'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Annuler'),
+            ),
+            FilledButton(
+              key: const ValueKey('ux-preview-regenerate-confirm-btn'),
+              style: isDestructive
+                  ? FilledButton.styleFrom(
+                      backgroundColor: colors.error,
+                      foregroundColor: colors.onError,
+                    )
+                  : null,
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(confirmLabel),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
-    await _loadSession(regenerate: true);
+    await _loadSession(
+      regenerateScope: scope,
+      targetPageIdOverride: activePageId,
+    );
   }
 
   Future<void> _closeDialog() async {
@@ -443,7 +540,29 @@ class _UxSuperDesignerPreviewDialogState
             children: [
               Tooltip(
                 message:
-                    'Reconstruire ce bac à sable depuis le schéma d’écran UX actuel',
+                    'Voir le contexte IA généré par SuperSpecForge et utilisé par SuperDesigner (lecture seule)',
+                child: OutlinedButton.icon(
+                  key: const ValueKey('ux-preview-ai-context-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _loading || _closing || session == null
+                      ? null
+                      : () => showUxSuperDesignerAiContextDialog(
+                          context,
+                          session: session,
+                          sessionController: _sessionController,
+                        ),
+                  icon: const Icon(Icons.data_object_rounded, size: 16),
+                  label: const Text('Contexte IA'),
+                ),
+              ),
+              Tooltip(
+                message: widget._isShellMode
+                    ? 'Régénérer uniquement ce cadre applicatif depuis la spec UX (conserve les écrans et données)'
+                    : (widget._isDocument
+                          ? 'Régénérer uniquement ce document A4 depuis la spec UX (conserve les autres pages et données)'
+                          : 'Régénérer uniquement l’écran en cours depuis la spec UX (conserve les autres écrans et données)'),
                 child: OutlinedButton.icon(
                   key: const ValueKey('ux-preview-regenerate-btn'),
                   style: OutlinedButton.styleFrom(
@@ -451,9 +570,51 @@ class _UxSuperDesignerPreviewDialogState
                   ),
                   onPressed: _loading || _closing
                       ? null
-                      : _confirmAndRegenerate,
+                      : () => _confirmAndRegenerate(
+                          UxPreviewRegenerateScope.currentTarget,
+                        ),
                   icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('Régénérer depuis UX'),
+                  label: Text(_currentTargetButtonLabel),
+                ),
+              ),
+              if (!widget.project.hasSingleDefaultFeature &&
+                  widget.wholeProject)
+                Tooltip(
+                  message:
+                      'Régénérer tous les écrans de la feature active (« ${widget.project.activeFeature.name} ») sans toucher aux autres features',
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('ux-preview-regenerate-feature-btn'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: _loading || _closing
+                        ? null
+                        : () => _confirmAndRegenerate(
+                            UxPreviewRegenerateScope.activeFeature,
+                          ),
+                    icon: const Icon(Icons.layers_outlined, size: 16),
+                    label: Text('Régénérer $_activeFeatureShortLabel'),
+                  ),
+                ),
+              Tooltip(
+                message:
+                    'Réinitialiser et reconstruire intégralement le bac à sable (toutes les pages, cadres, thème et données seed)',
+                child: OutlinedButton.icon(
+                  key: const ValueKey('ux-preview-regenerate-project-btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    foregroundColor: colors.error,
+                    side: BorderSide(
+                      color: colors.error.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  onPressed: _loading || _closing
+                      ? null
+                      : () => _confirmAndRegenerate(
+                          UxPreviewRegenerateScope.wholeProject,
+                        ),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                  label: const Text('Tout régénérer'),
                 ),
               ),
               if (session != null && Platform.isWindows)
@@ -514,7 +675,8 @@ class _UxSuperDesignerPreviewDialogState
               ),
               const SizedBox(height: 14),
               FilledButton.icon(
-                onPressed: () => _loadSession(regenerate: false),
+                onPressed: () =>
+                    _loadSession(regenerateScope: UxPreviewRegenerateScope.none),
                 icon: const Icon(Icons.refresh_rounded, size: 16),
                 label: const Text('Réessayer'),
               ),
@@ -532,6 +694,7 @@ class _UxSuperDesignerPreviewDialogState
       applicationStore: session.applicationStore,
       initialLocation: session.initialLocation,
       sessionController: _sessionController,
+      customDesignGuide: session.customDesignGuide,
       pickDirectory: widget.pickDirectory,
     );
   }

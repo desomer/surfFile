@@ -11,6 +11,7 @@ class _NoOpAiService implements SpecAiService {
 
   final String? cannedJsonResponse;
   final AiUsageMetrics? cannedUsage;
+  final List<String> prompts = <String>[];
 
   @override
   Stream<GeminiStreamEvent> streamTurn({
@@ -24,6 +25,7 @@ class _NoOpAiService implements SpecAiService {
     String? systemInstructionOverride,
     String? staticGuideOverride,
   }) {
+    prompts.add(prompt);
     final payload = cannedJsonResponse;
     if (payload == null) return const Stream<GeminiStreamEvent>.empty();
     return Stream<GeminiStreamEvent>.fromIterable(<GeminiStreamEvent>[
@@ -377,10 +379,15 @@ void main() {
       expect(find.textContaining('User Story'), findsWidgets);
       expect(find.byKey(const ValueKey('us-wizard-draft-title-field')), findsNothing);
 
-      // Étape 3 -> Étape 4 (Couverture & INVEST) : Chat IA masqué, EXF-002 (Could) est signalé orphelin
+      // Étape 3 -> Étape 4 (Couverture & INVEST) : Chat IA + actions rapides dédiées, EXF-002 (Could) est signalé orphelin
       await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('us-wizard-chat-quick-actions')),
+        findsOneWidget,
+      );
+      expect(find.text('Actions rapides (Couverture & INVEST)'), findsOneWidget);
       expect(find.byKey(const ValueKey('us-wizard-step4-body')), findsOneWidget);
       expect(find.byKey(const ValueKey('orphan-req-req_orphan')), findsOneWidget);
 
@@ -891,6 +898,106 @@ void main() {
           .requests;
       expect(catalog, hasLength(2));
       expect(catalog.map((r) => r.code), containsAll(<String>['REQ-001', 'REQ-002']));
+    },
+  );
+
+  testWidgets(
+    'l’étape 4 (Couverture & INVEST) affiche le chat IA avec actions rapides dédiées, reste sur l’étape 4 et résorbe les orphelins en direct',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final project = _createTestProject();
+      final fakeAi = _NoOpAiService(
+        cannedJsonResponse: jsonEncode(<String, Object?>{
+          'message': 'EXF-002 rattachée pour atteindre 100 % de couverture.',
+          'askUser': null,
+          'specPatch': <String, Object?>{
+            'replaceAll': true,
+            'stories': [
+              <String, Object?>{
+                'id': 'us_1',
+                'order': 1,
+                'title': 'Créer et archiver une commande client',
+                'asA': 'Commercial',
+                'iWant': 'créer et archiver une commande',
+                'soThat': 'piloter le cycle complet sans perte de données',
+                'complexity': 'medium',
+                'estimatedEffortDays': 3.0,
+                'requirementIds': ['req_1', 'req_orphan'],
+                'businessRuleIds': ['rg_1'],
+                'screenIds': ['scr_1'],
+                'gherkinScenarioIds': ['scn_1'],
+              },
+            ],
+          },
+        }),
+      );
+      final controller = await createControllerWithProject(
+        project,
+        aiService: fakeAi,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserStoryWizardView(
+              controller: controller,
+              backlogScope: RequestsBacklogScope.build,
+              initialProjectId: project.id,
+              initialInitiativeId: project.activeInitiative.id,
+              initialFeatureId: project.activeFeature.id,
+              onCancel: () {},
+              onCreated: (_, {openEditorRequestId}) async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Étape 1 -> Étape 2 -> Génération -> Étape 3 -> Étape 4 (Couverture & INVEST)
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+      final genBtn = find.byKey(
+        const ValueKey('us-wizard-generate-deterministic-btn'),
+      );
+      await tester.ensureVisible(genBtn);
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('us-wizard-next-button')));
+      await tester.pumpAndSettle();
+
+      // Chat IA visible à gauche + actions rapides Couverture & INVEST
+      expect(find.byKey(const ValueKey('us-wizard-ai-chat-pane')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('us-wizard-chat-split-handle')),
+        findsOneWidget,
+      );
+      expect(find.text('Actions rapides (Couverture & INVEST)'), findsOneWidget);
+      expect(find.text('Rattacher 1 orphelin(s)'), findsOneWidget);
+      expect(find.text('Créer US pour orphelins'), findsOneWidget);
+      expect(find.text('Arbitrer orphelins (askUser)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('orphan-req-req_orphan')), findsOneWidget);
+
+      // Clic sur l'action rapide « Rattacher 1 orphelin(s) »
+      await tester.tap(find.text('Rattacher 1 orphelin(s)'));
+      await tester.pumpAndSettle();
+
+      // L'utilisateur reste bien sur l'étape 4, le prompt contient le diagnostic coverageAndInvest
+      expect(find.byKey(const ValueKey('us-wizard-step4-body')), findsOneWidget);
+      expect(fakeAi.prompts, hasLength(1));
+      expect(fakeAi.prompts.single, contains('"coverageAndInvest"'));
+      expect(fakeAi.prompts.single, contains('req_orphan'));
+
+      // La couverture se met à jour en direct : 0 orphelin et nouvelles actions rapides 100 %
+      expect(find.byKey(const ValueKey('orphan-req-req_orphan')), findsNothing);
+      expect(
+        find.text('EXF-002 rattachée pour atteindre 100 % de couverture.'),
+        findsOneWidget,
+      );
+      expect(find.text('Audit final Couverture & INVEST'), findsOneWidget);
+      expect(find.text('Optimiser ordre & dépendances'), findsOneWidget);
     },
   );
 }

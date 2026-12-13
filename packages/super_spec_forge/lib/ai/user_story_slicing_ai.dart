@@ -14,6 +14,7 @@ import '../models/run/run_request.dart';
 import '../models/run/user_story_wizard_models.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
+import '../services/user_story_slicing_engine.dart';
 
 /// Résultat structuré d'un tour de raffinement IA dans le Wizard User Stories.
 @immutable
@@ -284,13 +285,46 @@ SCHÉMA "specPatch" POUR LE WIZARD USER STORIES :
             'asA': d.asA,
             'iWant': d.iWant,
             'soThat': d.soThat,
+            'complexity': d.complexity.name,
+            if (d.estimatedEffortDays != null)
+              'estimatedEffortDays': d.estimatedEffortDays,
             'requirementIds': d.requirementIds,
             'businessRuleIds': d.businessRuleIds,
+            'journeyIds': d.journeyIds,
             'screenIds': d.screenIds,
             'gherkinScenarioIds': d.gherkinScenarioIds,
+            'fixtureIds': d.fixtureIds,
             'dependsOnDraftIds': d.dependsOnDraftIds,
+            if (d.acceptanceCriteriaOverride.trim().isNotEmpty)
+              'acceptanceCriteriaOverride': d.acceptanceCriteriaOverride.trim(),
           },
       ],
+      if (currentDrafts.isNotEmpty)
+        'coverageAndInvest': () {
+          final report = UserStorySlicingEngine.analyzeCoverageAndInvest(
+            feature: feature,
+            drafts: currentDrafts,
+            granularity: config.granularity,
+          );
+          return <String, Object?>{
+            'overallCoveragePercent': report.overallCoveragePercent,
+            'totalUncoveredCount': report.totalUncoveredCount,
+            'uncoveredRequirementIds': report.uncoveredRequirementIds,
+            'uncoveredRuleIds': report.uncoveredRuleIds,
+            'uncoveredScreenIds': report.uncoveredScreenIds,
+            'uncoveredScenarioIds': report.uncoveredScenarioIds,
+            'investScoresByDraftId': report.investScoresByDraftId,
+            'investIssues': [
+              for (final issue in report.investIssues)
+                <String, Object?>{
+                  'draftId': issue.draftId,
+                  'criterion': issue.criterion,
+                  'severity': issue.severity.name,
+                  'message': issue.message,
+                },
+            ],
+          };
+        }(),
     };
 
     final prettyContext = const JsonEncoder.withIndent('  ').convert(contextMap);

@@ -818,33 +818,35 @@ class SpecForgeProject {
         ? baseInitiatives
         : <SpecInitiative>[
             for (final init in baseInitiatives)
-              init.copyWith(
-                features: <SpecFeatureSpec>[
-                  for (final f in init.features)
-                    if (f.id == targetFeatureId)
-                      f.copyWith(
-                        currentStage: currentStage,
-                        disabledSpecStages: disabledSpecStages,
-                        vision: vision,
-                        cahierDesCharges: cahierDesCharges,
-                        eventStorming: eventStorming,
-                        impactAnalysis: impactAnalysis,
-                        businessObjects: businessObjects,
-                        objectSyncBaselines: objectSyncBaselines,
-                        exampleMappings: exampleMappings,
-                        businessRules: businessRules,
-                        stageStates: stageStates,
-                        coherenceIssues: coherenceIssues,
-                        uxSpec: uxSpec,
-                        qaSpec: qaSpec,
-                        costSpec: costSpec,
-                        reverseSpecModeration:
-                            activeFeatureReverseSpecModeration,
-                      )
-                    else
-                      f,
-                ],
-              ),
+              init.featureById(targetFeatureId) == null
+                  ? init
+                  : init.copyWith(
+                      features: <SpecFeatureSpec>[
+                        for (final f in init.features)
+                          if (f.id == targetFeatureId)
+                            f.copyWith(
+                              currentStage: currentStage,
+                              disabledSpecStages: disabledSpecStages,
+                              vision: vision,
+                              cahierDesCharges: cahierDesCharges,
+                              eventStorming: eventStorming,
+                              impactAnalysis: impactAnalysis,
+                              businessObjects: businessObjects,
+                              objectSyncBaselines: objectSyncBaselines,
+                              exampleMappings: exampleMappings,
+                              businessRules: businessRules,
+                              stageStates: stageStates,
+                              coherenceIssues: coherenceIssues,
+                              uxSpec: uxSpec,
+                              qaSpec: qaSpec,
+                              costSpec: costSpec,
+                              reverseSpecModeration:
+                                  activeFeatureReverseSpecModeration,
+                            )
+                          else
+                            f,
+                      ],
+                    ),
           ];
 
     final nextLexiconState =

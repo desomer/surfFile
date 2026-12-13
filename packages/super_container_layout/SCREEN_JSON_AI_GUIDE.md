@@ -606,7 +606,7 @@ Dispose ses enfants selon 2 modes (`"positioning"`) :
     - `padding` (minimum `0`, sans plafond JSON) ou `paddingInsets` (`[top, right, bottom, left]`, valeurs positives ou nulles).
     - `fitContent` (`bool?`, ou alias `"flex": 0 | 1`) : surcharge par slot l'occupation sur l'axe principal :
       - `true` (ou `"flex": 0`) : le slot prend uniquement la taille de son contenu (ne s'étire pas).
-      - `false` (ou `"flex": 1`) : le slot s'étire pour remplir l'espace restant de la zone (même si la zone a `expandSlots: false`).
+      - `false` (ou `"flex": 1`) : le slot s'étire pour remplir l'espace restant de la zone (même si la zone a `expandSlots: false`, et libère aussi la `preferredSize` par défaut d'un composant natif comme `NavigationRail` lorsqu'aucune dimension explicite n'est fixée).
       - `null` (omis) : suit le comportement de la zone (`zoneFlows[zone].expandSlots`).
   - **Bonne pratique (empilement de `Card`, boutons ou champs sans occuper toute la hauteur)** :
     - Par défaut dans `center`, les composants sans `preferredHeight` se partagent toute la hauteur (`expandSlots: true`). Pour empiler des cartes (`Card`) ou contrôles qui s'adaptent à la hauteur de leur contenu, configure `zoneFlows.center` avec `"expandSlots": false` (et `"scrollable": true` si la liste de composants peut dépasser l'écran), ou mets `"fitContent": true` sur les slots concernés dans `slotSizeConstraints`.
@@ -786,11 +786,15 @@ Pour toute application comportant plusieurs écrans, choisis l'un des deux patte
 
 - **`"registry:NavigationRail"` $\rightarrow$ `NavigationRail` de Flutter** (`type: "native"`, alias `"NavigationRail"`, `"Rail"`) :
   - **Régions** :
-    - `leading` (optionnelle, liste verticale en haut du rail), `destinations` (liste verticale de composants `"action"`, convertis en entrées `NavigationRailDestination`), `trailing` (optionnelle, liste verticale en bas du rail).
+    - `destinations` (liste verticale de composants `"action"`, convertis en entrées `NavigationRailDestination`).
   - **Propriétés de style Flutter `NavigationRail` (directement à la racine de `components[railId]`)** :
     - Couleurs (`"#RRGGBB"` ou `"#AARRGGBB"`) : `backgroundColor`, `indicatorColor`.
-    - Dimensions & alignement : `minWidth` (`36`..`200`, défaut `72`), `minExtendedWidth` (`120`..`400`, défaut `256`), `extended` (`bool`, défaut `false`), `groupAlignment` (`-1.0`..`1.0`, défaut `-1.0`), `elevation` (`0`..`24`).
-    - Libellés & indicateur : `labelType` (`"none"` | `"selected"` | `"all"`), `useIndicator` (`bool`, défaut `true`).
+    - Mode, dimensions & alignement : `extended` (`bool`, défaut `false` — affiche icône et libellé côte à côte), `minWidth` (`36`..`200`+, défaut `72`), `minExtendedWidth` (`120`..`400`+, défaut `256`), `groupAlignment` (`-1.0`..`1.0`, défaut `-1.0`), `elevation` (`0`..`24`, défaut `0`).
+    - Libellés & indicateur : `labelType` (`"none"` | `"selected"` | `"all"`, défaut `"all"` en mode compact ; ignoré / forcé automatiquement à `"none"` lorsque `extended: true`), `useIndicator` (`bool`, défaut `true`).
+  - **Largeur & étirement automatique** :
+    - Dans une région verticale étirée (`sidebarStart` d'un `Scaffold` / `SuperScaffold`, zone `west` d'un `Layout`, etc.), `NavigationRail` s'adapte automatiquement à toute la largeur de la zone parente :
+      - Si `sidebarStartWidth` est omis, le panneau suit automatiquement `minWidth` (`72` en mode compact) ou `minExtendedWidth` (`256` lorsque `extended: true`).
+      - Si `sidebarStartWidth` (ou `westSize`) est fixé (ex. `220`), le rail occupe intégralement les `220 px` ; active `"extended": true` sur le `NavigationRail` dès que la barre latérale est large (`≥ 180 px`) pour afficher icône + libellé côte à côte plutôt qu'un rail compact centré.
 
 - **`"registry:Card"` $\rightarrow$ Conteneur monoenfant (`Card` / `Container` Flutter) + surface `ContainerStyle` enrichie** (`type: "native"` + entrée associée sous le même `id` dans `styles`) :
   - `child` (1 slot unique max, région obligatoire toujours active) : comme un `Card` ou `Container` Flutter, ne prend qu'un seul composant enfant `child` (souvent un `"registry:Layout"` pour organiser plusieurs sous-composants, ou utilise `"registry:IterableContent"` si tu veux fusionner carte et grille sous le même ID).

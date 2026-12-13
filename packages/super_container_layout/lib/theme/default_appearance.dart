@@ -21,6 +21,7 @@ import '../models/super_list_view_config.dart';
 import '../models/super_conditional_config.dart';
 import '../models/editor_page_config.dart';
 import '../models/responsive_layout_config.dart';
+import '../models/state_machines/state_machine_models.dart';
 import 'appearance.dart';
 import 'container_fill.dart';
 import 'container_style.dart';
@@ -67,6 +68,7 @@ class DefaultAppearance extends Appearance {
     super.usages,
     super.pageCatalog,
     super.responsiveLayout,
+    super.stateMachines,
     this.cardHeight = defaultCardHeight,
     this.cardWidth = defaultCardWidth,
     this.rowHeight = defaultRowHeight,
@@ -193,6 +195,7 @@ class DefaultAppearance extends Appearance {
     Map<String, ComponentUsage>? usages,
     EditorPageCatalog? pageCatalog,
     ResponsiveLayoutConfig? responsiveLayout,
+    AppStateMachineCatalog? stateMachines,
     ThemeMode? mode,
     Color? accent,
     double? backgroundOpacity,
@@ -226,6 +229,7 @@ class DefaultAppearance extends Appearance {
       usages: usages ?? this.usages,
       pageCatalog: pageCatalog ?? this.pageCatalog,
       responsiveLayout: responsiveLayout ?? this.responsiveLayout,
+      stateMachines: stateMachines ?? this.stateMachines,
       mode: mode ?? this.mode,
       accent: accent ?? this.accent,
       backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,

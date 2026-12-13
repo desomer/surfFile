@@ -617,6 +617,12 @@ abstract final class FrontNoCodeBridgeResolver {
         ? Map<String, Object?>.from(frontend.tokens.toTokensJsonMap())
         : null;
 
+    // 5. Machines à états & gardes de navigation dérivées de FrontendNavigationSpec.guards
+    final stateMachines = _buildStateMachinesFromNavigationGuards(
+      guards: guards,
+      routes: routes,
+    );
+
     final manifest = SpecBridgeManifest(
       domainId: domain.id,
       domainCode: domain.domainCode,
@@ -629,6 +635,7 @@ abstract final class FrontNoCodeBridgeResolver {
       pages: [for (final page in pageSpecs) page.toRef()],
       designMarkdownPath: designMd != null ? 'design/DESIGN.md' : null,
       tokensJsonPath: tokensJson != null ? 'design/tokens.json' : null,
+      stateMachinesPath: stateMachines.isNotEmpty ? 'state_machines.json' : null,
     );
 
     final bundle = SpecBridgeBundle(
@@ -637,6 +644,7 @@ abstract final class FrontNoCodeBridgeResolver {
       pages: pageSpecs,
       designMarkdown: designMd,
       tokensJson: tokensJson,
+      stateMachines: stateMachines.isNotEmpty ? stateMachines : null,
     );
     bundle.validate();
 
@@ -812,14 +820,21 @@ abstract final class FrontNoCodeBridgeResolver {
     if (clean.isEmpty || RegExp(r'^[0-9]').hasMatch(clean)) {
       clean = 'repo_$clean';
     }
-    if (clean.length > 32) clean = clean.substring(0, 32);
+    if (clean.length > repositoryIdMaxLength) {
+      clean = clean
+          .substring(0, repositoryIdMaxLength)
+          .replaceAll(RegExp(r'_+$'), '');
+      if (clean.isEmpty) clean = 'repo';
+    }
     var candidate = clean;
     var suffix = 2;
     while (!used.add(candidate)) {
       final suffixStr = '_$suffix';
-      final maxStem = 32 - suffixStr.length;
-      final stem = clean.length > maxStem ? clean.substring(0, maxStem) : clean;
-      candidate = '$stem$suffixStr';
+      final maxStem = repositoryIdMaxLength - suffixStr.length;
+      final rawStem =
+          clean.length > maxStem ? clean.substring(0, maxStem) : clean;
+      final stem = rawStem.replaceAll(RegExp(r'_+$'), '');
+      candidate = '${stem.isEmpty ? 'repo' : stem}$suffixStr';
       suffix++;
     }
     return candidate;
@@ -1433,5 +1448,132 @@ abstract final class FrontNoCodeBridgeResolver {
         .trim();
     if (spaced.isEmpty) return raw;
     return '${spaced[0].toUpperCase()}${spaced.substring(1)}';
+  }
+
+  /// Traduit les [FrontendRouteGuardSpec] et routes associées en un
+  /// [AppStateMachineCatalog] standard (XState v5 JSON + [RouteGuardBinding]).
+  static AppStateMachineCatalog _buildStateMachinesFromNavigationGuards({
+    required List<FrontendRouteGuardSpec> guards,
+    required List<FrontendRouteSpec> routes,
+  }) {
+    if (guards.isEmpty) return const AppStateMachineCatalog.empty();
+    final routePathById = <String, String>{
+      for (final route in routes)
+        if (route.id.trim().isNotEmpty && route.path.trim().isNotEmpty)
+          route.id: route.path.trim(),
+    };
+
+    final machines = <String, StateMachineConfig>{};
+    final routeGuards = <RouteGuardBinding>[];
+
+    for (final guard in guards) {
+      final matchingRoutes = routes
+          .where((r) => r.guardIds.contains(guard.id) && r.path.trim().isNotEmpty)
+          .map((r) => r.path.trim())
+          .toList(growable: false);
+      final targetPatterns = matchingRoutes.isEmpty
+          ? const <String>['*']
+          : matchingRoutes;
+      final redirectPath = routePathById[guard.redirectRouteId];
+
+      final String machineId;
+      final RouteGuardPhase phase;
+      final String? triggerEvent;
+      final List<String> allowStates;
+      final List<String> denyStates;
+      final List<String> redirectStates;
+
+      switch (guard.kind) {
+        case FrontendGuardKind.unsavedChanges:
+          machineId = 'formExitGuard';
+          machines.putIfAbsent(
+            machineId,
+            () => StateMachineTemplates.unsavedFormExitGuard(customId: machineId),
+          );
+          phase = RouteGuardPhase.canDeactivate;
+          triggerEvent = 'ATTEMPT_LEAVE';
+          allowStates = const <String>['clean', 'leaving'];
+          denyStates = const <String>['dirty'];
+          redirectStates = const <String>[];
+        case FrontendGuardKind.precondition:
+        case FrontendGuardKind.featureFlag:
+          machineId = 'dataHydration';
+          machines.putIfAbsent(
+            machineId,
+            () => StateMachineTemplates.postNavigationHydration(
+              customId: machineId,
+            ),
+          );
+          phase = RouteGuardPhase.resolve;
+          triggerEvent = null;
+          allowStates = const <String>['ready'];
+          denyStates = const <String>['error'];
+          redirectStates = const <String>[];
+        case FrontendGuardKind.guestOnly:
+          machineId = 'authFlow';
+          machines.putIfAbsent(
+            machineId,
+            () => StateMachineTemplates.blockingAuthFlow(customId: machineId),
+          );
+          phase = RouteGuardPhase.canActivate;
+          triggerEvent = null;
+          allowStates = const <String>['idle', 'auth_error', 'timed_out'];
+          denyStates = const <String>[];
+          redirectStates = const <String>['authenticated'];
+        case FrontendGuardKind.authentication:
+        case FrontendGuardKind.rbacPermission:
+          machineId = 'authFlow';
+          machines.putIfAbsent(
+            machineId,
+            () => StateMachineTemplates.blockingAuthFlow(customId: machineId),
+          );
+          phase = RouteGuardPhase.canActivate;
+          triggerEvent = null;
+          allowStates = const <String>['authenticated'];
+          denyStates = const <String>[];
+          redirectStates = const <String>[
+            'idle',
+            'auth_error',
+            'context_error',
+            'timed_out',
+          ];
+      }
+
+      final fallback =
+          guard.failureAction == FrontendGuardFailureAction.redirect &&
+              (redirectPath != null && redirectPath.isNotEmpty)
+          ? RouteGuardDecision.redirect
+          : RouteGuardDecision.deny;
+
+      for (var i = 0; i < targetPatterns.length; i++) {
+        final suffix = targetPatterns.length == 1 ? '' : '_$i';
+        routeGuards.add(
+          RouteGuardBinding(
+            id: 'spec_guard_${guard.id}$suffix',
+            name: guard.name.isEmpty ? guard.technicalName : guard.name,
+            description: guard.description,
+            routePattern: targetPatterns[i],
+            phase: phase,
+            machineId: machineId,
+            triggerEvent: triggerEvent,
+            allowStates: allowStates,
+            denyStates: denyStates,
+            redirectStates: fallback == RouteGuardDecision.redirect
+                ? redirectStates
+                : const <String>[],
+            redirectPath: fallback == RouteGuardDecision.redirect
+                ? (redirectPath ?? '/login')
+                : null,
+            appendReturnUrl: guard.preserveRedirectParam,
+            fallbackDecision: fallback,
+          ),
+        );
+      }
+    }
+
+    return AppStateMachineCatalog(
+      machines: machines,
+      routeGuards: routeGuards,
+    );
   }
 }

@@ -88,8 +88,31 @@ class _MemoryEnterpriseRateCardStore extends EnterpriseRateCardStore {
   Future<void> save(EnterpriseRateCard card) async {}
 }
 
+class _MemoryAdrCatalogStore extends AdrCatalogStore {
+  _MemoryAdrCatalogStore([AdrCatalog? initial])
+    : _catalog = initial ?? AdrCatalog.empty,
+      super(Directory('memory_quick_actions_store'));
+
+  AdrCatalog _catalog;
+
+  @override
+  Future<AdrCatalog> loadCatalog() async => _catalog;
+
+  @override
+  Future<void> saveCatalog(AdrCatalog catalog) async {
+    _catalog = catalog;
+  }
+
+  @override
+  Future<List<SpecChatMessage>> loadChatMessages() async => const [];
+
+  @override
+  Future<void> saveChatMessages(List<SpecChatMessage> messages) async {}
+}
+
 class _RecordingAiService implements SpecAiService {
   final List<String> prompts = [];
+  Map<String, Object?>? nextSpecPatch;
 
   @override
   Future<void> warmUp(
@@ -111,10 +134,12 @@ class _RecordingAiService implements SpecAiService {
     String? staticGuideOverride,
   }) async* {
     prompts.add(prompt);
+    final patchToSend = nextSpecPatch;
+    nextSpecPatch = null;
     final payload = jsonEncode(<String, Object?>{
       'message': 'Analyse effectuée.',
       'askUser': null,
-      'specPatch': null,
+      'specPatch': patchToSend,
       'uxPatch': null,
       'qaPatch': null,
       'costPatch': null,
@@ -344,6 +369,88 @@ void main() {
         ]),
       );
 
+      // Action rapide « Validation ADR » sur Cadrage et Cahier d’exigence.
+      final sampleAdrCatalog = AdrCatalog(
+        records: [
+          ArchitectureDecisionRecord(
+            id: 'adr_oidc',
+            number: 1,
+            title: 'Authentification OIDC centralisée',
+            status: AdrStatus.accepted,
+            scope: AdrScope.workspace,
+            category: AdrCategory.security,
+            decision: 'Toutes les applications utilisent OIDC via Keycloak.',
+            enforcementRules: const ['Aucun stockage local de mot de passe'],
+          ),
+        ],
+      );
+      String? visionAdrPrompt;
+      final visionActions = buildSpecStageQuickActions(
+        project: populatedProject,
+        stage: SpecForgeStage.vision,
+        adrCatalog: sampleAdrCatalog,
+        onComplementLexicon: () {},
+        onSendPrompt: (p) => visionAdrPrompt = p,
+      );
+      final visionAdrAction = visionActions.firstWhere(
+        (a) => a.id == 'spec-chat-vision-adr-validation-action',
+      );
+      expect(visionAdrAction.label, 'Validation ADR');
+      expect(visionAdrAction.tooltip, contains('1 ADR accepté(s)'));
+      visionAdrAction.onPressed();
+      expect(visionAdrPrompt, isNotNull);
+      expect(visionAdrPrompt, contains('inspect_adr'));
+      expect(visionAdrPrompt, contains('specPatch.vision'));
+      expect(visionAdrPrompt, contains('ADR-xxxx'));
+
+      String? specsAdrPrompt;
+      final specsActions = buildSpecStageQuickActions(
+        project: populatedProject,
+        stage: SpecForgeStage.specifications,
+        adrCatalog: sampleAdrCatalog,
+        onComplementLexicon: () {},
+        onSendPrompt: (p) => specsAdrPrompt = p,
+      );
+      final specsAdrAction = specsActions.firstWhere(
+        (a) => a.id == 'spec-chat-specifications-adr-validation-action',
+      );
+      expect(specsAdrAction.label, 'Validation ADR');
+      expect(specsAdrAction.tooltip, contains('1 ADR accepté(s)'));
+      specsAdrAction.onPressed();
+      expect(specsAdrPrompt, isNotNull);
+      expect(specsAdrPrompt, contains('inspect_adr'));
+      expect(specsAdrPrompt, contains('specPatch.cahierDesCharges'));
+      expect(specsAdrPrompt, contains('ENF-xxx'));
+
+      // Action rapide de vérification anglais & Dictionnaire technique et domaine sur Objets métiers.
+      final emptyObjActions = buildSpecStageQuickActions(
+        project: emptyProject,
+        stage: SpecForgeStage.businessObjects,
+        onComplementLexicon: () {},
+        onSendPrompt: (_) {},
+      );
+      expect(
+        emptyObjActions.map((a) => a.id),
+        isNot(contains('spec-chat-businessObjects-english-dictionary-action')),
+      );
+      String? triggeredPrompt;
+      final populatedObjActions = buildSpecStageQuickActions(
+        project: populatedProject,
+        stage: SpecForgeStage.businessObjects,
+        onComplementLexicon: () {},
+        onSendPrompt: (p) => triggeredPrompt = p,
+      );
+      final englishDictAction = populatedObjActions.firstWhere(
+        (a) => a.id == 'spec-chat-businessObjects-english-dictionary-action',
+      );
+      expect(englishDictAction.label, 'Vérifier anglais & dictionnaire');
+      englishDictAction.onPressed();
+      expect(triggeredPrompt, isNotNull);
+      expect(triggeredPrompt, contains('anglais'));
+      expect(triggeredPrompt, contains('Dictionnaire technique et domaine'));
+      expect(triggeredPrompt, contains('Gouvernance Glossaire'));
+      expect(triggeredPrompt, contains('run_coherence_audit'));
+
       for (final stage in UxForgeStage.values) {
         final emptyActions = buildUxStageQuickActions(
           project: emptyProject,
@@ -402,7 +509,7 @@ void main() {
 
   group('Intégration widget dans les 4 chats de wizard', () {
     Future<({SpecForgeController controller, _RecordingAiService ai})>
-    createController() async {
+    createController({AdrCatalog? adrCatalog}) async {
       final store = _MemoryProjectStore();
       final project = _buildPopulatedProject();
       await store.saveProject(project);
@@ -413,9 +520,11 @@ void main() {
         modelDictionaryStore: _MemoryModelDictStore(),
         domainCatalogStore: _MemoryDomainCatalogStore(),
         enterpriseRateCardStore: _MemoryEnterpriseRateCardStore(),
+        adrCatalogStore: _MemoryAdrCatalogStore(adrCatalog),
         aiService: ai,
         initialQuestioningLevel: VibeQuestioningLevel.none,
       );
+      await controller.initialize();
       await controller.openProject(project.id);
       return (controller: controller, ai: ai);
     }
@@ -461,6 +570,19 @@ void main() {
           isNotEmpty,
         );
 
+        final specEnglishDictChip = find.byKey(
+          const ValueKey('spec-chat-businessObjects-english-dictionary-action'),
+        );
+        expect(specEnglishDictChip, findsOneWidget);
+        await tester.tap(specEnglishDictChip);
+        await tester.pumpAndSettle();
+        expect(ai.prompts, hasLength(2));
+        expect(ai.prompts.last, contains('Dictionnaire technique et domaine'));
+        expect(
+          ai.prompts.last,
+          contains('PRÉFÉRENCES DU MODÈLE D’OBJETS MÉTIERS'),
+        );
+
         // 2. UX Wizard (Écrans)
         await controller.goToUxStage(UxForgeStage.screenBlueprints);
         await tester.pumpWidget(
@@ -485,7 +607,7 @@ void main() {
         expect(uxAuditChip, findsOneWidget);
         await tester.tap(uxAuditChip);
         await tester.pumpAndSettle();
-        expect(ai.prompts, hasLength(2));
+        expect(ai.prompts, hasLength(3));
         expect(ai.prompts.last, contains('action primary'));
 
         // 3. QA Wizard (Gherkin)
@@ -512,7 +634,7 @@ void main() {
         expect(qaAuditChip, findsOneWidget);
         await tester.tap(qaAuditChip);
         await tester.pumpAndSettle();
-        expect(ai.prompts, hasLength(3));
+        expect(ai.prompts, hasLength(4));
         expect(ai.prompts.last, contains('Gherkin'));
 
         // 4. Cost Wizard (Build WBS)
@@ -536,8 +658,145 @@ void main() {
         expect(costAuditChip, findsOneWidget);
         await tester.tap(costAuditChip);
         await tester.pumpAndSettle();
-        expect(ai.prompts, hasLength(4));
+        expect(ai.prompts, hasLength(5));
         expect(ai.prompts.last, contains('PERT'));
+      },
+    );
+
+    testWidgets(
+      'Validation ADR dans Cadrage et Cahier d’exigence injecte les ADR et applique les modifications',
+      (WidgetTester tester) async {
+        final adrCatalog = AdrCatalog(
+          records: [
+            ArchitectureDecisionRecord(
+              id: 'adr_oidc',
+              number: 1,
+              title: 'SSO OIDC Keycloak obligatoire',
+              status: AdrStatus.accepted,
+              scope: AdrScope.workspace,
+              category: AdrCategory.security,
+              decision:
+                  'Authentification fédérée OIDC obligatoire pour tous les accès.',
+              enforcementRules: const [
+                'Interdiction des comptes locaux avec mot de passe',
+              ],
+            ),
+            ArchitectureDecisionRecord(
+              id: 'adr_kafka',
+              number: 2,
+              title: 'Bus événements asynchrone',
+              status: AdrStatus.proposed,
+              scope: AdrScope.workspace,
+              category: AdrCategory.integration,
+              decision: 'Émission des événements domaine sur Kafka.',
+            ),
+          ],
+        );
+        final setup = await createController(adrCatalog: adrCatalog);
+        final controller = setup.controller;
+        final ai = setup.ai;
+        addTearDown(controller.dispose);
+
+        // 1. Cadrage (SpecForgeStage.vision)
+        await controller.goToStage(SpecForgeStage.vision);
+        expect(
+          controller
+              .inspectSpecStageAiContext(SpecForgeStage.vision)
+              ?.preview
+              .prompt,
+          allOf(contains('ADR-0001'), contains('ADR-0002')),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 520,
+                height: 760,
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (_, _) => StageAiChatPane(controller: controller),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        ai.nextSpecPatch = <String, Object?>{
+          'vision': <String, Object?>{
+            'constraints': <String>[
+              'Authentification OIDC via Keycloak (ADR-0001)',
+            ],
+          },
+        };
+        final visionAdrChip = find.byKey(
+          const ValueKey('spec-chat-vision-adr-validation-action'),
+        );
+        expect(visionAdrChip, findsOneWidget);
+        await tester.tap(visionAdrChip);
+        await tester.pumpAndSettle();
+        expect(ai.prompts, hasLength(1));
+        expect(
+          ai.prompts.last,
+          allOf(
+            contains('ADR-0001'),
+            contains('SSO OIDC Keycloak obligatoire'),
+            contains('ADR-0002'),
+            contains('validation ADR'),
+          ),
+        );
+        expect(
+          controller.project!.vision.constraints,
+          contains('Authentification OIDC via Keycloak (ADR-0001)'),
+        );
+
+        // 2. Cahier d'exigence (SpecForgeStage.specifications)
+        await controller.goToStage(SpecForgeStage.specifications);
+        await tester.pumpAndSettle();
+        expect(
+          controller
+              .inspectSpecStageAiContext(SpecForgeStage.specifications)
+              ?.preview
+              .prompt,
+          allOf(contains('ADR-0001'), contains('ADR-0002')),
+        );
+
+        ai.nextSpecPatch = <String, Object?>{
+          'cahierDesCharges': <String, Object?>{
+            'nonFunctionalRequirements': <Map<String, Object?>>[
+              <String, Object?>{
+                'id': 'enf_sec_oidc',
+                'code': 'ENF-001',
+                'category': 'security',
+                'title': 'Authentification OIDC (ADR-0001)',
+                'description':
+                    'Connexion exclusivement via SSO OIDC Keycloak sans mot de passe local.',
+                'targetMetric': '100 % des accès authentifiés OIDC',
+              },
+            ],
+          },
+        };
+        final specsAdrChip = find.byKey(
+          const ValueKey('spec-chat-specifications-adr-validation-action'),
+        );
+        expect(specsAdrChip, findsOneWidget);
+        await tester.tap(specsAdrChip);
+        await tester.pumpAndSettle();
+        expect(ai.prompts, hasLength(2));
+        expect(
+          ai.prompts.last,
+          allOf(
+            contains('ADR-0001'),
+            contains('SSO OIDC Keycloak obligatoire'),
+            contains('validation ADR'),
+          ),
+        );
+        expect(
+          controller.project!.cahierDesCharges.nonFunctionalRequirements.map(
+            (n) => n.title,
+          ),
+          contains('Authentification OIDC (ADR-0001)'),
+        );
       },
     );
 

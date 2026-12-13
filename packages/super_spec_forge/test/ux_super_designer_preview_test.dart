@@ -405,4 +405,641 @@ void main() {
       );
     },
   );
+
+  test(
+    'UxSuperDesignerPreviewService provisions SpecBridge bundle, links app.json, and exposes AI context',
+    () async {
+      final project = _buildSampleUxProject();
+      final ordersScreen = project.uxSpec.screens.last;
+
+      final session = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: ordersScreen,
+      );
+
+      expect(session.projectName, 'Portail B2B');
+      expect(session.customDesignGuide, contains('Portail B2B'));
+      expect(
+        session.superDesignerPrompt,
+        contains('# Prompt Vibe Chat SuperDesigner — Portail B2B'),
+      );
+      expect(session.specBridgeBundle.pages.length, 2);
+      expect(
+        session.specBridgeBundle.repositories.keys,
+        containsAll(['order', 'customer']),
+      );
+      expect(
+        RegExp(r'^[0-9a-f]{32}$').hasMatch(session.aliasToRepositoryId['order']!),
+        isTrue,
+      );
+
+      // Verify spec_bridge/ folder and app.json manifest link on disk
+      final manifestFile = SpecBridgeFolderStore.manifestFileFor(
+        session.specBridgeDirectory,
+      );
+      expect(await manifestFile.exists(), isTrue);
+      final inspection = await session.applicationStore.inspectDirectory(
+        session.applicationDirectory,
+      );
+      expect(
+        inspection.manifest?.specBridgeDirectory,
+        session.specBridgeDirectory.path,
+      );
+
+      final promptFile = File(
+        '${session.applicationDirectory.path}${Platform.pathSeparator}prompt_super_designer.md',
+      );
+      expect(await promptFile.exists(), isTrue);
+      expect(
+        await promptFile.readAsString(),
+        contains('Explorateur des commandes'),
+      );
+
+      // Verify SpecBridge bundle round-trips cleanly from disk with exact 32-hex IDs
+      final bridgeCtrl = SpecBridgeSessionController();
+      addTearDown(bridgeCtrl.dispose);
+      final loaded = await bridgeCtrl.loadReadOnlyFromDirectory(
+        session.specBridgeDirectory,
+        aliasToRepositoryId: session.aliasToRepositoryId,
+      );
+      expect(loaded, isTrue);
+      final ordersPage = bridgeCtrl.bundle!.findPage(routePath: '/commandes');
+      expect(ordersPage, isNotNull);
+      final vibeCtx = bridgeCtrl.buildVibeContextForPage(ordersPage!);
+      expect(vibeCtx, contains('SCR-002 — Explorateur des commandes'));
+      expect(vibeCtx, contains(session.aliasToRepositoryId['order']!));
+    },
+  );
+
+  testWidgets(
+    'UxSuperDesignerPreviewDialog header exposes Contexte IA button to the left of Régénérer and opens AI context viewer',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> pumpReal(Future<void> Function() action) async {
+        await tester.runAsync(() async {
+          await action();
+          for (var i = 0; i < 20; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      final wsDir = Directory('${tempDir.path}${Platform.pathSeparator}ws_ctx');
+      final project = _buildSampleUxProject();
+      final ordersScreen = project.uxSpec.screens.last;
+
+      await pumpReal(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UxSuperDesignerPreviewDialog(
+                workspaceRoot: wsDir,
+                project: project,
+                screen: ordersScreen,
+              ),
+            ),
+          ),
+        );
+      });
+
+      final aiContextBtn = find.byKey(
+        const ValueKey('ux-preview-ai-context-btn'),
+      );
+      final regenerateBtn = find.byKey(
+        const ValueKey('ux-preview-regenerate-btn'),
+      );
+      expect(aiContextBtn, findsOneWidget);
+      expect(regenerateBtn, findsOneWidget);
+
+      // Contexte IA button is positioned immediately to the left of Régénérer depuis UX
+      expect(
+        tester.getTopLeft(aiContextBtn).dx,
+        lessThan(tester.getTopLeft(regenerateBtn).dx),
+      );
+
+      // SuperDesignerApp receives customDesignGuide
+      final sdApp = tester.widget<SuperDesignerApp>(
+        find.byType(SuperDesignerApp),
+      );
+      expect(sdApp.customDesignGuide, isNotNull);
+      expect(sdApp.customDesignGuide!, contains('Portail B2B'));
+
+      // Tap Contexte IA -> opens read-only viewer
+      await tester.tap(aiContextBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('ux-preview-ai-context-dialog')),
+        findsOneWidget,
+      );
+
+      String readContentText() {
+        final widget = tester.widget<SelectableText>(
+          find.byKey(const ValueKey('ux-preview-ai-context-content')),
+        );
+        return widget.textSpan?.toPlainText() ?? widget.data ?? '';
+      }
+
+      // Full view combines active SpecBridge page, DESIGN.md, and ONLY repositories useful to SCR-002 (order, NOT customer)
+      final fullText = readContentText();
+      expect(fullText, contains('SCR-002 — Explorateur des commandes'));
+      expect(fullText, contains('DESIGN.md'));
+      expect(fullText, contains('Repository `order`'));
+      expect(fullText, isNot(contains('### Repository `customer`')));
+      expect(fullText, contains('1 / 2'));
+
+      // Switch to active SpecBridge page tab
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-ai-context-tab-page-spec')),
+      );
+      await tester.pumpAndSettle();
+      final pageSpecText = readContentText();
+      expect(pageSpecText, contains('SPÉCIFICATION DE LA PAGE COURANTE'));
+      expect(pageSpecText, contains('SCR-002 — Explorateur des commandes'));
+      expect(pageSpecText, contains('id technique:'));
+
+      // Switch to Prompt écran tab -> only includes order repository, not customer
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-ai-context-tab-project-prompt')),
+      );
+      await tester.pumpAndSettle();
+      final promptText = readContentText();
+      expect(promptText, contains('# Prompt Vibe Chat SuperDesigner'));
+      expect(promptText, contains('### Repository `order`'));
+      expect(promptText, isNot(contains('### Repository `customer`')));
+
+      // Search inside tab highlights and reports count
+      await tester.enterText(
+        find.byKey(const ValueKey('ux-preview-ai-context-search')),
+        'SCR-002',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-preview-ai-context-search-count')),
+        findsOneWidget,
+      );
+
+      // Switch to Repositories tab -> only shows order schema, omits customer
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-ai-context-tab-repositories')),
+      );
+      await tester.pumpAndSettle();
+      final reposText = readContentText();
+      expect(reposText, contains('Repository `order`'));
+      expect(reposText, contains('JSON Schema Draft 2020-12'));
+      expect(reposText, isNot(contains('### Repository `customer`')));
+      expect(reposText, contains('omis pour alléger le prompt : 1'));
+
+      // Close AI context dialog
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-ai-context-close-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('ux-preview-ai-context-dialog')),
+        findsNothing,
+      );
+
+      // Close preview dialog cleanly
+      await pumpReal(() async {
+        await tester.tap(find.byKey(const ValueKey('ux-preview-close-btn')));
+      });
+    },
+  );
+
+  test(
+    'UxSuperDesignerPreviewService supports scoped regeneration: currentTarget, activeFeature, and wholeProject',
+    () async {
+      final now = DateTime.utc(2026, 12, 13);
+      final orderObj = BusinessObjectSpec(
+        id: 'obj_order',
+        name: 'Commande',
+        technicalName: 'Order',
+        aggregateRoot: true,
+        attributes: [
+          BusinessAttribute(
+            id: 'attr_ref',
+            name: 'reference',
+            type: BusinessAttributeType.string,
+            required: true,
+          ),
+        ],
+      );
+      final feat1 = SpecFeatureSpec(
+        id: 'feat_orders',
+        code: 'FEAT-001',
+        name: 'Commandes',
+        businessObjects: [orderObj],
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_home',
+            routes: [
+              UxRouteNode(id: 'route_home', path: '/', title: 'Accueil'),
+              UxRouteNode(
+                id: 'route_orders',
+                path: '/commandes',
+                title: 'Commandes',
+              ),
+            ],
+          ),
+          screens: [
+            UxScreenSpec(
+              id: 'scr_home',
+              code: 'SCR-001',
+              name: 'Tableau de bord',
+              routeId: 'route_home',
+              pattern: UxScreenPattern.dashboard,
+              primaryObjectId: 'obj_order',
+            ),
+            UxScreenSpec(
+              id: 'scr_orders',
+              code: 'SCR-002',
+              name: 'Liste des commandes',
+              routeId: 'route_orders',
+              pattern: UxScreenPattern.masterDetail,
+              primaryObjectId: 'obj_order',
+            ),
+          ],
+        ),
+      );
+      final feat2 = SpecFeatureSpec(
+        id: 'feat_billing',
+        code: 'FEAT-002',
+        name: 'Facturation',
+        uxSpec: UxForgeSpec(
+          currentStage: UxForgeStage.screenBlueprints,
+          navigation: UxNavigationSpec(
+            homeRouteId: 'route_invoices',
+            routes: [
+              UxRouteNode(
+                id: 'route_invoices',
+                path: '/factures',
+                title: 'Factures',
+              ),
+            ],
+          ),
+          screens: [
+            UxScreenSpec(
+              id: 'scr_invoices',
+              code: 'SCR-003',
+              name: 'Factures clients',
+              routeId: 'route_invoices',
+              pattern: UxScreenPattern.tableExplorer,
+            ),
+          ],
+        ),
+      );
+      final project = SpecForgeProject(
+        id: 'proj_scoped_regen',
+        name: 'ERP Multi-Feat',
+        initialIdea: 'Test régénération ciblée',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_main',
+            code: 'INIT-01',
+            name: 'Socle',
+            features: [feat1, feat2],
+          ),
+        ],
+        activeFeatureId: 'feat_orders',
+      );
+      final scrOrders = feat1.uxSpec.screens[1];
+
+      // 1. Initial provision of all 3 pages across 2 features
+      final session1 = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: scrOrders,
+      );
+      expect(session1.wasExistingSandbox, isFalse);
+
+      // Helper to mark a page's root style with a custom padding & check it
+      Future<void> markPagePadding(String pageId, double padding) async {
+        final registry = createSuperDesignerRegistry();
+        try {
+          final store = SandboxedApplicationStore.appearanceStoreFor(
+            session1.applicationDirectory,
+            registry: registry,
+          );
+          var app = await store.load();
+          final slice = await store.loadPage(pageId);
+          app = slice.mergeInto(app, overwriteExisting: true);
+          final existingStyle = app.styles[pageId] ?? const ContainerStyle();
+          app = app.copyWith(
+            styles: {
+              ...app.styles,
+              pageId: existingStyle.copyWith(padding: padding),
+            },
+          );
+          await store.save(app);
+        } finally {
+          registry.dispose();
+        }
+      }
+
+      Future<double?> readPagePadding(String pageId) async {
+        final registry = createSuperDesignerRegistry();
+        try {
+          final store = SandboxedApplicationStore.appearanceStoreFor(
+            session1.applicationDirectory,
+            registry: registry,
+          );
+          final app = await store.load();
+          final slice = await store.loadPage(pageId);
+          final merged = slice.mergeInto(app, overwriteExisting: true);
+          return merged.styles[pageId]?.padding;
+        } finally {
+          registry.dispose();
+        }
+      }
+
+      final pageIds = <String, String>{};
+      {
+        final store = SandboxedApplicationStore.appearanceStoreFor(
+          session1.applicationDirectory,
+        );
+        final app = await store.load();
+        for (final p in app.pageCatalog.pages) {
+          pageIds[p.path] = p.id;
+        }
+        // Customize global theme mode too
+        await store.save(app.copyWith(mode: ThemeMode.dark));
+      }
+      final homePageId = pageIds['/accueil']!;
+      final ordersPageId = pageIds['/commandes']!;
+      final invoicesPageId = pageIds['/factures']!;
+
+      await markPagePadding(homePageId, 33.0);
+      await markPagePadding(ordersPageId, 44.0);
+      await markPagePadding(invoicesPageId, 55.0);
+
+      // Customize repository data
+      {
+        final repoStore = SandboxedApplicationStore.repositoryStoreFor(
+          session1.applicationDirectory,
+        );
+        final current = await repoStore.read('order');
+        await repoStore.save(
+          'order',
+          '{"orders":[{"reference":"CUSTOM-USER-ORDER"}]}',
+          expectedText: current,
+        );
+        repoStore.dispose();
+      }
+
+      // 2. Regenerate ONLY currentTarget (SCR-002 /commandes)
+      final sessionCurrent = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: scrOrders,
+        regenerateScope: UxPreviewRegenerateScope.currentTarget,
+      );
+      expect(sessionCurrent.wasExistingSandbox, isTrue);
+      expect(sessionCurrent.initialLocation, '/commandes');
+
+      // SCR-002 was reset, while SCR-001, SCR-003, dark mode, and repo edits remain untouched!
+      expect(await readPagePadding(ordersPageId), isNot(44.0));
+      expect(await readPagePadding(homePageId), 33.0);
+      expect(await readPagePadding(invoicesPageId), 55.0);
+      {
+        final store = SandboxedApplicationStore.appearanceStoreFor(
+          session1.applicationDirectory,
+        );
+        expect((await store.load()).mode, ThemeMode.dark);
+        final repoStore = SandboxedApplicationStore.repositoryStoreFor(
+          session1.applicationDirectory,
+        );
+        final data = await repoStore.read('order');
+        expect(data, contains('CUSTOM-USER-ORDER'));
+        repoStore.dispose();
+      }
+
+      // Re-mark SCR-002, then regenerate activeFeature (FEAT-001 = SCR-001 + SCR-002)
+      await markPagePadding(ordersPageId, 44.0);
+      final sessionFeat = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: scrOrders,
+        regenerateScope: UxPreviewRegenerateScope.activeFeature,
+      );
+      expect(sessionFeat.wasExistingSandbox, isTrue);
+
+      // Both FEAT-001 pages reset; FEAT-002 page, dark mode, and repo edits preserved!
+      expect(await readPagePadding(homePageId), isNot(33.0));
+      expect(await readPagePadding(ordersPageId), isNot(44.0));
+      expect(await readPagePadding(invoicesPageId), 55.0);
+      {
+        final store = SandboxedApplicationStore.appearanceStoreFor(
+          session1.applicationDirectory,
+        );
+        expect((await store.load()).mode, ThemeMode.dark);
+        final repoStore = SandboxedApplicationStore.repositoryStoreFor(
+          session1.applicationDirectory,
+        );
+        final data = await repoStore.read('order');
+        expect(data, contains('CUSTOM-USER-ORDER'));
+        repoStore.dispose();
+      }
+
+      // 3. Regenerate wholeProject -> wipes everything (FEAT-002, dark mode, custom repo data)
+      final sessionAll = await UxSuperDesignerPreviewService.prepareSession(
+        workspaceRoot: tempDir,
+        project: project,
+        screen: scrOrders,
+        regenerateScope: UxPreviewRegenerateScope.wholeProject,
+      );
+      expect(sessionAll.wasExistingSandbox, isFalse);
+      expect(await readPagePadding(invoicesPageId), isNot(55.0));
+      {
+        final store = SandboxedApplicationStore.appearanceStoreFor(
+          session1.applicationDirectory,
+        );
+        expect((await store.load()).mode, ThemeMode.system);
+        final repoStore = SandboxedApplicationStore.repositoryStoreFor(
+          session1.applicationDirectory,
+        );
+        final data = await repoStore.read('order');
+        expect(data, isNot(contains('CUSTOM-USER-ORDER')));
+        repoStore.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'UxSuperDesignerPreviewDialog exposes 3 regeneration buttons with dedicated confirmation dialogs',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> pumpReal(Future<void> Function() action) async {
+        await tester.runAsync(() async {
+          await action();
+          for (var i = 0; i < 40; i++) {
+            await tester.pump();
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+        });
+        await tester.pumpAndSettle();
+      }
+
+      final now = DateTime.utc(2026, 12, 13);
+      final feat1 = SpecFeatureSpec(
+        id: 'feat_1',
+        code: 'FEAT-001',
+        name: 'Commandes',
+        uxSpec: UxForgeSpec(
+          navigation: UxNavigationSpec(
+            homeRouteId: 'r1',
+            routes: [UxRouteNode(id: 'r1', path: '/', title: 'Accueil')],
+          ),
+          screens: [
+            UxScreenSpec(
+              id: 'scr_1',
+              code: 'SCR-001',
+              name: 'Accueil',
+              routeId: 'r1',
+            ),
+          ],
+        ),
+      );
+      final feat2 = SpecFeatureSpec(
+        id: 'feat_2',
+        code: 'FEAT-002',
+        name: 'Factures',
+        uxSpec: UxForgeSpec(
+          navigation: UxNavigationSpec(
+            homeRouteId: 'r2',
+            routes: [
+              UxRouteNode(id: 'r2', path: '/factures', title: 'Factures'),
+            ],
+          ),
+          screens: [
+            UxScreenSpec(
+              id: 'scr_2',
+              code: 'SCR-002',
+              name: 'Factures',
+              routeId: 'r2',
+            ),
+          ],
+        ),
+      );
+      final project = SpecForgeProject(
+        id: 'proj_regen_ui',
+        name: 'Test UI Regen',
+        initialIdea: 'Test boutons regen',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_1',
+            code: 'INIT-01',
+            name: 'Init',
+            features: [feat1, feat2],
+          ),
+        ],
+        activeFeatureId: 'feat_1',
+      );
+
+      final wsDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}ws_regen_ui',
+      );
+
+      await pumpReal(() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UxSuperDesignerPreviewDialog(
+                workspaceRoot: wsDir,
+                project: project,
+                screen: feat1.uxSpec.screens.single,
+              ),
+            ),
+          ),
+        );
+      });
+
+      final currentBtn = find.byKey(const ValueKey('ux-preview-regenerate-btn'));
+      final featBtn = find.byKey(
+        const ValueKey('ux-preview-regenerate-feature-btn'),
+      );
+      final projectBtn = find.byKey(
+        const ValueKey('ux-preview-regenerate-project-btn'),
+      );
+      expect(currentBtn, findsOneWidget);
+      expect(featBtn, findsOneWidget);
+      expect(projectBtn, findsOneWidget);
+      expect(find.text('Régénérer cet écran'), findsOneWidget);
+      expect(find.text('Régénérer FEAT-001'), findsOneWidget);
+      expect(find.text('Tout régénérer'), findsOneWidget);
+
+      // 1. Current screen confirmation dialog + cancel
+      await tester.tap(currentBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('ux-preview-regenerate-confirm-dialog-currentTarget'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-regenerate-cancel-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // 2. Active feature confirmation dialog + cancel
+      await tester.tap(featBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('ux-preview-regenerate-confirm-dialog-activeFeature'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('ux-preview-regenerate-cancel-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      // 3. Whole project confirmation dialog + confirm
+      await tester.runAsync(() async {
+        await tester.tap(projectBtn);
+        await tester.pump();
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('ux-preview-regenerate-confirm-dialog-wholeProject'),
+        ),
+        findsOneWidget,
+      );
+      await pumpReal(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('ux-preview-regenerate-confirm-btn')),
+        );
+      });
+      expect(
+        find.text('Préparation de l’aperçu SuperDesigner…'),
+        findsNothing,
+        reason: 'UxSuperDesignerPreviewDialog should have finished _loadSession',
+      );
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(SuperDesignerApp), findsOneWidget);
+
+      await pumpReal(() async {
+        await tester.tap(find.byKey(const ValueKey('ux-preview-close-btn')));
+      });
+    },
+  );
 }

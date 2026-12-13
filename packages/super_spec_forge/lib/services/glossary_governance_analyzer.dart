@@ -8,6 +8,8 @@
 /// conjugaisons et radicaux FR/EN.
 library;
 
+import 'dart:isolate';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/business_object_model_preferences.dart';
@@ -578,6 +580,35 @@ abstract final class GlossaryGovernanceAnalyzer {
     'x',
   ];
 
+  static final Set<String> _inflectionSuffixSet = Set<String>.unmodifiable(
+    _inflectionSuffixes,
+  );
+
+  // Cache 1-entrée du contexte pré-compilé (évite de reconstruire affixes,
+  // règles normalisées et radicaux à chaque appel à checkIdentifier/scanWorkspace).
+  static GlossaryGovernanceCatalog? _cachedCompiledCatalog;
+  static BusinessObjectModelPreferences? _cachedCompiledPrefs;
+  static _CompiledGovernanceContext? _cachedCompiledContext;
+
+  static _CompiledGovernanceContext _compileContext(
+    GlossaryGovernanceCatalog catalog,
+    BusinessObjectModelPreferences? modelPreferences,
+  ) {
+    if (identical(_cachedCompiledCatalog, catalog) &&
+        identical(_cachedCompiledPrefs, modelPreferences) &&
+        _cachedCompiledContext != null) {
+      return _cachedCompiledContext!;
+    }
+    final compiled = _CompiledGovernanceContext.build(
+      catalog: catalog,
+      modelPreferences: modelPreferences,
+    );
+    _cachedCompiledCatalog = catalog;
+    _cachedCompiledPrefs = modelPreferences;
+    _cachedCompiledContext = compiled;
+    return compiled;
+  }
+
   /// Normalise une chaîne en retirant les diacritiques et (si demandé) en minuscules.
   static String normalizeText(String input, {bool ignoreAccentsAndCase = true}) {
     var result = input.trim();
@@ -866,10 +897,8 @@ abstract final class GlossaryGovernanceAnalyzer {
       return GlossaryIdentifierCheckResult(identifier: trimmed);
     }
 
-    final morph = catalog.policy.morphology;
-    final dictAffixes = useDictionary
-        ? extractDictionaryAffixes(modelPreferences)
-        : (prefixes: const <String>[], suffixes: const <String>[]);
+    final compiled = _compileContext(catalog, modelPreferences);
+    final morph = compiled.morphology;
     final tokens = tokenizeIdentifier(
       trimmed,
       splitIdentifiers: morph.splitIdentifiers,
@@ -879,35 +908,42 @@ abstract final class GlossaryGovernanceAnalyzer {
       trimmed,
       ignoreAccentsAndCase: morph.ignoreAccentsAndCase,
     );
+    final joinedTokens = tokens.isEmpty
+        ? ''
+        : tokens.map((t) => t.normalized).join('_');
+    final preparedTokens = <_PreparedToken>[
+      for (final tok in tokens)
+        _PreparedToken.fromToken(
+          tok,
+          sortedPrefixes: compiled.sortedPrefixes,
+          sortedSuffixes: compiled.sortedSuffixes,
+          detectPrefixes: morph.detectPrefixes,
+          detectSuffixes: morph.detectSuffixes,
+          detectPluralsAndConjugations: morph.detectPluralsAndConjugations,
+        ),
+    ];
 
     final activeViolations = <GlossaryViolation>[];
     final exemptedViolations = <GlossaryViolation>[];
     final dismissedViolations = <GlossaryViolation>[];
     final effectiveLocation = locationLabel.isEmpty ? trimmed : locationLabel;
 
-    for (final rule in catalog.rules) {
-      if (!rule.enabled) continue;
-      if (rule.toxicSynonyms.isEmpty && rule.toxicStems.isEmpty) continue;
+    for (final compiledRule in compiled.rules) {
+      final rule = compiledRule.rule;
 
       // 1. Composés explicitement autorisés sur cette règle.
-      if (_matchesAllowedCompound(
-        normalizedWhole,
-        tokens,
-        rule.allowedCompounds,
-        ignoreAccentsAndCase: morph.ignoreAccentsAndCase,
-      )) {
+      if (compiledRule.isAllowedCompound(normalizedWhole, joinedTokens)) {
         continue;
       }
 
       // 2. Exécute la détection selon la stratégie de la règle.
-      final hit = _matchRule(
+      final hit = _matchCompiledRule(
         original: trimmed,
         normalizedWhole: normalizedWhole,
-        tokens: tokens,
-        rule: rule,
+        tokens: preparedTokens,
+        compiledRule: compiledRule,
         morphology: morph,
-        extraPrefixes: dictAffixes.prefixes,
-        extraSuffixes: dictAffixes.suffixes,
+        suffixesSet: compiled.suffixesSet,
       );
       if (hit == null) continue;
 
@@ -1068,6 +1104,52 @@ abstract final class GlossaryGovernanceAnalyzer {
       violations: activeViolations,
       exemptedViolations: exemptedViolations,
       dismissedViolations: dismissedViolations,
+    );
+  }
+
+  /// Seuil minimal de features au-delà duquel [scanWorkspaceAsync] déporte le
+  /// scan dans un [Isolate] dédié.
+  static const int isolateFeatureThreshold = 3;
+
+  /// Version asynchrone de [scanWorkspace] déportant le scan dans un [Isolate]
+  /// dès que la volumétrie dépasse [isolateFeatureThreshold].
+  static Future<GlossaryGovernanceReport> scanWorkspaceAsync({
+    required GlossaryGovernanceCatalog catalog,
+    List<SpecForgeProject> projects = const <SpecForgeProject>[],
+    DomainCatalog? domainCatalog,
+    BusinessObjectModelPreferences? modelPreferences,
+  }) async {
+    final totalFeatures = projects.fold<int>(
+      0,
+      (sum, p) => sum + p.totalFeatureCount,
+    );
+    final contractsCount =
+        domainCatalog?.domains.fold<int>(
+          0,
+          (sum, d) =>
+              sum +
+              (d.contracts?.groups.fold<int>(
+                    0,
+                    (s, g) => s + g.children.length,
+                  ) ??
+                  0),
+        ) ??
+        0;
+    if (totalFeatures < isolateFeatureThreshold && contractsCount < 30) {
+      return scanWorkspace(
+        catalog: catalog,
+        projects: projects,
+        domainCatalog: domainCatalog,
+        modelPreferences: modelPreferences,
+      );
+    }
+    return Isolate.run(
+      () => scanWorkspace(
+        catalog: catalog,
+        projects: projects,
+        domainCatalog: domainCatalog,
+        modelPreferences: modelPreferences,
+      ),
     );
   }
 
@@ -1552,66 +1634,41 @@ abstract final class GlossaryGovernanceAnalyzer {
   // Cœur de correspondance morphologique & substitution préservant la casse
   // ---------------------------------------------------------------------------
 
-  static _RuleMatchHit? _matchRule({
+  static _RuleMatchHit? _matchCompiledRule({
     required String original,
     required String normalizedWhole,
-    required List<IdentifierToken> tokens,
-    required GlossaryToxicSynonymRule rule,
+    required List<_PreparedToken> tokens,
+    required _CompiledRule compiledRule,
     required GlossaryMorphologyOptions morphology,
-    List<String> extraPrefixes = const <String>[],
-    List<String> extraSuffixes = const <String>[],
+    required Set<String> suffixesSet,
   }) {
-    final ignoreCase = morphology.ignoreAccentsAndCase;
-    final canonicalNorm = normalizeText(
-      rule.canonicalTerm,
-      ignoreAccentsAndCase: ignoreCase,
-    );
-    final canonicalTokens = tokenizeIdentifier(
-      rule.canonicalTerm,
-      splitIdentifiers: true,
-      ignoreAccentsAndCase: ignoreCase,
-    );
-    final canonicalStems = <String>{
-      canonicalNorm,
-      for (final ct in canonicalTokens) ..._candidateRoots(ct.normalized),
-    };
+    final rule = compiledRule.rule;
+    final canonicalNorm = compiledRule.canonicalNorm;
+    final canonicalTokens = compiledRule.canonicalTokens;
+    final canonicalStems = compiledRule.canonicalStems;
 
     // Si l'identifiant entier EST déjà le terme canonique (ou sa forme plurielle), on ne bloque jamais.
     if (normalizedWhole == canonicalNorm ||
         (tokens.length == 1 &&
             canonicalTokens.length == 1 &&
-            _isPluralOf(tokens.first.normalized, canonicalTokens.first.normalized))) {
+            _isPluralOf(
+              tokens.first.token.normalized,
+              canonicalTokens.first.normalized,
+            ))) {
       return null;
     }
 
-    final prefixes = <String>{
-      if (morphology.detectPrefixes) ...defaultPrefixes,
-      if (morphology.detectPrefixes) ...morphology.customPrefixes,
-      if (morphology.detectPrefixes) ...extraPrefixes,
-    };
-    final suffixes = <String>{
-      if (morphology.detectSuffixes) ...defaultSuffixes,
-      if (morphology.detectSuffixes) ...morphology.customSuffixes,
-      if (morphology.detectSuffixes) ...extraSuffixes,
-    };
-
-    // 1. Teste les synonymes toxiques déclarés (du plus long au plus court pour privilégier les expressions composées).
-    final sortedSynonyms = List<String>.from(rule.toxicSynonyms)
-      ..sort((a, b) => b.length.compareTo(a.length));
-
-    for (final rawSyn in sortedSynonyms) {
-      final synNorm = normalizeText(rawSyn, ignoreAccentsAndCase: ignoreCase);
-      if (synNorm.isEmpty || synNorm == canonicalNorm) continue;
-
+    // 1. Teste les synonymes toxiques pré-compilés (du plus long au plus court).
+    for (final syn in compiledRule.synonyms) {
       // 1a. Correspondance exacte sur l'identifiant entier.
-      if (normalizedWhole == synNorm) {
+      if (normalizedWhole == syn.synNorm) {
         final replacement = _applyTokenCasing(
           rule.canonicalTerm,
           original,
           pluralize: false,
         );
         return _RuleMatchHit(
-          matchedSynonym: rawSyn,
+          matchedSynonym: syn.rawSynonym,
           matchedSegment: original,
           kind: GlossaryMatchKind.exact,
           suggestedReplacement: replacement,
@@ -1624,11 +1681,7 @@ abstract final class GlossaryGovernanceAnalyzer {
         continue;
       }
 
-      final synTokens = tokenizeIdentifier(
-        rawSyn,
-        splitIdentifiers: true,
-        ignoreAccentsAndCase: ignoreCase,
-      );
+      final synTokens = syn.synTokens;
       if (synTokens.isEmpty) continue;
 
       // 1b. Séquence multi-tokens contiguë (ex. "unit price" dans `totalUnitPrice` ou `unit_prices`).
@@ -1638,7 +1691,8 @@ abstract final class GlossaryGovernanceAnalyzer {
           var usedPlural = false;
           var usedConjugation = false;
           for (var j = 0; j < synTokens.length; j++) {
-            final tok = tokens[i + j];
+            final prepared = tokens[i + j];
+            final tok = prepared.token;
             final synTok = synTokens[j];
             if (tok.normalized == synTok.normalized) continue;
             if (rule.matchStrategy == GlossaryMatchStrategy.morphological &&
@@ -1650,6 +1704,8 @@ abstract final class GlossaryGovernanceAnalyzer {
               if (_isConjugationOrDerivationOf(
                 tok.normalized,
                 synTok.normalized,
+                candRootsPrecomputed: prepared.roots,
+                baseRootsPrecomputed: syn.synTokenRoots[j],
               )) {
                 usedConjugation = true;
                 continue;
@@ -1659,8 +1715,8 @@ abstract final class GlossaryGovernanceAnalyzer {
             break;
           }
           if (allMatch) {
-            final start = tokens[i].start;
-            final end = tokens[i + synTokens.length - 1].end;
+            final start = tokens[i].token.start;
+            final end = tokens[i + synTokens.length - 1].token.end;
             final segment = original.substring(start, end);
             final replacement = _replaceRangePreservingStyle(
               original: original,
@@ -1675,12 +1731,12 @@ abstract final class GlossaryGovernanceAnalyzer {
                       ? GlossaryMatchKind.plural
                       : GlossaryMatchKind.compoundToken);
             return _RuleMatchHit(
-              matchedSynonym: rawSyn,
+              matchedSynonym: syn.rawSynonym,
               matchedSegment: segment,
               kind: kind,
               suggestedReplacement: replacement,
               explanation:
-                  'Expression toxique « $segment » (${kind.label.toLowerCase()} de « $rawSyn ») → utiliser « ${rule.canonicalTerm} ».',
+                  'Expression toxique « $segment » (${kind.label.toLowerCase()} de « ${syn.rawSynonym} ») → utiliser « ${rule.canonicalTerm} ».',
             );
           }
         }
@@ -1688,19 +1744,19 @@ abstract final class GlossaryGovernanceAnalyzer {
       }
 
       // 1c. Synonyme mono-token : inspection token par token.
-      final synWord = synTokens.first.normalized;
-      for (final tok in tokens) {
+      final synWord = syn.firstTokenNorm;
+      final synRoots = syn.firstTokenRoots;
+      for (final prepared in tokens) {
         // Ne pas signaler un token qui est lui-même le terme canonique.
-        if (canonicalStems.contains(tok.normalized)) continue;
+        if (canonicalStems.contains(prepared.token.normalized)) continue;
 
         final tokenHit = _matchSingleToken(
-          token: tok,
+          prepared: prepared,
           synonymNorm: synWord,
-          rawSynonym: rawSyn,
+          synonymRoots: synRoots,
+          rawSynonym: syn.rawSynonym,
           strategy: rule.matchStrategy,
           morphology: morphology,
-          prefixes: prefixes,
-          suffixes: suffixes,
         );
         if (tokenHit != null) {
           final replacement = _replaceRangePreservingStyle(
@@ -1711,7 +1767,7 @@ abstract final class GlossaryGovernanceAnalyzer {
             pluralize: tokenHit.pluralize,
           );
           return _RuleMatchHit(
-            matchedSynonym: rawSyn,
+            matchedSynonym: syn.rawSynonym,
             matchedSegment: original.substring(
               tokenHit.replaceStart,
               tokenHit.replaceEnd,
@@ -1726,24 +1782,16 @@ abstract final class GlossaryGovernanceAnalyzer {
 
     // 2. Teste les radicaux explicites (`toxicStems`, ex. `tarif`, `factur`, `achet`) si stratégie morphologique.
     if (rule.matchStrategy == GlossaryMatchStrategy.morphological &&
-        rule.toxicStems.isNotEmpty) {
-      final sortedStems = List<String>.from(rule.toxicStems)
-        ..sort((a, b) => b.length.compareTo(a.length));
-      for (final rawStem in sortedStems) {
-        final stem = normalizeText(rawStem, ignoreAccentsAndCase: ignoreCase);
-        if (stem.length < 3) continue;
-        if (canonicalNorm.startsWith(stem) || stem.startsWith(canonicalNorm)) {
-          continue;
-        }
-        for (final tok in tokens) {
-          if (canonicalStems.contains(tok.normalized)) continue;
+        compiledRule.stems.isNotEmpty) {
+      for (final compiledStem in compiledRule.stems) {
+        for (final prepared in tokens) {
+          if (canonicalStems.contains(prepared.token.normalized)) continue;
           final stemHit = _matchStemInToken(
-            token: tok,
-            stem: stem,
-            rawStem: rawStem,
+            prepared: prepared,
+            stem: compiledStem.stem,
+            rawStem: compiledStem.rawStem,
             morphology: morphology,
-            prefixes: prefixes,
-            suffixes: suffixes,
+            suffixesSet: suffixesSet,
           );
           if (stemHit != null) {
             final replacement = _replaceRangePreservingStyle(
@@ -1754,7 +1802,7 @@ abstract final class GlossaryGovernanceAnalyzer {
               pluralize: stemHit.pluralize,
             );
             return _RuleMatchHit(
-              matchedSynonym: rawStem,
+              matchedSynonym: compiledStem.rawStem,
               matchedSegment: original.substring(
                 stemHit.replaceStart,
                 stemHit.replaceEnd,
@@ -1762,7 +1810,7 @@ abstract final class GlossaryGovernanceAnalyzer {
               kind: GlossaryMatchKind.stem,
               suggestedReplacement: replacement,
               explanation:
-                  'Radical toxique « $rawStem* » détecté dans le segment « ${tok.raw} » de « $original » → utiliser « ${rule.canonicalTerm} ».',
+                  'Radical toxique « ${compiledStem.rawStem}* » détecté dans le segment « ${prepared.token.raw} » de « $original » → utiliser « ${rule.canonicalTerm} ».',
             );
           }
         }
@@ -1773,14 +1821,14 @@ abstract final class GlossaryGovernanceAnalyzer {
   }
 
   static _TokenMatchHit? _matchSingleToken({
-    required IdentifierToken token,
+    required _PreparedToken prepared,
     required String synonymNorm,
+    required Set<String>? synonymRoots,
     required String rawSynonym,
     required GlossaryMatchStrategy strategy,
     required GlossaryMorphologyOptions morphology,
-    required Set<String> prefixes,
-    required Set<String> suffixes,
   }) {
+    final token = prepared.token;
     final word = token.normalized;
     if (word.isEmpty || synonymNorm.isEmpty) return null;
 
@@ -1811,7 +1859,12 @@ abstract final class GlossaryGovernanceAnalyzer {
 
     // 3. Conjugaison ou dérivation FR/EN (`priced`, `pricing`, `tarifé`, `tarification`, `acheteur`, `facturation`).
     if (morphology.detectPluralsAndConjugations &&
-        _isConjugationOrDerivationOf(word, synonymNorm)) {
+        _isConjugationOrDerivationOf(
+          word,
+          synonymNorm,
+          candRootsPrecomputed: prepared.roots,
+          baseRootsPrecomputed: synonymRoots,
+        )) {
       return _TokenMatchHit(
         replaceStart: token.start,
         replaceEnd: token.end,
@@ -1824,12 +1877,11 @@ abstract final class GlossaryGovernanceAnalyzer {
 
     // 4. Préfixe et/ou suffixe collé sans séparateur (`reprice`, `unpriced`, `nbclients`, `prixht`, `idclient`, `clientid`).
     final affixHit = _matchWithGluedAffixes(
-      token: token,
+      prepared: prepared,
       synonymNorm: synonymNorm,
+      synonymRoots: synonymRoots,
       rawSynonym: rawSynonym,
       morphology: morphology,
-      prefixes: prefixes,
-      suffixes: suffixes,
     );
     if (affixHit != null) return affixHit;
 
@@ -1837,31 +1889,28 @@ abstract final class GlossaryGovernanceAnalyzer {
   }
 
   static _TokenMatchHit? _matchWithGluedAffixes({
-    required IdentifierToken token,
+    required _PreparedToken prepared,
     required String synonymNorm,
+    required Set<String>? synonymRoots,
     required String rawSynonym,
     required GlossaryMorphologyOptions morphology,
-    required Set<String> prefixes,
-    required Set<String> suffixes,
   }) {
-    final word = token.normalized;
     // Évite les faux positifs sur des synonymes ultra courts (<= 2 lettres).
     if (synonymNorm.length < 3) return null;
+    final token = prepared.token;
+    final word = token.normalized;
+    final matchingPrefixes = prepared.matchingPrefixes;
+    final matchingSuffixes = prepared.matchingSuffixes;
 
-    final sortedPrefixes = prefixes.toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
-    final sortedSuffixes = suffixes.toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
-
-    // Essaie retrait de préfixe seul.
-    if (morphology.detectPrefixes) {
-      for (final prefix in sortedPrefixes) {
-        if (prefix.isEmpty || !word.startsWith(prefix)) continue;
+    // Essaie retrait de préfixe seul (uniquement sur les préfixes réellement présents sur ce token).
+    if (morphology.detectPrefixes && matchingPrefixes.isNotEmpty) {
+      for (final prefix in matchingPrefixes) {
         final rest = word.substring(prefix.length);
         if (rest.length < 3) continue;
         final inner = _matchCoreWord(
           rest,
           synonymNorm,
+          baseRootsPrecomputed: synonymRoots,
           detectPluralsAndConjugations: morphology.detectPluralsAndConjugations,
         );
         if (inner != null) {
@@ -1878,14 +1927,14 @@ abstract final class GlossaryGovernanceAnalyzer {
     }
 
     // Essaie retrait de suffixe seul.
-    if (morphology.detectSuffixes) {
-      for (final suffix in sortedSuffixes) {
-        if (suffix.isEmpty || !word.endsWith(suffix)) continue;
+    if (morphology.detectSuffixes && matchingSuffixes.isNotEmpty) {
+      for (final suffix in matchingSuffixes) {
         final rest = word.substring(0, word.length - suffix.length);
         if (rest.length < 3) continue;
         final inner = _matchCoreWord(
           rest,
           synonymNorm,
+          baseRootsPrecomputed: synonymRoots,
           detectPluralsAndConjugations: morphology.detectPluralsAndConjugations,
         );
         if (inner != null) {
@@ -1902,12 +1951,14 @@ abstract final class GlossaryGovernanceAnalyzer {
     }
 
     // Essaie préfixe + suffixe combinés (ex. `nbclientid`, `getprixht`).
-    if (morphology.detectPrefixes && morphology.detectSuffixes) {
-      for (final prefix in sortedPrefixes) {
-        if (prefix.isEmpty || !word.startsWith(prefix)) continue;
+    if (morphology.detectPrefixes &&
+        morphology.detectSuffixes &&
+        matchingPrefixes.isNotEmpty &&
+        matchingSuffixes.isNotEmpty) {
+      for (final prefix in matchingPrefixes) {
         final afterPrefix = word.substring(prefix.length);
-        for (final suffix in sortedSuffixes) {
-          if (suffix.isEmpty || !afterPrefix.endsWith(suffix)) continue;
+        for (final suffix in matchingSuffixes) {
+          if (!afterPrefix.endsWith(suffix)) continue;
           final core = afterPrefix.substring(
             0,
             afterPrefix.length - suffix.length,
@@ -1916,6 +1967,7 @@ abstract final class GlossaryGovernanceAnalyzer {
           final inner = _matchCoreWord(
             core,
             synonymNorm,
+            baseRootsPrecomputed: synonymRoots,
             detectPluralsAndConjugations:
                 morphology.detectPluralsAndConjugations,
           );
@@ -1937,19 +1989,19 @@ abstract final class GlossaryGovernanceAnalyzer {
   }
 
   static _TokenMatchHit? _matchStemInToken({
-    required IdentifierToken token,
+    required _PreparedToken prepared,
     required String stem,
     required String rawStem,
     required GlossaryMorphologyOptions morphology,
-    required Set<String> prefixes,
-    required Set<String> suffixes,
+    required Set<String> suffixesSet,
   }) {
+    final token = prepared.token;
     final word = token.normalized;
     if (word.startsWith(stem)) {
       final tail = word.substring(stem.length);
       if (tail.isEmpty ||
-          _inflectionSuffixes.contains(tail) ||
-          suffixes.contains(tail) ||
+          _inflectionSuffixSet.contains(tail) ||
+          suffixesSet.contains(tail) ||
           tail.length <= 6) {
         return _TokenMatchHit(
           replaceStart: token.start,
@@ -1961,11 +2013,8 @@ abstract final class GlossaryGovernanceAnalyzer {
       }
     }
 
-    if (morphology.detectPrefixes) {
-      final sortedPrefixes = prefixes.toList()
-        ..sort((a, b) => b.length.compareTo(a.length));
-      for (final prefix in sortedPrefixes) {
-        if (prefix.isEmpty || !word.startsWith(prefix)) continue;
+    if (morphology.detectPrefixes && prepared.matchingPrefixes.isNotEmpty) {
+      for (final prefix in prepared.matchingPrefixes) {
         final rest = word.substring(prefix.length);
         if (rest.startsWith(stem) && rest.length >= stem.length) {
           return _TokenMatchHit(
@@ -1985,12 +2034,17 @@ abstract final class GlossaryGovernanceAnalyzer {
   static ({bool isPlural})? _matchCoreWord(
     String core,
     String synonymNorm, {
+    Set<String>? baseRootsPrecomputed,
     required bool detectPluralsAndConjugations,
   }) {
     if (core == synonymNorm) return (isPlural: false);
     if (!detectPluralsAndConjugations) return null;
     if (_isPluralOf(core, synonymNorm)) return (isPlural: true);
-    if (_isConjugationOrDerivationOf(core, synonymNorm)) {
+    if (_isConjugationOrDerivationOf(
+      core,
+      synonymNorm,
+      baseRootsPrecomputed: baseRootsPrecomputed,
+    )) {
       return (isPlural: false);
     }
     return null;
@@ -2035,12 +2089,17 @@ abstract final class GlossaryGovernanceAnalyzer {
   }
 
   /// Indique si [candidate] est une forme conjuguée ou dérivée FR/EN de [base].
-  static bool _isConjugationOrDerivationOf(String candidate, String base) {
+  static bool _isConjugationOrDerivationOf(
+    String candidate,
+    String base, {
+    Set<String>? candRootsPrecomputed,
+    Set<String>? baseRootsPrecomputed,
+  }) {
     if (candidate == base || candidate.length < 4 || base.length < 3) {
       return false;
     }
-    final baseRoots = _candidateRoots(base);
-    final candRoots = _candidateRoots(candidate);
+    final baseRoots = baseRootsPrecomputed ?? _candidateRoots(base);
+    final candRoots = candRootsPrecomputed ?? _candidateRoots(candidate);
 
     for (final bRoot in baseRoots) {
       if (bRoot.length < 4) continue;
@@ -2077,11 +2136,11 @@ abstract final class GlossaryGovernanceAnalyzer {
       if (candidate.startsWith(bRoot)) {
         final tail = candidate.substring(bRoot.length);
         if (tail.isEmpty) continue;
-        if (_inflectionSuffixes.contains(tail)) return true;
+        if (_inflectionSuffixSet.contains(tail)) return true;
         // Doublement de consonne EN (`ship` -> `shipped` / `shipping`).
         if (tail.length >= 3 &&
             tail[0] == bRoot[bRoot.length - 1] &&
-            _inflectionSuffixes.contains(tail.substring(1))) {
+            _inflectionSuffixSet.contains(tail.substring(1))) {
           return true;
         }
       }
@@ -2115,34 +2174,6 @@ abstract final class GlossaryGovernanceAnalyzer {
       }
     }
     return roots;
-  }
-
-  static bool _matchesAllowedCompound(
-    String normalizedWhole,
-    List<IdentifierToken> tokens,
-    List<String> allowedCompounds, {
-    required bool ignoreAccentsAndCase,
-  }) {
-    if (allowedCompounds.isEmpty) return false;
-    final joined = tokens.map((t) => t.normalized).join('_');
-    for (final rawAllowed in allowedCompounds) {
-      final allowedNorm = normalizeText(
-        rawAllowed,
-        ignoreAccentsAndCase: ignoreAccentsAndCase,
-      );
-      if (allowedNorm.isEmpty) continue;
-      if (normalizedWhole == allowedNorm) return true;
-      final allowedTokens = tokenizeIdentifier(
-        rawAllowed,
-        splitIdentifiers: true,
-        ignoreAccentsAndCase: ignoreAccentsAndCase,
-      );
-      if (allowedTokens.isNotEmpty &&
-          allowedTokens.map((t) => t.normalized).join('_') == joined) {
-        return true;
-      }
-    }
-    return false;
   }
 
   static GlossaryContextException? _findMatchingException(
@@ -2543,6 +2574,262 @@ class _RuleMatchHit {
   final GlossaryMatchKind kind;
   final String suggestedReplacement;
   final String explanation;
+}
+
+class _PreparedToken {
+  const _PreparedToken({
+    required this.token,
+    required this.matchingPrefixes,
+    required this.matchingSuffixes,
+    required this.roots,
+  });
+
+  factory _PreparedToken.fromToken(
+    IdentifierToken token, {
+    required List<String> sortedPrefixes,
+    required List<String> sortedSuffixes,
+    required bool detectPrefixes,
+    required bool detectSuffixes,
+    required bool detectPluralsAndConjugations,
+  }) {
+    final word = token.normalized;
+    final matchingPrefixes = detectPrefixes && word.length >= 4
+        ? <String>[
+            for (final p in sortedPrefixes)
+              if (p.isNotEmpty && word.length > p.length && word.startsWith(p))
+                p,
+          ]
+        : const <String>[];
+    final matchingSuffixes = detectSuffixes && word.length >= 4
+        ? <String>[
+            for (final s in sortedSuffixes)
+              if (s.isNotEmpty && word.length > s.length && word.endsWith(s)) s,
+          ]
+        : const <String>[];
+    final roots = detectPluralsAndConjugations && word.length >= 4
+        ? GlossaryGovernanceAnalyzer._candidateRoots(word)
+        : null;
+    return _PreparedToken(
+      token: token,
+      matchingPrefixes: matchingPrefixes,
+      matchingSuffixes: matchingSuffixes,
+      roots: roots,
+    );
+  }
+
+  final IdentifierToken token;
+  final List<String> matchingPrefixes;
+  final List<String> matchingSuffixes;
+  final Set<String>? roots;
+}
+
+class _CompiledSynonym {
+  const _CompiledSynonym({
+    required this.rawSynonym,
+    required this.synNorm,
+    required this.synTokens,
+    required this.synTokenRoots,
+    required this.firstTokenNorm,
+    required this.firstTokenRoots,
+  });
+
+  final String rawSynonym;
+  final String synNorm;
+  final List<IdentifierToken> synTokens;
+  final List<Set<String>?> synTokenRoots;
+  final String firstTokenNorm;
+  final Set<String>? firstTokenRoots;
+}
+
+class _CompiledStem {
+  const _CompiledStem({required this.rawStem, required this.stem});
+
+  final String rawStem;
+  final String stem;
+}
+
+class _CompiledRule {
+  const _CompiledRule({
+    required this.rule,
+    required this.canonicalNorm,
+    required this.canonicalTokens,
+    required this.canonicalStems,
+    required this.allowedExact,
+    required this.allowedJoined,
+    required this.synonyms,
+    required this.stems,
+  });
+
+  final GlossaryToxicSynonymRule rule;
+  final String canonicalNorm;
+  final List<IdentifierToken> canonicalTokens;
+  final Set<String> canonicalStems;
+  final Set<String> allowedExact;
+  final Set<String> allowedJoined;
+  final List<_CompiledSynonym> synonyms;
+  final List<_CompiledStem> stems;
+
+  bool isAllowedCompound(String normalizedWhole, String joinedTokens) =>
+      allowedExact.contains(normalizedWhole) ||
+      (joinedTokens.isNotEmpty && allowedJoined.contains(joinedTokens));
+}
+
+class _CompiledGovernanceContext {
+  const _CompiledGovernanceContext({
+    required this.morphology,
+    required this.sortedPrefixes,
+    required this.sortedSuffixes,
+    required this.suffixesSet,
+    required this.rules,
+  });
+
+  factory _CompiledGovernanceContext.build({
+    required GlossaryGovernanceCatalog catalog,
+    required BusinessObjectModelPreferences? modelPreferences,
+  }) {
+    final morph = catalog.policy.morphology;
+    final ignoreCase = morph.ignoreAccentsAndCase;
+    final useDictionary =
+        catalog.policy.syncWithModelDictionary && modelPreferences != null;
+    final dictAffixes = useDictionary
+        ? GlossaryGovernanceAnalyzer.extractDictionaryAffixes(modelPreferences)
+        : (prefixes: const <String>[], suffixes: const <String>[]);
+
+    final prefixesSet = <String>{
+      if (morph.detectPrefixes) ...GlossaryGovernanceAnalyzer.defaultPrefixes,
+      if (morph.detectPrefixes) ...morph.customPrefixes,
+      if (morph.detectPrefixes) ...dictAffixes.prefixes,
+    };
+    final suffixesSet = <String>{
+      if (morph.detectSuffixes) ...GlossaryGovernanceAnalyzer.defaultSuffixes,
+      if (morph.detectSuffixes) ...morph.customSuffixes,
+      if (morph.detectSuffixes) ...dictAffixes.suffixes,
+    };
+    final sortedPrefixes = prefixesSet.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+    final sortedSuffixes = suffixesSet.toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+
+    final compiledRules = <_CompiledRule>[];
+    for (final rule in catalog.rules) {
+      if (!rule.enabled) continue;
+      if (rule.toxicSynonyms.isEmpty && rule.toxicStems.isEmpty) continue;
+
+      final canonicalNorm = GlossaryGovernanceAnalyzer.normalizeText(
+        rule.canonicalTerm,
+        ignoreAccentsAndCase: ignoreCase,
+      );
+      final canonicalTokens = GlossaryGovernanceAnalyzer.tokenizeIdentifier(
+        rule.canonicalTerm,
+        splitIdentifiers: true,
+        ignoreAccentsAndCase: ignoreCase,
+      );
+      final canonicalStems = <String>{
+        canonicalNorm,
+        for (final ct in canonicalTokens)
+          ...GlossaryGovernanceAnalyzer._candidateRoots(ct.normalized),
+      };
+
+      final allowedExact = <String>{};
+      final allowedJoined = <String>{};
+      for (final rawAllowed in rule.allowedCompounds) {
+        final allowedNorm = GlossaryGovernanceAnalyzer.normalizeText(
+          rawAllowed,
+          ignoreAccentsAndCase: ignoreCase,
+        );
+        if (allowedNorm.isEmpty) continue;
+        allowedExact.add(allowedNorm);
+        final allowedTokens = GlossaryGovernanceAnalyzer.tokenizeIdentifier(
+          rawAllowed,
+          splitIdentifiers: true,
+          ignoreAccentsAndCase: ignoreCase,
+        );
+        if (allowedTokens.isNotEmpty) {
+          allowedJoined.add(allowedTokens.map((t) => t.normalized).join('_'));
+        }
+      }
+
+      final sortedSynonyms = List<String>.from(rule.toxicSynonyms)
+        ..sort((a, b) => b.length.compareTo(a.length));
+      final compiledSynonyms = <_CompiledSynonym>[];
+      for (final rawSyn in sortedSynonyms) {
+        final synNorm = GlossaryGovernanceAnalyzer.normalizeText(
+          rawSyn,
+          ignoreAccentsAndCase: ignoreCase,
+        );
+        if (synNorm.isEmpty || synNorm == canonicalNorm) continue;
+        final synTokens = GlossaryGovernanceAnalyzer.tokenizeIdentifier(
+          rawSyn,
+          splitIdentifiers: true,
+          ignoreAccentsAndCase: ignoreCase,
+        );
+        final synTokenRoots = <Set<String>?>[
+          for (final st in synTokens)
+            morph.detectPluralsAndConjugations && st.normalized.length >= 3
+                ? GlossaryGovernanceAnalyzer._candidateRoots(st.normalized)
+                : null,
+        ];
+        final firstNorm = synTokens.isEmpty ? '' : synTokens.first.normalized;
+        final firstRoots = synTokenRoots.isEmpty ? null : synTokenRoots.first;
+        compiledSynonyms.add(
+          _CompiledSynonym(
+            rawSynonym: rawSyn,
+            synNorm: synNorm,
+            synTokens: synTokens,
+            synTokenRoots: synTokenRoots,
+            firstTokenNorm: firstNorm,
+            firstTokenRoots: firstRoots,
+          ),
+        );
+      }
+
+      final compiledStems = <_CompiledStem>[];
+      if (rule.matchStrategy == GlossaryMatchStrategy.morphological &&
+          rule.toxicStems.isNotEmpty) {
+        final sortedStems = List<String>.from(rule.toxicStems)
+          ..sort((a, b) => b.length.compareTo(a.length));
+        for (final rawStem in sortedStems) {
+          final stem = GlossaryGovernanceAnalyzer.normalizeText(
+            rawStem,
+            ignoreAccentsAndCase: ignoreCase,
+          );
+          if (stem.length < 3) continue;
+          if (canonicalNorm.startsWith(stem) ||
+              stem.startsWith(canonicalNorm)) {
+            continue;
+          }
+          compiledStems.add(_CompiledStem(rawStem: rawStem, stem: stem));
+        }
+      }
+
+      compiledRules.add(
+        _CompiledRule(
+          rule: rule,
+          canonicalNorm: canonicalNorm,
+          canonicalTokens: canonicalTokens,
+          canonicalStems: canonicalStems,
+          allowedExact: allowedExact,
+          allowedJoined: allowedJoined,
+          synonyms: compiledSynonyms,
+          stems: compiledStems,
+        ),
+      );
+    }
+
+    return _CompiledGovernanceContext(
+      morphology: morph,
+      sortedPrefixes: sortedPrefixes,
+      sortedSuffixes: sortedSuffixes,
+      suffixesSet: suffixesSet,
+      rules: compiledRules,
+    );
+  }
+
+  final GlossaryMorphologyOptions morphology;
+  final List<String> sortedPrefixes;
+  final List<String> sortedSuffixes;
+  final Set<String> suffixesSet;
+  final List<_CompiledRule> rules;
 }
 
 class _TokenMatchHit {

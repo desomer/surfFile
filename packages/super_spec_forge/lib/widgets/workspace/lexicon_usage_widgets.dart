@@ -163,15 +163,26 @@ class _LexiconUsageSummaryCardState extends State<LexiconUsageSummaryCard> {
 
 /// Section affichée sur la carte d'un terme pour lister les projets, features
 /// et règles de gestion (`RG`) qui utilisent ce terme.
-class LexiconTermUsageSection extends StatelessWidget {
+///
+/// Lorsque l'arbre d'usage dépasse les seuils de compacité
+/// ([autoCollapseFeatureThreshold] / [autoCollapseRuleThreshold]), le détail
+/// est replié par défaut afin de préserver la fluidité d'affichage.
+class LexiconTermUsageSection extends StatefulWidget {
   /// Crée une section d'utilisation pour un terme.
   const LexiconTermUsageSection({
     required this.usage,
     this.isLight = false,
     this.isExpert = false,
+    this.initiallyExpanded,
     this.keyPrefix = 'lexicon-term',
     super.key,
   });
+
+  /// Nombre maximal de features au-delà duquel le détail est replié par défaut.
+  static const int autoCollapseFeatureThreshold = 3;
+
+  /// Nombre maximal de RG au-delà duquel le détail est replié par défaut.
+  static const int autoCollapseRuleThreshold = 8;
 
   /// Rapport d'utilisation du terme.
   final LexiconTermUsage usage;
@@ -182,19 +193,47 @@ class LexiconTermUsageSection extends StatelessWidget {
   /// Mode Expert : affiche les sources exactes sur chaque RG.
   final bool isExpert;
 
+  /// Force l'état initial déplié/replié (si `null`, replié automatiquement au-delà des seuils).
+  final bool? initiallyExpanded;
+
   /// Préfixe utilisé pour les [ValueKey].
   final String keyPrefix;
+
+  @override
+  State<LexiconTermUsageSection> createState() =>
+      _LexiconTermUsageSectionState();
+}
+
+class _LexiconTermUsageSectionState extends State<LexiconTermUsageSection> {
+  late bool _isExpanded = _defaultExpandedFor(widget);
+
+  static bool _defaultExpandedFor(LexiconTermUsageSection w) {
+    if (w.initiallyExpanded != null) return w.initiallyExpanded!;
+    return w.usage.featuresCount <=
+            LexiconTermUsageSection.autoCollapseFeatureThreshold &&
+        w.usage.rulesCount <= LexiconTermUsageSection.autoCollapseRuleThreshold;
+  }
+
+  @override
+  void didUpdateWidget(LexiconTermUsageSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.usage.termId != widget.usage.termId) {
+      _isExpanded = _defaultExpandedFor(widget);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final usage = widget.usage;
     final hasDetailedTree =
         usage.projects.any((p) => p.features.isNotEmpty) ||
         usage.projectsCount > 1;
+    final showTreeToggle = !widget.isLight && hasDetailedTree;
 
     return Container(
-      key: ValueKey('$keyPrefix-usage-${usage.termId}'),
+      key: ValueKey('${widget.keyPrefix}-usage-${usage.termId}'),
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
@@ -258,15 +297,49 @@ class LexiconTermUsageSection extends StatelessWidget {
                     backgroundColor: colors.secondaryContainer,
                     foregroundColor: colors.onSecondaryContainer,
                   ),
+                if (showTreeToggle)
+                  InkWell(
+                    key: ValueKey(
+                      '${widget.keyPrefix}-usage-toggle-${usage.termId}',
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => setState(() => _isExpanded = !_isExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _isExpanded ? 'Masquer' : 'Voir le détail',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            _isExpanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 14,
+                            color: colors.primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ],
           ),
-          if (!isLight && hasDetailedTree) ...[
+          if (showTreeToggle && _isExpanded) ...[
             const SizedBox(height: 8),
             _ProjectsUsageTree(
               projects: usage.projects,
-              keyPrefix: '$keyPrefix-${usage.termId}',
-              isExpert: isExpert,
+              keyPrefix: '${widget.keyPrefix}-${usage.termId}',
+              isExpert: widget.isExpert,
             ),
           ],
         ],
@@ -288,26 +361,52 @@ class _ProjectsUsageTree extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < projects.length; i++) ...[
           if (i > 0) const SizedBox(height: 8),
-          _buildProjectBlock(context, theme, colors, projects[i]),
+          _ProjectUsageBlock(
+            project: projects[i],
+            keyPrefix: keyPrefix,
+            isExpert: isExpert,
+          ),
         ],
       ],
     );
   }
+}
 
-  Widget _buildProjectBlock(
-    BuildContext context,
-    ThemeData theme,
-    ColorScheme colors,
-    LexiconProjectUsage project,
-  ) {
+class _ProjectUsageBlock extends StatefulWidget {
+  const _ProjectUsageBlock({
+    required this.project,
+    required this.keyPrefix,
+    required this.isExpert,
+  });
+
+  static const int _initialFeatureLimit = 5;
+  static const int _initialRuleLimit = 8;
+
+  final LexiconProjectUsage project;
+  final String keyPrefix;
+  final bool isExpert;
+
+  @override
+  State<_ProjectUsageBlock> createState() => _ProjectUsageBlockState();
+}
+
+class _ProjectUsageBlockState extends State<_ProjectUsageBlock> {
+  bool _showAllFeatures = false;
+  final Set<String> _expandedRuleFeatureIds = <String>{};
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final project = widget.project;
+    final keyPrefix = widget.keyPrefix;
+    final isExpert = widget.isExpert;
+
     final lexiconBadgeLabel = switch (project.lexiconMatchKind) {
       CompanyGlossaryMatchKind.forbidden => 'Terme proscrit dans le lexique',
       CompanyGlossaryMatchKind.synonym => 'Synonyme dans le lexique',
@@ -315,6 +414,16 @@ class _ProjectsUsageTree extends StatelessWidget {
     };
     final isForbidden =
         project.lexiconMatchKind == CompanyGlossaryMatchKind.forbidden;
+
+    final totalFeatures = project.features.length;
+    final visibleFeatures =
+        _showAllFeatures ||
+            totalFeatures <= _ProjectUsageBlock._initialFeatureLimit
+        ? project.features
+        : project.features
+              .take(_ProjectUsageBlock._initialFeatureLimit)
+              .toList();
+    final hiddenFeaturesCount = totalFeatures - visibleFeatures.length;
 
     return Column(
       key: ValueKey('$keyPrefix-project-${project.projectId}'),
@@ -360,121 +469,184 @@ class _ProjectsUsageTree extends StatelessWidget {
               ),
             ),
           ),
-        for (final feature in project.features) ...[
-          Padding(
-            key: ValueKey(
-              '$keyPrefix-project-${project.projectId}-feature-${feature.featureId}',
-            ),
-            padding: const EdgeInsets.only(left: 16, top: 5),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.extension_outlined,
-                      size: 14,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    Text(
-                      feature.displayLabel,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (feature.isArchived)
-                      _InlineTag(
-                        label: 'Archivée',
-                        backgroundColor: colors.surfaceContainerHighest,
-                        foregroundColor: colors.onSurfaceVariant,
-                      ),
-                    if (feature.artifactSources.isNotEmpty)
-                      Text(
-                        '(${feature.artifactSources.join(', ')})',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-                if (feature.rules.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 20, top: 4),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final rule in feature.rules)
-                          Tooltip(
-                            message: rule.matchSources.isEmpty
-                                ? rule.displayLabel
-                                : '${rule.displayLabel}\nDétecté dans : ${rule.matchSources.join(', ')}',
-                            child: Container(
-                              key: ValueKey(
-                                '$keyPrefix-project-${project.projectId}-feature-${feature.featureId}-rg-${rule.ruleId}',
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: rule.active
-                                    ? colors.tertiaryContainer.withValues(
-                                        alpha: 0.65,
-                                      )
-                                    : colors.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: colors.outlineVariant.withValues(
-                                    alpha: 0.6,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.rule_rounded,
-                                    size: 12,
-                                    color: rule.active
-                                        ? colors.onTertiaryContainer
-                                        : colors.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      isExpert && rule.matchSources.isNotEmpty
-                                          ? '${rule.displayLabel} [${rule.matchSources.join(', ')}]'
-                                          : rule.displayLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: rule.active
-                                                ? colors.onTertiaryContainer
-                                                : colors.onSurfaceVariant,
-                                            fontWeight: FontWeight.w600,
-                                            decoration: rule.active
-                                                ? null
-                                                : TextDecoration.lineThrough,
-                                          ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+        for (final feature in visibleFeatures) ...[
+          _buildFeatureItem(
+            theme: theme,
+            colors: colors,
+            project: project,
+            feature: feature,
+            keyPrefix: keyPrefix,
+            isExpert: isExpert,
           ),
         ],
+        if (hiddenFeaturesCount > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 16, top: 6),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => setState(() => _showAllFeatures = true),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Text(
+                  '+ $hiddenFeaturesCount autre${hiddenFeaturesCount > 1 ? 's' : ''} feature${hiddenFeaturesCount > 1 ? 's' : ''}…',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _buildFeatureItem({
+    required ThemeData theme,
+    required ColorScheme colors,
+    required LexiconProjectUsage project,
+    required LexiconFeatureUsage feature,
+    required String keyPrefix,
+    required bool isExpert,
+  }) {
+    final rulesExpanded = _expandedRuleFeatureIds.contains(feature.featureId);
+    final totalRules = feature.rules.length;
+    final visibleRules =
+        rulesExpanded || totalRules <= _ProjectUsageBlock._initialRuleLimit
+        ? feature.rules
+        : feature.rules.take(_ProjectUsageBlock._initialRuleLimit).toList();
+    final hiddenRulesCount = totalRules - visibleRules.length;
+
+    return Padding(
+      key: ValueKey(
+        '$keyPrefix-project-${project.projectId}-feature-${feature.featureId}',
+      ),
+      padding: const EdgeInsets.only(left: 16, top: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(
+                Icons.extension_outlined,
+                size: 14,
+                color: colors.onSurfaceVariant,
+              ),
+              Text(
+                feature.displayLabel,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (feature.isArchived)
+                _InlineTag(
+                  label: 'Archivée',
+                  backgroundColor: colors.surfaceContainerHighest,
+                  foregroundColor: colors.onSurfaceVariant,
+                ),
+              if (feature.artifactSources.isNotEmpty)
+                Text(
+                  '(${feature.artifactSources.join(', ')})',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+          if (feature.rules.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final rule in visibleRules)
+                    Tooltip(
+                      message: rule.matchSources.isEmpty
+                          ? rule.displayLabel
+                          : '${rule.displayLabel}\nDétecté dans : ${rule.matchSources.join(', ')}',
+                      child: Container(
+                        key: ValueKey(
+                          '$keyPrefix-project-${project.projectId}-feature-${feature.featureId}-rg-${rule.ruleId}',
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: rule.active
+                              ? colors.tertiaryContainer.withValues(alpha: 0.65)
+                              : colors.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: colors.outlineVariant.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.rule_rounded,
+                              size: 12,
+                              color: rule.active
+                                  ? colors.onTertiaryContainer
+                                  : colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                isExpert && rule.matchSources.isNotEmpty
+                                    ? '${rule.displayLabel} [${rule.matchSources.join(', ')}]'
+                                    : rule.displayLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: rule.active
+                                      ? colors.onTertiaryContainer
+                                      : colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                  decoration: rule.active
+                                      ? null
+                                      : TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (hiddenRulesCount > 0)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => setState(
+                        () => _expandedRuleFeatureIds.add(feature.featureId),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer.withValues(alpha: 0.5),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '+$hiddenRulesCount RG…',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onPrimaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

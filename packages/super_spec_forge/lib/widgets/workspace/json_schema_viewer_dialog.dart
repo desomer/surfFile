@@ -896,6 +896,8 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
     final title = (schema?['title'] as String?)?.trim().isNotEmpty == true
         ? schema!['title'] as String
         : alias;
+    final isTruncated = schema?['x-alias-truncated'] == true;
+    final isAggregateRoot = schema?['x-aggregate-root'] != false;
     final syntaxError = _syntaxErrorByAlias[alias];
     final validation = _validationByAlias[alias];
     final isValid = syntaxError == null && (validation?.isValid ?? true);
@@ -933,14 +935,44 @@ class _SpecJsonSchemaViewerViewState extends State<SpecJsonSchemaViewerView>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      alias,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontFamily: 'monospace',
-                        color: colors.onSurfaceVariant,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            alias,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (!isAggregateRoot) ...[
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message:
+                                'Entité liée (aggregateRoot = false) : imbriquée dans les relations des agrégats parents',
+                            child: Icon(
+                              Icons.account_tree_outlined,
+                              size: 12,
+                              color: colors.secondary,
+                            ),
+                          ),
+                        ],
+                        if (isTruncated) ...[
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message:
+                                'Alias tronqué à $repositoryIdMaxLength caractères — personnalisez « Alias de repository » sur l’objet métier si besoin',
+                            child: Icon(
+                              Icons.warning_amber_rounded,
+                              size: 13,
+                              color: colors.tertiary,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),

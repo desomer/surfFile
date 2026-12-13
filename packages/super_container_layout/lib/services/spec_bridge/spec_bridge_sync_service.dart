@@ -306,6 +306,24 @@ abstract final class SpecBridgeSyncService {
       ),
     );
 
+    // 3. Synchronisation non destructive des machines à états & gardes de navigation SpecBridge
+    final bundleStateMachines = plan.bundle.stateMachines;
+    if (bundleStateMachines != null && bundleStateMachines.isNotEmpty) {
+      var mergedSm = nextAppearance.stateMachines;
+      for (final machine in bundleStateMachines.machines.values) {
+        if (!mergedSm.machines.containsKey(machine.id)) {
+          mergedSm = mergedSm.withMachine(machine);
+        }
+      }
+      final existingGuardIds = mergedSm.routeGuards.map((g) => g.id).toSet();
+      for (final guard in bundleStateMachines.routeGuards) {
+        if (!existingGuardIds.contains(guard.id)) {
+          mergedSm = mergedSm.withRouteGuard(guard);
+        }
+      }
+      nextAppearance = nextAppearance.copyWith(stateMachines: mergedSm);
+    }
+
     if (nextAppearance != appearanceController.value) {
       appearanceController.value = nextAppearance;
       pageRouting?.synchronize(nextAppearance.pageCatalog);

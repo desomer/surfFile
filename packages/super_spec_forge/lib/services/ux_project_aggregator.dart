@@ -15,6 +15,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
+import '../models/event_storming_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
@@ -349,6 +350,7 @@ abstract final class UxProjectAggregator {
     final nonFuncReqsById = <String, NonFunctionalRequirement>{};
     final objectsList = <BusinessObjectSpec>[];
     final rulesById = <String, BusinessRuleSpec>{};
+    final eventStormDocsById = <String, EventStormDocument>{};
 
     // On place les définitions de la feature active en priorité, puis les features dans l'ordre.
     final orderedForDomain = <(SpecInitiative, SpecFeatureSpec)>[
@@ -400,6 +402,9 @@ abstract final class UxProjectAggregator {
       }
       for (final rule in feat.businessRules) {
         rulesById.putIfAbsent(rule.id, () => rule);
+      }
+      for (final esDoc in feat.eventStorming.documents) {
+        eventStormDocsById.putIfAbsent(esDoc.id, () => esDoc);
       }
     }
 
@@ -697,6 +702,9 @@ abstract final class UxProjectAggregator {
     final projectedActiveFeature = activeFeat.copyWith(
       vision: consolidatedVision,
       cahierDesCharges: consolidatedCdc,
+      eventStorming: EventStormingSpec(
+        documents: eventStormDocsById.values.toList(),
+      ),
       businessObjects: objectsList,
       businessRules: rulesById.values.toList(),
       uxSpec: consolidatedUx,

@@ -12,6 +12,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/business_object_model_preferences.dart';
 import '../../models/spec_forge_project.dart';
+import '../../models/value_object_spec.dart';
 import '../../services/business_object_examples_builder.dart';
 import '../../services/json_schema_seed_fixer.dart';
 import '../spec_anomaly_dialog.dart';
@@ -25,6 +26,8 @@ class BusinessObjectsJsonExamplesView extends StatefulWidget {
   const BusinessObjectsJsonExamplesView({
     required this.project,
     this.modelPreferencesOverride,
+    this.valueObjects = const <ValueObjectSpec>[],
+    this.valueObjectScopes = const <String, ValueObjectScope>{},
     super.key,
   });
 
@@ -33,6 +36,12 @@ class BusinessObjectsJsonExamplesView extends StatefulWidget {
 
   /// Préférences de modélisation appliquées (strictness, locale).
   final BusinessObjectModelPreferences? modelPreferencesOverride;
+
+  /// Value Objects résolus (Shared Kernel + domaines) pour les attributs typés VO.
+  final List<ValueObjectSpec> valueObjects;
+
+  /// Portée (`shared` / `domain`) indexée par `ValueObjectSpec.id`.
+  final Map<String, ValueObjectScope> valueObjectScopes;
 
   @override
   State<BusinessObjectsJsonExamplesView> createState() =>
@@ -102,6 +111,8 @@ class _BusinessObjectsJsonExamplesViewState
       widget.project,
       exampleCount: _exampleCount,
       modelPreferencesOverride: widget.modelPreferencesOverride,
+      valueObjects: widget.valueObjects,
+      valueObjectScopes: widget.valueObjectScopes,
     );
     final nextSignature = jsonEncode(<String, Object?>{
       'count': _exampleCount,

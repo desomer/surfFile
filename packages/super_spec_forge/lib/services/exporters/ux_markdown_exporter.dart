@@ -399,9 +399,9 @@ abstract final class UxMarkdownExporter {
           ..writeln('#### Actions & Règles de gestion (`RG-xxx`)')
           ..writeln()
           ..writeln(
-            '| Action | Hiérarchie | Règles métier (`RG`) | Route cible | Confirmation |',
+            '| Action | Hiérarchie | Effet attendu & Event Storming | Règles métier (`RG`) | Route cible | Confirmation |',
           )
-          ..writeln('|---|---|---|---|---|');
+          ..writeln('|---|---|---|---|---|---|');
         for (final action in screen.actions) {
           final rulesCell = action.businessRuleIds.isEmpty
               ? '—'
@@ -414,8 +414,21 @@ abstract final class UxMarkdownExporter {
               : (targetRoute != null
                     ? '`${targetRoute.path}` (`${targetRoute.id}`)'
                     : '`${action.targetRouteId}`');
+          final esResolved = action.eventStormStepRef.trim().isNotEmpty
+              ? project.eventStorming.resolveStepRef(action.eventStormStepRef)
+              : null;
+          final outcomeParts = <String>[
+            if (action.description.trim().isNotEmpty) action.description.trim(),
+            if (esResolved != null)
+              'CMD « ${esResolved.step.command.name} » (`${esResolved.document.id}#${esResolved.step.step}`) ⇒ ${esResolved.step.emittedEvents.map((e) => '`${e.id}` ${e.name}').join(' / ')}'
+            else if (action.eventStormStepRef.trim().isNotEmpty)
+              'Event Storming `${action.eventStormStepRef.trim()}`',
+          ];
+          final outcomeCell = outcomeParts.isEmpty
+              ? '—'
+              : outcomeParts.join(' · ');
           buf.writeln(
-            '| **${_esc(action.label)}** (`${_esc(action.id)}`) | ${action.hierarchy.label} (`${action.hierarchy.name}`) | ${_esc(rulesCell)} | ${_esc(targetCell)} | ${_esc(action.confirmationMessage.isEmpty ? '—' : action.confirmationMessage)} |',
+            '| **${_esc(action.label)}** (`${_esc(action.id)}`) | ${action.hierarchy.label} (`${action.hierarchy.name}`) | ${_esc(outcomeCell)} | ${_esc(rulesCell)} | ${_esc(targetCell)} | ${_esc(action.confirmationMessage.isEmpty ? '—' : action.confirmationMessage)} |',
           );
         }
         buf.writeln();

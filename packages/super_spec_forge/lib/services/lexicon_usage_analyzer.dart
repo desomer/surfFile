@@ -3,12 +3,13 @@
 /// ([LexiconUsageAnalyzer]).
 library;
 
+import 'dart:isolate';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/company_glossary.dart';
-import '../models/event_storming_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_lexicon.dart';
@@ -349,6 +350,10 @@ class LexiconUsageSummary {
 /// Moteur pur d'analyse des usages de lexiques (Glossaire d'entreprise et Lexique projet)
 /// dans les projets, features et règles de gestion (`RG`).
 abstract final class LexiconUsageAnalyzer {
+  /// Seuil `(nb termes × nb features)` au-delà duquel les méthodes `*Async`
+  /// déportent le calcul dans un [Isolate] dédié pour ne jamais bloquer le thread UI.
+  static const int isolateWorkloadThreshold = 150;
+
   /// Analyse l'utilisation de tous les termes du [glossary] d'entreprise
   /// à travers l'ensemble des [projects] fournis.
   static LexiconUsageSummary analyzeCompanyGlossary({
@@ -364,17 +369,24 @@ abstract final class LexiconUsageAnalyzer {
       return LexiconUsageSummary.empty;
     }
 
+    final indexedProjects = <_IndexedProject>[
+      for (final project in dedupedProjects)
+        _IndexedProject.fromProject(
+          project,
+          isActiveProject: project.id == activeProjectId,
+          companyGlossary: glossary,
+        ),
+    ];
+
     final byTermId = <String, LexiconTermUsage>{};
     for (final cgTerm in glossary.terms) {
       final matcher = _TermMatcher.fromCompanyGlossaryTerm(cgTerm);
       final termProjects = <LexiconProjectUsage>[];
-      for (final project in dedupedProjects) {
-        final projectUsage = _analyzeProjectForCompanyTerm(
-          project: project,
+      for (final indexed in indexedProjects) {
+        final projectUsage = _analyzeIndexedProjectForCompanyTerm(
+          indexed: indexed,
           cgTerm: cgTerm,
-          glossary: glossary,
           matcher: matcher,
-          isActiveProject: project.id == activeProjectId,
         );
         if (projectUsage != null) {
           termProjects.add(projectUsage);
@@ -392,6 +404,40 @@ abstract final class LexiconUsageAnalyzer {
       activeProjectId: activeProjectId,
     );
     return LexiconUsageSummary(byTermId: byTermId, projects: consolidated);
+  }
+
+  /// Version asynchrone de [analyzeCompanyGlossary] qui déporte le calcul dans
+  /// un [Isolate] dès que la volumétrie dépasse [isolateWorkloadThreshold].
+  static Future<LexiconUsageSummary> analyzeCompanyGlossaryAsync({
+    required CompanyGlossary glossary,
+    required List<SpecForgeProject> projects,
+    String? activeProjectId,
+  }) async {
+    final deduped = _deduplicateProjects(
+      projects,
+      activeProjectId: activeProjectId,
+    );
+    if (glossary.terms.isEmpty || deduped.isEmpty) {
+      return LexiconUsageSummary.empty;
+    }
+    final totalFeatures = deduped.fold<int>(
+      0,
+      (sum, p) => sum + p.totalFeatureCount,
+    );
+    if (glossary.terms.length * totalFeatures <= isolateWorkloadThreshold) {
+      return analyzeCompanyGlossary(
+        glossary: glossary,
+        projects: deduped,
+        activeProjectId: activeProjectId,
+      );
+    }
+    return Isolate.run(
+      () => analyzeCompanyGlossary(
+        glossary: glossary,
+        projects: deduped,
+        activeProjectId: activeProjectId,
+      ),
+    );
   }
 
   /// Analyse l'utilisation du lexique du projet [activeProject] dans ses features
@@ -424,6 +470,14 @@ abstract final class LexiconUsageAnalyzer {
       );
     }
 
+    final indexedProjects = <_IndexedProject>[
+      for (final project in dedupedProjects)
+        _IndexedProject.fromProject(
+          project,
+          isActiveProject: project.id == activeProject.id,
+        ),
+    ];
+
     final byTermId = <String, LexiconTermUsage>{};
     for (final lexTerm in terms) {
       final cgMatch = companyGlossary?.matchLexiconTerm(lexTerm);
@@ -432,13 +486,11 @@ abstract final class LexiconUsageAnalyzer {
         technicalNameHint: cgMatch?.term.technicalNameHint ?? '',
       );
       final termProjects = <LexiconProjectUsage>[];
-      for (final project in dedupedProjects) {
-        final isActive = project.id == activeProject.id;
-        final projectUsage = _analyzeProjectForLexiconTerm(
-          project: project,
+      for (final indexed in indexedProjects) {
+        final projectUsage = _analyzeIndexedProjectForLexiconTerm(
+          indexed: indexed,
           sourceTerm: lexTerm,
           matcher: matcher,
-          isActiveProject: isActive,
         );
         if (projectUsage != null) {
           termProjects.add(projectUsage);
@@ -457,6 +509,137 @@ abstract final class LexiconUsageAnalyzer {
       guaranteedProject: activeProject,
     );
     return LexiconUsageSummary(byTermId: byTermId, projects: consolidated);
+  }
+
+  /// Analyse rapide ciblée uniquement sur la feature active de [activeProject]
+  /// (Phase 1 instantanée du filtre « Utiles dans FEAT-xx » avant le scan global).
+  static LexiconUsageSummary analyzeProjectLexiconForActiveFeature({
+    required SpecForgeProject activeProject,
+    CompanyGlossary? companyGlossary,
+  }) {
+    final terms = activeProject.lexicon.terms;
+    if (terms.isEmpty) {
+      if (!activeProject.lexicon.hasContent) {
+        return LexiconUsageSummary.empty;
+      }
+      return LexiconUsageSummary(
+        projects: <LexiconProjectUsage>[
+          LexiconProjectUsage(
+            projectId: activeProject.id,
+            projectName: activeProject.name,
+            isActiveProject: true,
+            inProjectLexicon: true,
+          ),
+        ],
+      );
+    }
+
+    final activeInit = activeProject.activeInitiative;
+    final activeFeat = activeProject.activeFeature;
+    final isArchived =
+        activeInit.status == SpecPortfolioStatus.archived ||
+        activeFeat.status == SpecPortfolioStatus.archived;
+    final indexedFeature = _IndexedFeature.fromFeature(
+      initiative: activeInit,
+      feature: activeFeat,
+      isArchived: isArchived,
+    );
+
+    final byTermId = <String, LexiconTermUsage>{};
+    for (final lexTerm in terms) {
+      final cgMatch = companyGlossary?.matchLexiconTerm(lexTerm);
+      final matcher = _TermMatcher.fromLexiconTerm(
+        lexTerm,
+        technicalNameHint: cgMatch?.term.technicalNameHint ?? '',
+      );
+      final featUsage = _scanIndexedFeature(indexedFeature, matcher);
+      byTermId[lexTerm.id] = LexiconTermUsage(
+        termId: lexTerm.id,
+        termLabel: lexTerm.term,
+        projects: <LexiconProjectUsage>[
+          LexiconProjectUsage(
+            projectId: activeProject.id,
+            projectName: activeProject.name,
+            isActiveProject: true,
+            inProjectLexicon: true,
+            matchedLexiconTerms: <String>[lexTerm.term],
+            features: featUsage == null
+                ? const <LexiconFeatureUsage>[]
+                : <LexiconFeatureUsage>[featUsage],
+          ),
+        ],
+      );
+    }
+
+    final consolidated = _consolidateProjects(
+      byTermId.values,
+      activeProjectId: activeProject.id,
+      guaranteedProject: activeProject,
+    );
+    return LexiconUsageSummary(byTermId: byTermId, projects: consolidated);
+  }
+
+  /// Indique rapidement si [term] est utilisé dans la feature active de [project]
+  /// (sans indexer les autres features ni les autres termes).
+  static bool isTermUsedInActiveFeature({
+    required SpecForgeProject project,
+    required LexiconTerm term,
+    CompanyGlossary? companyGlossary,
+  }) {
+    final activeInit = project.activeInitiative;
+    final activeFeat = project.activeFeature;
+    final indexed = _IndexedFeature.fromFeature(
+      initiative: activeInit,
+      feature: activeFeat,
+      isArchived:
+          activeInit.status == SpecPortfolioStatus.archived ||
+          activeFeat.status == SpecPortfolioStatus.archived,
+    );
+    final cgMatch = companyGlossary?.matchLexiconTerm(term);
+    final matcher = _TermMatcher.fromLexiconTerm(
+      term,
+      technicalNameHint: cgMatch?.term.technicalNameHint ?? '',
+    );
+    return _scanIndexedFeature(indexed, matcher) != null;
+  }
+
+  /// Version asynchrone de [analyzeProjectLexicon] qui déporte le calcul dans
+  /// un [Isolate] dès que la volumétrie dépasse [isolateWorkloadThreshold].
+  static Future<LexiconUsageSummary> analyzeProjectLexiconAsync({
+    required SpecForgeProject activeProject,
+    List<SpecForgeProject> workspaceProjects = const <SpecForgeProject>[],
+    CompanyGlossary? companyGlossary,
+  }) async {
+    final deduped = _deduplicateProjects(<SpecForgeProject>[
+      activeProject,
+      ...workspaceProjects,
+    ], activeProjectId: activeProject.id);
+    final terms = activeProject.lexicon.terms;
+    if (terms.isEmpty) {
+      return analyzeProjectLexicon(
+        activeProject: activeProject,
+        workspaceProjects: const <SpecForgeProject>[],
+        companyGlossary: companyGlossary,
+      );
+    }
+    final totalFeatures = deduped.fold<int>(
+      0,
+      (sum, p) => sum + p.totalFeatureCount,
+    );
+    if (terms.length * totalFeatures <= isolateWorkloadThreshold) {
+      return analyzeProjectLexicon(
+        activeProject: activeProject,
+        workspaceProjects: deduped,
+        companyGlossary: companyGlossary,
+      );
+    }
+    return Isolate.run(
+      () => analyzeProjectLexicon(
+        activeProject: activeProject,
+        workspaceProjects: deduped,
+        companyGlossary: companyGlossary,
+      ),
+    );
   }
 
   static List<SpecForgeProject> _deduplicateProjects(
@@ -486,41 +669,41 @@ abstract final class LexiconUsageAnalyzer {
     return sorted;
   }
 
-  static LexiconProjectUsage? _analyzeProjectForCompanyTerm({
-    required SpecForgeProject project,
+  static LexiconProjectUsage? _analyzeIndexedProjectForCompanyTerm({
+    required _IndexedProject indexed,
     required CompanyGlossaryTerm cgTerm,
-    required CompanyGlossary glossary,
     required _TermMatcher matcher,
-    required bool isActiveProject,
   }) {
     final matchedLexTerms = <String>[];
     CompanyGlossaryMatchKind? matchKind;
 
-    for (final lexTerm in project.lexicon.terms) {
-      final match = glossary.matchLexiconTerm(lexTerm);
-      if (match != null && match.term.id == cgTerm.id) {
-        matchedLexTerms.add(lexTerm.term);
-        matchKind ??= match.kind;
-        if (match.kind == CompanyGlossaryMatchKind.exact) {
-          matchKind = CompanyGlossaryMatchKind.exact;
-        }
-      } else if (matcher.matchesExactLabel(lexTerm.term) ||
-          lexTerm.synonyms.any(matcher.matchesExactLabel)) {
-        matchedLexTerms.add(lexTerm.term);
+    final preMatched = indexed.companyMatchByCgTermId[cgTerm.id];
+    if (preMatched != null) {
+      matchedLexTerms.addAll(preMatched.labels);
+      matchKind = preMatched.kind;
+    }
+
+    for (final entry in indexed.lexiconEntries) {
+      if (preMatched != null && preMatched.termIds.contains(entry.id)) {
+        continue;
+      }
+      if (matcher.matchesExactLower(entry.termLower) ||
+          entry.synonymsLower.any(matcher.matchesExactLower)) {
+        matchedLexTerms.add(entry.term);
         matchKind ??= CompanyGlossaryMatchKind.synonym;
       }
     }
 
     final inProjectLexicon = matchedLexTerms.isNotEmpty;
-    final features = _scanProjectFeatures(project, matcher);
+    final features = _scanIndexedProjectFeatures(indexed, matcher);
     if (!inProjectLexicon && features.isEmpty) {
       return null;
     }
 
     return LexiconProjectUsage(
-      projectId: project.id,
-      projectName: project.name,
-      isActiveProject: isActiveProject,
+      projectId: indexed.projectId,
+      projectName: indexed.projectName,
+      isActiveProject: indexed.isActiveProject,
       inProjectLexicon: inProjectLexicon,
       lexiconMatchKind: matchKind,
       matchedLexiconTerms: _dedupePreserveOrder(matchedLexTerms),
@@ -528,195 +711,118 @@ abstract final class LexiconUsageAnalyzer {
     );
   }
 
-  static LexiconProjectUsage? _analyzeProjectForLexiconTerm({
-    required SpecForgeProject project,
+  static LexiconProjectUsage? _analyzeIndexedProjectForLexiconTerm({
+    required _IndexedProject indexed,
     required LexiconTerm sourceTerm,
     required _TermMatcher matcher,
-    required bool isActiveProject,
   }) {
     final matchedLexTerms = <String>[];
-    if (isActiveProject) {
+    if (indexed.isActiveProject) {
       matchedLexTerms.add(sourceTerm.term);
     } else {
-      for (final candidate in project.lexicon.terms) {
+      for (final candidate in indexed.lexiconEntries) {
         if (candidate.id == sourceTerm.id ||
-            matcher.matchesExactLabel(candidate.term) ||
-            candidate.synonyms.any(matcher.matchesExactLabel)) {
+            matcher.matchesExactLower(candidate.termLower) ||
+            candidate.synonymsLower.any(matcher.matchesExactLower)) {
           matchedLexTerms.add(candidate.term);
         }
       }
     }
 
     final inProjectLexicon = matchedLexTerms.isNotEmpty;
-    final features = _scanProjectFeatures(project, matcher);
+    final features = _scanIndexedProjectFeatures(indexed, matcher);
     if (!inProjectLexicon && features.isEmpty) {
       return null;
     }
 
     return LexiconProjectUsage(
-      projectId: project.id,
-      projectName: project.name,
-      isActiveProject: isActiveProject,
+      projectId: indexed.projectId,
+      projectName: indexed.projectName,
+      isActiveProject: indexed.isActiveProject,
       inProjectLexicon: inProjectLexicon,
       matchedLexiconTerms: _dedupePreserveOrder(matchedLexTerms),
       features: features,
     );
   }
 
-  static List<LexiconFeatureUsage> _scanProjectFeatures(
-    SpecForgeProject project,
+  static List<LexiconFeatureUsage> _scanIndexedProjectFeatures(
+    _IndexedProject indexed,
     _TermMatcher matcher,
   ) {
     final result = <LexiconFeatureUsage>[];
-    for (final init in project.initiatives) {
-      for (final feature in init.features) {
-        final isArchived =
-            init.status == SpecPortfolioStatus.archived ||
-            feature.status == SpecPortfolioStatus.archived;
-        final usage = _scanFeature(
-          initiative: init,
-          feature: feature,
-          isArchived: isArchived,
-          matcher: matcher,
-        );
-        if (usage != null) {
-          result.add(usage);
-        }
+    for (final feature in indexed.features) {
+      final usage = _scanIndexedFeature(feature, matcher);
+      if (usage != null) {
+        result.add(usage);
       }
     }
     return result;
   }
 
-  static LexiconFeatureUsage? _scanFeature({
-    required SpecInitiative initiative,
-    required SpecFeatureSpec feature,
-    required bool isArchived,
-    required _TermMatcher matcher,
-  }) {
+  static LexiconFeatureUsage? _scanIndexedFeature(
+    _IndexedFeature indexed,
+    _TermMatcher matcher,
+  ) {
+    // Pré-filtrage O(1) par tokens/labels exacts : élimine ~90 % des paires
+    // (terme, feature) sans exécuter la moindre RegExp Unicode.
+    if (!matcher.mightMatchCorpus(
+      indexed.allTokensLower,
+      indexed.exactLabelsLower,
+    )) {
+      return null;
+    }
+
     final artifactSources = <String>[];
     final matchedObjectIds = <String>{};
     final matchedObjectNamesById = <String, String>{};
 
     // 1. Feature metadata
-    if (matcher.matchesText(feature.name) ||
-        matcher.matchesText(feature.description)) {
+    if (indexed.featureText.isNotEmpty &&
+        matcher.matchesText(indexed.featureText)) {
       artifactSources.add('Feature');
     }
 
     // 2. Cadrage (Vision)
-    final vision = feature.vision;
-    final visionHit =
-        matcher.matchesText(vision.ideaSummary) ||
-        matcher.matchesText(vision.problemStatement) ||
-        matcher.matchesText(vision.valueProposition) ||
-        vision.objectives.any(matcher.matchesText) ||
-        vision.constraints.any(matcher.matchesText) ||
-        vision.outOfScope.any(matcher.matchesText) ||
-        vision.personas.any(
-          (p) =>
-              matcher.matchesText(p.name) ||
-              matcher.matchesText(p.role) ||
-              p.goals.any(matcher.matchesText) ||
-              p.painPoints.any(matcher.matchesText),
-        );
-    if (visionHit) {
+    if (indexed.visionText.isNotEmpty &&
+        matcher.matchesText(indexed.visionText)) {
       artifactSources.add('Cadrage');
     }
 
     // 3. Cahier d'exigence
-    final cdc = feature.cahierDesCharges;
-    final cdcHit =
-        cdc.modules.any(
-          (m) =>
-              matcher.matchesText(m.name) || matcher.matchesText(m.description),
-        ) ||
-        cdc.functionalRequirements.any(
-          (r) =>
-              matcher.matchesText(r.title) ||
-              matcher.matchesText(r.description),
-        ) ||
-        cdc.nonFunctionalRequirements.any(
-          (r) =>
-              matcher.matchesText(r.title) ||
-              matcher.matchesText(r.description),
-        ) ||
-        cdc.useCases.any(
-          (uc) =>
-              matcher.matchesText(uc.title) ||
-              matcher.matchesText(uc.actorId) ||
-              uc.preconditions.any(matcher.matchesText) ||
-              uc.mainFlow.any(matcher.matchesText) ||
-              uc.alternativeFlows.any(matcher.matchesText) ||
-              uc.postconditions.any(matcher.matchesText),
-        );
-    if (cdcHit) {
+    if (indexed.cdcText.isNotEmpty && matcher.matchesText(indexed.cdcText)) {
       artifactSources.add('Cahier d’exigence');
     }
 
     // 4. Event Storming
-    if (_matchesEventStorming(feature.eventStorming, matcher)) {
+    if (indexed.eventStormingText.isNotEmpty &&
+        matcher.matchesText(indexed.eventStormingText)) {
       artifactSources.add('Event Storming');
     }
 
     // 4b. Analyse d'impact & similitudes
-    final impact = feature.impactAnalysis;
-    if (!impact.isEmpty) {
-      final impactHit =
-          matcher.matchesText(impact.summary) ||
-          impact.risks.any(matcher.matchesText) ||
-          impact.findings.any(
-            (f) =>
-                matcher.matchesExactLabel(f.targetName) ||
-                matcher.matchesText(f.targetName) ||
-                matcher.matchesExactLabel(f.targetCode) ||
-                matcher.matchesText(f.targetCode) ||
-                f.matchedTerms.any(
-                  (t) => matcher.matchesExactLabel(t) || matcher.matchesText(t),
-                ) ||
-                matcher.matchesText(f.rationale) ||
-                matcher.matchesText(f.proposedChanges),
-          ) ||
-          impact.similarities.any(
-            (s) =>
-                matcher.matchesText(s.title) ||
-                matcher.matchesText(s.sourceLabel) ||
-                matcher.matchesText(s.similarityDescription) ||
-                matcher.matchesText(s.designRecommendation) ||
-                s.reusableElements.any(matcher.matchesText) ||
-                matcher.matchesText(s.tradeoffs),
-          );
-      if (impactHit) {
-        artifactSources.add('Analyse d’impact');
-      }
+    if (indexed.hasImpact &&
+        (matcher.matchesAnyExactLower(indexed.impactExactLabels) ||
+            (indexed.impactText.isNotEmpty &&
+                matcher.matchesText(indexed.impactText)))) {
+      artifactSources.add('Analyse d’impact');
     }
 
     // 5. Objets métiers
     var objectsHit = false;
-    for (final obj in feature.businessObjects) {
+    for (final obj in indexed.objects) {
       final directObjHit =
-          matcher.matchesExactLabel(obj.name) ||
-          matcher.matchesExactLabel(obj.technicalName) ||
-          matcher.matchesText(obj.name) ||
-          matcher.matchesText(obj.technicalName);
+          matcher.matchesExactLower(obj.nameLower) ||
+          matcher.matchesExactLower(obj.technicalNameLower) ||
+          (obj.nameAndTechText.isNotEmpty &&
+              matcher.matchesText(obj.nameAndTechText));
       if (directObjHit) {
         matchedObjectIds.add(obj.id);
         matchedObjectNamesById[obj.id] = obj.name;
       }
       final anyObjHit =
           directObjHit ||
-          matcher.matchesText(obj.description) ||
-          obj.lifecycleStates.any(
-            (s) =>
-                matcher.matchesText(s.name) ||
-                matcher.matchesText(s.label) ||
-                matcher.matchesText(s.description),
-          ) ||
-          obj.relations.any(
-            (rel) =>
-                matcher.matchesText(rel.name) ||
-                matcher.matchesText(rel.description),
-          ) ||
-          _matchesAttributes(obj.attributes, matcher);
+          matcher.matchesAnyExactLower(obj.attrExactLabels) ||
+          (obj.extraText.isNotEmpty && matcher.matchesText(obj.extraText));
       if (anyObjHit) {
         objectsHit = true;
       }
@@ -726,135 +832,72 @@ abstract final class LexiconUsageAnalyzer {
     }
 
     // 6. Example Mapping
-    final exampleHit = feature.exampleMappings.any(
-      (story) =>
-          matcher.matchesText(story.title) ||
-          matcher.matchesText(story.description) ||
-          story.rules.any(
-            (r) =>
-                matcher.matchesText(r.title) ||
-                matcher.matchesText(r.description) ||
-                r.examples.any(
-                  (ex) =>
-                      matcher.matchesText(ex.title) ||
-                      matcher.matchesText(ex.given) ||
-                      matcher.matchesText(ex.when) ||
-                      matcher.matchesText(ex.then) ||
-                      matcher.matchesText(ex.notes),
-                ),
-          ) ||
-          story.questions.any(
-            (q) =>
-                matcher.matchesText(q.question) ||
-                matcher.matchesText(q.impact) ||
-                matcher.matchesText(q.answer),
-          ),
-    );
-    if (exampleHit) {
+    if (indexed.exampleText.isNotEmpty &&
+        matcher.matchesText(indexed.exampleText)) {
       artifactSources.add('Example Mapping');
     }
 
     // 7. UX
-    final uxHit =
-        feature.uxSpec.journeys.any(
-          (j) =>
-              matcher.matchesText(j.name) ||
-              matcher.matchesText(j.goal) ||
-              j.steps.any(
-                (s) =>
-                    matcher.matchesText(s.title) ||
-                    matcher.matchesText(s.actorAction) ||
-                    matcher.matchesText(s.systemResponse),
-              ),
-        ) ||
-        feature.uxSpec.screens.any(
-          (s) =>
-              matcher.matchesText(s.name) ||
-              matcher.matchesText(s.purpose) ||
-              s.actions.any((a) => matcher.matchesText(a.label)) ||
-              s.zones.any(
-                (z) => z.slots.any(
-                  (slot) =>
-                      matcher.matchesText(slot.title) ||
-                      matcher.matchesText(slot.summary) ||
-                      slot.attributeNames.any(matcher.matchesText),
-                ),
-              ),
-        );
-    if (uxHit) {
+    if (indexed.uxText.isNotEmpty && matcher.matchesText(indexed.uxText)) {
       artifactSources.add('UX');
     }
 
     // 8. QA
-    final qaHit =
-        feature.qaSpec.fixtures.any(
-          (f) =>
-              matcher.matchesText(f.name) ||
-              matcher.matchesText(f.description),
-        ) ||
-        feature.qaSpec.features.any(
-          (f) =>
-              matcher.matchesText(f.title) ||
-              matcher.matchesText(f.narrative) ||
-              f.scenarios.any(
-                (s) =>
-                    matcher.matchesText(s.title) ||
-                    s.steps.any((st) => matcher.matchesText(st.text)),
-              ),
-        ) ||
-        feature.qaSpec.tddSuites.any(
-          (t) =>
-              matcher.matchesText(t.name) ||
-              matcher.matchesText(t.description) ||
-              t.cases.any(
-                (c) =>
-                    matcher.matchesText(c.title) ||
-                    matcher.matchesText(c.arrange) ||
-                    matcher.matchesText(c.act) ||
-                    matcher.matchesText(c.assertExpected) ||
-                    matcher.matchesText(c.expectedErrorMessage),
-              ),
-        );
-    if (qaHit) {
+    if (indexed.qaText.isNotEmpty && matcher.matchesText(indexed.qaText)) {
       artifactSources.add('QA');
     }
 
     // 9. Règles de gestion (RG)
     final matchedRules = <LexiconRuleUsage>[];
-    for (final rule in feature.businessRules) {
+    for (final rule in indexed.rules) {
+      final hasObjRef =
+          matchedObjectIds.isNotEmpty &&
+          rule.targetObjectIds.any(matchedObjectIds.contains);
+      final mightMatchRuleText = matcher.mightMatchCorpus(
+        rule.tokensLower,
+        const <String>{},
+      );
+      if (!hasObjRef && !mightMatchRuleText) {
+        continue;
+      }
+
       final sources = <String>[];
-      for (final objId in rule.targetObjectIds) {
-        if (matchedObjectIds.contains(objId)) {
-          final objName = matchedObjectNamesById[objId] ?? objId;
-          sources.add('Objet « $objName »');
+      if (hasObjRef) {
+        for (final objId in rule.targetObjectIds) {
+          if (matchedObjectIds.contains(objId)) {
+            final objName = matchedObjectNamesById[objId] ?? objId;
+            sources.add('Objet « $objName »');
+          }
         }
       }
-      if (rule.targetAttributes.any(matcher.matchesText)) {
-        sources.add('Attribut cible');
-      }
-      if (matcher.matchesText(rule.title)) {
-        sources.add('Titre');
-      }
-      if (matcher.matchesText(rule.description)) {
-        sources.add('Description');
-      }
-      if (matcher.matchesText(rule.trigger) ||
-          matcher.matchesText(rule.condition) ||
-          matcher.matchesText(rule.effect) ||
-          matcher.matchesText(rule.errorMessage)) {
-        sources.add('Clauses');
-      }
-      if (rule.examples.any(matcher.matchesText) ||
-          matcher.matchesText(rule.detailedSpec)) {
-        sources.add('Détails / Exemples');
+      if (mightMatchRuleText) {
+        if (rule.targetAttributesText.isNotEmpty &&
+            matcher.matchesText(rule.targetAttributesText)) {
+          sources.add('Attribut cible');
+        }
+        if (rule.title.isNotEmpty && matcher.matchesText(rule.title)) {
+          sources.add('Titre');
+        }
+        if (rule.description.isNotEmpty &&
+            matcher.matchesText(rule.description)) {
+          sources.add('Description');
+        }
+        if (rule.clausesText.isNotEmpty &&
+            matcher.matchesText(rule.clausesText)) {
+          sources.add('Clauses');
+        }
+        if (rule.detailsText.isNotEmpty &&
+            matcher.matchesText(rule.detailsText)) {
+          sources.add('Détails / Exemples');
+        }
       }
 
       if (sources.isNotEmpty) {
         matchedRules.add(
           LexiconRuleUsage(
-            ruleId: rule.id,
-            ruleCode: rule.code,
-            ruleTitle: rule.title,
+            ruleId: rule.ruleId,
+            ruleCode: rule.ruleCode,
+            ruleTitle: rule.ruleTitle,
             active: rule.active,
             matchSources: _dedupePreserveOrder(sources),
           ),
@@ -867,90 +910,16 @@ abstract final class LexiconUsageAnalyzer {
     }
 
     return LexiconFeatureUsage(
-      initiativeId: initiative.id,
-      initiativeCode: initiative.code,
-      initiativeName: initiative.name,
-      featureId: feature.id,
-      featureCode: feature.code,
-      featureName: feature.name,
-      isArchived: isArchived,
+      initiativeId: indexed.initiativeId,
+      initiativeCode: indexed.initiativeCode,
+      initiativeName: indexed.initiativeName,
+      featureId: indexed.featureId,
+      featureCode: indexed.featureCode,
+      featureName: indexed.featureName,
+      isArchived: indexed.isArchived,
       artifactSources: artifactSources,
       rules: matchedRules,
     );
-  }
-
-  static bool _matchesAttributes(
-    List<BusinessAttribute> attributes,
-    _TermMatcher matcher,
-  ) {
-    for (final attr in attributes) {
-      if (matcher.matchesExactLabel(attr.name) ||
-          matcher.matchesText(attr.name) ||
-          matcher.matchesText(attr.description) ||
-          attr.enumValues.any(matcher.matchesText) ||
-          _matchesAttributes(attr.children, matcher)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static bool _matchesEventStorming(
-    EventStormingSpec spec,
-    _TermMatcher matcher,
-  ) {
-    for (final doc in spec.documents) {
-      if (matcher.matchesText(doc.meta.boundedContext) ||
-          matcher.matchesText(doc.meta.domain)) {
-        return true;
-      }
-      for (final item in doc.catalog.actors) {
-        if (matcher.matchesText(item.name)) {
-          return true;
-        }
-      }
-      for (final item in doc.catalog.aggregates) {
-        if (matcher.matchesText(item.name)) {
-          return true;
-        }
-      }
-      for (final step in doc.flow) {
-        if (_matchesEventStormStep(step, matcher)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  static bool _matchesEventStormStep(
-    EventStormStep step,
-    _TermMatcher matcher,
-  ) {
-    if (matcher.matchesText(step.actor) ||
-        matcher.matchesText(step.aggregate) ||
-        matcher.matchesText(step.command.name) ||
-        step.command.payload.any(matcher.matchesText) ||
-        (step.policy != null &&
-            (matcher.matchesText(step.policy!.name) ||
-                matcher.matchesText(step.policy!.rule))) ||
-        (step.readModel != null &&
-            (matcher.matchesText(step.readModel!.name) ||
-                step.readModel!.fields.any(matcher.matchesText)))) {
-      return true;
-    }
-    for (final event in step.emittedEvents) {
-      if (matcher.matchesText(event.name) ||
-          event.data.any(matcher.matchesText)) {
-        return true;
-      }
-    }
-    for (final hotspot in step.hotspots) {
-      if (matcher.matchesText(hotspot.question)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   static List<LexiconProjectUsage> _consolidateProjects(
@@ -1110,10 +1079,610 @@ class _RuleUsageAccumulator {
   );
 }
 
+final RegExp _wordTokenRegex = RegExp(r'[A-Za-zÀ-ÖØ-öø-ÿ0-9_]+', unicode: true);
+final RegExp _endsWithWordCharRegex = RegExp(
+  r'[A-Za-zÀ-ÖØ-öø-ÿ0-9_]$',
+  unicode: true,
+);
+
+const String _fieldSeparator = '\u0000';
+
+void _collectTokens(String text, Set<String> target) {
+  if (text.isEmpty) return;
+  for (final match in _wordTokenRegex.allMatches(text)) {
+    final token = match.group(0);
+    if (token != null && token.isNotEmpty) {
+      target.add(token.toLowerCase());
+    }
+  }
+}
+
+class _LexiconEntryIndex {
+  const _LexiconEntryIndex({
+    required this.id,
+    required this.term,
+    required this.termLower,
+    required this.synonymsLower,
+  });
+
+  final String id;
+  final String term;
+  final String termLower;
+  final List<String> synonymsLower;
+}
+
+class _CompanyPreMatch {
+  _CompanyPreMatch(this.kind);
+
+  CompanyGlossaryMatchKind kind;
+  final List<String> labels = <String>[];
+  final Set<String> termIds = <String>{};
+}
+
+class _IndexedProject {
+  _IndexedProject({
+    required this.projectId,
+    required this.projectName,
+    required this.isActiveProject,
+    required this.lexiconEntries,
+    required this.companyMatchByCgTermId,
+    required this.features,
+  });
+
+  factory _IndexedProject.fromProject(
+    SpecForgeProject project, {
+    required bool isActiveProject,
+    CompanyGlossary? companyGlossary,
+  }) {
+    final lexiconEntries = <_LexiconEntryIndex>[];
+    final companyMatches = <String, _CompanyPreMatch>{};
+    for (final lexTerm in project.lexicon.terms) {
+      lexiconEntries.add(
+        _LexiconEntryIndex(
+          id: lexTerm.id,
+          term: lexTerm.term,
+          termLower: lexTerm.term.trim().toLowerCase(),
+          synonymsLower: <String>[
+            for (final s in lexTerm.synonyms)
+              if (s.trim().isNotEmpty) s.trim().toLowerCase(),
+          ],
+        ),
+      );
+      if (companyGlossary != null) {
+        final match = companyGlossary.matchLexiconTerm(lexTerm);
+        if (match != null) {
+          final bucket = companyMatches.putIfAbsent(
+            match.term.id,
+            () => _CompanyPreMatch(match.kind),
+          );
+          if (match.kind == CompanyGlossaryMatchKind.exact) {
+            bucket.kind = CompanyGlossaryMatchKind.exact;
+          }
+          bucket.labels.add(lexTerm.term);
+          bucket.termIds.add(lexTerm.id);
+        }
+      }
+    }
+
+    final features = <_IndexedFeature>[];
+    for (final init in project.initiatives) {
+      for (final feature in init.features) {
+        final isArchived =
+            init.status == SpecPortfolioStatus.archived ||
+            feature.status == SpecPortfolioStatus.archived;
+        features.add(
+          _IndexedFeature.fromFeature(
+            initiative: init,
+            feature: feature,
+            isArchived: isArchived,
+          ),
+        );
+      }
+    }
+
+    return _IndexedProject(
+      projectId: project.id,
+      projectName: project.name,
+      isActiveProject: isActiveProject,
+      lexiconEntries: lexiconEntries,
+      companyMatchByCgTermId: companyMatches,
+      features: features,
+    );
+  }
+
+  final String projectId;
+  final String projectName;
+  final bool isActiveProject;
+  final List<_LexiconEntryIndex> lexiconEntries;
+  final Map<String, _CompanyPreMatch> companyMatchByCgTermId;
+  final List<_IndexedFeature> features;
+}
+
+class _IndexedObject {
+  const _IndexedObject({
+    required this.id,
+    required this.name,
+    required this.nameLower,
+    required this.technicalNameLower,
+    required this.nameAndTechText,
+    required this.extraText,
+    required this.attrExactLabels,
+  });
+
+  final String id;
+  final String name;
+  final String nameLower;
+  final String technicalNameLower;
+  final String nameAndTechText;
+  final String extraText;
+  final Set<String> attrExactLabels;
+}
+
+class _IndexedRule {
+  const _IndexedRule({
+    required this.ruleId,
+    required this.ruleCode,
+    required this.ruleTitle,
+    required this.active,
+    required this.targetObjectIds,
+    required this.targetAttributesText,
+    required this.title,
+    required this.description,
+    required this.clausesText,
+    required this.detailsText,
+    required this.tokensLower,
+  });
+
+  final String ruleId;
+  final String ruleCode;
+  final String ruleTitle;
+  final bool active;
+  final List<String> targetObjectIds;
+  final String targetAttributesText;
+  final String title;
+  final String description;
+  final String clausesText;
+  final String detailsText;
+  final Set<String> tokensLower;
+}
+
+class _IndexedFeature {
+  const _IndexedFeature({
+    required this.initiativeId,
+    required this.initiativeCode,
+    required this.initiativeName,
+    required this.featureId,
+    required this.featureCode,
+    required this.featureName,
+    required this.isArchived,
+    required this.featureText,
+    required this.visionText,
+    required this.cdcText,
+    required this.eventStormingText,
+    required this.hasImpact,
+    required this.impactText,
+    required this.impactExactLabels,
+    required this.objects,
+    required this.exampleText,
+    required this.uxText,
+    required this.qaText,
+    required this.rules,
+    required this.allTokensLower,
+    required this.exactLabelsLower,
+  });
+
+  factory _IndexedFeature.fromFeature({
+    required SpecInitiative initiative,
+    required SpecFeatureSpec feature,
+    required bool isArchived,
+  }) {
+    final allTokens = <String>{};
+    final exactLabels = <String>{};
+
+    String joinParts(List<String> parts) {
+      if (parts.isEmpty) return '';
+      final sb = StringBuffer();
+      var first = true;
+      for (final p in parts) {
+        if (p.trim().isEmpty) continue;
+        if (!first) sb.write(_fieldSeparator);
+        sb.write(p);
+        first = false;
+      }
+      final joined = sb.toString();
+      _collectTokens(joined, allTokens);
+      return joined;
+    }
+
+    // 1. Feature metadata
+    final featureText = joinParts(<String>[feature.name, feature.description]);
+
+    // 2. Cadrage (Vision)
+    final vision = feature.vision;
+    final visionText = joinParts(<String>[
+      vision.ideaSummary,
+      vision.problemStatement,
+      vision.valueProposition,
+      ...vision.objectives,
+      ...vision.constraints,
+      ...vision.outOfScope,
+      for (final p in vision.personas) ...<String>[
+        p.name,
+        p.role,
+        ...p.goals,
+        ...p.painPoints,
+      ],
+    ]);
+
+    // 3. Cahier d'exigence
+    final cdc = feature.cahierDesCharges;
+    final cdcText = joinParts(<String>[
+      for (final m in cdc.modules) ...<String>[m.name, m.description],
+      for (final r in cdc.functionalRequirements) ...<String>[
+        r.title,
+        r.description,
+      ],
+      for (final r in cdc.nonFunctionalRequirements) ...<String>[
+        r.title,
+        r.description,
+      ],
+      for (final uc in cdc.useCases) ...<String>[
+        uc.title,
+        uc.actorId,
+        ...uc.preconditions,
+        ...uc.mainFlow,
+        ...uc.alternativeFlows,
+        ...uc.postconditions,
+      ],
+    ]);
+
+    // 4. Event Storming
+    final esParts = <String>[];
+    for (final doc in feature.eventStorming.documents) {
+      esParts
+        ..add(doc.meta.boundedContext)
+        ..add(doc.meta.domain);
+      for (final item in doc.catalog.actors) {
+        esParts.add(item.name);
+      }
+      for (final item in doc.catalog.aggregates) {
+        esParts.add(item.name);
+      }
+      for (final step in doc.flow) {
+        esParts
+          ..add(step.actor)
+          ..add(step.aggregate)
+          ..add(step.command.name)
+          ..addAll(step.command.payload);
+        if (step.policy != null) {
+          esParts
+            ..add(step.policy!.name)
+            ..add(step.policy!.rule);
+        }
+        if (step.readModel != null) {
+          esParts
+            ..add(step.readModel!.name)
+            ..addAll(step.readModel!.fields);
+        }
+        for (final event in step.emittedEvents) {
+          esParts
+            ..add(event.name)
+            ..addAll(event.data);
+        }
+        for (final hotspot in step.hotspots) {
+          esParts.add(hotspot.question);
+        }
+      }
+    }
+    final eventStormingText = joinParts(esParts);
+
+    // 4b. Analyse d'impact & similitudes
+    final impact = feature.impactAnalysis;
+    final hasImpact = !impact.isEmpty;
+    final impactExactLabels = <String>{};
+    var impactText = '';
+    if (hasImpact) {
+      final impactParts = <String>[impact.summary, ...impact.risks];
+      for (final f in impact.findings) {
+        impactParts
+          ..add(f.targetName)
+          ..add(f.targetCode)
+          ..addAll(f.matchedTerms)
+          ..add(f.rationale)
+          ..add(f.proposedChanges);
+        final tn = f.targetName.trim().toLowerCase();
+        if (tn.isNotEmpty) {
+          impactExactLabels.add(tn);
+          exactLabels.add(tn);
+        }
+        final tc = f.targetCode.trim().toLowerCase();
+        if (tc.isNotEmpty) {
+          impactExactLabels.add(tc);
+          exactLabels.add(tc);
+        }
+        for (final mt in f.matchedTerms) {
+          final norm = mt.trim().toLowerCase();
+          if (norm.isNotEmpty) {
+            impactExactLabels.add(norm);
+            exactLabels.add(norm);
+          }
+        }
+      }
+      for (final s in impact.similarities) {
+        impactParts
+          ..add(s.title)
+          ..add(s.sourceLabel)
+          ..add(s.similarityDescription)
+          ..add(s.designRecommendation)
+          ..addAll(s.reusableElements)
+          ..add(s.tradeoffs);
+      }
+      impactText = joinParts(impactParts);
+    }
+
+    // 5. Objets métiers
+    void collectAttrParts(
+      List<BusinessAttribute> attrs,
+      List<String> parts,
+      Set<String> attrExact,
+    ) {
+      for (final attr in attrs) {
+        final normName = attr.name.trim().toLowerCase();
+        if (normName.isNotEmpty) {
+          attrExact.add(normName);
+          exactLabels.add(normName);
+        }
+        parts
+          ..add(attr.name)
+          ..add(attr.description)
+          ..addAll(attr.enumValues);
+        if (attr.children.isNotEmpty) {
+          collectAttrParts(attr.children, parts, attrExact);
+        }
+      }
+    }
+
+    final indexedObjects = <_IndexedObject>[];
+    for (final obj in feature.businessObjects) {
+      final nameLower = obj.name.trim().toLowerCase();
+      final techLower = obj.technicalName.trim().toLowerCase();
+      if (nameLower.isNotEmpty) exactLabels.add(nameLower);
+      if (techLower.isNotEmpty) exactLabels.add(techLower);
+      final nameAndTechText = joinParts(<String>[obj.name, obj.technicalName]);
+      final attrExact = <String>{};
+      final extraParts = <String>[
+        obj.description,
+        for (final s in obj.lifecycleStates) ...<String>[
+          s.name,
+          s.label,
+          s.description,
+        ],
+        for (final rel in obj.relations) ...<String>[rel.name, rel.description],
+      ];
+      collectAttrParts(obj.attributes, extraParts, attrExact);
+      final extraText = joinParts(extraParts);
+      indexedObjects.add(
+        _IndexedObject(
+          id: obj.id,
+          name: obj.name,
+          nameLower: nameLower,
+          technicalNameLower: techLower,
+          nameAndTechText: nameAndTechText,
+          extraText: extraText,
+          attrExactLabels: attrExact,
+        ),
+      );
+    }
+
+    // 6. Example Mapping
+    final exampleText = joinParts(<String>[
+      for (final story in feature.exampleMappings) ...<String>[
+        story.title,
+        story.description,
+        for (final r in story.rules) ...<String>[
+          r.title,
+          r.description,
+          for (final ex in r.examples) ...<String>[
+            ex.title,
+            ex.given,
+            ex.when,
+            ex.then,
+            ex.notes,
+          ],
+        ],
+        for (final q in story.questions) ...<String>[
+          q.question,
+          q.impact,
+          q.answer,
+        ],
+      ],
+    ]);
+
+    // 7. UX
+    final uxText = joinParts(<String>[
+      for (final j in feature.uxSpec.journeys) ...<String>[
+        j.name,
+        j.goal,
+        for (final s in j.steps) ...<String>[
+          s.title,
+          s.actorAction,
+          s.systemResponse,
+        ],
+      ],
+      for (final s in feature.uxSpec.screens) ...<String>[
+        s.name,
+        s.purpose,
+        for (final a in s.actions) a.label,
+        for (final z in s.zones)
+          for (final slot in z.slots) ...<String>[
+            slot.title,
+            slot.summary,
+            ...slot.attributeNames,
+          ],
+      ],
+    ]);
+
+    // 8. QA
+    final qaText = joinParts(<String>[
+      for (final f in feature.qaSpec.fixtures) ...<String>[
+        f.name,
+        f.description,
+      ],
+      for (final f in feature.qaSpec.features) ...<String>[
+        f.title,
+        f.narrative,
+        for (final s in f.scenarios) ...<String>[
+          s.title,
+          for (final st in s.steps) st.text,
+        ],
+      ],
+      for (final t in feature.qaSpec.tddSuites) ...<String>[
+        t.name,
+        t.description,
+        for (final c in t.cases) ...<String>[
+          c.title,
+          c.arrange,
+          c.act,
+          c.assertExpected,
+          c.expectedErrorMessage,
+        ],
+      ],
+    ]);
+
+    // 9. Règles de gestion (RG)
+    final indexedRules = <_IndexedRule>[];
+    for (final rule in feature.businessRules) {
+      final ruleTokens = <String>{};
+      String joinRuleParts(List<String> parts) {
+        if (parts.isEmpty) return '';
+        final sb = StringBuffer();
+        var first = true;
+        for (final p in parts) {
+          if (p.trim().isEmpty) continue;
+          if (!first) sb.write(_fieldSeparator);
+          sb.write(p);
+          first = false;
+        }
+        final joined = sb.toString();
+        _collectTokens(joined, ruleTokens);
+        return joined;
+      }
+
+      final targetAttributesText = joinRuleParts(rule.targetAttributes);
+      final title = rule.title.trim().isEmpty ? '' : rule.title;
+      _collectTokens(title, ruleTokens);
+      final description = rule.description.trim().isEmpty
+          ? ''
+          : rule.description;
+      _collectTokens(description, ruleTokens);
+      final clausesText = joinRuleParts(<String>[
+        rule.trigger,
+        rule.condition,
+        rule.effect,
+        rule.errorMessage,
+      ]);
+      final detailsText = joinRuleParts(<String>[
+        ...rule.examples,
+        rule.detailedSpec,
+      ]);
+      allTokens.addAll(ruleTokens);
+
+      indexedRules.add(
+        _IndexedRule(
+          ruleId: rule.id,
+          ruleCode: rule.code,
+          ruleTitle: rule.title,
+          active: rule.active,
+          targetObjectIds: rule.targetObjectIds,
+          targetAttributesText: targetAttributesText,
+          title: title,
+          description: description,
+          clausesText: clausesText,
+          detailsText: detailsText,
+          tokensLower: ruleTokens,
+        ),
+      );
+    }
+
+    return _IndexedFeature(
+      initiativeId: initiative.id,
+      initiativeCode: initiative.code,
+      initiativeName: initiative.name,
+      featureId: feature.id,
+      featureCode: feature.code,
+      featureName: feature.name,
+      isArchived: isArchived,
+      featureText: featureText,
+      visionText: visionText,
+      cdcText: cdcText,
+      eventStormingText: eventStormingText,
+      hasImpact: hasImpact,
+      impactText: impactText,
+      impactExactLabels: impactExactLabels,
+      objects: indexedObjects,
+      exampleText: exampleText,
+      uxText: uxText,
+      qaText: qaText,
+      rules: indexedRules,
+      allTokensLower: allTokens,
+      exactLabelsLower: exactLabels,
+    );
+  }
+
+  final String initiativeId;
+  final String initiativeCode;
+  final String initiativeName;
+  final String featureId;
+  final String featureCode;
+  final String featureName;
+  final bool isArchived;
+  final String featureText;
+  final String visionText;
+  final String cdcText;
+  final String eventStormingText;
+  final bool hasImpact;
+  final String impactText;
+  final Set<String> impactExactLabels;
+  final List<_IndexedObject> objects;
+  final String exampleText;
+  final String uxText;
+  final String qaText;
+  final List<_IndexedRule> rules;
+  final Set<String> allTokensLower;
+  final Set<String> exactLabelsLower;
+}
+
+class _PatternPreFilter {
+  const _PatternPreFilter({
+    required this.requiredTokens,
+    this.pluralizableLastToken,
+    this.pluralizableLastTokenWithS,
+  });
+
+  final List<String> requiredTokens;
+  final String? pluralizableLastToken;
+  final String? pluralizableLastTokenWithS;
+
+  bool matchesTokenSet(Set<String> tokensLower) {
+    for (final tok in requiredTokens) {
+      if (!tokensLower.contains(tok)) return false;
+    }
+    if (pluralizableLastToken != null) {
+      if (!tokensLower.contains(pluralizableLastToken) &&
+          !tokensLower.contains(pluralizableLastTokenWithS)) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
 class _TermMatcher {
   _TermMatcher._({
     required this.exactLowerLabels,
     required this.patterns,
+    required this.preFilters,
+    required this.hasUnfilteredPattern,
   });
 
   factory _TermMatcher.fromCompanyGlossaryTerm(CompanyGlossaryTerm cgTerm) {
@@ -1141,6 +1710,8 @@ class _TermMatcher {
   factory _TermMatcher._fromRawLabels(List<String> rawLabels) {
     final exact = <String>{};
     final patterns = <RegExp>[];
+    final preFilters = <_PatternPreFilter>[];
+    var hasUnfilteredPattern = false;
     final seenPatterns = <String>{};
 
     for (final raw in rawLabels) {
@@ -1172,19 +1743,65 @@ class _TermMatcher {
             unicode: true,
           ),
         );
+        final wordTokens = <String>[
+          for (final m in _wordTokenRegex.allMatches(trimmed))
+            if (m.group(0) != null && m.group(0)!.isNotEmpty)
+              m.group(0)!.toLowerCase(),
+        ];
+        if (wordTokens.isEmpty) {
+          hasUnfilteredPattern = true;
+        } else if (allowPluralS && _endsWithWordCharRegex.hasMatch(trimmed)) {
+          final last = wordTokens.last;
+          preFilters.add(
+            _PatternPreFilter(
+              requiredTokens: wordTokens.length > 1
+                  ? wordTokens.sublist(0, wordTokens.length - 1)
+                  : const <String>[],
+              pluralizableLastToken: last,
+              pluralizableLastTokenWithS: '${last}s',
+            ),
+          );
+        } else {
+          preFilters.add(_PatternPreFilter(requiredTokens: wordTokens));
+        }
       }
     }
 
-    return _TermMatcher._(exactLowerLabels: exact, patterns: patterns);
+    return _TermMatcher._(
+      exactLowerLabels: exact,
+      patterns: patterns,
+      preFilters: preFilters,
+      hasUnfilteredPattern: hasUnfilteredPattern,
+    );
   }
 
   final Set<String> exactLowerLabels;
   final List<RegExp> patterns;
+  final List<_PatternPreFilter> preFilters;
+  final bool hasUnfilteredPattern;
 
-  bool matchesExactLabel(String candidate) {
-    final norm = candidate.trim().toLowerCase();
-    if (norm.isEmpty) return false;
-    return exactLowerLabels.contains(norm);
+  bool matchesExactLower(String normalizedLower) =>
+      normalizedLower.isNotEmpty && exactLowerLabels.contains(normalizedLower);
+
+  bool matchesAnyExactLower(Set<String> candidatesLower) {
+    if (candidatesLower.isEmpty || exactLowerLabels.isEmpty) return false;
+    for (final label in exactLowerLabels) {
+      if (candidatesLower.contains(label)) return true;
+    }
+    return false;
+  }
+
+  bool mightMatchCorpus(
+    Set<String> tokensLower,
+    Set<String> exactCandidatesLower,
+  ) {
+    if (matchesAnyExactLower(exactCandidatesLower)) return true;
+    if (hasUnfilteredPattern) return true;
+    if (tokensLower.isEmpty) return false;
+    for (final pf in preFilters) {
+      if (pf.matchesTokenSet(tokensLower)) return true;
+    }
+    return false;
   }
 
   bool matchesText(String text) {

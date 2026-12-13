@@ -175,6 +175,8 @@ class NativePropertyDescriptor {
     'scrollPadding',
     'sidebarStartWidth',
     'sidebarEndWidth',
+    'minWidth',
+    'minExtendedWidth',
   }.contains(id);
 
   /// Propriétés numériques dont la validation d'intervalle est déléguée au modèle.
@@ -691,6 +693,90 @@ superBottomNavigationBarPropertyDescriptors = [
       NativePropertyOption(value: 'defer', label: 'Hérité du parent (defer)'),
       NativePropertyOption(value: 'none', label: 'Masqué (none)'),
     ],
+  ),
+];
+
+/// Catalogue déclaratif des propriétés de style Flutter disponibles sur [SuperNavigationRail].
+const List<NativePropertyDescriptor> superNavigationRailPropertyDescriptors = [
+  // Couleurs
+  NativePropertyDescriptor.color(
+    id: 'backgroundColor',
+    label: 'Couleur de fond',
+    subtitle: 'Arrière-plan du rail de navigation (backgroundColor)',
+  ),
+  NativePropertyDescriptor.color(
+    id: 'indicatorColor',
+    label: 'Couleur de l’indicateur',
+    subtitle:
+        'Couleur de la pilule active derrière la destination sélectionnée (indicatorColor)',
+  ),
+  // Mode, dimensions & alignement
+  NativePropertyDescriptor.flag(
+    id: 'extended',
+    label: 'Mode étendu',
+    subtitle:
+        'Affiche le rail élargi avec icône et libellé côte à côte (extended)',
+    defaultValue: false,
+  ),
+  NativePropertyDescriptor.number(
+    id: 'minWidth',
+    label: 'Largeur minimale',
+    subtitle: 'Largeur minimale en pixels en mode compact (minWidth)',
+    defaultValue: 72.0,
+    min: 36,
+    max: 200,
+    divisions: 82,
+  ),
+  NativePropertyDescriptor.number(
+    id: 'minExtendedWidth',
+    label: 'Largeur étendue minimale',
+    subtitle:
+        'Largeur minimale en pixels lorsque le mode étendu est actif (minExtendedWidth)',
+    defaultValue: 256.0,
+    min: 120,
+    max: 400,
+    divisions: 140,
+  ),
+  NativePropertyDescriptor.number(
+    id: 'groupAlignment',
+    label: 'Alignement vertical du groupe',
+    subtitle:
+        'Position verticale des destinations (-1.0 haut, 0.0 centre, 1.0 bas)',
+    defaultValue: -1.0,
+    min: -1.0,
+    max: 1.0,
+    divisions: 20,
+  ),
+  NativePropertyDescriptor.number(
+    id: 'elevation',
+    label: 'Élévation',
+    subtitle: 'Hauteur de l’ombre portée du rail (elevation)',
+    defaultValue: 0.0,
+    min: 0,
+    max: 24,
+    divisions: 24,
+  ),
+  // Libellés & indicateur
+  NativePropertyDescriptor.select(
+    id: 'labelType',
+    label: 'Affichage des libellés',
+    subtitle:
+        'Visibilité des libellés sous les icônes en mode compact (labelType)',
+    options: [
+      NativePropertyOption(value: 'all', label: 'Tous (all)'),
+      NativePropertyOption(
+        value: 'selected',
+        label: 'Sélectionné uniquement (selected)',
+      ),
+      NativePropertyOption(value: 'none', label: 'Aucun (none)'),
+    ],
+  ),
+  NativePropertyDescriptor.flag(
+    id: 'useIndicator',
+    label: 'Afficher l’indicateur',
+    subtitle:
+        'Affiche la pilule de sélection Material 3 autour de l’icône active (useIndicator)',
+    defaultValue: true,
   ),
 ];
 

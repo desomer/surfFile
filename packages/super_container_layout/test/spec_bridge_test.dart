@@ -386,4 +386,121 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'SpecBridgeSyncDialog does not overflow on long repo titles or page names',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final longSchema = <String, Object?>{
+        r'$schema': 'https://json-schema.org/draft/2020-12/schema',
+        'title': 'TrèsLongTitre',
+        'type': 'object',
+        'required': ['items'],
+        'properties': <String, Object?>{
+          'items': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'object'},
+          },
+        },
+      };
+      final longRepo = SpecBridgeRepositorySpec(
+        alias: 'very_long_repository_alias_identifier_exceeding_row',
+        collectionKey: 'items',
+        title:
+            'Catalogue très détaillé des commandes clients internationales multi-devises',
+        technicalName: 'VeryLongRepository',
+        contractEntryId: 'entry_long',
+        version: '1.0.0',
+        jsonSchema: longSchema,
+        seedData: const <String, Object?>{'items': <Object?>[]},
+        fieldPaths: const ['id'],
+      );
+      final longPage = SpecBridgePageSpec(
+        pageId: 'page_long',
+        slug: 'scr-long',
+        name:
+            'Écran de gestion très détaillé avec un titre extrêmement long qui dépasse la largeur disponible',
+        technicalName: 'LongScreen',
+        routePath: '/long-route-path-for-overflow-check',
+        specMarkdown: '# Long\n',
+        initialSlice: EditorPageAppearanceSlice(
+          components: <String, ComponentConfig>{
+            'page_long': SuperLayoutConfig(autoSides: const <SuperLayoutZone>{}),
+          },
+        ),
+      );
+      final bundle = SpecBridgeBundle(
+        manifest: SpecBridgeManifest(
+          domainId: 'dom-long',
+          domainCode: 'long',
+          domainName: 'Domaine très long pour tester le bandeau récapitulatif',
+          applicationName: 'Application très longue également',
+          generatedAt: DateTime.utc(2026, 12, 13, 12, 0),
+          repositories: [longRepo.toRef()],
+          pages: [longPage.toRef()],
+        ),
+        repositories: {longRepo.alias: longRepo},
+        pages: [longPage],
+      );
+
+      final bridgeDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}bridge_long',
+      );
+      await tester.runAsync(() async {
+        await const SpecBridgeFolderStore().writeBundle(bridgeDir, bundle);
+      });
+
+      final repoDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}repos_long',
+      );
+      final repoStore = JsonRepositoryStore(repoDir);
+      addTearDown(repoStore.dispose);
+      final appearance = ValueNotifier<Appearance>(DefaultAppearance());
+      addTearDown(appearance.dispose);
+      final session = SpecBridgeSessionController();
+      addTearDown(session.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SpecBridgeSyncDialog(
+              appearance: appearance,
+              repositoryStore: repoStore,
+              sessionController: session,
+              initialDirectory: bridgeDir,
+              autoAnalyzeInitial: true,
+            ),
+          ),
+        ),
+      );
+
+      // Let post-frame async directory analysis complete.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(ValueKey('spec-bridge-repo-action-${longRepo.alias}')),
+        findsOneWidget,
+      );
+
+      // Switch to Pages & Squelettes tab and verify no overflow there either.
+      await tester.tap(find.textContaining('Pages & Squelettes'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(ValueKey('spec-bridge-page-action-${longPage.pageId}')),
+        findsOneWidget,
+      );
+    },
+  );
 }

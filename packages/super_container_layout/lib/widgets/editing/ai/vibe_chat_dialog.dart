@@ -228,7 +228,7 @@ Règles pour "repositories" (création et mise à jour des repositories JSON) :
 - Lorsqu'une section REPOSITORIES DISPONIBLES (JSON) est fournie dans le contexte du tour, tu peux créer de nouveaux repositories ou mettre à jour/peupler des repositories existants via la clé optionnelle "repositories" placée après "message" et avant "vibe" : {"message":"...","repositories":{"<idOuAlias>":{"name":"...","mode":"merge","data":{...},"jsonSchema":{...}}},"vibe":{...}} (ou "vibe": null si la demande ne modifie que les données des repositories sans changer l'écran). Si aucune section REPOSITORIES DISPONIBLES (JSON) n'est présente dans le contexte, n'émets pas la clé "repositories".
 - Respecte impérativement l'ordre d'émission live : "message" -> "repositories" -> "vibe", afin que les repositories soient créés et peuplés avant l'instanciation des composants liés.
 - Règle d'or anti-collision de clé racine : "vibe" est STRICTEMENT une clé racine de premier niveau (frère de "message" et "repositories"), JAMAIS imbriquée dans "repositories". Il est formellement interdit d'émettre une clé nommée "vibe", "components", "styles", "behaviors", "usages", "pageCatalog" ou "responsiveLayout" à l'intérieur de "repositories".
-- Réutilisation prioritaire des IDs de repository existants : lorsqu'un repository métier est déjà listé dans REPOSITORIES DISPONIBLES, réutilise SYSTÉMATIQUEMENT son "id" technique exact (ex. ID 32 hex ou ID applicatif) dans "repositories" ET dans tous les bindings "<id>:chemin" de "vibe", plutôt que d'inventer un nouvel alias. Ne crée un alias snake_case (^[a-z0-9_]{1,32}\$, sans inventer d'ID de 32 caractères hexadécimaux) que pour un repository réellement nouveau déclaré dans "repositories" du même tour.
+- Réutilisation prioritaire des IDs de repository existants : lorsqu'un repository métier est déjà listé dans REPOSITORIES DISPONIBLES, réutilise SYSTÉMATIQUEMENT son "id" technique exact (ex. ID 32 hex ou ID applicatif) dans "repositories" ET dans tous les bindings "<id>:chemin" de "vibe", plutôt que d'inventer un nouvel alias. Ne crée un alias snake_case (^[a-z0-9_]{1,64}\$, sans inventer d'ID de 32 caractères hexadécimaux) que pour un repository réellement nouveau déclaré dans "repositories" du même tour.
 - Chemins de liaison dans une liste/table/onglet dynamique (mode « hérité de la liste englobante ») : écris TOUJOURS le chemin complet depuis la racine du repository avec joker(s) [?] (ex: "deals[?].title", "clients[?].nom", "clients[?].commandes[?].ref"), même si repositoryId est omis ; n'écris JAMAIS un nom de champ nu comme "title" ou "nom" (sauf dans un SuperTreeView), sinon il est lu à la racine du document et affiche vide.
 - Héritage strictement descendant (Pattern Maître / Détail) : l'héritage de repositoryId ne se propage JAMAIS horizontalement vers une branche sœur (ex: du panneau west vers la fiche détaillée en center). Tout composant hors de la liste source (SuperValue, KPI, sous-liste, Chart) DOIT déclarer explicitement son préfixe "<repoId>:..." ou "<alias>:..." (ou {"repositoryId":"...","path":"..."}) afin que le runtime synchronise sa sélection [?].
 - Dans chaque entrée de "repositories", "data" doit être un objet JSON {...} à la racine, et aucune clé JSON stockée ne doit jamais débuter par "@" (préfixe strictement réservé aux attributs calculés en lecture seule) ni contenir ".", "[", "]", "?" ou espace.
@@ -270,6 +270,11 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
     'packages/super_container_layout/BEHAVIOR_JSON_AI_GUIDE.md',
   ];
 
+  static const List<String> _stateMachineGuideAssets = [
+    'STATE_MACHINE_JSON_AI_GUIDE.md',
+    'packages/super_container_layout/STATE_MACHINE_JSON_AI_GUIDE.md',
+  ];
+
   static const List<String> _designGuideAssets = [
     'SCREEN_DESIGN_AI_GUIDE.md',
     'packages/super_container_layout/SCREEN_DESIGN_AI_GUIDE.md',
@@ -281,6 +286,8 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
   static Future<String?>? _inFlightRootBundleRepositoryGuide;
   static String? _cachedRootBundleBehaviorGuide;
   static Future<String?>? _inFlightRootBundleBehaviorGuide;
+  static String? _cachedRootBundleStateMachineGuide;
+  static Future<String?>? _inFlightRootBundleStateMachineGuide;
   static String? _cachedRootBundleDesignGuide;
   static Future<String?>? _inFlightRootBundleDesignGuide;
 
@@ -471,6 +478,7 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
     required String screenGuide,
     String? repositoryGuide,
     String? behaviorGuide,
+    String? stateMachineGuide,
     String? defaultDesignGuide,
     String? selectedDesignSystemMarkdown,
     String? selectedDesignSystemName,
@@ -482,6 +490,7 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
     final trimmedScreen = screenGuide.trim();
     final trimmedRepository = repositoryGuide?.trim() ?? '';
     final trimmedBehavior = behaviorGuide?.trim() ?? '';
+    final trimmedStateMachine = stateMachineGuide?.trim() ?? '';
     final trimmedDefaultDesign = defaultDesignGuide?.trim() ?? '';
     final trimmedSelectedDesign = selectedDesignSystemMarkdown?.trim() ?? '';
     final trimmedSelectedName = selectedDesignSystemName?.trim() ?? '';
@@ -500,6 +509,14 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
           '\n\n---\n\nGUIDE DES COMPORTEMENTS (BEHAVIORS, EVENTS, VALIDATORS & ACTIONS) :\n',
         )
         ..write(trimmedBehavior);
+    }
+
+    if (trimmedStateMachine.isNotEmpty) {
+      buffer
+        ..write(
+          '\n\n---\n\nGUIDE DES MACHINES À ÉTATS APPLICATIVES & GARDES DE NAVIGATION (XSTATE v5) :\n',
+        )
+        ..write(trimmedStateMachine);
     }
 
     final includeDefault =
@@ -674,6 +691,48 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
     }
   }
 
+  static Future<String?> _loadStateMachineGuideFromBundle(
+    AssetBundle bundle,
+  ) async {
+    final isRoot = identical(bundle, rootBundle);
+    if (isRoot) {
+      final cached = _cachedRootBundleStateMachineGuide;
+      if (cached != null) return cached;
+      final inFlight = _inFlightRootBundleStateMachineGuide;
+      if (inFlight != null) return inFlight;
+    }
+
+    Future<String?> load() async {
+      for (final asset in _stateMachineGuideAssets) {
+        try {
+          final guide = await bundle.loadString(asset);
+          if (guide.trim().isNotEmpty) {
+            if (isRoot) {
+              _cachedRootBundleStateMachineGuide = guide;
+            }
+            return guide;
+          }
+        } on FlutterError {
+          // Continue vers le chemin de package ou repli gracieux.
+        }
+      }
+      return null;
+    }
+
+    if (!isRoot) {
+      return load();
+    }
+    final future = load();
+    _inFlightRootBundleStateMachineGuide = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightRootBundleStateMachineGuide, future)) {
+        _inFlightRootBundleStateMachineGuide = null;
+      }
+    }
+  }
+
   static Future<String?> _loadDesignGuideFromBundle(AssetBundle bundle) async {
     final isRoot = identical(bundle, rootBundle);
     if (isRoot) {
@@ -730,6 +789,7 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
     final screenGuide = await _loadScreenGuideFromBundle(bundle);
     final repositoryGuide = await _loadRepositoryGuideFromBundle(bundle);
     final behaviorGuide = await _loadBehaviorGuideFromBundle(bundle);
+    final stateMachineGuide = await _loadStateMachineGuideFromBundle(bundle);
     final defaultDesignGuide = skipDefaultDesign
         ? null
         : await _loadDesignGuideFromBundle(bundle);
@@ -743,6 +803,7 @@ Ne renvoie aucun Markdown ni texte hors du JSON. Utilise systématiquement le ni
       screenGuide: screenGuide,
       repositoryGuide: repositoryGuide,
       behaviorGuide: behaviorGuide,
+      stateMachineGuide: stateMachineGuide,
       defaultDesignGuide: defaultDesignGuide,
       selectedDesignSystemMarkdown: selectedDesignSystemMarkdown,
       selectedDesignSystemName: designSystemPreset?.name,
@@ -3029,11 +3090,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         scopeLabel: _planMode ? 'Plan][Phase 1' : 'Tour',
       );
       final repoStopwatch = Stopwatch()..start();
-      final repositoriesContext = resolvedRepositoryStore == null
-          ? null
-          : await VibeRepositoryPromptFormatter.formatStoreContext(
-              resolvedRepositoryStore,
-            );
+      final repositoriesContext = await _formatRepositoriesContext(
+        resolvedRepositoryStore,
+        appearance: session.baseAppearance,
+        pageRouting: resolvedPageRouting,
+        userPromptText: promptOverride ?? displayUserText,
+        allowScreenFiltering: !_planMode || _scope != null,
+      );
       session.cancellationToken.throwIfCancelled();
       repoStopwatch.stop();
       if (resolvedRepositoryStore != null) {
@@ -6221,6 +6284,18 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     if (rawPages is Map && rawPages.isNotEmpty) {
       parts.add('pageCatalog');
     }
+    final rawStateMachines = payload['stateMachines'];
+    if (rawStateMachines is Map && rawStateMachines.isNotEmpty) {
+      final rawMachines = rawStateMachines['machines'];
+      if (rawMachines is Map && rawMachines.isNotEmpty) {
+        final keys = rawMachines.keys.whereType<String>().toList();
+        parts.add(
+          'stateMachines(${keys.length}): [${_formatBoundedIdList(keys)}]',
+        );
+      } else {
+        parts.add('stateMachines');
+      }
+    }
     for (final globalKey in const <String>[
       'mode',
       'accent',
@@ -6414,11 +6489,12 @@ class _VibeChatDialogState extends State<VibeChatDialog>
 
       final resolvedRepoStore =
           session.repoTransaction?.store ?? _resolveRepositoryStore();
-      final repositoriesContext = resolvedRepoStore == null
-          ? null
-          : await VibeRepositoryPromptFormatter.formatStoreContext(
-              resolvedRepoStore,
-            );
+      final repositoriesContext = await _formatRepositoriesContext(
+        resolvedRepoStore,
+        appearance: candidateAppearance,
+        pageRouting: session.pageRouting,
+        allowScreenFiltering: true,
+      );
       session.cancellationToken.throwIfCancelled();
 
       final mountedSummaries = VibeMountedSlotIndex.instance
@@ -8847,11 +8923,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
         if (salvage.hasCheckpoint) {
           _restoreCheckpointPreview(session);
           final resolvedStore = session.repoTransaction?.store;
-          final refreshedReposContext = resolvedStore == null
-              ? null
-              : await VibeRepositoryPromptFormatter.formatStoreContext(
-                  resolvedStore,
-                );
+          final refreshedReposContext = await _formatRepositoriesContext(
+            resolvedStore,
+            appearance: session.checkpointAppearance,
+            pageRouting: session.pageRouting,
+            userPromptText: _latestUserPromptText(),
+            allowScreenFiltering: !_planMode || _scope != null,
+          );
           final buildPrompt = promptBuilder ?? _buildTurnPrompt;
           final refreshedTurnPrompt = buildPrompt(
             appearanceOverride: session.checkpointAppearance,
@@ -8911,11 +8989,13 @@ class _VibeChatDialogState extends State<VibeChatDialog>
             scopeLabel: traceScopeLabel,
           );
           final resolvedStore = session.repoTransaction?.store;
-          final refreshedReposContext = resolvedStore == null
-              ? null
-              : await VibeRepositoryPromptFormatter.formatStoreContext(
-                  resolvedStore,
-                );
+          final refreshedReposContext = await _formatRepositoriesContext(
+            resolvedStore,
+            appearance: session.checkpointAppearance,
+            pageRouting: session.pageRouting,
+            userPromptText: _latestUserPromptText(),
+            allowScreenFiltering: !_planMode || _scope != null,
+          );
           final buildPrompt = promptBuilder ?? _buildTurnPrompt;
           final refreshedTurnPrompt = buildPrompt(
             appearanceOverride: session.checkpointAppearance,
@@ -9184,6 +9264,211 @@ $response
       initialGreetingText: _initialGreetingText,
       maxEntries: _maxConversationEntries,
     );
+  }
+
+  String? _latestUserPromptText() {
+    for (var i = _messages.length - 1; i >= 0; i--) {
+      if (_messages[i].isUser) {
+        return _messages[i].promptText ?? _messages[i].text;
+      }
+    }
+    return null;
+  }
+
+  Future<String?> _formatRepositoriesContext(
+    JsonRepositoryStore? store, {
+    required Appearance appearance,
+    EditorPageRouter? pageRouting,
+    String? userPromptText,
+    bool allowScreenFiltering = true,
+  }) async {
+    if (store == null) return null;
+    final includedKeys = allowScreenFiltering
+        ? await _resolveRelevantRepositoryKeys(
+            store: store,
+            appearance: appearance,
+            pageRouting: pageRouting,
+            userPromptText: userPromptText,
+          )
+        : null;
+    return VibeRepositoryPromptFormatter.formatStoreContext(
+      store,
+      includedRepositoryKeys: includedKeys,
+    );
+  }
+
+  Future<Set<String>?> _resolveRelevantRepositoryKeys({
+    required JsonRepositoryStore store,
+    required Appearance appearance,
+    EditorPageRouter? pageRouting,
+    String? userPromptText,
+  }) async {
+    final resolvedPageRouting =
+        pageRouting ??
+        _activeTurnSession?.pageRouting ??
+        widget.pageRouting ??
+        (mounted ? SuperApp.maybeOf(context)?.pageRouting : null);
+    final resolvedSpecBridge =
+        widget.specBridgeController ??
+        (mounted ? SpecBridgeScope.maybeOf(context) : null);
+    final activePageSpec = _includePageSpecContext && resolvedSpecBridge != null
+        ? resolvedSpecBridge.resolveActivePage(
+            pageRouting: resolvedPageRouting,
+            pageCatalog: appearance.pageCatalog,
+          )
+        : null;
+
+    final keys = <String>{};
+
+    // 1. Repositories déclarés par la fiche SpecBridge de la page active
+    if (activePageSpec != null && resolvedSpecBridge != null) {
+      for (final link in activePageSpec.linkedRepositories) {
+        keys.add(link.alias);
+        final resolvedId = resolvedSpecBridge.aliasToRepositoryId[link.alias];
+        if (resolvedId != null && resolvedId.trim().isNotEmpty) {
+          keys.add(resolvedId);
+        }
+      }
+    }
+
+    // 2. Repositories déjà liés sur la page active (et le shell global)
+    final boundKeys = _extractActivePageBoundRepositoryKeys(
+      appearance: appearance,
+      pageRouting: resolvedPageRouting,
+      activePageSpec: activePageSpec,
+    );
+    keys.addAll(boundKeys);
+
+    // 3. Repositories explicitement nommés dans la demande utilisateur
+    final catalog = await store.catalog();
+    final promptLower = userPromptText?.toLowerCase() ?? '';
+    if (promptLower.isNotEmpty) {
+      for (final entry in catalog) {
+        final nameLower = entry.name.toLowerCase();
+        final idLower = entry.id.toLowerCase();
+        final matchesName =
+            nameLower.length >= 3 &&
+            RegExp(
+              '(?<![a-z0-9_])${RegExp.escape(nameLower)}(?![a-z0-9_])',
+            ).hasMatch(promptLower);
+        final matchesId = promptLower.contains(idLower);
+        if (matchesName || matchesId) {
+          keys.add(entry.id);
+          keys.add(entry.name);
+        }
+      }
+    }
+
+    if (activePageSpec != null) {
+      return keys;
+    }
+    if (catalog.length > 6 && keys.isNotEmpty) {
+      return keys;
+    }
+    return null;
+  }
+
+  Set<String> _extractActivePageBoundRepositoryKeys({
+    required Appearance appearance,
+    required EditorPageRouter? pageRouting,
+    required SpecBridgePageSpec? activePageSpec,
+  }) {
+    final activePageId = _resolveActiveCatalogPageId(
+      appearance: appearance,
+      pageRouting: pageRouting,
+      activePageSpec: activePageSpec,
+    );
+    if (activePageId != null && widget.registry != null) {
+      final partition = EditorPageGraph.partitionForPages(
+        appearance: appearance,
+        registry: widget.registry,
+        loadedPageIds: <String>{activePageId},
+      );
+      final keys = <String>{};
+      final activeSlice = partition.pages[activePageId];
+      if (activeSlice != null && !activeSlice.isEmpty) {
+        keys.addAll(
+          VibeRepositoryApplier.extractReferencedRepositoryKeys(<String, Object?>{
+            'components': <String, Object?>{
+              for (final e in activeSlice.components.entries)
+                e.key: e.value.toJson(),
+            },
+            'behaviors': <String, Object?>{
+              for (final e in activeSlice.behaviors.entries)
+                e.key: [for (final b in e.value) b.toJson()],
+            },
+            'styles': <String, Object?>{
+              for (final e in activeSlice.styles.entries)
+                e.key: e.value.toJson(),
+            },
+          }),
+        );
+      }
+      keys.addAll(
+        VibeRepositoryApplier.extractReferencedRepositoryKeys(
+          widget.codec.toJson(partition.global),
+        ),
+      );
+      return keys;
+    }
+
+    if (appearance.pageCatalog.pages.length <= 1) {
+      return VibeRepositoryApplier.extractReferencedRepositoryKeys(
+        widget.codec.toJson(appearance),
+      );
+    }
+    return const <String>{};
+  }
+
+  String? _resolveActiveCatalogPageId({
+    required Appearance appearance,
+    required EditorPageRouter? pageRouting,
+    required SpecBridgePageSpec? activePageSpec,
+  }) {
+    if (activePageSpec != null) {
+      for (final page in appearance.pageCatalog.pages) {
+        if (page.id == activePageSpec.pageId) return page.id;
+      }
+    }
+    String? path;
+    if (pageRouting != null) {
+      try {
+        path = pageRouting.router.routeInformationProvider.value.uri.path.trim();
+      } catch (_) {
+        path = null;
+      }
+    }
+    if (path == null || path.isEmpty) return null;
+    for (final page in appearance.pageCatalog.pages) {
+      if (page.path.toLowerCase() == path.toLowerCase()) {
+        return page.id;
+      }
+    }
+    final actualSegments = path
+        .split('/')
+        .where((s) => s.trim().isNotEmpty)
+        .toList();
+    for (final page in appearance.pageCatalog.pages) {
+      final patternSegments = page.path
+          .split('/')
+          .where((s) => s.trim().isNotEmpty)
+          .toList();
+      if (actualSegments.length != patternSegments.length) continue;
+      var matched = true;
+      for (var i = 0; i < patternSegments.length; i++) {
+        final pat = patternSegments[i];
+        if (pat.startsWith(':') ||
+            (pat.startsWith('{') && pat.endsWith('}'))) {
+          continue;
+        }
+        if (pat.toLowerCase() != actualSegments[i].toLowerCase()) {
+          matched = false;
+          break;
+        }
+      }
+      if (matched) return page.id;
+    }
+    return null;
   }
 
   String _buildTurnPrompt({

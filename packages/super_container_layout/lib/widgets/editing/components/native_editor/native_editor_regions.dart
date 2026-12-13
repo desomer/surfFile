@@ -464,6 +464,17 @@ extension NativeComponentEditorRegions on NativeComponentEditorState {
       scope: id,
       onHover: (_, _, value) => _setRegionHovered(id, value),
     );
+    final effectiveExpandFlag =
+        fixedSize != null && regionAxis == Axis.vertical
+            ? true
+            : effectiveExpand;
+    final effectiveStretchFlag =
+        fixedSize != null && regionAxis == Axis.horizontal
+            ? true
+            : effectiveStretch;
+    final stretchCross =
+        effectiveStretchFlag &&
+        regionFlow.crossAxisAlignment == CrossAxisAlignment.stretch;
     Widget content =
         child ??
         SlotStack(
@@ -471,16 +482,16 @@ extension NativeComponentEditorRegions on NativeComponentEditorState {
           focusKeys: _slotKeys,
           axis: regionAxis,
           flow: regionFlow,
-          expand: fixedSize != null && regionAxis == Axis.vertical
-              ? true
-              : effectiveExpand,
-          stretch: fixedSize != null && regionAxis == Axis.horizontal
-              ? true
-              : effectiveStretch,
+          expand: effectiveExpandFlag,
+          stretch: effectiveStretchFlag,
           preferredSizes: {
             for (final slot in slots)
               if (slot case NativePreferredSizeWidget native)
-                slot.id: native.preferredSizeIn(context),
+                slot.id: _regionNativePreferredSize(
+                  native.preferredSizeIn(context),
+                  axis: regionAxis,
+                  stretchCross: stretchCross,
+                ),
             ...widget.config.slotPreferredSizes,
             if (spec.fillSize != null)
               for (final slot in slots)

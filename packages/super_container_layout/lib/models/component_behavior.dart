@@ -48,6 +48,7 @@ import 'behaviours/go_back_action.dart';
 import 'behaviours/go_to_page_action.dart';
 import 'behaviours/remove_array_item_action.dart';
 import 'behaviours/search_provider_action.dart';
+import 'behaviours/send_state_event_action.dart';
 import 'behaviours/show_message_action.dart';
 import 'behaviours/sort_collection_action.dart';
 import 'behaviours/run_javascript_action.dart';
@@ -55,6 +56,7 @@ import 'behaviours/set_state_action.dart';
 import 'behaviours/set_style_action.dart';
 import 'behaviours/set_visibility_action.dart';
 import 'behaviours/state_binding_action.dart';
+import 'behaviours/state_machine_binding_action.dart';
 import 'behaviours/tooltip_action.dart';
 import 'behaviours/zone_size_binding_action.dart';
 
@@ -72,6 +74,7 @@ export 'behaviours/go_back_action.dart';
 export 'behaviours/go_to_page_action.dart';
 export 'behaviours/remove_array_item_action.dart';
 export 'behaviours/search_provider_action.dart';
+export 'behaviours/send_state_event_action.dart';
 export 'behaviours/show_message_action.dart';
 export 'behaviours/sort_collection_action.dart';
 export 'behaviours/run_javascript_action.dart';
@@ -79,6 +82,7 @@ export 'behaviours/set_state_action.dart';
 export 'behaviours/set_style_action.dart';
 export 'behaviours/set_visibility_action.dart';
 export 'behaviours/state_binding_action.dart';
+export 'behaviours/state_machine_binding_action.dart';
 export 'behaviours/tooltip_action.dart';
 export 'behaviours/zone_size_binding_action.dart';
 
@@ -149,6 +153,8 @@ abstract final class BehaviorActionCatalog {
     'emitEvent': EmitEventAction.fromJson,
     'bindZoneSize': ZoneSizeBindingAction.fromJson,
     'bindState': StateBindingAction.fromJson,
+    'bindMachineState': StateMachineBindingAction.fromJson,
+    'sendStateEvent': SendStateEventAction.fromJson,
     'onTooltip': TooltipAction.fromJson,
     'searchProvider': SearchProviderAction.fromJson,
     'datasource': DatasourceAction.fromJson,
@@ -304,6 +310,16 @@ class ComponentBehavior {
       return;
     }
 
+    if (action case final StateMachineBindingAction machineBinding) {
+      machineBinding.validate();
+      if (event != BehaviorEvent.onBinding) {
+        throw const FormatException(
+          'bindMachineState exige l’événement onBinding.',
+        );
+      }
+      return;
+    }
+
     if (action case final ZoneSizeBindingAction zoneSize) {
       zoneSize.binding.validate();
       if (event != BehaviorEvent.onBinding) {
@@ -348,7 +364,7 @@ class ComponentBehavior {
 
     if (event == BehaviorEvent.onBinding) {
       throw const FormatException(
-        'onBinding est réservé aux actions réactives bindState, bindZoneSize, sortCollection et filterCollection.',
+        'onBinding est réservé aux actions réactives bindState, bindMachineState, bindZoneSize, sortCollection et filterCollection.',
       );
     }
 
@@ -388,6 +404,7 @@ class ComponentBehavior {
     }
     if (fallback is TooltipAction ||
         fallback is StateBindingAction ||
+        fallback is StateMachineBindingAction ||
         fallback is ZoneSizeBindingAction ||
         fallback is CreationDefaultAction) {
       throw FormatException(
@@ -400,6 +417,8 @@ class ComponentBehavior {
   void _validateImperativeAction(BehaviorAction act) {
     if (act case final GoBackAction goBack) {
       goBack.validate();
+    } else if (act case final SendStateEventAction sendStateEvent) {
+      sendStateEvent.validate();
     } else if (act case final SearchProviderAction search) {
       search.validate();
     } else if (act case final DatasourceAction datasource) {
@@ -436,6 +455,10 @@ class ComponentBehavior {
       switch (act) {
         final TooltipAction tooltip => tooltip.toCompactJson(),
         final StateBindingAction stateBinding => stateBinding.toCompactJson(),
+        final StateMachineBindingAction machineBinding =>
+          machineBinding.toCompactJson(),
+        final SendStateEventAction sendStateEvent =>
+          sendStateEvent.toCompactJson(),
         final GoBackAction goBack => goBack.toCompactJson(),
         final AddArrayItemAction addArray => addArray.toCompactJson(),
         final RemoveArrayItemAction removeArray => removeArray.toCompactJson(),
@@ -844,9 +867,33 @@ abstract final class BehaviorCatalog {
     actionType: 'copyToClipboard',
   );
 
+  /// Envoie un événement à une machine à états applicative.
+  static const sendStateEvent = BehaviorCatalogItem(
+    id: 'send_state_event',
+    title: 'Envoyer un événement (Machine à états)',
+    description:
+        'Déclencher une transition dans une machine à états applicative (ex. SUBMIT_LOGIN, CANCEL)',
+    icon: Icons.account_tree_outlined,
+    trigger: BehaviorTrigger.click,
+    actionType: 'sendStateEvent',
+  );
+
+  /// Lie réactivement l'état visuel du composant à l'état courant ou à un tag d'une machine à états.
+  static const bindMachineState = BehaviorCatalogItem(
+    id: 'bind_machine_state',
+    title: 'État lié à une machine à états',
+    description:
+        'Rendre le composant invisible, inactif ou en lecture seule selon l’état actif ou un tag d’une machine',
+    icon: Icons.hub_outlined,
+    trigger: BehaviorTrigger.binding,
+    actionType: 'bindMachineState',
+  );
+
   static final List<BehaviorCatalogItem> items = [
     goToPage,
     goBack,
+    sendStateEvent,
+    bindMachineState,
     generatePdf,
     emitEvent,
     setStyle,

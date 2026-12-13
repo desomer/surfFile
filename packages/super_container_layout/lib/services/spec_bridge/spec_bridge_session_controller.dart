@@ -83,7 +83,12 @@ class SpecBridgeSessionController extends ChangeNotifier {
   /// Charge un dossier de specs en lecture seule (sans muter les repos ni l'UI).
   ///
   /// Utilisé au démarrage d'une application sandboxée déjà liée à un `specBridgeDirectory`.
-  Future<bool> loadReadOnlyFromDirectory(Directory directory) async {
+  /// Lorsque [aliasToRepositoryId] est fourni, met également à jour la correspondance
+  /// `<repoAlias> -> <repositoryId 32 hex>` utilisée par [buildVibeContextForPage].
+  Future<bool> loadReadOnlyFromDirectory(
+    Directory directory, {
+    Map<String, String>? aliasToRepositoryId,
+  }) async {
     try {
       final loaded = await store.loadBundle(directory);
       _directory = directory;
@@ -91,6 +96,11 @@ class SpecBridgeSessionController extends ChangeNotifier {
       _lastLoadedAt = DateTime.now().toUtc();
       _hasDiskUpdates = false;
       _lastError = null;
+      if (aliasToRepositoryId != null) {
+        _aliasToRepositoryId = Map<String, String>.unmodifiable(
+          aliasToRepositoryId,
+        );
+      }
       notifyListeners();
       return true;
     } catch (error) {

@@ -2,7 +2,7 @@
 ///
 /// Un *repository* est un fichier JSON nommé, géré par `JsonRepositoryStore`
 /// et identifié par un ID stable en minuscules, chiffres et `_`. Cet ID
-/// comporte au plus 32 caractères. Ce fichier définit :
+/// comporte au plus 64 caractères ([repositoryIdMaxLength]). Ce fichier définit :
 ///
 /// * [JsonTextBinding] : la liaison persistée d'un composant (repository +
 ///   chemin), par exemple la valeur d'un `SuperValue` ou le tableau d'une
@@ -85,7 +85,14 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-final _repositoryIdPattern = RegExp(r'^[a-z0-9_]{1,32}$');
+/// Longueur maximale d'un identifiant ou alias de repository JSON.
+const int repositoryIdMaxLength = 64;
+
+/// Motif canonique d'un identifiant ou alias de repository JSON (`a-z`, `0-9`, `_`, 1 à 64 caractères).
+final RegExp repositoryIdPattern = RegExp(r'^[a-z0-9_]{1,64}$');
+
+/// Vrai si [id] est un identifiant ou alias de repository JSON valide.
+bool isValidRepositoryId(String id) => repositoryIdPattern.hasMatch(id);
 
 /// Liaison persistée d'un composant à un attribut (ou un tableau) d'un
 /// repository JSON.
@@ -117,7 +124,7 @@ final _repositoryIdPattern = RegExp(r'^[a-z0-9_]{1,32}$');
 class JsonTextBinding {
   const JsonTextBinding({this.repositoryId, required this.path});
 
-  /// ID du repository (minuscules, chiffres et `_`, 1 à 32 caractères),
+  /// ID du repository (minuscules, chiffres et `_`, 1 à [repositoryIdMaxLength] caractères),
   /// ou `null` pour hériter celui de la liste englobante.
   final String? repositoryId;
 
@@ -134,7 +141,7 @@ class JsonTextBinding {
   ///
   /// Lève une [FormatException] avec un message affichable sinon.
   void validate() {
-    if (repositoryId != null && !_repositoryIdPattern.hasMatch(repositoryId!)) {
+    if (repositoryId != null && !isValidRepositoryId(repositoryId!)) {
       throw FormatException(
         'ID de repository invalide. <$repositoryId> path <$path>',
       );
@@ -204,12 +211,12 @@ class JsonTextBinding {
     if (json is String) {
       final trimmed = json.trim();
       final colon = trimmed.indexOf(':');
-      if (colon == 32) {
-        final candidateRepo = trimmed.substring(0, 32);
-        if (_repositoryIdPattern.hasMatch(candidateRepo)) {
+      if (colon > 0 && colon <= repositoryIdMaxLength) {
+        final candidateRepo = trimmed.substring(0, colon);
+        if (isValidRepositoryId(candidateRepo)) {
           final result = JsonTextBinding(
             repositoryId: candidateRepo,
-            path: trimmed.substring(33),
+            path: trimmed.substring(colon + 1),
           );
           result.validate();
           return result;

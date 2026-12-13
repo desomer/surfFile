@@ -1010,5 +1010,207 @@ void main() {
         );
       },
     );
+
+    test(
+      'analyzeProjectLexiconAsync (Isolate) produit le même résultat que la version synchrone et analyzeProjectLexiconForActiveFeature cible uniquement la FEAT active',
+      () async {
+        final terms = <LexiconTerm>[
+          for (var i = 0; i < 40; i++)
+            LexiconTerm(id: 'term_$i', term: 'NotionMetier$i'),
+        ];
+        final features = <SpecFeatureSpec>[
+          for (var f = 0; f < 6; f++)
+            SpecFeatureSpec(
+              id: 'feat_$f',
+              code: 'FEAT-${(f + 1).toString().padLeft(2, '0')}',
+              name: 'Feature $f',
+              vision: SpecVision(
+                ideaSummary: 'Utilise NotionMetier$f et NotionMetier0.',
+              ),
+              businessRules: [
+                BusinessRuleSpec(
+                  id: 'rg_$f',
+                  code: 'RG-${(f + 1).toString().padLeft(3, '0')}',
+                  title: 'Contrôle NotionMetier$f',
+                ),
+              ],
+            ),
+        ];
+        final project = SpecForgeProject.fromIdea(
+          id: 'proj_perf',
+          name: 'Projet Volumineux',
+          idea: 'Test de volumétrie',
+        ).copyWith(
+          lexicon: SpecLexicon(terms: terms),
+          initiatives: [
+            SpecInitiative(
+              id: 'init_perf',
+              code: 'INIT-01',
+              name: 'Socle',
+              features: features,
+            ),
+          ],
+          activeFeatureId: 'feat_2',
+        );
+
+        // 40 * 6 = 240 > isolateWorkloadThreshold (150) => exerce Isolate.run.
+        final syncSummary = LexiconUsageAnalyzer.analyzeProjectLexicon(
+          activeProject: project,
+        );
+        final asyncSummary = await LexiconUsageAnalyzer.analyzeProjectLexiconAsync(
+          activeProject: project,
+        );
+        expect(asyncSummary, syncSummary);
+
+        final activeOnly =
+            LexiconUsageAnalyzer.analyzeProjectLexiconForActiveFeature(
+              activeProject: project,
+            );
+        expect(
+          activeOnly
+              .usageForTerm('term_2')
+              .isUsedInFeature(projectId: project.id, featureId: 'feat_2'),
+          isTrue,
+        );
+        expect(
+          activeOnly
+              .usageForTerm('term_0')
+              .isUsedInFeature(projectId: project.id, featureId: 'feat_2'),
+          isTrue,
+        );
+        expect(
+          activeOnly
+              .usageForTerm('term_3')
+              .isUsedInFeature(projectId: project.id, featureId: 'feat_2'),
+          isFalse,
+        );
+        expect(
+          LexiconUsageAnalyzer.isTermUsedInActiveFeature(
+            project: project,
+            term: terms[2],
+          ),
+          isTrue,
+        );
+        expect(
+          LexiconUsageAnalyzer.isTermUsedInActiveFeature(
+            project: project,
+            term: terms[5],
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'LexiconEditorView virtualise les listes > 20 termes et LexiconTermUsageSection replie automatiquement les arbres denses',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final denseUsage = LexiconTermUsage(
+          termId: 'term_dense',
+          termLabel: 'Commande',
+          projects: [
+            LexiconProjectUsage(
+              projectId: 'proj_1',
+              projectName: 'OpenCE',
+              isActiveProject: true,
+              inProjectLexicon: true,
+              features: [
+                for (var f = 0; f < 7; f++)
+                  LexiconFeatureUsage(
+                    initiativeId: 'init_1',
+                    initiativeCode: 'INIT-01',
+                    initiativeName: 'Socle',
+                    featureId: 'feat_$f',
+                    featureCode: 'FEAT-0${f + 1}',
+                    featureName: 'Feature $f',
+                    isArchived: false,
+                    rules: [
+                      for (var r = 0; r < 10; r++)
+                        LexiconRuleUsage(
+                          ruleId: 'rg_${f}_$r',
+                          ruleCode: 'RG-${f}_$r',
+                          ruleTitle: 'Règle $r',
+                          active: true,
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: LexiconTermUsageSection(
+                  usage: denseUsage,
+                  keyPrefix: 'dense',
+                  isExpert: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Au-delà des seuils, l'arbre est replié par défaut.
+        expect(find.text('Voir le détail'), findsOneWidget);
+        expect(find.text('FEAT-01 — Feature 0'), findsNothing);
+
+        // Dépliage : plafonné à 5 features et 8 RG initiales avec liens "+N".
+        await tester.tap(
+          find.byKey(const ValueKey('dense-usage-toggle-term_dense')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('FEAT-01 — Feature 0'), findsOneWidget);
+        expect(find.text('FEAT-06 — Feature 5'), findsNothing);
+        expect(find.text('+ 2 autres features…'), findsOneWidget);
+        expect(find.text('+2 RG…'), findsNWidgets(5));
+
+        // Vérifie la bascule SliverList sur > 20 termes dans LexiconEditorView.
+        final store = SpecProjectStore(tempDir);
+        late SpecForgeController controller;
+        await tester.runAsync(() async {
+          controller = SpecForgeController(store: store);
+          await controller.createProjectFromIdea(
+            name: 'Grand Lexique',
+            idea: 'Projet à 35 termes',
+            autoKickoff: false,
+          );
+          await controller.updateProject(
+            controller.project!.copyWith(
+              lexicon: SpecLexicon(
+                terms: [
+                  for (var i = 0; i < 35; i++)
+                    LexiconTerm(
+                      id: 't_$i',
+                      term: 'TermeNum$i',
+                      definition: 'Définition du terme $i.',
+                    ),
+                ],
+              ),
+            ),
+          );
+        });
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: LexiconEditorView(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        expect(find.byKey(const ValueKey('spec-lexicon-term-card-t_0')), findsOneWidget);
+        // La virtualisation évite de monter immédiatement la 35e carte hors écran.
+        expect(find.byKey(const ValueKey('spec-lexicon-term-card-t_34')), findsNothing);
+      },
+    );
   });
 }

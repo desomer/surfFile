@@ -508,6 +508,8 @@ class DesignLinksView extends StatefulWidget {
     AdrCatalog? adrCatalog,
     GlossaryGovernanceCatalog? glossaryGovernance,
     BusinessObjectModelPreferences? modelPreferences,
+    GlossaryGovernanceReport? glossaryGovernanceReport,
+    bool isGlossaryGovernanceScanning = false,
     SpecForgeProject? activeProject,
     String? activeDesignDomainId,
     UxForgeSpec? uxSpec,
@@ -704,21 +706,29 @@ class DesignLinksView extends StatefulWidget {
               GlossaryEnforcementMode.block
           ? 'Blocage'
           : 'Avert.';
-      final scanReport = GlossaryGovernanceAnalyzer.scanWorkspace(
-        catalog: glossaryGovernance,
-        projects: <SpecForgeProject>[?activeProject],
-        domainCatalog: catalog,
-        modelPreferences: modelPreferences,
-      );
-      final violCount = scanReport.violations.length;
-      if (glossaryGovernance.rules.isNotEmpty) {
-        glossaryGovernanceSubtitle = violCount > 0
-            ? '${glossaryGovernance.activeRulesCount} règle(s) · $violCount violation(s) · $modeLabel'
-            : '${glossaryGovernance.activeRulesCount} règle(s) · Conforme · $modeLabel';
+      if (isGlossaryGovernanceScanning && glossaryGovernanceReport == null) {
+        glossaryGovernanceSubtitle = glossaryGovernance.rules.isNotEmpty
+            ? '${glossaryGovernance.activeRulesCount} règle(s) · Analyse… · $modeLabel'
+            : 'Analyse en cours… · $modeLabel';
       } else {
-        glossaryGovernanceSubtitle = violCount > 0
-            ? '$violCount violation(s) dict. tech. · $modeLabel'
-            : 'Anti-synonymes toxiques · Contrats & objets';
+        final scanReport =
+            glossaryGovernanceReport ??
+            GlossaryGovernanceAnalyzer.scanWorkspace(
+              catalog: glossaryGovernance,
+              projects: <SpecForgeProject>[?activeProject],
+              domainCatalog: catalog,
+              modelPreferences: modelPreferences,
+            );
+        final violCount = scanReport.violations.length;
+        if (glossaryGovernance.rules.isNotEmpty) {
+          glossaryGovernanceSubtitle = violCount > 0
+              ? '${glossaryGovernance.activeRulesCount} règle(s) · $violCount violation(s) · $modeLabel'
+              : '${glossaryGovernance.activeRulesCount} règle(s) · Conforme · $modeLabel';
+        } else {
+          glossaryGovernanceSubtitle = violCount > 0
+              ? '$violCount violation(s) dict. tech. · $modeLabel'
+              : 'Anti-synonymes toxiques · Contrats & objets';
+        }
       }
     } else {
       glossaryGovernanceSubtitle =

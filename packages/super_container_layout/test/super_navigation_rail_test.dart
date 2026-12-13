@@ -385,6 +385,228 @@ void main() {
   });
 
   testWidgets(
+    'SuperNavigationRail exposes and applies editable NativeComponentConfig properties safely',
+    (tester) async {
+      final registry = Registry()..bootstrap();
+
+      await mount(
+        const Scaffold(
+          body: Row(
+            children: [
+              SuperNavigationRail(
+                id: 'props-rail',
+                destinations: [
+                  SuperAction(
+                    id: 'pr1',
+                    config: SuperActionConfig(label: 'A', icon: 'home'),
+                  ),
+                  SuperAction(
+                    id: 'pr2',
+                    config: SuperActionConfig(label: 'B', icon: 'star'),
+                  ),
+                ],
+              ),
+              Expanded(child: SizedBox()),
+            ],
+          ),
+        ),
+        tester,
+        registry,
+      );
+
+      final controller = registry.nativeComponentController('props-rail');
+      controller.value = controller.value.copyWith(
+        properties: {
+          'backgroundColor': '#FF112233',
+          'indicatorColor': '#FF445566',
+          'minWidth': 112.0,
+          'minExtendedWidth': 280.0,
+          'groupAlignment': 0.0,
+          'elevation': 4.0,
+          'labelType': 'selected',
+          'useIndicator': true,
+          'extended': false,
+        },
+      );
+      await tester.pumpAndSettle();
+
+      var rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+      expect(rail.backgroundColor, const Color(0xFF112233));
+      expect(rail.indicatorColor, const Color(0xFF445566));
+      expect(rail.minWidth, 112.0);
+      expect(rail.minExtendedWidth, 280.0);
+      expect(rail.groupAlignment, 0.0);
+      expect(rail.elevation, 4.0);
+      expect(rail.labelType, NavigationRailLabelType.selected);
+      expect(rail.useIndicator, isTrue);
+      expect(rail.extended, isFalse);
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 112.0);
+
+      // Activer extended alors que labelType vaut 'selected' et désactiver
+      // useIndicator alors que indicatorColor est défini ne doit pas déclencher d'assert Flutter.
+      controller.value = controller.value.copyWith(
+        properties: {
+          ...controller.value.properties,
+          'extended': true,
+          'useIndicator': false,
+        },
+      );
+      await tester.pumpAndSettle();
+
+      rail = tester.widget<NavigationRail>(find.byType(NavigationRail));
+      expect(rail.extended, isTrue);
+      expect(rail.labelType, NavigationRailLabelType.none);
+      expect(rail.useIndicator, isFalse);
+      expect(rail.indicatorColor, isNull);
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 280.0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SuperNavigationRail fills sidebarStart width and reacts to auto-width property changes',
+    (tester) async {
+      final registry = Registry()..bootstrap();
+      final store = AppearanceStore();
+      final pageConfig = ScaffoldPageConfig(
+        regions: const {
+          ScaffoldPageRegion.sidebarStart: true,
+          ScaffoldPageRegion.body: true,
+        },
+        placements: const {
+          ScaffoldPageRegion.sidebarStart: ['side-rail'],
+        },
+        slotTypes: const {'side-rail': 'registry:NavigationRail'},
+        sidebarStartWidth: 220,
+      );
+      await store.save(
+        Appearance(
+          components: {
+            'page-rail-stretch': pageConfig,
+            'side-rail': NativeComponentConfig(
+              regions: const {'destinations': true},
+              placements: const {
+                'destinations': ['sr1', 'sr2'],
+              },
+              slotTypes: const {
+                'sr1': 'registry:Action',
+                'sr2': 'registry:Action',
+              },
+            ),
+            'sr1': const SuperActionConfig(label: 'Home', icon: 'home'),
+            'sr2': const SuperActionConfig(label: 'Users', icon: 'person'),
+          },
+        ),
+      );
+
+      await mount(
+        SuperPage(
+          id: 'page-rail-stretch',
+          pageConfig: pageConfig,
+          child: const SizedBox.expand(),
+        ),
+        tester,
+        registry,
+        store: store,
+      );
+
+      // Même en mode compact (extended: false), le rail s'étire sur toute la largeur de sidebarStart (220 px).
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 220.0);
+      expect(tester.getSize(find.byType(NavigationRail)).width, 220.0);
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).minWidth,
+        220.0,
+      );
+
+      // En mode étendu dans une sidebar de 220 px, le rail s'adapte exactement à 220 px sans déborder.
+      final railController = registry.nativeComponentController('side-rail');
+      railController.value = railController.value.withProperty('extended', true);
+      await tester.pumpAndSettle();
+
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 220.0);
+      expect(tester.getSize(find.byType(NavigationRail)).width, 220.0);
+      expect(
+        tester
+            .widget<NavigationRail>(find.byType(NavigationRail))
+            .minExtendedWidth,
+        220.0,
+      );
+
+      // Sans sidebarStartWidth fixe, la largeur de la barre latérale suit réactivement extended/minWidth.
+      registry.scaffoldPageController('page-rail-stretch').value =
+          ScaffoldPageConfig.fromNative(
+            pageConfig.native.withProperty('sidebarStartWidth', null),
+          );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 256.0);
+
+      railController.value = railController.value.copyWith(
+        properties: {'extended': false, 'minWidth': 112.0},
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 112.0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SlotStack fitContent: false releases native preferredSize to fill available width',
+    (tester) async {
+      final registry = Registry()..bootstrap();
+      final store = AppearanceStore();
+      final pageConfig = ScaffoldPageConfig.fromNative(
+        NativeComponentConfig(
+          regions: const {'body': true},
+          placements: const {
+            'body': ['horiz-rail'],
+          },
+          slotTypes: const {'horiz-rail': 'registry:NavigationRail'},
+          regionAxes: const {'body': Axis.horizontal},
+          slotSizeConstraints: const {
+            'horiz-rail': SlotSizeConstraints(fitContent: false),
+          },
+        ),
+      );
+      await store.save(
+        Appearance(
+          components: {
+            'page-rail-flex': pageConfig,
+            'horiz-rail': NativeComponentConfig(
+              regions: const {'destinations': true},
+              placements: const {
+                'destinations': ['hr1'],
+              },
+              slotTypes: const {'hr1': 'registry:Action'},
+            ),
+            'hr1': const SuperActionConfig(label: 'Home', icon: 'home'),
+          },
+        ),
+      );
+
+      await mount(
+        Center(
+          child: SizedBox(
+            width: 400,
+            height: 300,
+            child: SuperPage(
+              id: 'page-rail-flex',
+              pageConfig: pageConfig,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+        tester,
+        registry,
+        store: store,
+      );
+
+      // Sur un axe horizontal avec fitContent: false, le rail ne reste plus bloqué à 72 px.
+      expect(tester.getSize(find.byType(SuperNavigationRail)).width, 400.0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'SuperBottomNavigationBar renders native BottomNavigationBar with SuperAction items',
     (tester) async {
       final registry = Registry()..bootstrap();
