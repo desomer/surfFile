@@ -21,6 +21,7 @@ import '../addition/insertion_plan.dart';
 import '../ai/vibe_chat_dialog.dart';
 import '../slots/editor_slot.dart';
 import 'editor_lasso.dart';
+import 'editor_page_annotations.dart';
 import 'editor_overlay.dart';
 
 /// Animates the page around the selected layout, zone or slot.
@@ -1133,6 +1134,8 @@ class _EditorZoomState extends State<EditorZoom>
             _schedule();
           }
           final editing = _editMode?.value ?? false;
+          final capturing =
+              EditorPageAnnotationsScope.maybeOf(context)?.isCapturing ?? false;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -1176,7 +1179,7 @@ class _EditorZoomState extends State<EditorZoom>
                   ),
                 ),
               ),
-              if (editing)
+              if (editing && !capturing)
                 ValueListenableBuilder<bool>(
                   valueListenable: _controller.lassoIntercepting,
                   builder: (context, intercepting, _) {
@@ -1273,35 +1276,39 @@ class _EditorZoomState extends State<EditorZoom>
                       ? const SizedBox.shrink()
                       : Positioned.fill(
                           child: RepaintBoundary(
-                            child: CustomSingleChildLayout(
-                              delegate: _toolbarLayout = ZoomToolbarLayout(
-                                _controller.toolbarPosition,
-                              ),
-                              child: Material(
-                                key: const ValueKey('editor-zoom-toolbar'),
-                                type: MaterialType.card,
-                                elevation: 8,
-                                borderRadius: BorderRadius.circular(8),
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
-                                  child: ValueListenableBuilder<double>(
-                                    valueListenable: _controller.scale,
-                                    builder: (context, scale, _) =>
-                                        EditorZoomToolbarContent(
-                                          scale: scale,
-                                          onScaleChanged: _setSliderScale,
-                                          onDrag: (details) => setState(() {
-                                            final nextPosition =
-                                                _toolbarLayout
-                                                    .resolvedPosition +
-                                                details.delta;
-                                            _controller.toolbarPosition =
-                                                nextPosition;
-                                            _toolbarLayout = ZoomToolbarLayout(
-                                              nextPosition,
-                                            );
-                                          }),
-                                        ),
+                            child: Opacity(
+                              opacity: capturing ? 0 : 1,
+                              child: CustomSingleChildLayout(
+                                delegate: _toolbarLayout = ZoomToolbarLayout(
+                                  _controller.toolbarPosition,
+                                ),
+                                child: Material(
+                                  key: const ValueKey('editor-zoom-toolbar'),
+                                  type: MaterialType.card,
+                                  elevation: 8,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: ValueListenableBuilder<double>(
+                                      valueListenable: _controller.scale,
+                                      builder: (context, scale, _) =>
+                                          EditorZoomToolbarContent(
+                                            scale: scale,
+                                            onScaleChanged: _setSliderScale,
+                                            onDrag: (details) => setState(() {
+                                              final nextPosition =
+                                                  _toolbarLayout
+                                                      .resolvedPosition +
+                                                  details.delta;
+                                              _controller.toolbarPosition =
+                                                  nextPosition;
+                                              _toolbarLayout =
+                                                  ZoomToolbarLayout(
+                                                    nextPosition,
+                                                  );
+                                            }),
+                                          ),
+                                    ),
                                   ),
                                 ),
                               ),

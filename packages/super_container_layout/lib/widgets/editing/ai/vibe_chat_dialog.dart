@@ -82,6 +82,7 @@ import 'vibe_task_completion_alert.dart';
 import 'vibe_work_highlight.dart';
 import '../../appearance/appearance_scope.dart';
 import '../../appearance/dynamic_font_scope.dart';
+import '../overlay/editor_page_annotations.dart';
 
 export '../../../ai/call_gemini.dart'
     show
@@ -1027,6 +1028,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
   bool _didWarmUpDependencies = false;
   bool _didLoadCustomDesignSystems = false;
   bool _sending = false;
+  bool _capturingPage = false;
   String? _lastFailedResponse;
   String? _attachmentError;
   VibeSpeechSession? _speechSession;
@@ -1138,7 +1140,7 @@ class _VibeChatDialogState extends State<VibeChatDialog>
     }
   }
 
-  bool get _isBusy => _sending || _executingPlan;
+  bool get _isBusy => _sending || _executingPlan || _capturingPage;
 
   bool get _isAfterAskUserReply {
     for (var i = _messages.length - 1; i >= 0; i--) {
@@ -2598,6 +2600,28 @@ class _VibeChatDialogState extends State<VibeChatDialog>
               'Impossible d’importer le fichier : ${_describeErrorCause(error)}',
         );
       }
+    }
+  }
+
+  Future<void> _attachAnnotatedPage(
+    EditorPageAnnotationsController annotations,
+  ) async {
+    if (_isBusy || annotations.isCapturing) return;
+    setState(() {
+      _capturingPage = true;
+      _attachmentError = null;
+    });
+    try {
+      final image = await annotations.capture();
+      if (!mounted) return;
+      setState(() => _appendPendingAttachments([image]));
+    } catch (error) {
+      if (mounted) {
+        setState(() => _attachmentError =
+            'Impossible de capturer la page : ${_describeErrorCause(error)}');
+      }
+    } finally {
+      if (mounted) setState(() => _capturingPage = false);
     }
   }
 
@@ -9830,6 +9854,7 @@ $response
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final annotations = EditorPageAnnotationsScope.maybeOf(context);
     final completionEvent = _localCompletionEvent;
     if (!_appliedInitialPrompt &&
         widget.initialPromptText != null &&
@@ -10534,6 +10559,47 @@ $response
                     onPressed: _isBusy ? null : _attachFromClipboard,
                     icon: const Icon(Icons.content_paste),
                   ),
+                  if (annotations != null) ...[
+                    IconButton(
+                      key: const ValueKey('vibe-chat-capture-page'),
+                      tooltip: 'Joindre la page annotée',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _isBusy || annotations.isCapturing ||
+                              !annotations.hasSurface
+                          ? null
+                          : () => _attachAnnotatedPage(annotations),
+                      icon: _capturingPage
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.add_photo_alternate_outlined),
+                    ),
+                    PopupMenuButton<String>(
+                      key: const ValueKey('vibe-chat-annotation-actions'),
+                      tooltip: 'Dessins · Alt + glisser gauche sur la page',
+                      enabled: !_isBusy && !annotations.isCapturing &&
+                          annotations.hasAnnotations,
+                      icon: const Icon(Icons.draw_outlined),
+                      onSelected: (action) {
+                        if (action == 'undo') {
+                          annotations.undo();
+                        } else if (action == 'clear') {
+                          annotations.clear();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(
+                          value: 'undo',
+                          child: Text('Annuler le dernier trait'),
+                        ),
+                        PopupMenuItem(
+                          value: 'clear',
+                          child: Text('Effacer les dessins'),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(width: 4),
                   Expanded(
                     child: Focus(
@@ -10609,7 +10675,7 @@ $response
                     icon: const Icon(Icons.add_comment_outlined),
                   ),
                   const SizedBox(width: 4),
-                  _isBusy
+                  _sending || _executingPlan
                       ? IconButton.filled(
                           key: const ValueKey('vibe-chat-cancel'),
                           tooltip: _executingPlan
@@ -10627,7 +10693,7 @@ $response
                           tooltip: _planMode
                               ? 'Analyser et préparer le plan par lots'
                               : 'Générer et appliquer',
-                          onPressed: _send,
+                          onPressed: _capturingPage ? null : _send,
                           icon: const Icon(Icons.send),
                         ),
                 ],

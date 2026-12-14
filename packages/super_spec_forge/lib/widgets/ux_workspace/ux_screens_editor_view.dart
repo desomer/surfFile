@@ -1390,7 +1390,7 @@ class _UxScreensEditorViewState extends State<UxScreensEditorView>
                               screen,
                             ),
                             icon: const Icon(Icons.preview_rounded, size: 16),
-                            label: const Text('Aperçu SuperDesigner'),
+                            label: const Text('Maquette'),
                             style: FilledButton.styleFrom(
                               visualDensity: VisualDensity.compact,
                             ),

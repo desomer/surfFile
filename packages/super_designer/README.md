@@ -13,6 +13,14 @@ La bannière du mode édition (`F12`) apparaît initialement en bas de la page e
 déplaçable à la souris. Le chat Vibe IA et le menu du chemin restent accessibles
 lorsqu'ils sont ouverts.
 
+Avec ou sans mode édition, **Alt + glisser avec le bouton gauche** permet
+d'annoter la page en rouge. Dans le chat **F1**, **Joindre la page annotée**
+ajoute une capture PNG de la page visible au brouillon, sans envoyer le message
+et sans inclure le chat ni les outils flottants. Le menu **Dessins** permet
+d'annuler le dernier trait ou de tout effacer. Relâcher Alt termine le trait.
+Les dessins sont temporaires : fermer le chat les conserve, changer de page,
+d'application ou de taille les efface. Ils ne modifient pas le JSON sauvegardé.
+
 ## Applications sandboxées et persistance
 
 Lorsque `persistRepository: true` est activé (comportement par défaut du `main`),

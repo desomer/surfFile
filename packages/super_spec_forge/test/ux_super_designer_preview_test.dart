@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -240,7 +241,7 @@ void main() {
         const ValueKey('ux-preview-super-designer-btn'),
       );
       expect(previewBtn, findsOneWidget);
-      expect(find.text('Aperçu SuperDesigner'), findsOneWidget);
+      expect(find.text('Maquette'), findsOneWidget);
 
       // Open modal preview
       await pumpReal(() async {
@@ -252,6 +253,32 @@ void main() {
         findsOneWidget,
       );
       expect(find.byType(SuperDesignerApp), findsOneWidget);
+      final previewApp = tester.widget<SuperApp>(find.byType(SuperApp));
+      expect(previewApp.enablePageAnnotations, isTrue);
+      expect(find.byType(EditorPageAnnotationSurface), findsOneWidget);
+      final pageSize = tester.getSize(find.byType(EditorPageAnnotationSurface));
+      expect(pageSize.height, lessThan(900));
+      expect(pageSize.width, lessThan(1440));
+      final annotations = EditorPageAnnotationsScope.maybeOf(
+        tester.element(find.byType(EditorPageAnnotationSurface)),
+      )!;
+      await pumpReal(() async {
+        final capture = annotations.capture();
+        await tester.pump();
+        final attachment = await capture;
+        final codec = await ui.instantiateImageCodec(attachment.bytes);
+        try {
+          final image = (await codec.getNextFrame()).image;
+          try {
+            expect(image.width, pageSize.width.ceil());
+            expect(image.height, pageSize.height.ceil());
+          } finally {
+            image.dispose();
+          }
+        } finally {
+          codec.dispose();
+        }
+      });
       // Embedded mode hides global application switcher button
       expect(
         find.byKey(const ValueKey('appearance-applications')),

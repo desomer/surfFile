@@ -35,6 +35,7 @@ export 'widgets/editing/ai/vibe_live_page_router.dart';
 export 'widgets/editing/ai/vibe_repository_applier.dart';
 export 'widgets/editing/ai/vibe_task_completion_alert.dart';
 export 'widgets/editing/ai/vibe_work_highlight.dart';
+export 'widgets/editing/overlay/editor_page_annotations.dart';
 export 'models/registry.dart';
 export 'models/component_config.dart';
 export 'models/component_extension.dart';

@@ -666,6 +666,7 @@ class _SuperDesignerAppState extends State<SuperDesignerApp> {
     editorBannerAlignment: Alignment.bottomCenter,
     manageWindowEffects: !widget.embedded,
     initialLocation: widget.initialLocation,
+    enablePageAnnotations: true,
   );
 
   /// Enveloppe une page dans la surface de fond éditable et la barre d'outils flottante.

@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart'
 import 'package:material_ui/material_ui.dart';
 
 import 'editor_zoom.dart';
+import 'editor_page_annotations.dart';
 import '../slots/editor_slot.dart';
 
 /// Indique si [renderObject] se trouve dans un sous-arbre masqué par un
@@ -54,7 +55,7 @@ class EditorOverlayVisibility extends StatelessWidget {
       maintainSize: true,
       child: child!,
     ),
-    child: child,
+    child: EditorAnnotationCaptureExclusion(child: child),
   );
 }
 

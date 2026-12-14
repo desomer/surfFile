@@ -39,6 +39,7 @@ import 'package:super_container_layout/widgets/editing/ai/vibe_prompt_builder.da
 import 'package:super_container_layout/widgets/editing/ai/vibe_work_highlight.dart';
 import 'package:super_container_layout/widgets/editing/history/editor_history.dart';
 import 'package:super_container_layout/widgets/editing/slots/editor_slot.dart';
+import 'package:super_container_layout/widgets/editing/overlay/editor_page_annotations.dart';
 import 'package:super_container_layout/widgets/components/super_list_view.dart';
 import 'package:super_container_layout/widgets/components/super_layout/super_layout.dart';
 import 'package:super_container_layout/widgets/components/super_tab.dart';
@@ -464,6 +465,106 @@ void main() {
       ),
       throwsFormatException,
     );
+  });
+
+  testWidgets('annotated page capture attaches without sending and reports stale captures',
+      (tester) async {
+    final annotations = EditorPageAnnotationsController();
+    final appearance = ValueNotifier(Appearance());
+    addTearDown(annotations.dispose);
+    addTearDown(appearance.dispose);
+    List<VibeChatAttachment>? received;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DefaultAssetBundle(
+            bundle: _GuideBundle(),
+            child: EditorPageAnnotationsScope(
+              controller: annotations,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  EditorPageAnnotationSurface(
+                    controller: annotations,
+                    child: const ColoredBox(color: Colors.white),
+                  ),
+                  VibeChatDialog(
+                    controller: appearance,
+                    codec: const AppearanceCodec(),
+                    onClose: () {},
+                    onDrag: (_) {},
+                    generate: (String prompt, {
+                      List<VibeChatAttachment> attachments = const [],
+                    }) async {
+                      received = attachments;
+                      return '{"message":"Capture reçue","vibe":null}';
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('vibe-chat-input'));
+    await tester.enterText(input, 'Corriger cette page');
+    final capture = find.byKey(const ValueKey('vibe-chat-capture-page'));
+    Future<void> attach() async {
+      await tester.runAsync(() async {
+        await tester.tap(capture);
+        await tester.pump();
+        expect(
+          tester.widget<IconButton>(
+            find.byKey(const ValueKey('vibe-chat-send')),
+          ).onPressed,
+          isNull,
+        );
+        expect(tester.widget<IconButton>(capture).onPressed, isNull);
+        while (annotations.isCapturing) {
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+    await attach();
+    expect(received, isNull);
+    expect(find.text('page_annotee.png'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, 'Corriger cette page');
+    await attach();
+    expect(find.text('page_annotee-2.png'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('vibe-chat-remove-attachment-0')),
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      await tester.tap(capture);
+      expect(annotations.isCapturing, isTrue);
+      annotations.reset();
+      await tester.pump();
+      while (annotations.isCapturing) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('vibe-chat-attachment-error')), findsOneWidget);
+    expect(find.text('page_annotee.png'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('vibe-chat-send')));
+    await tester.pumpAndSettle();
+    expect(received, hasLength(1));
+    expect(received!.single.name, 'page_annotee-2.png');
+    expect(received!.single.mimeType, 'image/png');
+    expect(received!.single.bytes.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    await tester.runAsync(() async {
+      await tester.tap(capture);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      while (annotations.isCapturing) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+    });
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

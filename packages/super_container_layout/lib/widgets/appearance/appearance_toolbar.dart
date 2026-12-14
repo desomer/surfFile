@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../super_app.dart';
 import '../editing/slots/editor_slot.dart';
+import '../editing/overlay/editor_page_annotations.dart';
 import 'appearance_settings.dart';
 
 /// Compact 36x36 rounded icon button shared across application and editor toolbars.
@@ -150,6 +151,10 @@ class _FloatingAppearanceToolbarState extends State<FloatingAppearanceToolbar> {
 
   @override
   Widget build(BuildContext context) {
+    return EditorAnnotationCaptureExclusion(child: _buildToolbar(context));
+  }
+
+  Widget _buildToolbar(BuildContext context) {
     return CustomSingleChildLayout(
       delegate: _layout,
       child: Material(

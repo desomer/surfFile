@@ -26,6 +26,14 @@ modifications restent synchronisées avec le projet.
 
 ## Wizard UX & Parcours (4 étapes en aval)
 
+Dans la **preview UX SuperDesigner** (« Maquette »), **Alt + glisser gauche**
+dessine sur la page visible. Le chat **F1** propose **Joindre la page annotée**
+et le menu **Dessins** (annuler le dernier trait / tout effacer). La capture PNG
+exclut les panneaux SpecForge, le chat et les outils flottants ; elle est ajoutée
+au brouillon sans envoi automatique. Les annotations sont temporaires et
+effacées au changement de page, de preview ou de taille, sans modifier les
+spécifications ni les fichiers de l'application.
+
 Accessible dans l'onglet **Spec** via la carte **Wizard UX & Parcours** ou le bouton **Poursuivre vers le Wizard UX** à l'étape 6, ce second wizard exploite directement le `SpecForgeProject` actif (personas, capacités fonctionnelles, exigences, objets métiers et règles `RG-xxx`) et permet un enrichissement additif non destructif (`additive_safe`) des objets/attributs métiers et des règles `RG-xxx` :
 
 1. **Parcours utilisateurs & Flows** (`User Journey Architect`) : parcours bout-en-bout (`JRN-xxx`), étapes séquentielles, embranchements et critères de succès par persona et canal cible.

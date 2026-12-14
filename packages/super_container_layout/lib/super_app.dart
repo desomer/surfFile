@@ -55,6 +55,7 @@ import 'widgets/components/super_layout/layout_reset_shortcut.dart';
 import 'widgets/surfaces/neon_surface.dart';
 import 'widgets/surfaces/styled_surface.dart';
 import 'widgets/editing/overlay/editor_viewport_preview.dart';
+import 'widgets/editing/overlay/editor_page_annotations.dart';
 import 'widgets/editing/overlay/style_edit_banner.dart';
 import 'widgets/editing/slots/editor_slot.dart';
 import 'widgets/appearance/appearance_scope.dart';
@@ -83,6 +84,7 @@ class SuperApp extends StatefulWidget {
     this.fontManager,
     this.manageWindowEffects = true,
     this.initialLocation,
+    this.enablePageAnnotations = false,
   });
 
   final GoRouter router;
@@ -118,6 +120,9 @@ class SuperApp extends StatefulWidget {
 
   /// Destination initiale optionnelle ouverte via [pageRouting] une fois le catalogue restauré.
   final String? initialLocation;
+
+  /// Active le dessin temporaire Alt + clic gauche et sa capture dans le chat F1.
+  final bool enablePageAnnotations;
 
   /// Application-owned event bus; this widget never closes it.
   final SuperEventBus? eventBus;
@@ -178,6 +183,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   final _appearanceToolbarPosition = ValueNotifier<Offset?>(null);
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   final _appRootBoundaryKey = GlobalKey();
+  final _pageAnnotations = EditorPageAnnotationsController();
+  late Uri _annotationRoute;
   bool _loading = true;
   bool _pagesScheduled = false;
   String? _loadError;
@@ -190,6 +197,8 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _annotationRoute = widget.router.routeInformationProvider.value.uri;
+    widget.router.routeInformationProvider.addListener(_annotationRouteChanged);
     _styleEditMode.addListener(_handleEditModeChanged);
     VibeDebugCapture.attachAppListener();
     VibeMountedSlotIndex.instance.registerAppRoot(_appRootBoundaryKey);
@@ -396,6 +405,19 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(SuperApp oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.router != widget.router) {
+      oldWidget.router.routeInformationProvider.removeListener(
+        _annotationRouteChanged,
+      );
+      widget.router.routeInformationProvider.addListener(
+        _annotationRouteChanged,
+      );
+      _annotationRoute = widget.router.routeInformationProvider.value.uri;
+      _pageAnnotations.reset();
+    } else if (oldWidget.enablePageAnnotations !=
+        widget.enablePageAnnotations) {
+      _pageAnnotations.reset();
+    }
     _checkPageRouting();
     if (oldWidget.repositoryStore != widget.repositoryStore) {
       _repositories.errors.removeListener(_repositoryFailed);
@@ -622,8 +644,19 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
     }
   }
 
+  void _annotationRouteChanged() {
+    final route = widget.router.routeInformationProvider.value.uri;
+    if (route == _annotationRoute) return;
+    _annotationRoute = route;
+    if (widget.enablePageAnnotations) _pageAnnotations.reset();
+  }
+
   @override
   void dispose() {
+    widget.router.routeInformationProvider.removeListener(
+      _annotationRouteChanged,
+    );
+    _pageAnnotations.dispose();
     VibeMountedSlotIndex.instance.unregisterAppRoot(_appRootBoundaryKey);
     VibeDebugCapture.detachAppListener();
     WidgetsBinding.instance.removeObserver(this);
@@ -723,27 +756,46 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
       theme: _withHitTestablePages(value.theme(Brightness.light)),
       darkTheme: _withHitTestablePages(value.theme(Brightness.dark)),
       builder: (context, child) => MaterialCompatibilityBridge(
-        child: _buildShell(
-          context,
-          ValueListenableBuilder<ResponsiveBreakpoint?>(
-            valueListenable: _viewportPreview,
-            builder: (context, previewBp, content) => EditorViewportPreviewFrame(
-              breakpoint: previewBp,
-              breakpointsConfig: value.responsiveLayout.breakpoints,
-              onReset: () => _viewportPreview.value = null,
-              child: content!,
-            ),
-            child: RepaintBoundary(
-              key: _appRootBoundaryKey,
-              child: _buildContent(child!),
-            ),
-          ),
-          value,
-          router.routerDelegate.navigatorKey,
-        ),
+        child: widget.enablePageAnnotations
+            ? EditorPageAnnotationsScope(
+                controller: _pageAnnotations,
+                child: Builder(
+                  builder: (context) =>
+                      _buildApplicationView(context, child!, value),
+                ),
+              )
+            : _buildApplicationView(context, child!, value),
       ),
     );
   }
+
+  Widget _buildApplicationView(
+    BuildContext context,
+    Widget child,
+    Appearance value,
+  ) => _buildShell(
+    context,
+    ValueListenableBuilder<ResponsiveBreakpoint?>(
+      valueListenable: _viewportPreview,
+      builder: (context, previewBp, content) => EditorViewportPreviewFrame(
+        breakpoint: previewBp,
+        breakpointsConfig: value.responsiveLayout.breakpoints,
+        onReset: () => _viewportPreview.value = null,
+        child: widget.enablePageAnnotations
+            ? EditorPageAnnotationSurface(
+                controller: _pageAnnotations,
+                child: _buildBackground(context, content!, value),
+              )
+            : content!,
+      ),
+      child: RepaintBoundary(
+        key: _appRootBoundaryKey,
+        child: _buildContent(child),
+      ),
+    ),
+    value,
+    widget.router.routerDelegate.navigatorKey,
+  );
 
   static ThemeData _withHitTestablePages(ThemeData theme) {
     final builders = theme.pageTransitionsTheme.builders;
@@ -767,41 +819,9 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
   ) => Stack(
     children: [
       Positioned.fill(
-        child: NeonSurface(
-          key: const ValueKey('background-neon'),
-          style: value.backgroundStyle.neon ?? const NeonStyle(),
-          accent: value.accent,
-          radius: 0,
-          child: DecoratedBox(
-            key: const ValueKey('background-border'),
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(
-                color:
-                    value.backgroundStyle.borderColor.resolveTheme(context) ??
-                    Theme.of(context).colorScheme.outlineVariant,
-                width: value.backgroundStyle.borderWidth,
-                style: value.backgroundStyle.borderWidth == 0
-                    ? BorderStyle.none
-                    : BorderStyle.solid,
-              ),
-            ),
-            child: BoundContainerFill(
-              fill: value.backgroundStyle.fill,
-              binding: value.backgroundStyle.imageBinding,
-              builder: (context, fill) => DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: fill.gradient(
-                    opacity: value.backgroundOpacity,
-                    colorScheme: Theme.of(context).colorScheme,
-                  ),
-                  image: fill.decorationImage(opacity: value.backgroundOpacity),
-                ),
-                child: child,
-              ),
-            ),
-          ),
-        ),
+        child: widget.enablePageAnnotations
+            ? child
+            : _buildBackground(context, child, value),
       ),
       if (!_loading && _loadError == null)
         Positioned.fill(
@@ -833,6 +853,46 @@ class _SuperAppState extends State<SuperApp> with WidgetsBindingObserver {
           ),
         ),
     ],
+  );
+
+  Widget _buildBackground(
+    BuildContext context,
+    Widget child,
+    Appearance value,
+  ) => NeonSurface(
+    key: const ValueKey('background-neon'),
+    style: value.backgroundStyle.neon ?? const NeonStyle(),
+    accent: value.accent,
+    radius: 0,
+    child: DecoratedBox(
+      key: const ValueKey('background-border'),
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color:
+              value.backgroundStyle.borderColor.resolveTheme(context) ??
+              Theme.of(context).colorScheme.outlineVariant,
+          width: value.backgroundStyle.borderWidth,
+          style: value.backgroundStyle.borderWidth == 0
+              ? BorderStyle.none
+              : BorderStyle.solid,
+        ),
+      ),
+      child: BoundContainerFill(
+        fill: value.backgroundStyle.fill,
+        binding: value.backgroundStyle.imageBinding,
+        builder: (context, fill) => DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: fill.gradient(
+              opacity: value.backgroundOpacity,
+              colorScheme: Theme.of(context).colorScheme,
+            ),
+            image: fill.decorationImage(opacity: value.backgroundOpacity),
+          ),
+          child: child,
+        ),
+      ),
+    ),
   );
 
   Widget _buildContent(Widget child) {

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -65,6 +66,8 @@ void main() {
       expect(find.byType(FloatingAppearanceToolbar), findsOneWidget);
 
       final superApp = tester.widget<SuperApp>(find.byType(SuperApp));
+      expect(superApp.enablePageAnnotations, isTrue);
+      expect(find.byType(EditorPageAnnotationSurface), findsOneWidget);
       expect(superApp.registry, isNotNull);
       expect(superApp.registry!.registry.containsKey('Layout'), isTrue);
       expect(superApp.registry!.registry.containsKey('Chart'), isTrue);
@@ -320,6 +323,7 @@ void main() {
             identical(widget.behaviors, behaviours),
       );
       expect(target, findsOneWidget);
+      expect(find.byType(EditorPageAnnotationSurface), findsNothing);
       await tester.tap(target);
       await tester.pump();
       expect(events, hasLength(1));
@@ -365,8 +369,32 @@ void main() {
       await tester.pumpAndSettle();
 
       final superApp = tester.widget<SuperApp>(find.byType(SuperApp));
+      final annotations = EditorPageAnnotationsScope.maybeOf(
+        tester.element(find.byType(EditorPageAnnotationSurface)),
+      )!;
+      final originalAppearance = appearance.value;
+      final origin = tester.getTopLeft(find.byType(EditorPageAnnotationSurface));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.pump();
+      final drawing = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await drawing.down(origin + const Offset(120, 120));
+      await drawing.moveTo(origin + const Offset(240, 120));
+      await drawing.up();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(annotations.hasAnnotations, isTrue);
+      expect(appearance.value, originalAppearance);
+      for (var i = 0; i < 2; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.f1);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('vibe-chat-capture-page')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f1);
+        await tester.pumpAndSettle();
+        expect(annotations.hasAnnotations, isTrue);
+      }
       superApp.router.go('/extra');
       await tester.pumpAndSettle();
+      expect(annotations.hasAnnotations, isFalse);
 
       expect(
         find.byKey(const ValueKey('editor-page-extra-page')),

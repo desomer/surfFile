@@ -1012,6 +1012,19 @@ L'appui sur **`F1`** (en mode édition comme hors mode édition) ouvre ou referm
 le panneau de chat IA Vibe en portée globale, sans activer le mode édition
 lorsqu'il est inactif.
 
+Dans **SuperDesigner**, y compris sa preview UX embarquée dans **SpecForge**,
+maintenir **Alt** et glisser avec le **bouton gauche** dessine un trait rouge
+sur la page visible, avec ou sans édition F12. Relâcher Alt termine le trait.
+Le chat F1 propose **Joindre la page annotée** (également sans dessin) et un
+menu **Dessins** pour annuler le dernier trait ou tout effacer. Le PNG rejoint
+les pièces jointes du brouillon : il peut être retiré et n'est envoyé que lors
+de l'envoi du message. La capture exclut le chat et les outils flottants.
+Les traits restent lors de la fermeture du chat, mais sont effacés au changement
+de page, de preview ou de taille ; ils ne sont jamais enregistrés dans le JSON
+ni dans l'historique de mise en page. Les erreurs de capture sont affichées
+dans le chat. Les autres hôtes doivent activer explicitement
+`SuperApp(enablePageAnnotations: true)` ; cette option est désactivée par défaut.
+
 L'appui sur **`F2`** (en mode édition comme hors mode édition) ouvre l'éditeur
 JSON flottant sur le repository lié au composant actuellement sélectionné (ou
 détenant le focus clavier), ou — s'il ne possède pas de `binding` propre — sur
