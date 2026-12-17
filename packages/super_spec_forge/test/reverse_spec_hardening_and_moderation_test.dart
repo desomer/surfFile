@@ -577,6 +577,176 @@ void main() {
     },
   );
 
+  test(
+    'ReverseSpecDesignImporter separates Business Capabilities (L1/L2, BC inheritance, bcIdMap) from Application Functions with Realization links',
+    () {
+      final existingCatalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom_existing',
+            domainCode: 'identite',
+            name: 'Identité',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc_existing_iam',
+            domainId: 'dom_existing',
+            code: 'iam-cse',
+            name: 'IAM CSE',
+            ownerTeam: 'Squad Plateforme',
+            strategicType: CapabilityStrategicType.generic,
+          ),
+        ],
+      );
+
+      final files = <String, String>{
+        'index.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': {'repository': 'repo/cse', 'status': 'complete'},
+          'domains': [
+            {'id': 'dom-iam', 'name': 'Identité'},
+          ],
+          'boundedContexts': [
+            {
+              'id': 'bc-iam-raw',
+              'slug': 'iam-cse',
+              'name': 'IAM CSE',
+              'domainIds': ['dom-iam'],
+              'ownerTeam': 'Squad Plateforme',
+              'strategicType': 'generic',
+              'systemIds': ['sys-portal'],
+              'capabilityIds': ['cap-iam-auth'],
+              'contextFilePath': 'bounded-contexts/iam-cse.json',
+            },
+          ],
+          'systems': [
+            {
+              'id': 'sys-portal',
+              'name': 'Portail CSE',
+              'kind': 'monolith',
+              'description': 'Monolithe Web CSE',
+            },
+          ],
+          'capabilities': [
+            {
+              'id': 'cap-iam',
+              'code': 'identity-access-management',
+              'name': 'Gestion des identités et accès',
+              'description': 'Capacité L1 Strategy',
+              'parentCapabilityId': null,
+              'strategicType': 'generic',
+              'domainIds': ['dom-iam'],
+              'boundedContextIds': ['bc-iam-raw'],
+            },
+            {
+              'id': 'cap-iam-auth',
+              'code': 'beneficiary-authentication',
+              'name': 'Authentification des bénéficiaires',
+              'description': 'Capacité L2 Strategy',
+              'parentCapabilityId': 'cap-iam',
+              'strategicType': '',
+              'ownerTeam': '',
+              'domainIds': ['dom-iam'],
+              'boundedContextIds': ['bc-iam-raw'],
+            },
+          ],
+          'evidence': [
+            {
+              'id': 'ev-auth',
+              'path': 'src/Auth/LoginController.php',
+              'startLine': 10,
+              'endLine': 40,
+            },
+          ],
+        }),
+        'bounded-contexts/iam-cse.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': {'boundedContextId': 'bc-iam-raw', 'slug': 'iam-cse'},
+          // Même si un contexte contient des `capabilities` parasites, elles ne
+          // doivent PAS polluer la Capability Map (source exclusive : index.json).
+          'capabilities': [
+            {
+              'id': 'cap-rogue-usecase',
+              'name': 'Authentifier un salarié via MD5',
+              'boundedContextIds': ['bc-iam-raw'],
+            },
+          ],
+          'applicationFunctions': [
+            {
+              'id': 'appfn-cse-login',
+              'code': 'cse-portal-login',
+              'name': 'Authentifier un salarié sur le portail CSE',
+              'description': 'Résolution CSE + vérification bcrypt/legacy MD5',
+              'systemId': 'sys-portal',
+              'realizedCapabilityIds': ['cap-iam-auth'],
+              'subFunctions': [
+                {
+                  'id': 'appfn-cse-resolve-domain',
+                  'code': 'resolve-cse-domain',
+                  'name': 'Résoudre le CSE par nom de domaine',
+                  'description': 'Associe le domaine HTTP au CSE',
+                },
+              ],
+              'assessment': 'observed',
+              'evidenceIds': ['ev-auth'],
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final res = ReverseSpecDesignImporter.mergeIntoCatalog(
+        existing: existingCatalog,
+        bundle: bundle,
+        selectedBoundedContextIds: const {'bc-iam-raw'},
+      );
+
+      expect(res.stats.capabilitiesAdded, 2);
+      expect(res.stats.applicationFunctionsAdded, 1);
+      expect(res.catalog.enterpriseCapabilities, hasLength(2));
+      expect(
+        res.catalog.enterpriseCapabilities.any(
+          (c) => c.id == 'cap-rogue-usecase',
+        ),
+        isFalse,
+      );
+
+      final l2Cap = res.catalog.enterpriseCapabilities.firstWhere(
+        (c) => c.id == 'cap-iam-auth',
+      );
+      expect(l2Cap.parentCapabilityId, 'cap-iam');
+      // Hérite du BC pré-existant (`generic` & `Squad Plateforme`), jamais `core` par défaut
+      expect(l2Cap.strategicType, CapabilityStrategicType.generic);
+      expect(l2Cap.ownerTeam, 'Squad Plateforme');
+      expect(l2Cap.maturity, CapabilityMaturity.existing);
+      // Remapping `bcIdMap` vers le BC pré-existant `bc_existing_iam`
+      expect(l2Cap.linkedBoundedContextIds, ['bc_existing_iam']);
+      // Lien ArchiMate Realization vers l'Application Function importée
+      expect(l2Cap.linkedSystemCapabilityIds, ['appfn-cse-login']);
+
+      final portalSvc = res.catalog.microservices.firstWhere(
+        (m) => m.id == 'sys-portal',
+      );
+      expect(portalSvc.capabilities, hasLength(1));
+      expect(portalSvc.capabilities.single.id, 'appfn-cse-login');
+      expect(portalSvc.capabilities.single.subCapabilities, hasLength(1));
+      expect(
+        portalSvc.capabilities.single.subCapabilities.single.code,
+        'resolve-cse-domain',
+      );
+      expect(
+        res.catalog.reverseSpecModeration.entryFor(
+          ReverseSpecArtifactKind.applicationFunction,
+          'appfn-cse-login',
+        ),
+        isNotNull,
+      );
+    },
+  );
+
   testWidgets(
     'ReverseSpecModerationBadge and Banner allow individual and bulk moderation',
     (tester) async {
@@ -726,6 +896,552 @@ void main() {
       expect(designRes.stats.contextMapRelationsAdded, greaterThan(0));
       expect(designRes.stats.systemsAdded, greaterThan(0));
       expect(designRes.stats.c4ContainersAdded, greaterThan(0));
+    },
+  );
+
+  test(
+    'imports crossContextFlows, merges exposedApis on existing BC, seeds opt-in inboundEndpoints, persists auditReport, orphan roles, evidenceIds and parentRuleCode',
+    () async {
+      final files = <String, String>{
+        'index.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': {
+            'repository': 'rcu-v2-sample',
+            'revision': 'main@abc123',
+            'status': 'complete',
+            'executionMode': 'multiAgent',
+            'summary': 'Audit complet RCU v2.',
+            'nextSteps': ['Valider le découpage BC', 'Vérifier Pub/Sub'],
+          },
+          'manifest': {
+            'indexFile': 'index.json',
+            'boundedContextFiles': [
+              {
+                'boundedContextId': 'bc-profiles',
+                'slug': 'profils',
+                'name': 'Profils',
+                'path': 'bounded-contexts/profils.json',
+                'bddPath': 'bdd/profils.bdd.json',
+                'status': 'complete',
+              },
+              {
+                'boundedContextId': 'bc-convergence',
+                'slug': 'convergence',
+                'name': 'Convergence',
+                'path': 'bounded-contexts/convergence.json',
+                'status': 'complete',
+              },
+            ],
+          },
+          'domains': [
+            {
+              'id': 'dom-rcu',
+              'name': 'Référentiel client',
+              'description': 'Domaine RCU',
+            },
+          ],
+          'systems': [
+            {
+              'id': 'sys-api',
+              'name': 'RCU API',
+              'kind': 'microservice',
+              'assessment': 'observed',
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'capabilities': [
+            {
+              'id': 'cap-prof',
+              'name': 'Cycle de vie profil',
+              'domainIds': ['dom-rcu'],
+              'boundedContextIds': ['bc-profiles'],
+              'assessment': 'observed',
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'boundedContexts': [
+            {
+              'id': 'bc-profiles',
+              'slug': 'profils',
+              'domainIds': ['dom-rcu'],
+              'name': 'Profils',
+              'strategicType': 'core',
+              'systemIds': ['sys-api'],
+              'capabilityIds': ['cap-prof'],
+              'exposedApis': [
+                {
+                  'id': 'api-create',
+                  'name': 'Créer un profil',
+                  'protocol': 'REST',
+                  'endpoint': 'POST /v1/customer-profiles',
+                  'systemId': 'sys-api',
+                  'assessment': 'observed',
+                  'evidenceIds': ['ev-api-1'],
+                },
+                {
+                  'id': 'api-get',
+                  'name': 'Consulter un profil',
+                  'protocol': 'REST',
+                  'endpoint': 'GET /v1/customer-profiles/:referenceNumber',
+                  'systemId': 'sys-api',
+                  'assessment': 'observed',
+                  'evidenceIds': ['ev-api-2'],
+                },
+                {
+                  'id': 'api-pubsub',
+                  'name': 'Topic profil',
+                  'protocol': 'Pub/Sub',
+                  'endpoint': 'topic PUBSUB_PROFILE_UPDATED',
+                  'systemId': 'sys-api',
+                },
+              ],
+              'publishedEventIds': ['evt-created'],
+              'evidenceIds': ['ev-api-1'],
+            },
+            {
+              'id': 'bc-convergence',
+              'slug': 'convergence',
+              'domainIds': ['dom-rcu'],
+              'name': 'Convergence',
+              'strategicType': 'supporting',
+              'systemIds': ['sys-api'],
+              'exposedApis': [],
+              'publishedEventIds': [],
+            },
+          ],
+          'crossContextFlows': [
+            {
+              'id': 'ccflow-email',
+              'name': 'Redirection changement email',
+              'sourceContextId': 'bc-profiles',
+              'triggerEventId': null,
+              'targetContextId': 'bc-convergence',
+              'targetCommand': 'Converger email',
+              'policy': 'PATCH refuse le changement email',
+              'description': 'Couplage par contrat API.',
+              'assessment': 'observed',
+              'evidenceIds': ['ev-flow-1'],
+            },
+          ],
+          'macroBusinessRules': [
+            {
+              'id': 'rg-macro-email',
+              'code': 'RG-M1',
+              'title': 'Unicité email globale',
+              'level': 'macro',
+              'category': 'validation',
+              'boundedContextIds': ['bc-profiles'],
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'coverage': [
+            {
+              'path': 'src/profiles',
+              'status': 'inspected',
+              'reason': 'Contrôleurs lus',
+              'boundedContextId': 'bc-profiles',
+            },
+            {
+              'path': 'src/legacy-utils',
+              'status': 'notInspected',
+              'reason': 'Hors périmètre prioritaire',
+            },
+          ],
+          'evidence': [
+            {
+              'id': 'ev-api-1',
+              'path': 'src/profiles.controller.ts',
+              'symbol': 'createProfile',
+              'startLine': 10,
+              'endLine': 30,
+              'kind': 'implementation',
+            },
+            {
+              'id': 'ev-api-2',
+              'path': 'src/profiles.controller.ts',
+              'symbol': 'getProfile',
+              'startLine': 35,
+              'endLine': 50,
+              'kind': 'implementation',
+            },
+            {
+              'id': 'ev-flow-1',
+              'path': 'src/patch.usecase.ts',
+              'symbol': 'patchProfile',
+              'startLine': 12,
+              'endLine': 40,
+              'kind': 'implementation',
+            },
+          ],
+        }),
+        'bounded-contexts/profils.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': {'boundedContextId': 'bc-profiles', 'slug': 'profils'},
+          'initiatives': [
+            {'id': 'init-rcu', 'name': 'Socle RCU'},
+          ],
+          'features': [
+            {
+              'id': 'feat-profiles',
+              'initiativeId': 'init-rcu',
+              'name': 'Gestion des profils',
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'personas': [
+            {
+              'id': 'persona-ops',
+              'name': 'Opérateur',
+              'roleIds': ['role-ops'],
+              'assessment': 'observed',
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'roles': [
+            {
+              'id': 'role-ops',
+              'name': 'Agent Ops',
+              'permissions': ['Créer profil'],
+              'evidenceIds': ['ev-api-1'],
+            },
+            {
+              'id': 'role-batch',
+              'name': 'Service Batch Automatisé',
+              'description': 'Exécute les purges nocturnes',
+              'permissions': ['Purger comptes inactifs', 'Republier events'],
+              'assessment': 'observed',
+              'evidenceIds': ['ev-api-2'],
+            },
+          ],
+          'businessObjects': [
+            {'id': 'obj-profile', 'name': 'ProfilClient', 'attributes': ['email']},
+          ],
+          'businessRules': [
+            {
+              'id': 'rg-micro-email',
+              'code': 'RG-002',
+              'title': 'Format email valide',
+              'level': 'micro',
+              'parentRuleId': 'rg-macro-email',
+              'category': 'validation',
+              'targetObjectIds': ['obj-profile'],
+              'featureIds': ['feat-profiles'],
+              'evidenceIds': ['ev-api-1'],
+            },
+          ],
+          'domainEvents': [
+            {
+              'id': 'evt-created',
+              'boundedContextId': 'bc-profiles',
+              'name': 'Profil créé',
+              'data': ['referenceNumber'],
+            },
+          ],
+          'eventStormings': [],
+        }),
+        'bounded-contexts/convergence.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': {'boundedContextId': 'bc-convergence', 'slug': 'convergence'},
+          'features': [],
+          'businessObjects': [],
+          'businessRules': [],
+          'domainEvents': [],
+          'eventStormings': [],
+        }),
+        'bdd/profils.bdd.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.bdd',
+          'schemaVersion': 1,
+          'audit': {'boundedContextId': 'bc-profiles', 'slug': 'profils'},
+          'capabilities': [
+            {
+              'id': 'bdd-cap-prof',
+              'name': 'Cycle de vie profil',
+              'requirements': [
+                {
+                  'id': 'req-create',
+                  'name': 'Créer un profil client',
+                  'statement': 'Le système DOIT créer un profil client valide.',
+                  'featureIds': ['feat-profiles'],
+                  'businessObjectIds': ['obj-profile'],
+                  'businessRuleIds': ['rg-micro-email'],
+                  'assessment': 'observed',
+                  'evidenceIds': ['ev-api-1'],
+                  'scenarios': [
+                    {
+                      'id': 'scn-create-ok',
+                      'name': 'Création nominale',
+                      'category': 'nominal',
+                      'assessment': 'observed',
+                      'evidenceIds': ['ev-api-2'],
+                      'steps': [
+                        {'keyword': 'WHEN', 'text': 'un profil est créé'},
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+
+      // Axe 2 : parsing crossContextFlows + détection de voisin manquant
+      expect(bundle.crossContextFlows, hasLength(1));
+      expect(
+        bundle.missingNeighborBcIdsFor(const {'bc-profiles'}),
+        contains('bc-convergence'),
+      );
+
+      // Option inboundEndpoints décochée par défaut
+      const defaultOpts = ReverseSpecImportOptions();
+      expect(defaultOpts.importInboundEndpoints, isFalse);
+
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-profiles', 'bc-convergence'},
+      );
+      final projRes = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: defaultOpts,
+      );
+      final project = projRes.project;
+      final feat = project.allFeatures.firstWhere(
+        (f) => f.name == 'Gestion des profils',
+      );
+
+      // Axe 2 : crossContextFlows importé en ImpactFindingSpec avec preuve
+      expect(
+        feat.impactAnalysis.findings.any(
+          (f) => f.rationale.contains('Redirection changement email'),
+        ),
+        isTrue,
+      );
+
+      // Axe 3 : ReverseSpecAuditReport persisté + round-trip JSON & Store
+      final report = project.reverseSpecAuditReport;
+      expect(report, isNotNull);
+      expect(report!.repository, 'rcu-v2-sample');
+      expect(report.coverage, hasLength(2));
+      expect(report.inspectedCount, 1);
+      expect(report.notInspectedCount, 1);
+      expect(report.nextSteps, hasLength(2));
+      expect(report.crossContextFlowsCount, 1);
+      expect(report.exposedApisCount, 3);
+
+      final jsonRoundTrip = SpecForgeProject.fromJson(project.toJson());
+      expect(jsonRoundTrip.reverseSpecAuditReport, report);
+
+      final tempDir = await Directory.systemTemp.createTemp('ssf_audit_rep_');
+      addTearDown(() async {
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      final store = SpecProjectStore(tempDir);
+      await store.saveProject(project);
+      final reloaded = await SpecProjectStore(tempDir).loadProject(project.id);
+      expect(reloaded?.reverseSpecAuditReport, report);
+
+      // Axe 4 : evidenceRefs propagées sur persona, requirement, gherkinScenario
+      final mod = feat.reverseSpecModeration;
+      final personaMod = mod.entriesForKinds(const {
+        ReverseSpecArtifactKind.persona,
+      });
+      expect(
+        personaMod.every((e) => e.evidenceRefs.isNotEmpty),
+        isTrue,
+      );
+      final reqMod = mod.entriesForKinds(const {
+        ReverseSpecArtifactKind.requirement,
+      });
+      expect(reqMod.single.evidenceRefs, isNotEmpty);
+      final scnMod = mod.entriesForKinds(const {
+        ReverseSpecArtifactKind.gherkinScenario,
+      });
+      expect(
+        scnMod.single.evidenceRefs.first,
+        contains('src/profiles.controller.ts:35-50'),
+      );
+
+      // Axe 5 : rôle orphelin dans Vision + parentRuleCode résolu en 2 passes
+      expect(
+        feat.vision.personas.any((p) => p.name == 'Service Batch Automatisé'),
+        isTrue,
+      );
+      final orphanRolePersona = feat.vision.personas.firstWhere(
+        (p) => p.name == 'Service Batch Automatisé',
+      );
+      expect(orphanRolePersona.goals, contains('Purger comptes inactifs'));
+
+      final microRule = feat.businessRules.firstWhere(
+        (r) => r.title == 'Format email valide',
+      );
+      final macroRule = feat.businessRules.firstWhere(
+        (r) => r.title == 'Unicité email globale',
+      );
+      expect(microRule.parentRuleCode, macroRule.code);
+      expect(
+        BusinessRuleSpec.fromJson(microRule.toJson()).parentRuleCode,
+        macroRule.code,
+      );
+
+      // Axe 1 & 2 (Design) : fusion non destructive sur BC existant + crossContextFlows
+      final preExistingCatalog = DomainCatalog(
+        domains: [
+          FunctionalDomain(
+            id: 'dom-rcu',
+            domainCode: 'referentiel-client',
+            name: 'Référentiel client',
+          ),
+        ],
+        boundedContexts: [
+          BoundedContext(
+            id: 'bc-profiles',
+            domainId: 'dom-rcu',
+            code: 'profils',
+            name: 'Profils',
+            exposedApis: const [
+              ExposedApiSpec(
+                id: 'api-create',
+                name: 'Créer un profil',
+                protocol: 'REST',
+                endpoint: 'POST /v1/customer-profiles',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      // Sans opt-in inboundEndpoints : fusionne les 2 APIs manquantes sur BC existant, 0 inboundEndpoints
+      final designDefault = ReverseSpecDesignImporter.mergeIntoCatalog(
+        existing: preExistingCatalog,
+        bundle: bundle,
+        selectedBoundedContextIds: const {'bc-profiles', 'bc-convergence'},
+      );
+      final mergedBc = designDefault.catalog.boundedContexts.firstWhere(
+        (b) => b.id == 'bc-profiles',
+      );
+      expect(mergedBc.exposedApis, hasLength(3));
+      expect(designDefault.stats.exposedApisAdded, 2);
+      expect(designDefault.stats.inboundEndpointsAdded, 0);
+      expect(
+        designDefault.catalog.domains.first.inboundEndpoints,
+        isNull,
+      );
+      // crossContextFlow projeté en ContextMapRelation
+      expect(
+        designDefault.catalog.contextMapRelations.any(
+          (r) =>
+              r.upstreamContextId == 'bc-profiles' &&
+              r.downstreamContextId == 'bc-convergence' &&
+              r.description.contains('Redirection changement email'),
+        ),
+        isTrue,
+      );
+      // Modération API exposée porte evidenceRefs
+      final apiMod = designDefault.catalog.reverseSpecModeration.entryFor(
+        ReverseSpecArtifactKind.exposedApi,
+        'api-get',
+      );
+      expect(apiMod, isNotNull);
+      expect(
+        apiMod!.evidenceRefs.first,
+        contains('src/profiles.controller.ts:35-50'),
+      );
+
+      // Avec opt-in importInboundEndpoints = true : pré-remplit les 2 routes REST (normalise :referenceNumber -> {referenceNumber}) et ignore Pub/Sub
+      final designWithInbound = ReverseSpecDesignImporter.mergeIntoCatalog(
+        existing: preExistingCatalog,
+        bundle: bundle,
+        selectedBoundedContextIds: const {'bc-profiles', 'bc-convergence'},
+        importInboundEndpoints: true,
+      );
+      expect(designWithInbound.stats.inboundEndpointsAdded, 2);
+      final inboundDoc =
+          designWithInbound.catalog.domains.first.inboundEndpoints;
+      expect(inboundDoc, isNotNull);
+      final sigs = [
+        for (final ep in inboundDoc!.endpoints)
+          '${DomainInboundEndpoints.methodOf(ep)} '
+              '${DomainInboundEndpoints.openApiPathOf(ep)}',
+      ];
+      expect(sigs, contains('POST /v1/customer-profiles'));
+      expect(
+        sigs,
+        contains('GET /v1/customer-profiles/{referenceNumber}'),
+      );
+      expect(sigs, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'showReverseSpecAuditReportDialog filters coverage and renders nextSteps, and rule card displays parentRuleCode chip',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final report = ReverseSpecAuditReport(
+        repository: 'rcu-v2',
+        status: 'complete',
+        summary: 'Synthèse RCU v2.',
+        exposedApisCount: 70,
+        crossContextFlowsCount: 6,
+        coverage: const [
+          ReverseSpecAuditCoverageItem(
+            path: 'src/profiles',
+            status: 'inspected',
+            reason: 'Inspecté',
+          ),
+          ReverseSpecAuditCoverageItem(
+            path: 'src/legacy',
+            status: 'notInspected',
+            reason: 'À analyser plus tard',
+          ),
+        ],
+        nextSteps: const ['Vérifier les consommateurs Pub/Sub'],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => FilledButton(
+                onPressed: () =>
+                    showReverseSpecAuditReportDialog(context, report),
+                child: const Text('Ouvrir rapport'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Ouvrir rapport'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('reverse-spec-audit-report-dialog')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('70 API exposée(s)'), findsOneWidget);
+      expect(find.textContaining('6 flux inter-contextes'), findsOneWidget);
+      expect(
+        find.textContaining('Vérifier les consommateurs Pub/Sub'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('src/profiles'), findsOneWidget);
+      expect(find.textContaining('src/legacy'), findsOneWidget);
+
+      // Filtrer sur « Non inspectés »
+      await tester.tap(find.text('Non inspectés (1)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('src/legacy'), findsOneWidget);
+      expect(find.textContaining('src/profiles'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }

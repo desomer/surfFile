@@ -8,17 +8,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
+import '../../../services/context_map_moderation_tracker.dart';
+import '../../spec_forge_prism_scope.dart';
 import '../../spec_stage_quick_actions.dart';
 import '../../spec_wizard_stepper.dart' show WizardStepBadge;
 
 /// Étapes ordonnées du continuum d'architecture dans l'atelier Context Map.
 enum ContextMapWizardStage {
-  /// Étape 1 : Business Capabilities L1/L2, Fonctions, Produits, Value Streams & Processus.
+  /// Étape 1 : Business Capabilities L1/L2 (Strategy), Business Functions, Produits, Value Streams & Processus.
   capabilityMap(
     stepNumber: 1,
     shortLabel: 'Capability Map',
     agentTitle: 'Business Architect',
-    subtitle: 'Capacités L1/L2, Fonctions, Produits, Value Streams & Processus',
+    subtitle: 'Business Capabilities L1/L2, Business Functions, Produits & Value Streams',
     icon: Icons.grid_view_rounded,
   ),
 
@@ -40,12 +44,12 @@ enum ContextMapWizardStage {
     icon: Icons.account_tree_rounded,
   ),
 
-  /// Étape 4 : Applications / Microservices rattachés aux Bounded Contexts.
+  /// Étape 4 : Applicatifs (Application Components) & Fonctions applicatives (Application Functions).
   applications(
     stepNumber: 4,
     shortLabel: 'Applicatifs',
     agentTitle: 'Urbaniste SI',
-    subtitle: 'Fronts, BFF, Microservices, Tools OSS & Applications externes',
+    subtitle: 'Application Components & Application Functions (Fronts, BFF, Services, Apps)',
     icon: Icons.apps_rounded,
   ),
 
@@ -125,10 +129,51 @@ class ContextMapWizardStepper extends StatelessWidget {
     ContextMapWizardStage.c4Model => catalog.c4Architecture.containers.length,
   };
 
+  /// Retourne l'ensemble des catégories d'artefacts modérables pour [stage].
+  static Set<ReverseSpecArtifactKind> artifactKindsForStage(
+    ContextMapWizardStage stage,
+  ) => switch (stage) {
+    ContextMapWizardStage.capabilityMap =>
+      ContextMapModerationTracker.capabilityMapKinds,
+    ContextMapWizardStage.boundedContexts =>
+      ContextMapModerationTracker.boundedContextsKinds,
+    ContextMapWizardStage.contextMap =>
+      ContextMapModerationTracker.contextMapKinds,
+    ContextMapWizardStage.applications =>
+      ContextMapModerationTracker.applicationsKinds,
+    ContextMapWizardStage.c4Model => ContextMapModerationTracker.c4ModelKinds,
+  };
+
+  /// Compte les éléments ajoutés ou modifiés (IA / Reverse Spec / Reverse
+  /// Design) en attente de validation pour [stage] dans [catalog].
+  static int pendingModerationCountForStage(
+    DomainCatalog catalog,
+    ContextMapWizardStage stage, {
+    ReverseSpecModerationRegistry? prunedRegistry,
+  }) {
+    final reg =
+        prunedRegistry ?? ContextMapModerationTracker.pruneToExisting(catalog);
+    return reg.pendingCountForKinds(artifactKindsForStage(stage));
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    const stages = ContextMapWizardStage.values;
+    final prunedModeration = ContextMapModerationTracker.pruneToExisting(
+      catalog,
+    );
+    final stages = ContextMapWizardStage.values.where((stage) {
+      final notionId = ContextMapWizardNotions.forStageName(stage.name);
+      if (notionId == null) return true;
+      return SpecForgePageVisibilityScope.isNotionVisible(
+        context,
+        descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+        notionId: notionId,
+      );
+    }).toList();
+    if (stages.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       key: const ValueKey('context-map-wizard-stepper'),
@@ -152,7 +197,13 @@ class ContextMapWizardStepper extends StatelessWidget {
             Expanded(
               child: _ContextMapStepTile(
                 stage: stages[i],
+                stepNumber: i + 1,
                 itemCount: itemCountForStage(catalog, stages[i]),
+                pendingModerationCount: pendingModerationCountForStage(
+                  catalog,
+                  stages[i],
+                  prunedRegistry: prunedModeration,
+                ),
                 isActive: currentStage == stages[i],
                 onTap: disabled ? null : () => onSelectStage(stages[i]),
               ),
@@ -167,13 +218,17 @@ class ContextMapWizardStepper extends StatelessWidget {
 class _ContextMapStepTile extends StatelessWidget {
   const _ContextMapStepTile({
     required this.stage,
+    required this.stepNumber,
     required this.itemCount,
+    required this.pendingModerationCount,
     required this.isActive,
     required this.onTap,
   });
 
   final ContextMapWizardStage stage;
+  final int stepNumber;
   final int itemCount;
+  final int pendingModerationCount;
   final bool isActive;
   final VoidCallback? onTap;
 
@@ -181,6 +236,23 @@ class _ContextMapStepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final showAgentSubtitle =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.stepperAgentSubtitle,
+        );
+    final showCounts =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.stepperCounts,
+        );
     final isPopulated = itemCount > 0;
     final isDark = theme.brightness == Brightness.dark;
     final populatedBorderColor = isDark
@@ -209,7 +281,7 @@ class _ContextMapStepTile extends StatelessWidget {
 
     return WizardStepBadge(
       badgeKey: ValueKey('context-map-step-badge-${stage.name}'),
-      count: itemCount,
+      count: showCounts ? itemCount : 0,
       isActive: isActive,
       child: InkWell(
         key: ValueKey('context-map-step-tile-${stage.name}'),
@@ -241,7 +313,7 @@ class _ContextMapStepTile extends StatelessWidget {
                             : colors.onSecondary,
                       )
                     : Text(
-                        '${stage.stepNumber}',
+                        '$stepNumber',
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                           color: isActive
@@ -267,17 +339,78 @@ class _ContextMapStepTile extends StatelessWidget {
                         color: fgColor,
                       ),
                     ),
-                    Text(
-                      stage.agentTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: fgColor.withValues(alpha: 0.8),
+                    if (showAgentSubtitle)
+                      Text(
+                        stage.agentTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: fgColor.withValues(alpha: 0.8),
+                        ),
                       ),
-                    ),
+                    if (isExpert)
+                      Text(
+                        '${stage.name} · $itemCount',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          color: fgColor.withValues(alpha: 0.65),
+                        ),
+                      ),
                   ],
                 ),
               ),
+              if (pendingModerationCount > 0) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message:
+                      '$pendingModerationCount élément(s) ajouté(s) ou modifié(s) à valider sur cette étape',
+                  child: Container(
+                    key: ValueKey('context-map-step-pending-${stage.name}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF4A3208)
+                          : const Color(0xFFFFF3CD),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: (isDark
+                                ? const Color(0xFFFFD54F)
+                                : const Color(0xFF8A5300))
+                            .withValues(alpha: 0.55),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 3,
+                      children: [
+                        Icon(
+                          Icons.rate_review_outlined,
+                          size: 11,
+                          color: isDark
+                              ? const Color(0xFFFFD54F)
+                              : const Color(0xFF8A5300),
+                        ),
+                        Text(
+                          '$pendingModerationCount',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? const Color(0xFFFFD54F)
+                                : const Color(0xFF8A5300),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

@@ -107,6 +107,8 @@ class SuperSpecForgeApp extends StatefulWidget {
   const SuperSpecForgeApp({
     this.controller,
     this.gitService,
+    this.mcpServerController,
+    this.persistMcpSettings = true,
     this.restoreLastProject = true,
     this.pickAttachments,
     this.pasteAttachments,
@@ -146,6 +148,12 @@ class SuperSpecForgeApp extends StatefulWidget {
 
   /// Service Git injectable pour l'onglet Git du rail.
   final SpecGitService? gitService;
+
+  /// Contrôleur injectable du serveur MCP local pour l'onglet MCP du rail.
+  final SpecMcpServerController? mcpServerController;
+
+  /// Persiste localement la configuration du serveur MCP via `SharedPreferences`.
+  final bool persistMcpSettings;
 
   /// Indique si le dernier projet actif doit être rechargé automatiquement.
   final bool restoreLastProject;
@@ -261,14 +269,12 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
   late final bool _ownsClaudeApiKeyController;
   late final OpenAiFallbackApiKeyController _openAiApiKeyController;
   late final bool _ownsOpenAiApiKeyController;
+  late final SpecMcpServerController _mcpServerController;
+  late final bool _ownsMcpServerController;
 
   void _syncAiProviderToController() {
     final settings = _aiProviderController.value;
-    _controller.setAiProvider(settings.provider);
-    _controller.setChatAudience(
-      role: settings.chatRole,
-      level: settings.chatLevel,
-    );
+    _controller.setAiProviderSettings(settings);
   }
 
   void _syncPrismToController() {
@@ -360,6 +366,16 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     if (_ownsAiProviderController) {
       unawaited(_aiProviderController.load());
     }
+    _ownsMcpServerController = widget.mcpServerController == null;
+    _mcpServerController =
+        widget.mcpServerController ??
+        SpecMcpServerController(
+          specController: _controller,
+          persist: widget.persistMcpSettings,
+        );
+    if (_ownsMcpServerController) {
+      unawaited(_mcpServerController.load());
+    }
     unawaited(
       _controller.initialize(restoreLastProject: widget.restoreLastProject),
     );
@@ -389,6 +405,9 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
     }
     _uiScaleController.dispose();
     _themeController.dispose();
+    if (_ownsMcpServerController) {
+      _mcpServerController.dispose();
+    }
     if (_ownsController) {
       _controller.dispose();
     }
@@ -434,6 +453,7 @@ class _SuperSpecForgeAppState extends State<SuperSpecForgeApp> {
           home: SpecForgeShell(
             controller: _controller,
             gitService: widget.gitService,
+            mcpServerController: _mcpServerController,
             pickAttachments: widget.pickAttachments,
             pasteAttachments: widget.pasteAttachments,
             hasClipboardMedia: widget.hasClipboardMedia,

@@ -1,6 +1,7 @@
 /// Composants UI réutilisables d'indication et de modération des éléments
-/// générés depuis un Reverse Spec ([ReverseSpecModerationBadge],
-/// [ReverseSpecModerationBanner]).
+/// générés ou modifiés par l'IA, un import Reverse Spec ou un import Reverse
+/// Design ([ReverseSpecModerationBadge], [ReverseSpecModerationBanner],
+/// [moderationCardDecoration]).
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -14,20 +15,68 @@ typedef ReverseSpecModerateCallback =
       String? reviewerNote,
     });
 
-/// Pastille compacte cliquable signalant qu'un artefact provient d'un Reverse
-/// Spec (`À modérer`, `Validé`, `Rejeté`), affichant sa certitude (`Observé`,
-/// `Inféré`) et ouvrant un dialogue rapide de modération avec preuves source.
+/// Style visuel de surbrillance d'une carte ou ligne en attente de modération
+/// (sur le modèle de la surbrillance du lexique métier).
+typedef ModerationCardStyle = ({
+  Color? cardBg,
+  Color? cardBorder,
+  double borderWidth,
+});
+
+/// Calcule la couleur de fond et la bordure de mise en évidence pour une carte
+/// associée à [entry] (`null` ou validée = style neutre sans surcharge).
+ModerationCardStyle moderationCardDecoration(
+  ReverseSpecModerationEntry? entry,
+  ColorScheme colors,
+) {
+  if (entry == null || entry.status == ReverseSpecModerationStatus.approved) {
+    return (cardBg: null, cardBorder: null, borderWidth: 1.0);
+  }
+  final isDark = colors.brightness == Brightness.dark;
+  if (entry.status == ReverseSpecModerationStatus.rejected) {
+    return (
+      cardBg: Colors.red.withValues(alpha: isDark ? 0.14 : 0.06),
+      cardBorder: Colors.red.withValues(alpha: isDark ? 0.65 : 0.52),
+      borderWidth: 1.5,
+    );
+  }
+  // En attente de validation (`pendingReview`)
+  if (entry.changeKind == ReverseSpecChangeKind.modified) {
+    return (
+      cardBg: Colors.orange.withValues(alpha: isDark ? 0.14 : 0.07),
+      cardBorder: Colors.orange.withValues(alpha: isDark ? 0.68 : 0.56),
+      borderWidth: 1.6,
+    );
+  }
+  if (entry.origin == ReverseSpecModerationOrigin.ai) {
+    return (
+      cardBg: Colors.green.withValues(alpha: isDark ? 0.14 : 0.07),
+      cardBorder: Colors.green.withValues(alpha: isDark ? 0.68 : 0.56),
+      borderWidth: 1.6,
+    );
+  }
+  return (
+    cardBg: Colors.amber.withValues(alpha: isDark ? 0.13 : 0.08),
+    cardBorder: Colors.amber.withValues(alpha: isDark ? 0.68 : 0.58),
+    borderWidth: 1.6,
+  );
+}
+
+/// Pastille compacte cliquable signalant qu'un artefact provient d'un import
+/// Reverse Spec, Reverse Design ou d'un ajout/modification IA (`À modérer`,
+/// `Validé`, `Rejeté`), ouvrant un dialogue de modération et offrant en option
+/// une validation rapide en 1 clic ([showQuickApprove]).
 class ReverseSpecModerationBadge extends StatelessWidget {
   /// Crée le badge pour [entry]. Si [entry] vaut `null`, retourne un widget vide.
   const ReverseSpecModerationBadge({
     required this.entry,
     this.onModerate,
     this.compact = true,
+    this.showQuickApprove = false,
     super.key,
   });
 
-  /// Entrée de provenance & modération, ou `null` si l'élément n'est pas issu
-  /// d'un import Reverse Spec.
+  /// Entrée de provenance & modération, ou `null` si l'élément n'est pas suivi.
   final ReverseSpecModerationEntry? entry;
 
   /// Callback de mise à jour du statut de modération.
@@ -35,6 +84,10 @@ class ReverseSpecModerationBadge extends StatelessWidget {
 
   /// Mode compact adapté aux en-têtes de cartes et lignes de liste.
   final bool compact;
+
+  /// Affiche un bouton compact « ✓ » à côté du badge lorsque l'élément est en
+  /// attente de modération afin de valider en 1 clic.
+  final bool showQuickApprove;
 
   @override
   Widget build(BuildContext context) {
@@ -44,11 +97,35 @@ class ReverseSpecModerationBadge extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final (Color bg, Color fg, IconData icon) = switch (item.status) {
-      ReverseSpecModerationStatus.pendingReview => (
-        isDark ? const Color(0xFF4A3208) : const Color(0xFFFFF3CD),
-        isDark ? const Color(0xFFFFD54F) : const Color(0xFF8A5300),
-        Icons.rate_review_outlined,
-      ),
+      ReverseSpecModerationStatus.pendingReview =>
+        item.origin == ReverseSpecModerationOrigin.ai &&
+                item.changeKind == ReverseSpecChangeKind.added
+            ? (
+                isDark ? const Color(0xFF173B28) : const Color(0xFFE6F4EA),
+                isDark ? const Color(0xFF81C784) : const Color(0xFF137333),
+                Icons.auto_awesome_rounded,
+              )
+            : (item.changeKind == ReverseSpecChangeKind.modified
+                  ? (
+                      isDark
+                          ? const Color(0xFF4A2C0A)
+                          : const Color(0xFFFFF0DB),
+                      isDark
+                          ? const Color(0xFFFFB74D)
+                          : const Color(0xFFA04B00),
+                      item.origin == ReverseSpecModerationOrigin.ai
+                          ? Icons.auto_fix_high_rounded
+                          : Icons.rate_review_outlined,
+                    )
+                  : (
+                      isDark
+                          ? const Color(0xFF4A3208)
+                          : const Color(0xFFFFF3CD),
+                      isDark
+                          ? const Color(0xFFFFD54F)
+                          : const Color(0xFF8A5300),
+                      Icons.rate_review_outlined,
+                    )),
       ReverseSpecModerationStatus.approved => (
         isDark ? const Color(0xFF1B3B2B) : const Color(0xFFE6F4EA),
         isDark ? const Color(0xFF81C784) : const Color(0xFF137333),
@@ -61,20 +138,30 @@ class ReverseSpecModerationBadge extends StatelessWidget {
       ),
     };
 
-    final assessTag = item.assessment == ReverseSpecAssessment.observed
+    final assessTag =
+        item.origin == ReverseSpecModerationOrigin.ai ||
+            item.assessment == ReverseSpecAssessment.observed
         ? ''
         : ' · ${item.assessment.label}';
-    final label = 'Reverse · ${item.status.label}$assessTag';
+    final changeTag =
+        item.origin == ReverseSpecModerationOrigin.ai ||
+            item.changeKind == ReverseSpecChangeKind.modified
+        ? ' · ${item.changeKind.shortLabel}'
+        : '';
+    final label =
+        '${item.origin.shortLabel}$changeTag · ${item.status.label}$assessTag';
     final tooltipText = [
-      '${item.status.description} (${item.assessment.label})',
-      if (item.sourceContext.isNotEmpty) 'Contexte : ${item.sourceContext}',
+      '${item.origin.label} (${item.changeKind.label}) — ${item.status.description}',
+      if (item.origin != ReverseSpecModerationOrigin.ai)
+        'Certitude : ${item.assessment.label}',
+      if (item.sourceContext.isNotEmpty) 'Source : ${item.sourceContext}',
       if (item.evidenceRefs.isNotEmpty)
         'Preuves : ${item.evidenceRefs.take(3).join(', ')}',
       if (item.reviewerNote.isNotEmpty) 'Note : ${item.reviewerNote}',
-      if (onModerate != null) 'Cliquez pour modérer',
+      if (onModerate != null) 'Cliquez pour modérer (valider / rejeter)',
     ].join('\n');
 
-    return Tooltip(
+    final pill = Tooltip(
       message: tooltipText,
       child: InkWell(
         key: ValueKey('reverse-mod-badge-${item.compositeKey}'),
@@ -108,6 +195,51 @@ class ReverseSpecModerationBadge extends StatelessWidget {
           ),
         ),
       ),
+    );
+
+    final canQuickApprove =
+        showQuickApprove &&
+        onModerate != null &&
+        item.status == ReverseSpecModerationStatus.pendingReview;
+    if (!canQuickApprove) return pill;
+
+    final approveFg = isDark
+        ? const Color(0xFF81C784)
+        : const Color(0xFF137333);
+    final approveBg = isDark
+        ? const Color(0xFF1B3B2B)
+        : const Color(0xFFE6F4EA);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        pill,
+        const SizedBox(width: 4),
+        Tooltip(
+          message: 'Valider rapidement cet élément',
+          child: InkWell(
+            key: ValueKey('reverse-mod-quick-approve-${item.compositeKey}'),
+            onTap: () => onModerate!(ReverseSpecModerationStatus.approved),
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 5 : 7,
+                vertical: compact ? 3 : 5,
+              ),
+              decoration: BoxDecoration(
+                color: approveBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: approveFg.withValues(alpha: 0.45)),
+              ),
+              child: Icon(
+                Icons.check_rounded,
+                size: compact ? 13 : 15,
+                color: approveFg,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -156,7 +288,9 @@ class _ReverseSpecModerationDialogState
     final item = widget.item;
     return AlertDialog(
       key: const ValueKey('reverse-mod-dialog'),
-      title: Text('Modération Reverse Spec · ${item.artifactKind.label}'),
+      title: Text(
+        'Modération ${item.origin.label} · ${item.artifactKind.label}',
+      ),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -170,12 +304,20 @@ class _ReverseSpecModerationDialogState
                 runSpacing: 6,
                 children: [
                   Chip(
+                    label: Text('Origine : ${item.origin.label}'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Chip(
+                    label: Text('Changement : ${item.changeKind.label}'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  Chip(
                     label: Text('Certitude : ${item.assessment.label}'),
                     visualDensity: VisualDensity.compact,
                   ),
                   if (item.sourceContext.isNotEmpty)
                     Chip(
-                      label: Text('Contexte : ${item.sourceContext}'),
+                      label: Text('Source : ${item.sourceContext}'),
                       visualDensity: VisualDensity.compact,
                     ),
                 ],
@@ -266,7 +408,8 @@ class _ReverseSpecModerationDialogState
 }
 
 /// Bandeau de synthèse de modération affiché en haut d'un atelier lorsqu'au
-/// moins un artefact importé depuis Reverse Spec attend une revue.
+/// moins un artefact ajouté/modifié par l'IA, un import Reverse Spec ou un
+/// import Reverse Design est suivi.
 class ReverseSpecModerationBanner extends StatelessWidget {
   /// Crée le bandeau pour les catégories [kinds] de [registry].
   const ReverseSpecModerationBanner({
@@ -275,6 +418,9 @@ class ReverseSpecModerationBanner extends StatelessWidget {
     required this.onApproveAll,
     this.onlyPendingFilter,
     this.onToggleOnlyPending,
+    this.onOpenAuditReport,
+    this.approveAllLabel = 'Tout valider',
+    this.extraAction,
     super.key,
   });
 
@@ -293,13 +439,44 @@ class ReverseSpecModerationBanner extends StatelessWidget {
   /// Callback basculant le filtre « À modérer uniquement ».
   final ValueChanged<bool>? onToggleOnlyPending;
 
+  /// Callback optionnelle ouvrant le rapport d'audit Reverse Spec persisté.
+  final VoidCallback? onOpenAuditReport;
+
+  /// Libellé du bouton de validation en lot.
+  final String approveAllLabel;
+
+  /// Widget d'action secondaire optionnel (ex. validation globale multi-étapes).
+  final Widget? extraAction;
+
+  static String _originTitleFor(List<ReverseSpecModerationEntry> entries) {
+    final origins = {for (final e in entries) e.origin};
+    if (origins.length == 1) {
+      return origins.first.label;
+    }
+    final ordered = <String>[
+      if (origins.contains(ReverseSpecModerationOrigin.ai)) 'IA',
+      if (origins.contains(ReverseSpecModerationOrigin.reverseSpec))
+        'Reverse Spec',
+      if (origins.contains(ReverseSpecModerationOrigin.reverseDesign))
+        'Reverse Design',
+    ];
+    return 'Revue (${ordered.join(' · ')})';
+  }
+
   @override
   Widget build(BuildContext context) {
     final entries = registry.entriesForKinds(kinds);
     if (entries.isEmpty) return const SizedBox.shrink();
 
-    final pending = entries
+    final pendingEntries = entries
         .where((e) => e.status == ReverseSpecModerationStatus.pendingReview)
+        .toList();
+    final pending = pendingEntries.length;
+    final pendingAdded = pendingEntries
+        .where((e) => e.changeKind == ReverseSpecChangeKind.added)
+        .length;
+    final pendingModified = pendingEntries
+        .where((e) => e.changeKind == ReverseSpecChangeKind.modified)
         .length;
     final approved = entries
         .where((e) => e.status == ReverseSpecModerationStatus.approved)
@@ -307,6 +484,10 @@ class ReverseSpecModerationBanner extends StatelessWidget {
     final rejected = entries
         .where((e) => e.status == ReverseSpecModerationStatus.rejected)
         .length;
+    final originTitle = _originTitleFor(entries);
+    final pendingBreakdown = pending > 0 && pendingModified > 0
+        ? ' (${pendingAdded > 0 ? '$pendingAdded ajout(s), ' : ''}$pendingModified modif.)'
+        : '';
 
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -342,13 +523,15 @@ class ReverseSpecModerationBanner extends StatelessWidget {
                 color: accentFg,
               ),
               const SizedBox(width: 8),
-              Text(
-                pending > 0
-                    ? 'Reverse Spec : $pending à modérer · $approved validé(s)${rejected > 0 ? ' · $rejected rejeté(s)' : ''}'
-                    : 'Reverse Spec : $approved validé(s)${rejected > 0 ? ' · $rejected rejeté(s)' : ''} (modération complète)',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: accentFg,
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  pending > 0
+                      ? '$originTitle : $pending à modérer$pendingBreakdown · $approved validé(s)${rejected > 0 ? ' · $rejected rejeté(s)' : ''}'
+                      : '$originTitle : $approved validé(s)${rejected > 0 ? ' · $rejected rejeté(s)' : ''} (modération complète)',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: accentFg,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -356,6 +539,7 @@ class ReverseSpecModerationBanner extends StatelessWidget {
           Wrap(
             spacing: 8,
             runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               if (onlyPendingFilter != null && onToggleOnlyPending != null)
                 FilterChip(
@@ -365,17 +549,216 @@ class ReverseSpecModerationBanner extends StatelessWidget {
                   selected: onlyPendingFilter!,
                   onSelected: onToggleOnlyPending,
                 ),
+              if (onOpenAuditReport != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('reverse-mod-open-audit-report'),
+                  onPressed: onOpenAuditReport,
+                  icon: const Icon(Icons.manage_search_rounded, size: 16),
+                  label: const Text('Rapport d’audit'),
+                ),
               if (pending > 0 && onApproveAll != null)
                 FilledButton.tonalIcon(
                   key: const ValueKey('reverse-mod-approve-all'),
                   onPressed: onApproveAll,
                   icon: const Icon(Icons.done_all_rounded, size: 16),
-                  label: const Text('Tout valider'),
+                  label: Text(approveAllLabel),
                 ),
+              ?extraAction,
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Ouvre le dialogue persistant de consultation du [ReverseSpecAuditReport]
+/// (synthèse, couverture filtrable par statut et suites `nextSteps`).
+Future<void> showReverseSpecAuditReportDialog(
+  BuildContext context,
+  ReverseSpecAuditReport report,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _ReverseSpecAuditReportDialog(report: report),
+);
+
+class _ReverseSpecAuditReportDialog extends StatefulWidget {
+  const _ReverseSpecAuditReportDialog({required this.report});
+
+  final ReverseSpecAuditReport report;
+
+  @override
+  State<_ReverseSpecAuditReportDialog> createState() =>
+      _ReverseSpecAuditReportDialogState();
+}
+
+class _ReverseSpecAuditReportDialogState
+    extends State<_ReverseSpecAuditReportDialog> {
+  String _statusFilter = 'all';
+
+  List<ReverseSpecAuditCoverageItem> get _filteredCoverage {
+    final all = widget.report.coverage;
+    if (_statusFilter == 'all') return all;
+    if (_statusFilter == 'notInspected') {
+      return all
+          .where(
+            (c) => c.status == 'notInspected' || c.status == 'not_inspected',
+          )
+          .toList(growable: false);
+    }
+    return all.where((c) => c.status == _statusFilter).toList(growable: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final report = widget.report;
+    final filtered = _filteredCoverage;
+
+    return AlertDialog(
+      key: const ValueKey('reverse-spec-audit-report-dialog'),
+      title: Row(
+        children: [
+          Icon(Icons.manage_search_rounded, color: colors.primary),
+          const SizedBox(width: 10),
+          const Expanded(child: Text('Rapport d’audit Reverse Spec')),
+        ],
+      ),
+      content: SizedBox(
+        width: 720,
+        height: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (report.repository.isNotEmpty)
+                    Chip(
+                      avatar: const Icon(Icons.folder_outlined, size: 16),
+                      label: Text(report.repository),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (report.revision.isNotEmpty)
+                    Chip(
+                      avatar: const Icon(Icons.commit_rounded, size: 16),
+                      label: Text(report.revision),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  Chip(
+                    label: Text('Statut : ${report.status}'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  if (report.exposedApisCount > 0)
+                    Chip(
+                      label: Text('${report.exposedApisCount} API exposée(s)'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  if (report.crossContextFlowsCount > 0)
+                    Chip(
+                      label: Text(
+                        '${report.crossContextFlowsCount} flux inter-contextes',
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+              if (report.summary.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: Text(report.summary, style: theme.textTheme.bodyMedium),
+                ),
+              if (report.nextSteps.isNotEmpty) ...[
+                Text(
+                  'Prochaines étapes recommandées (${report.nextSteps.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                for (final step in report.nextSteps)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('→ '),
+                      Expanded(
+                        child: Text(step, style: theme.textTheme.bodySmall),
+                      ),
+                    ],
+                  ),
+              ],
+              if (report.coverage.isNotEmpty) ...[
+                Text(
+                  'Couverture d’inspection (${report.coverage.length} zone(s))',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: Text('Tous (${report.coverage.length})'),
+                      selected: _statusFilter == 'all',
+                      onSelected: (_) => setState(() => _statusFilter = 'all'),
+                    ),
+                    ChoiceChip(
+                      label: Text('Inspectés (${report.inspectedCount})'),
+                      selected: _statusFilter == 'inspected',
+                      onSelected: (_) =>
+                          setState(() => _statusFilter = 'inspected'),
+                    ),
+                    if (report.partialCount > 0)
+                      ChoiceChip(
+                        label: Text('Partiels (${report.partialCount})'),
+                        selected: _statusFilter == 'partial',
+                        onSelected: (_) =>
+                            setState(() => _statusFilter = 'partial'),
+                      ),
+                    ChoiceChip(
+                      label: Text('Non inspectés (${report.notInspectedCount})'),
+                      selected: _statusFilter == 'notInspected',
+                      onSelected: (_) =>
+                          setState(() => _statusFilter = 'notInspected'),
+                    ),
+                    ChoiceChip(
+                      label: Text('Exclus (${report.excludedCount})'),
+                      selected: _statusFilter == 'excluded',
+                      onSelected: (_) =>
+                          setState(() => _statusFilter = 'excluded'),
+                    ),
+                  ],
+                ),
+                for (final cov in filtered)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      '• [${cov.status}] ${cov.path}'
+                      '${cov.reason.isNotEmpty ? ' — ${cov.reason}' : ''}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Fermer'),
+        ),
+      ],
     );
   }
 }

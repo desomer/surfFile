@@ -167,6 +167,10 @@ abstract final class ReverseSpecBundleLoader {
       indexMap['dependencies'],
       ReverseSpecDependency.fromJson,
     );
+    final crossContextFlows = _parseList(
+      indexMap['crossContextFlows'],
+      ReverseSpecCrossContextFlow.fromJson,
+    );
     final c4Model = ReverseSpecC4Model.fromJson(indexMap['c4Model']);
 
     // Lecture du manifeste v2 s'il existe.
@@ -414,6 +418,7 @@ abstract final class ReverseSpecBundleLoader {
       coverage: indexCoverage,
       contextMapRelations: contextMapRelations,
       dependencies: dependencies,
+      crossContextFlows: crossContextFlows,
       c4Model: c4Model,
       warnings: warnings,
     );

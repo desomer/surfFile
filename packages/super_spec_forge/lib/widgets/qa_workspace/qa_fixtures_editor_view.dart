@@ -13,10 +13,12 @@ import '../../models/business_object_spec.dart';
 import '../../models/business_rule_spec.dart';
 import '../../models/qa/qa_fixture_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, générer depuis les
 /// JSON Schemas et inspecter/éditer les jeux de données QA ([QaFixtureSpec]).
@@ -333,6 +335,9 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
     final hasActiveFilter = _kindFilter != null || effectiveObjectFilter != null;
 
     return Padding(
@@ -387,31 +392,32 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                   ),
                 ],
               ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('qa-seed-fixtures-btn'),
-                    onPressed: () => _seedFromSchemas(context),
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                    label: const Text(
-                      'Générer depuis les JSON Schemas',
-                      overflow: TextOverflow.ellipsis,
+              if (canEdit)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const ValueKey('qa-seed-fixtures-btn'),
+                      onPressed: () => _seedFromSchemas(context),
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                      label: const Text(
+                        'Générer depuis les JSON Schemas',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('qa-add-fixture-btn'),
-                    onPressed: () => _openFixtureDialog(context, project),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text(
-                      '+ Nouvelle fixture',
-                      overflow: TextOverflow.ellipsis,
+                    FilledButton.icon(
+                      key: const ValueKey('qa-add-fixture-btn'),
+                      onPressed: () => _openFixtureDialog(context, project),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text(
+                        '+ Nouvelle fixture',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -444,7 +450,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                 ),
             ],
           ),
-          if (objects.isNotEmpty) ...[
+          if (!isLight && objects.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -486,6 +492,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
   Widget _buildEmptyState(BuildContext context, SpecForgeProject project) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return Center(
       child: SingleChildScrollView(
@@ -533,39 +540,41 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => _openFixtureDialog(context, project),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('Créer une première fixture'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => _seedFromSchemas(context),
-                        icon: const Icon(
-                          Icons.auto_fix_high_rounded,
-                          size: 18,
+                  if (canEdit) ...[
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => _openFixtureDialog(context, project),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Créer une première fixture'),
                         ),
-                        label: const Text('Amorcer depuis les schémas'),
-                      ),
-                      TextButton.icon(
-                        onPressed: widget.controller.isSending
-                            ? null
-                            : () => widget.controller.kickoffQaStageIfEmpty(
-                                QaForgeStage.testFixtures,
-                              ),
-                        icon: const Icon(
-                          Icons.auto_awesome_outlined,
-                          size: 18,
+                        OutlinedButton.icon(
+                          onPressed: () => _seedFromSchemas(context),
+                          icon: const Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('Amorcer depuis les schémas'),
                         ),
-                        label: const Text('Démarrer avec le chat IA'),
-                      ),
-                    ],
-                  ),
+                        TextButton.icon(
+                          onPressed: widget.controller.isSending
+                              ? null
+                              : () => widget.controller.kickoffQaStageIfEmpty(
+                                  QaForgeStage.testFixtures,
+                                ),
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Démarrer avec le chat IA'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -736,16 +745,75 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
     required SpecForgeProject project,
     required QaFixtureSpec fixture,
   }) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildMetadataCard(context, project: project, fixture: fixture),
-          const SizedBox(height: 16),
-          _buildPayloadCard(context, project: project, fixture: fixture),
-        ],
-      ),
+    return PrismCardExpertScope(
+      key: ValueKey('qa-fixture-detail-scope-${fixture.id}'),
+      toggleKey: ValueKey('prism-card-expert-fixture-${fixture.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final showPayload =
+            !cardIsLight &&
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+              notionId: QaWizardNotions.fixturesJsonPayload,
+            );
+        final theme = Theme.of(cardCtx);
+        final colors = theme.colorScheme;
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMetadataCard(
+                cardCtx,
+                project: project,
+                fixture: fixture,
+                expertToggle: expertToggle,
+                isLocalExpert: isLocalExpert,
+              ),
+              const SizedBox(height: 16),
+              if (showPayload)
+                _buildPayloadCard(cardCtx, project: project, fixture: fixture)
+              else
+                Card(
+                  key: const ValueKey('qa-fixture-payload-hidden-card'),
+                  elevation: 0,
+                  color: colors.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    side: BorderSide(color: colors.outlineVariant),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.data_object_rounded,
+                          size: 18,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Payload JSON (${fixture.payload.length} champ${fixture.payload.length > 1 ? 's' : ''}) masqué par le prisme actif — activez l’icône Expert sur la fiche pour le consulter.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -753,9 +821,15 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
     BuildContext context, {
     required SpecForgeProject project,
     required QaFixtureSpec fixture,
+    required Widget expertToggle,
+    required bool isLocalExpert,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
     final objects = project.businessObjects;
     final personas = project.vision.personas;
 
@@ -776,7 +850,11 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
+        side: BorderSide(
+          color: isLocalExpert
+              ? colors.primary.withValues(alpha: 0.65)
+              : colors.outlineVariant,
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -836,29 +914,33 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                 Wrap(
                   spacing: 4,
                   runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    IconButton(
-                      key: const ValueKey('qa-edit-fixture-btn'),
-                      tooltip: 'Modifier la fixture',
-                      icon: const Icon(Icons.edit_outlined, size: 19),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _openFixtureDialog(
-                        context,
-                        project,
-                        existing: fixture,
+                    expertToggle,
+                    if (canEdit) ...[
+                      IconButton(
+                        key: const ValueKey('qa-edit-fixture-btn'),
+                        tooltip: 'Modifier la fixture',
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openFixtureDialog(
+                          context,
+                          project,
+                          existing: fixture,
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('qa-delete-fixture-btn'),
-                      tooltip: 'Supprimer la fixture',
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 19,
-                        color: colors.error,
+                      IconButton(
+                        key: const ValueKey('qa-delete-fixture-btn'),
+                        tooltip: 'Supprimer la fixture',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: colors.error,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _deleteFixture(project, fixture),
                       ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _deleteFixture(project, fixture),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -870,6 +952,38 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (isExpert) ...[
+              const SizedBox(height: 6),
+              Wrap(
+                key: ValueKey('qa-fixture-expert-meta-${fixture.id}'),
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  _FixtureBadge(
+                    label: 'id: ${fixture.id}',
+                    backgroundColor: colors.surfaceContainerHighest,
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
+                  _FixtureBadge(
+                    label: 'kind: ${fixture.kind.name}',
+                    backgroundColor: colors.surfaceContainerHighest,
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
+                  if (effectiveObjectId.isNotEmpty)
+                    _FixtureBadge(
+                      label:
+                          'object: ${resolvedObject?.technicalName.isNotEmpty == true ? resolvedObject!.technicalName : effectiveObjectId}',
+                      backgroundColor: colors.surfaceContainerHighest,
+                      foregroundColor: colors.onSurfaceVariant,
+                    ),
+                  _FixtureBadge(
+                    label: 'fields: ${fixture.payload.length}',
+                    backgroundColor: colors.surfaceContainerHighest,
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ],
             if (fixture.description.trim().isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
@@ -880,118 +994,145 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
               ),
             ],
             const SizedBox(height: 14),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final objectDropdown = DropdownButtonFormField<String>(
-                  key: ValueKey('fixture_obj_${fixture.id}_$effectiveObjectId'),
-                  initialValue: effectiveObjectId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Objet métier cible',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+            if (isLight || !canEdit)
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _FixtureBadge(
+                    icon: Icons.category_outlined,
+                    label:
+                        'Objet : ${resolvedObject?.name ?? (effectiveObjectId.isEmpty ? 'Aucun objet spécifique' : effectiveObjectId)}',
+                    backgroundColor: colors.surfaceContainerHighest,
+                    foregroundColor: colors.onSurfaceVariant,
                   ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text(
-                        'Aucun objet spécifique',
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                  _FixtureBadge(
+                    icon: Icons.person_outline_rounded,
+                    label:
+                        'Persona : ${resolvedPersona?.name ?? (effectivePersonaId.isEmpty ? 'Tous personas' : effectivePersonaId)}',
+                    backgroundColor: colors.surfaceContainerHighest,
+                    foregroundColor: colors.onSurfaceVariant,
+                  ),
+                ],
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final objectDropdown = DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      'fixture_obj_${fixture.id}_$effectiveObjectId',
                     ),
-                    if (hasUncataloguedObject)
-                      DropdownMenuItem(
-                        value: effectiveObjectId,
+                    initialValue: effectiveObjectId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Objet métier cible',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
                         child: Text(
-                          '$effectiveObjectId (non catalogué)',
+                          'Aucun objet spécifique',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    for (final obj in objects)
-                      DropdownMenuItem(
-                        value: obj.id,
+                      if (hasUncataloguedObject)
+                        DropdownMenuItem(
+                          value: effectiveObjectId,
+                          child: Text(
+                            '$effectiveObjectId (non catalogué)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      for (final obj in objects)
+                        DropdownMenuItem(
+                          value: obj.id,
+                          child: Text(
+                            obj.technicalName.isEmpty
+                                ? obj.name
+                                : '${obj.name} (${obj.technicalName})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (nextVal) {
+                      final nextId = nextVal ?? '';
+                      if (nextId == fixture.businessObjectId) return;
+                      _saveFixture(
+                        project,
+                        fixture.copyWith(businessObjectId: nextId),
+                      );
+                    },
+                  );
+
+                  final personaDropdown = DropdownButtonFormField<String>(
+                    key: ValueKey(
+                      'fixture_persona_${fixture.id}_$effectivePersonaId',
+                    ),
+                    initialValue: effectivePersonaId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Persona associé',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
                         child: Text(
-                          obj.technicalName.isEmpty
-                              ? obj.name
-                              : '${obj.name} (${obj.technicalName})',
+                          'Tous personas / Non spécifique',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                  ],
-                  onChanged: (nextVal) {
-                    final nextId = nextVal ?? '';
-                    if (nextId == fixture.businessObjectId) return;
-                    _saveFixture(
-                      project,
-                      fixture.copyWith(businessObjectId: nextId),
+                      if (hasUncataloguedPersona)
+                        DropdownMenuItem(
+                          value: effectivePersonaId,
+                          child: Text(
+                            '$effectivePersonaId (non catalogué)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      for (final persona in personas)
+                        DropdownMenuItem(
+                          value: persona.id,
+                          child: Text(
+                            persona.role.isEmpty
+                                ? persona.name
+                                : '${persona.name} (${persona.role})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (nextVal) {
+                      final nextId = nextVal ?? '';
+                      if (nextId == fixture.personaId) return;
+                      _saveFixture(
+                        project,
+                        fixture.copyWith(personaId: nextId),
+                      );
+                    },
+                  );
+
+                  if (constraints.maxWidth >= 520) {
+                    return Row(
+                      children: [
+                        Expanded(child: objectDropdown),
+                        const SizedBox(width: 12),
+                        Expanded(child: personaDropdown),
+                      ],
                     );
-                  },
-                );
-
-                final personaDropdown = DropdownButtonFormField<String>(
-                  key: ValueKey(
-                    'fixture_persona_${fixture.id}_$effectivePersonaId',
-                  ),
-                  initialValue: effectivePersonaId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Persona associé',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text(
-                        'Tous personas / Non spécifique',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (hasUncataloguedPersona)
-                      DropdownMenuItem(
-                        value: effectivePersonaId,
-                        child: Text(
-                          '$effectivePersonaId (non catalogué)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    for (final persona in personas)
-                      DropdownMenuItem(
-                        value: persona.id,
-                        child: Text(
-                          persona.role.isEmpty
-                              ? persona.name
-                              : '${persona.name} (${persona.role})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (nextVal) {
-                    final nextId = nextVal ?? '';
-                    if (nextId == fixture.personaId) return;
-                    _saveFixture(project, fixture.copyWith(personaId: nextId));
-                  },
-                );
-
-                if (constraints.maxWidth >= 520) {
-                  return Row(
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(child: objectDropdown),
-                      const SizedBox(width: 12),
-                      Expanded(child: personaDropdown),
+                      objectDropdown,
+                      const SizedBox(height: 10),
+                      personaDropdown,
                     ],
                   );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    objectDropdown,
-                    const SizedBox(height: 10),
-                    personaDropdown,
-                  ],
-                );
-              },
-            ),
+                },
+              ),
             if (!fixture.expectedValid ||
                 fixture.expectedErrorHint.trim().isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -1102,6 +1243,7 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
     final formattedJson = _formatPayloadJson(fixture.payload);
 
     return Card(
@@ -1159,16 +1301,17 @@ class _QaFixturesEditorViewState extends State<QaFixturesEditorView> {
                         visualDensity: VisualDensity.compact,
                       ),
                     ),
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('qa-edit-fixture-json-btn'),
-                      onPressed: () =>
-                          _openJsonPayloadDialog(context, project, fixture),
-                      icon: const Icon(Icons.code_rounded, size: 16),
-                      label: const Text('Éditer le JSON'),
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                    if (canEdit)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('qa-edit-fixture-json-btn'),
+                        onPressed: () =>
+                            _openJsonPayloadDialog(context, project, fixture),
+                        icon: const Icon(Icons.code_rounded, size: 16),
+                        label: const Text('Éditer le JSON'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ],

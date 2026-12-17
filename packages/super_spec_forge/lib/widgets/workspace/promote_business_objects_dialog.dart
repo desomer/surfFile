@@ -1,6 +1,9 @@
-/// Boîte de dialogue de promotion des objets métiers de la Spec vers les
-/// domaines fonctionnels de l'espace Design ([PromoteBusinessObjectsDialog]).
+/// Page dédiée et boîte de dialogue de promotion des objets métiers de la Spec
+/// vers les domaines fonctionnels de l'espace Design
+/// ([PromoteBusinessObjectsView], [PromoteBusinessObjectsDialog]).
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -11,19 +14,23 @@ import '../../models/domain_contracts.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../models/glossary_governance.dart';
 import '../../models/spec_forge_project.dart';
+import '../../services/business_object_diff_analyzer.dart';
 import '../../services/glossary_governance_analyzer.dart';
 import '../../services/spec_design_merge_engine.dart';
 import '../../services/spec_design_promoter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../design/contract_entry_view.dart' show contractTypeColor;
+import '../spec_split_handle.dart';
+import 'business_object_diff_dialog.dart';
+import 'business_objects/business_object_readonly_detail_view.dart';
 
 final RegExp _kebabDomainCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 
-/// Modale maître-détail permettant de sélectionner les objets métiers du projet
-/// courant (à gauche) et d'affecter à chacun (à droite) un domaine cible, un
-/// service propriétaire, un type DSL, une règle de conflit ainsi que les règles
-/// de gestion (RG) associées.
-class PromoteBusinessObjectsDialog extends StatefulWidget {
+/// Modale maître-détail permettant de promouvoir les objets métier vers Design
+/// (utilisée notamment depuis la resynchronisation d'un domaine Design).
+///
+/// S'appuie directement sur [PromoteBusinessObjectsView].
+class PromoteBusinessObjectsDialog extends StatelessWidget {
   /// Crée la modale de promotion connectée au [controller].
   const PromoteBusinessObjectsDialog({
     required this.controller,
@@ -57,8 +64,93 @@ class PromoteBusinessObjectsDialog extends StatefulWidget {
   );
 
   @override
-  State<PromoteBusinessObjectsDialog> createState() =>
-      _PromoteBusinessObjectsDialogState();
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availW = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final availH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        final maxW = (availW - 40).clamp(320.0, 1360.0);
+        final maxH = (availH - 40).clamp(320.0, 840.0);
+        final dialogWidth = (availW * 0.94).clamp(
+          maxW < 900.0 ? maxW : 900.0,
+          maxW,
+        );
+        final dialogHeight = (availH * 0.88).clamp(
+          maxH < 560.0 ? maxH : 560.0,
+          maxH,
+        );
+        return Dialog(
+          key: const ValueKey('promote-business-objects-dialog'),
+          insetPadding: const EdgeInsets.all(20),
+          constraints: BoxConstraints(
+            maxWidth: dialogWidth,
+            maxHeight: dialogHeight,
+          ),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: SizedBox(
+            width: dialogWidth,
+            height: dialogHeight,
+            child: PromoteBusinessObjectsView(
+              controller: controller,
+              initialDomainId: initialDomainId,
+              initialCheckedObjectIds: initialCheckedObjectIds,
+              isDialog: true,
+              onCancel: () => Navigator.of(context).pop(),
+              onPromoted: (result) => Navigator.of(context).pop(result),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Page complète maître-détail permettant de sélectionner les objets métiers
+/// du projet courant (à gauche), d'inspecter leur structure détaillée (arbre,
+/// inspecteur d'attributs, JSON Schema, relations, cycle de vie et exemples
+/// JSON comme dans l'étape « Objets métier » du wizard de spécification) et de
+/// configurer leur promotion vers Design (domaine, service, type DSL, stratégie
+/// de conflit et règles de gestion associées).
+class PromoteBusinessObjectsView extends StatefulWidget {
+  /// Crée la vue de promotion connectée au [controller].
+  const PromoteBusinessObjectsView({
+    required this.controller,
+    this.initialDomainId,
+    this.initialCheckedObjectIds = const <String>{},
+    this.onPromoted,
+    this.onCancel,
+    this.isDialog = false,
+    super.key,
+  });
+
+  /// Contrôleur portant le projet courant et le catalogue de domaines.
+  final SpecForgeController controller;
+
+  /// Identifiant de domaine présélectionné à l'ouverture (ex. depuis Design).
+  final String? initialDomainId;
+
+  /// Identifiants d'objets métier Spec pré-cochés à l'ouverture.
+  final Set<String> initialCheckedObjectIds;
+
+  /// Callback appelée lorsque la promotion s'est exécutée avec succès.
+  final ValueChanged<PromotionExecutionResult>? onPromoted;
+
+  /// Callback optionnelle d'annulation / fermeture (ex. en mode modale).
+  final VoidCallback? onCancel;
+
+  /// Indique si la vue est rendue dans une modale ([PromoteBusinessObjectsDialog]).
+  final bool isDialog;
+
+  @override
+  State<PromoteBusinessObjectsView> createState() =>
+      _PromoteBusinessObjectsViewState();
 }
 
 class _RowDraft {
@@ -79,21 +171,30 @@ class _RowDraft {
   final Set<String> linkedRuleIds;
 }
 
-class _PromoteBusinessObjectsDialogState
-    extends State<PromoteBusinessObjectsDialog> {
+class _PromoteBusinessObjectsViewState extends State<PromoteBusinessObjectsView>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _splitRowKey = GlobalKey();
   final TextEditingController _filterCtrl = TextEditingController();
   final TextEditingController _rgFilterCtrl = TextEditingController();
+  late final TabController _detailTabController;
   late final Map<String, _RowDraft> _drafts;
   final Set<String> _dirtyRuleObjectIds = <String>{};
   String? _selectedObjectId;
   String? _batchDomainId;
   String? _batchServiceId;
   String _filterQuery = '';
+  bool _onlyCheckedFilter = false;
   String _rgFilterQuery = '';
   bool _rgOnlyLinked = false;
   bool _autoBumpVersion = false;
   bool _submitting = false;
   String? _errorMessage;
+  double _masterPaneFraction = 0.28;
+  double _masterDragOffset = SpecSplitHandle.width / 2;
+
+  SpecForgeProject? _cachedDiffProject;
+  DomainCatalog? _cachedDiffCatalog;
+  Map<String, ObjectMultiSourceDiffBundle>? _cachedDiffBundles;
 
   SpecForgeProject? get _project => widget.controller.project;
   List<FunctionalDomain> get _domains =>
@@ -122,6 +223,7 @@ class _PromoteBusinessObjectsDialogState
   @override
   void initState() {
     super.initState();
+    _detailTabController = TabController(length: 3, vsync: this);
     final project = _project;
     final domains = _domains;
     final preferredDomain = widget.initialDomainId != null
@@ -131,57 +233,7 @@ class _PromoteBusinessObjectsDialogState
         preferredDomain?.id ?? (domains.length == 1 ? domains.first.id : null);
     _drafts = <String, _RowDraft>{};
     if (project != null) {
-      for (final obj in project.businessObjects) {
-        final preferredHit = preferredDomain == null
-            ? null
-            : SpecDesignPromoter.findEntryForSpecObject(
-                preferredDomain.contracts,
-                obj,
-                projectId: project.id,
-              );
-        final existingDomain = preferredHit != null
-            ? preferredDomain
-            : domains
-                  .where(
-                    (d) =>
-                        SpecDesignPromoter.findEntryForSpecObject(
-                          d.contracts,
-                          obj,
-                          projectId: project.id,
-                        ) !=
-                        null,
-                  )
-                  .firstOrNull;
-        final existingEntry = preferredHit ??
-            (existingDomain == null
-                ? null
-                : SpecDesignPromoter.findEntryForSpecObject(
-                    existingDomain.contracts,
-                    obj,
-                    projectId: project.id,
-                  ));
-        final preChecked = widget.initialCheckedObjectIds.contains(obj.id);
-        final resolvedDomain =
-            existingDomain ?? (preChecked ? preferredDomain : null);
-        final initialServiceId = _resolveInitialServiceId(
-          domain: existingDomain,
-          entryId: existingEntry?.id,
-        );
-        final initialLinkedRules = <String>{
-          for (final rule in project.businessRules)
-            if (SpecDesignPromoter.isRuleLinkedToSpecObject(rule, obj))
-              rule.id,
-        };
-        _drafts[obj.id] = _RowDraft(
-          checked: preChecked,
-          domainId: resolvedDomain?.id,
-          serviceId: initialServiceId,
-          contractType:
-              existingEntry?.type ??
-              SpecDesignPromoter.defaultContractTypeFor(obj),
-          linkedRuleIds: initialLinkedRules,
-        );
-      }
+      _syncDraftsWithProject(project, initialPass: true);
       _selectedObjectId =
           project.businessObjects
               .where((o) => widget.initialCheckedObjectIds.contains(o.id))
@@ -191,8 +243,93 @@ class _PromoteBusinessObjectsDialogState
     }
   }
 
+  void _syncDraftsWithProject(
+    SpecForgeProject project, {
+    bool initialPass = false,
+  }) {
+    final domains = _domains;
+    final preferredDomain = widget.initialDomainId != null
+        ? domains.where((d) => d.id == widget.initialDomainId).firstOrNull
+        : null;
+    final validIds = <String>{for (final obj in project.businessObjects) obj.id};
+    _drafts.removeWhere((id, _) => !validIds.contains(id));
+
+    for (final obj in project.businessObjects) {
+      if (_drafts.containsKey(obj.id)) continue;
+      final preferredHit = preferredDomain == null
+          ? null
+          : SpecDesignPromoter.findEntryForSpecObject(
+              preferredDomain.contracts,
+              obj,
+              projectId: project.id,
+            );
+      final existingDomain = preferredHit != null
+          ? preferredDomain
+          : domains
+                .where(
+                  (d) =>
+                      SpecDesignPromoter.findEntryForSpecObject(
+                        d.contracts,
+                        obj,
+                        projectId: project.id,
+                      ) !=
+                      null,
+                )
+                .firstOrNull;
+      final existingEntry = preferredHit ??
+          (existingDomain == null
+              ? null
+              : SpecDesignPromoter.findEntryForSpecObject(
+                  existingDomain.contracts,
+                  obj,
+                  projectId: project.id,
+                ));
+      final preChecked =
+          initialPass && widget.initialCheckedObjectIds.contains(obj.id);
+      final resolvedDomain =
+          existingDomain ?? (preChecked ? preferredDomain : null);
+      final initialServiceId = _resolveInitialServiceId(
+        domain: existingDomain,
+        entryId: existingEntry?.id,
+      );
+      final initialLinkedRules = <String>{
+        for (final rule in project.businessRules)
+          if (SpecDesignPromoter.isRuleLinkedToSpecObject(rule, obj)) rule.id,
+      };
+      _drafts[obj.id] = _RowDraft(
+        checked: preChecked,
+        domainId: resolvedDomain?.id,
+        serviceId: initialServiceId,
+        contractType:
+            existingEntry?.type ??
+            SpecDesignPromoter.defaultContractTypeFor(obj),
+        linkedRuleIds: initialLinkedRules,
+      );
+    }
+  }
+
+  Map<String, ObjectMultiSourceDiffBundle> _resolveDiffBundles(
+    SpecForgeProject project,
+    DomainCatalog catalog,
+  ) {
+    if (identical(_cachedDiffProject, project) &&
+        identical(_cachedDiffCatalog, catalog) &&
+        _cachedDiffBundles != null) {
+      return _cachedDiffBundles!;
+    }
+    _cachedDiffProject = project;
+    _cachedDiffCatalog = catalog;
+    final bundles = BusinessObjectDiffAnalyzer.analyzeActiveFeature(
+      project: project,
+      domainCatalog: catalog,
+    );
+    _cachedDiffBundles = bundles;
+    return bundles;
+  }
+
   @override
   void dispose() {
+    _detailTabController.dispose();
     _filterCtrl.dispose();
     _rgFilterCtrl.dispose();
     super.dispose();
@@ -200,15 +337,15 @@ class _PromoteBusinessObjectsDialogState
 
   List<BusinessObjectSpec> _filteredObjects(SpecForgeProject project) {
     final q = _filterQuery.trim().toLowerCase();
-    if (q.isEmpty) return project.businessObjects;
-    return project.businessObjects
-        .where(
-          (obj) =>
-              obj.name.toLowerCase().contains(q) ||
-              obj.technicalName.toLowerCase().contains(q) ||
-              obj.description.toLowerCase().contains(q),
-        )
-        .toList();
+    return project.businessObjects.where((obj) {
+      if (_onlyCheckedFilter && _drafts[obj.id]?.checked != true) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return obj.name.toLowerCase().contains(q) ||
+          obj.technicalName.toLowerCase().contains(q) ||
+          obj.description.toLowerCase().contains(q);
+    }).toList();
   }
 
   Map<String, String?> get _plannedDomainByObjectId => <String, String?>{
@@ -463,7 +600,13 @@ class _PromoteBusinessObjectsDialogState
         ruleIdsByObjectId: ruleIdsByObjectId,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(result);
+      _dirtyRuleObjectIds.clear();
+      setState(() => _submitting = false);
+      if (widget.onPromoted != null) {
+        widget.onPromoted!(result);
+      } else if (widget.isDialog) {
+        Navigator.of(context).pop(result);
+      }
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -486,9 +629,9 @@ class _PromoteBusinessObjectsDialogState
         if (project == null) {
           return const SizedBox.shrink();
         }
+        _syncDraftsWithProject(project);
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
-        final screen = MediaQuery.sizeOf(context);
         final domains = _domains;
         final domainIds = {for (final d in domains) d.id};
         if (_batchDomainId != null && !domainIds.contains(_batchDomainId)) {
@@ -607,31 +750,371 @@ class _PromoteBusinessObjectsDialogState
             !_hasCheckedWithoutDomain &&
             blockingPromotionViolations.isEmpty;
 
-        final dialogWidth = (screen.width * 0.92).clamp(840.0, 1220.0);
-        final dialogHeight = (screen.height * 0.80).clamp(480.0, 660.0);
-        final leftPaneWidth = (dialogWidth * 0.34).clamp(280.0, 370.0);
+        final targetedDomainCount = readyChoices
+            .map((c) => c.domainId)
+            .whereType<String>()
+            .toSet()
+            .length;
+        final diffBundles = _resolveDiffBundles(
+          project,
+          widget.controller.domainCatalog,
+        );
 
-        return AlertDialog(
-          key: const ValueKey('promote-business-objects-dialog'),
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 20,
-            vertical: 20,
-          ),
-          titlePadding: const EdgeInsets.fromLTRB(24, 18, 24, 8),
-          contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 10),
-          actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-          title: Row(
+        return Material(
+          key: const ValueKey('promote-business-objects-view'),
+          color: colors.surface,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(Icons.rocket_launch_rounded, color: colors.primary),
-              const SizedBox(width: 10),
+              _buildPageHeader(
+                theme: theme,
+                colors: colors,
+                project: project,
+                targetedDomainCount: targetedDomainCount,
+                readyChoicesCount: readyChoices.length,
+                canSubmit: canSubmit,
+              ),
+              if (promotionViolations.isNotEmpty)
+                Container(
+                  key: ValueKey(
+                    blockingPromotionViolations.isNotEmpty
+                        ? 'promote-glossary-blocking-banner'
+                        : 'promote-glossary-warning-banner',
+                  ),
+                  margin: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color:
+                        (blockingPromotionViolations.isNotEmpty
+                                ? colors.errorContainer
+                                : colors.tertiaryContainer)
+                            .withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: blockingPromotionViolations.isNotEmpty
+                          ? colors.error
+                          : colors.tertiary,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        blockingPromotionViolations.isNotEmpty
+                            ? Icons.block_rounded
+                            : Icons.warning_amber_rounded,
+                        size: 18,
+                        color: blockingPromotionViolations.isNotEmpty
+                            ? colors.error
+                            : colors.tertiary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          blockingPromotionViolations.isNotEmpty
+                              ? 'Promotion bloquée par la Gouvernance Glossaire : '
+                                    '${blockingPromotionViolations.length} synonyme(s) toxique(s) détecté(s) '
+                                    '(ex. « ${blockingPromotionViolations.first.identifier} » → « ${blockingPromotionViolations.first.suggestedReplacement} »).'
+                              : 'Gouvernance Glossaire : ${promotionViolations.length} synonyme(s) toxique(s) détecté(s) '
+                                    '(ex. « ${promotionViolations.first.identifier} » → « ${promotionViolations.first.suggestedReplacement} »).',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (domains.isEmpty)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.secondaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.outlineVariant),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: 18,
+                        color: colors.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Aucun domaine applicatif n’existe encore dans ce workspace. '
+                          'Cliquez sur « Nouveau domaine applicatif » pour en créer un avant la promotion.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_errorMessage != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.errorContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.error),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 18,
+                        color: colors.error,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _errorMessage!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onErrorContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (domains.isNotEmpty && project.businessObjects.isNotEmpty)
+                _buildBatchBar(theme, colors, project, domains, visible),
+              const Divider(height: 1),
               Expanded(
+                child: project.businessObjects.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 10,
+                            children: [
+                              Icon(
+                                Icons.data_object_rounded,
+                                size: 40,
+                                color: colors.onSurfaceVariant,
+                              ),
+                              Text(
+                                'Aucun objet métier défini dans ce projet.',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                'Modélisez d’abord vos objets métier dans le Wizard de spécification avant de les promouvoir vers Design.',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : LayoutBuilder(
+                        builder: (context, constraints) {
+                          const dividerWidth = SpecSplitHandle.width;
+                          const minMasterWidth = 260.0;
+                          const minDetailWidth = 420.0;
+                          final availableWidth =
+                              (constraints.maxWidth - dividerWidth).clamp(
+                                0.0,
+                                double.infinity,
+                              );
+                          final masterWidth =
+                              availableWidth <= minMasterWidth + minDetailWidth
+                              ? (availableWidth * _masterPaneFraction).clamp(
+                                  220.0,
+                                  360.0,
+                                )
+                              : (availableWidth * _masterPaneFraction).clamp(
+                                  minMasterWidth,
+                                  (availableWidth - minDetailWidth).clamp(
+                                    minMasterWidth,
+                                    460.0,
+                                  ),
+                                );
+
+                          return Row(
+                            key: _splitRowKey,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                width: masterWidth,
+                                child: _buildMasterPane(
+                                  theme: theme,
+                                  colors: colors,
+                                  project: project,
+                                  domains: domains,
+                                  visible: visible,
+                                  activeObjectId: activeObject?.id,
+                                  previewsByObjectId: previewsByObjectId,
+                                ),
+                              ),
+                              SpecSplitHandle(
+                                key: const ValueKey(
+                                  'promote-master-detail-split-handle',
+                                ),
+                                onDoubleTap: () =>
+                                    setState(() => _masterPaneFraction = 0.28),
+                                onHorizontalDragDown: (details) {
+                                  final box =
+                                      _splitRowKey.currentContext
+                                              ?.findRenderObject()
+                                          as RenderBox?;
+                                  if (box != null) {
+                                    final localX = box
+                                        .globalToLocal(details.globalPosition)
+                                        .dx;
+                                    _masterDragOffset = (localX - masterWidth)
+                                        .clamp(0.0, SpecSplitHandle.width);
+                                  } else {
+                                    _masterDragOffset =
+                                        SpecSplitHandle.width / 2;
+                                  }
+                                },
+                                onHorizontalDragUpdate: (details) {
+                                  final box =
+                                      _splitRowKey.currentContext
+                                              ?.findRenderObject()
+                                          as RenderBox?;
+                                  if (box == null || availableWidth <= 0) {
+                                    return;
+                                  }
+                                  final localX = box
+                                      .globalToLocal(details.globalPosition)
+                                      .dx;
+                                  final nextWidth = localX - _masterDragOffset;
+                                  final minFrac =
+                                      availableWidth >
+                                          minMasterWidth + minDetailWidth
+                                      ? (minMasterWidth / availableWidth)
+                                      : 0.22;
+                                  final maxFrac =
+                                      availableWidth >
+                                          minMasterWidth + minDetailWidth
+                                      ? ((availableWidth - minDetailWidth) /
+                                                availableWidth)
+                                            .clamp(minFrac, 0.48)
+                                      : 0.45;
+                                  setState(() {
+                                    _masterPaneFraction =
+                                        (nextWidth / availableWidth).clamp(
+                                          minFrac,
+                                          maxFrac,
+                                        );
+                                  });
+                                },
+                              ),
+                              Expanded(
+                                child: activeObject == null
+                                    ? Center(
+                                        child: Text(
+                                          'Aucun objet métier ne correspond au filtre.',
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      )
+                                    : _buildDetailPane(
+                                        theme: theme,
+                                        colors: colors,
+                                        project: project,
+                                        domains: domains,
+                                        object: activeObject,
+                                        plannedDomains: plannedDomains,
+                                        preview:
+                                            previewsByObjectId[activeObject.id],
+                                        diffBundle:
+                                            diffBundles[activeObject.id],
+                                      ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPageHeader({
+    required ThemeData theme,
+    required ColorScheme colors,
+    required SpecForgeProject project,
+    required int targetedDomainCount,
+    required int readyChoicesCount,
+    required bool canSubmit,
+  }) {
+    final subtitleParts = <String>[
+      '$_checkedCount / ${project.businessObjects.length} objet(s) sélectionné(s)',
+      if (targetedDomainCount > 0) '$targetedDomainCount domaine(s) ciblé(s)',
+      '${project.businessRules.length} RG',
+    ];
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        widget.isDialog ? 16 : 20,
+        widget.isDialog ? 10 : 14,
+        widget.isDialog ? 16 : 20,
+        widget.isDialog ? 10 : 12,
+      ),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        border: Border(bottom: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.rocket_launch_rounded,
+                  color: colors.onPrimaryContainer,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Promouvoir des objets métier vers Design'),
                     Text(
-                      '$_checkedCount / ${project.businessObjects.length} objet(s) sélectionné(s) · '
-                      'Domaine applicatif, applicatif et règles de gestion associées',
+                      'Promouvoir les objets métier',
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${project.name} · ${subtitleParts.join(' · ')}',
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
@@ -639,192 +1122,60 @@ class _PromoteBusinessObjectsDialogState
                   ],
                 ),
               ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilterChip(
+                key: const ValueKey('promote-dialog-auto-bump-toggle'),
+                visualDensity: VisualDensity.compact,
+                selected: _autoBumpVersion,
+                label: const Text('Incrémenter SemVer auto'),
+                tooltip:
+                    'Incrémente automatiquement la version sémantique (Patch/Mineur/Majeur) des contrats mis à jour',
+                onSelected: _submitting
+                    ? null
+                    : (value) => setState(() => _autoBumpVersion = value),
+              ),
               OutlinedButton.icon(
                 key: const ValueKey('promote-dialog-new-domain-btn'),
                 onPressed: _submitting ? null : _openCreateDomainDialog,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('Nouveau domaine applicatif'),
               ),
+              if (widget.isDialog && widget.onCancel != null)
+                TextButton(
+                  key: const ValueKey('promote-dialog-cancel-btn'),
+                  onPressed: _submitting ? null : widget.onCancel,
+                  child: const Text('Annuler'),
+                ),
+              FilledButton.icon(
+                key: const ValueKey('promote-dialog-submit-btn'),
+                onPressed: canSubmit ? _submit : null,
+                icon: _submitting
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.publish_rounded, size: 17),
+                label: Text(
+                  readyChoicesCount == 0
+                      ? 'Promouvoir'
+                      : 'Promouvoir ($readyChoicesCount)',
+                ),
+              ),
             ],
           ),
-          content: SizedBox(
-            width: dialogWidth,
-            height: dialogHeight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (promotionViolations.isNotEmpty)
-                  Container(
-                    key: ValueKey(
-                      blockingPromotionViolations.isNotEmpty
-                          ? 'promote-glossary-blocking-banner'
-                          : 'promote-glossary-warning-banner',
-                    ),
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color:
-                          (blockingPromotionViolations.isNotEmpty
-                                  ? colors.errorContainer
-                                  : colors.tertiaryContainer)
-                              .withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: blockingPromotionViolations.isNotEmpty
-                            ? colors.error
-                            : colors.tertiary,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          blockingPromotionViolations.isNotEmpty
-                              ? Icons.block_rounded
-                              : Icons.warning_amber_rounded,
-                          size: 18,
-                          color: blockingPromotionViolations.isNotEmpty
-                              ? colors.error
-                              : colors.tertiary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            blockingPromotionViolations.isNotEmpty
-                                ? 'Promotion bloquée par la Gouvernance Glossaire : '
-                                      '${blockingPromotionViolations.length} synonyme(s) toxique(s) détecté(s) '
-                                      '(ex. « ${blockingPromotionViolations.first.identifier} » → « ${blockingPromotionViolations.first.suggestedReplacement} »).'
-                                : 'Gouvernance Glossaire : ${promotionViolations.length} synonyme(s) toxique(s) détecté(s) '
-                                      '(ex. « ${promotionViolations.first.identifier} » → « ${promotionViolations.first.suggestedReplacement} »).',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (domains.isEmpty)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.secondaryContainer.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.info_outline_rounded,
-                          size: 18,
-                          color: colors.onSecondaryContainer,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Aucun domaine applicatif n’existe encore dans ce workspace. '
-                            'Cliquez sur « Nouveau domaine applicatif » pour en créer un avant la promotion.',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSecondaryContainer,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                _buildToolbar(theme, colors, project, domains, visible),
-                if (_errorMessage != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      _errorMessage!,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 10),
-                const Divider(height: 1),
-                Expanded(
-                  child: visible.isEmpty
-                      ? Center(
-                          child: Text(
-                            'Aucun objet métier ne correspond au filtre.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(
-                              width: leftPaneWidth,
-                              child: _buildMasterList(
-                                theme: theme,
-                                colors: colors,
-                                project: project,
-                                domains: domains,
-                                visible: visible,
-                                activeObjectId: activeObject?.id,
-                                previewsByObjectId: previewsByObjectId,
-                              ),
-                            ),
-                            const VerticalDivider(width: 1),
-                            Expanded(
-                              child: activeObject == null
-                                  ? const SizedBox.shrink()
-                                  : _buildDetailPane(
-                                      theme: theme,
-                                      colors: colors,
-                                      project: project,
-                                      domains: domains,
-                                      object: activeObject,
-                                      plannedDomains: plannedDomains,
-                                      preview:
-                                          previewsByObjectId[activeObject.id],
-                                    ),
-                            ),
-                          ],
-                        ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: const ValueKey('promote-dialog-cancel-btn'),
-              onPressed: _submitting ? null : () => Navigator.pop(context),
-              child: const Text('Annuler'),
-            ),
-            FilledButton.icon(
-              key: const ValueKey('promote-dialog-submit-btn'),
-              onPressed: canSubmit ? _submit : null,
-              icon: _submitting
-                  ? const SizedBox(
-                      width: 15,
-                      height: 15,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.publish_rounded, size: 17),
-              label: Text(
-                readyChoices.isEmpty
-                    ? 'Promouvoir'
-                    : 'Promouvoir (${readyChoices.length})',
-              ),
-            ),
-          ],
-        );
-      },
+        ],
+      ),
     );
   }
 
-  Widget _buildToolbar(
+  Widget _buildBatchBar(
     ThemeData theme,
     ColorScheme colors,
     SpecForgeProject project,
@@ -837,191 +1188,142 @@ class _PromoteBusinessObjectsDialogState
         : (batchServices.any((s) => s.id == _batchServiceId)
               ? _batchServiceId
               : null);
-    return Wrap(
-      spacing: 10,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      alignment: WrapAlignment.spaceBetween,
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: 220,
-              child: TextField(
-                key: const ValueKey('promote-dialog-filter-field'),
-                controller: _filterCtrl,
-                onChanged: (value) => setState(() => _filterQuery = value),
-                style: theme.textTheme.bodySmall,
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'Filtrer un objet métier…',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 16),
-                  suffixIcon: _filterQuery.isNotEmpty
-                      ? IconButton(
-                          iconSize: 15,
-                          onPressed: () {
-                            _filterCtrl.clear();
-                            setState(() => _filterQuery = '');
-                          },
-                          icon: const Icon(Icons.close_rounded),
-                        )
-                      : null,
-                  border: const OutlineInputBorder(),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              key: const ValueKey('promote-dialog-select-all-btn'),
-              onPressed: visible.isEmpty
-                  ? null
-                  : () => _selectAllVisible(visible),
-              child: const Text('Tout cocher'),
-            ),
-            TextButton(
-              key: const ValueKey('promote-dialog-clear-all-btn'),
-              onPressed: _checkedCount == 0 ? null : _clearAll,
-              child: const Text('Tout décocher'),
-            ),
-            FilterChip(
-              key: const ValueKey('promote-dialog-auto-bump-toggle'),
-              visualDensity: VisualDensity.compact,
-              selected: _autoBumpVersion,
-              label: const Text('Incrémenter SemVer auto'),
-              tooltip:
-                  'Incrémente automatiquement la version sémantique (Patch/Mineur/Majeur) des contrats mis à jour',
-              onSelected: _submitting
-                  ? null
-                  : (value) => setState(() => _autoBumpVersion = value),
-            ),
-          ],
-        ),
-        if (domains.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.isDialog ? 16 : 20,
+        vertical: widget.isDialog ? 7 : 9,
+      ),
+      color: colors.surfaceContainerLowest,
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
             children: [
-              SizedBox(
-                width: 210,
-                child: InputDecorator(
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    labelText: 'Affectation groupée',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String?>(
-                      key: const ValueKey(
-                        'promote-dialog-batch-domain-dropdown',
-                      ),
-                      value: _batchDomainId,
-                      isDense: true,
-                      isExpanded: true,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text(
-                            'Choisir un domaine applicatif…',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        for (final domain in domains)
-                          DropdownMenuItem<String?>(
-                            value: domain.id,
-                            child: Text(
-                              domain.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: _submitting
-                          ? null
-                          : (value) => setState(() {
-                              if (_batchDomainId != value) {
-                                _batchDomainId = value;
-                                _batchServiceId = null;
-                              }
-                            }),
-                    ),
-                  ),
-                ),
+              Icon(
+                Icons.playlist_add_check_rounded,
+                size: 18,
+                color: colors.primary,
               ),
-              SizedBox(
-                width: 215,
-                child: InputDecorator(
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: 'Service / Système cible',
-                    enabled: _batchDomainId != null,
-                    border: const OutlineInputBorder(),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String?>(
-                      key: const ValueKey(
-                        'promote-dialog-batch-service-dropdown',
-                      ),
-                      value: batchServiceValue,
-                      isDense: true,
-                      isExpanded: true,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text(
-                            'Domaine applicatif global (partagé)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        for (final svc in batchServices)
-                          DropdownMenuItem<String?>(
-                            value: svc.id,
-                            child: Text(
-                              svc.isActive
-                                  ? '${svc.name} (${svc.kind.shortLabel})'
-                                  : '${svc.name} (${svc.kind.shortLabel}) [inactif]',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (_submitting || _batchDomainId == null)
-                          ? null
-                          : (value) => setState(() => _batchServiceId = value),
-                    ),
-                  ),
-                ),
-              ),
-              FilledButton.tonal(
-                key: const ValueKey('promote-dialog-batch-apply-btn'),
-                onPressed: _batchDomainId == null || visible.isEmpty
-                    ? null
-                    : () => _applyBatchDomain(project, visible),
-                child: Text(
-                  _checkedCount > 0
-                      ? 'Appliquer aux cochés'
-                      : 'Appliquer à tous',
+              Text(
+                'Affectation groupée :',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-      ],
+          SizedBox(
+            width: 220,
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                isDense: true,
+                labelText: 'Domaine applicatif',
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  key: const ValueKey('promote-dialog-batch-domain-dropdown'),
+                  value: _batchDomainId,
+                  isDense: true,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'Choisir un domaine applicatif…',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    for (final domain in domains)
+                      DropdownMenuItem<String?>(
+                        value: domain.id,
+                        child: Text(
+                          domain.name,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _submitting
+                      ? null
+                      : (value) => setState(() {
+                          if (_batchDomainId != value) {
+                            _batchDomainId = value;
+                            _batchServiceId = null;
+                          }
+                        }),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 230,
+            child: InputDecorator(
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Service / Système cible',
+                enabled: _batchDomainId != null,
+                border: const OutlineInputBorder(),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  key: const ValueKey('promote-dialog-batch-service-dropdown'),
+                  value: batchServiceValue,
+                  isDense: true,
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text(
+                        'Domaine applicatif global (partagé)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    for (final svc in batchServices)
+                      DropdownMenuItem<String?>(
+                        value: svc.id,
+                        child: Text(
+                          svc.isActive
+                              ? '${svc.name} (${svc.kind.shortLabel})'
+                              : '${svc.name} (${svc.kind.shortLabel}) [inactif]',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (_submitting || _batchDomainId == null)
+                      ? null
+                      : (value) => setState(() => _batchServiceId = value),
+                ),
+              ),
+            ),
+          ),
+          FilledButton.tonal(
+            key: const ValueKey('promote-dialog-batch-apply-btn'),
+            onPressed: _batchDomainId == null || visible.isEmpty
+                ? null
+                : () => _applyBatchDomain(project, visible),
+            child: Text(
+              _checkedCount > 0 ? 'Appliquer aux cochés' : 'Appliquer à tous',
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildMasterList({
+  Widget _buildMasterPane({
     required ThemeData theme,
     required ColorScheme colors,
     required SpecForgeProject project,
@@ -1030,22 +1332,113 @@ class _PromoteBusinessObjectsDialogState
     required String? activeObjectId,
     required Map<String, ObjectPromotionPreview> previewsByObjectId,
   }) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: ListView.separated(
-        key: const ValueKey('promote-objects-master-list'),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        itemCount: visible.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 6),
-        itemBuilder: (context, index) => _buildMasterListItem(
-          theme: theme,
-          colors: colors,
-          project: project,
-          domains: domains,
-          object: visible[index],
-          isSelected: visible[index].id == activeObjectId,
-          preview: previewsByObjectId[visible[index].id],
-        ),
+    return Container(
+      color: colors.surfaceContainerLowest,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                TextField(
+                  key: const ValueKey('promote-dialog-filter-field'),
+                  controller: _filterCtrl,
+                  onChanged: (value) => setState(() => _filterQuery = value),
+                  style: theme.textTheme.bodySmall,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: 'Filtrer un objet métier…',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 16),
+                    suffixIcon: _filterQuery.isNotEmpty
+                        ? IconButton(
+                            iconSize: 15,
+                            onPressed: () {
+                              _filterCtrl.clear();
+                              setState(() => _filterQuery = '');
+                            },
+                            icon: const Icon(Icons.close_rounded),
+                          )
+                        : null,
+                    border: const OutlineInputBorder(),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                ),
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    TextButton(
+                      key: const ValueKey('promote-dialog-select-all-btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: visible.isEmpty
+                          ? null
+                          : () => _selectAllVisible(visible),
+                      child: const Text('Tout cocher'),
+                    ),
+                    TextButton(
+                      key: const ValueKey('promote-dialog-clear-all-btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _checkedCount == 0 ? null : _clearAll,
+                      child: const Text('Tout décocher'),
+                    ),
+                    FilterChip(
+                      key: const ValueKey('promote-filter-only-checked'),
+                      visualDensity: VisualDensity.compact,
+                      selected: _onlyCheckedFilter,
+                      label: Text('Cochés ($_checkedCount)'),
+                      onSelected: (v) =>
+                          setState(() => _onlyCheckedFilter = v),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: visible.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'Aucun objet métier ne correspond au filtre.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    key: const ValueKey('promote-objects-master-list'),
+                    padding: const EdgeInsets.all(10),
+                    itemCount: visible.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) => _buildMasterListItem(
+                      theme: theme,
+                      colors: colors,
+                      project: project,
+                      domains: domains,
+                      object: visible[index],
+                      isSelected: visible[index].id == activeObjectId,
+                      preview: previewsByObjectId[visible[index].id],
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -1238,6 +1631,7 @@ class _PromoteBusinessObjectsDialogState
     required BusinessObjectSpec object,
     required Map<String, String?> plannedDomains,
     required ObjectPromotionPreview? preview,
+    required ObjectMultiSourceDiffBundle? diffBundle,
   }) {
     final draft = _drafts[object.id]!;
     final selectedDomain = domains
@@ -1279,35 +1673,62 @@ class _PromoteBusinessObjectsDialogState
         preview != null &&
         !preview.isNewEntry &&
         preview.mergeResult != null;
+    final hasMultiSourceDiff = diffBundle != null && diffBundle.hasAnyReference;
 
-    return SingleChildScrollView(
+    void openDiffDialog() {
+      if (!hasMultiSourceDiff) return;
+      unawaited(
+        BusinessObjectDiffDialog.show(
+          context,
+          controller: widget.controller,
+          project: project,
+          object: object,
+          initialBundle: diffBundle,
+        ),
+      );
+    }
+
+    return Column(
       key: ValueKey('promote-detail-pane-${object.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 14,
-        children: [
-          // 1. En-tête objet & aperçu de promotion
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 8,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Wrap(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. En-tête épinglé de l'objet & statut de promotion
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          color: colors.surfaceContainerLow,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 140),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 6,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Wrap(
                         spacing: 8,
-                        runSpacing: 6,
+                        runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: colors.secondaryContainer,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Icon(
+                              object.aggregateRoot
+                                  ? Icons.hub_rounded
+                                  : Icons.data_object_rounded,
+                              size: 16,
+                              color: colors.onSecondaryContainer,
+                            ),
+                          ),
                           Text(
                             object.name,
                             style: theme.textTheme.titleMedium?.copyWith(
@@ -1336,78 +1757,169 @@ class _PromoteBusinessObjectsDialogState
                             ),
                           ),
                           Text(
-                            '${object.totalAttributeCount} attribut(s)',
+                            '${object.totalAttributeCount} attribut(s)'
+                            '${object.relations.isEmpty ? '' : ' · ${object.relations.length} relation(s)'}'
+                            '${object.lifecycleStates.isEmpty ? '' : ' · ${object.lifecycleStates.length} états'}',
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: colors.onSurfaceVariant,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    if (canShowMergePreview)
-                      TextButton.icon(
-                        key: ValueKey('promote-preview-${object.id}'),
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
+                      if (hasMultiSourceDiff || canShowMergePreview)
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (hasMultiSourceDiff)
+                              TextButton.icon(
+                                key: ValueKey('promote-open-diff-${object.id}'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: openDiffDialog,
+                                icon: const Icon(
+                                  Icons.difference_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Comparer'),
+                              ),
+                            if (canShowMergePreview)
+                              TextButton.icon(
+                                key: ValueKey('promote-preview-${object.id}'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () => _showMergePreviewDialog(
+                                  context,
+                                  preview: preview,
+                                ),
+                                icon: const Icon(
+                                  Icons.compare_arrows_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Aperçu du merge'),
+                              ),
+                          ],
                         ),
-                        onPressed: () => _showMergePreviewDialog(
-                          context,
-                          preview: preview,
-                        ),
-                        icon: const Icon(
-                          Icons.compare_arrows_rounded,
-                          size: 16,
-                        ),
-                        label: const Text('Aperçu du merge'),
-                      ),
-                  ],
-                ),
-                if (object.description.trim().isNotEmpty)
-                  Text(
-                    object.description,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                if (statusPills.isNotEmpty)
-                  Wrap(spacing: 6, runSpacing: 6, children: statusPills),
-                if (externalRefCount > 0)
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.swap_horiz_rounded,
-                        size: 16,
-                        color: colors.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '$externalRefCount référence(s) hors domaine applicatif convertie(s) en identifiant scalaire',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-              ],
-            ),
-          ),
-
-          // 2. Destination Design : Domaine, Service & Type DSL + Conflit
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: colors.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: missingDomain ? colors.error : colors.outlineVariant,
+                  if (object.description.trim().isNotEmpty)
+                    Text(
+                      object.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  if (statusPills.isNotEmpty)
+                    Wrap(spacing: 6, runSpacing: 6, children: statusPills),
+                  if (externalRefCount > 0)
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.swap_horiz_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '$externalRefCount référence(s) hors domaine applicatif convertie(s) en identifiant scalaire',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
+          ),
+        ),
+
+        // 2. Onglets du panneau droit : Promotion & RG | Détail de l'objet | Exemples JSON
+        Material(
+          color: colors.surfaceContainerLow,
+          child: TabBar(
+            controller: _detailTabController,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            tabs: [
+              Tab(
+                key: const ValueKey('promote-tab-promotion'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    const Icon(Icons.rocket_launch_outlined, size: 16),
+                    Text(
+                      draft.linkedRuleIds.isEmpty
+                          ? 'Promotion & Règles'
+                          : 'Promotion & Règles (${draft.linkedRuleIds.length} RG)',
+                    ),
+                  ],
+                ),
+              ),
+              Tab(
+                key: const ValueKey('promote-tab-object-detail'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    const Icon(Icons.account_tree_outlined, size: 16),
+                    Text(
+                      'Détail de l’objet (${object.totalAttributeCount})',
+                    ),
+                  ],
+                ),
+              ),
+              const Tab(
+                key: ValueKey('promote-tab-object-examples'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(Icons.data_object_rounded, size: 16),
+                    Text('Exemples JSON'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // 3. Contenu de l'onglet actif
+        Expanded(
+          child: TabBarView(
+            controller: _detailTabController,
+            children: [
+              SingleChildScrollView(
+                key: ValueKey('promote-config-scroll-${object.id}'),
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 14,
+                  children: [
+                    // Destination Design : Domaine, Service & Type DSL + Conflit
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: missingDomain
+                              ? colors.error
+                              : colors.outlineVariant,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 12,
+                        children: [
                 Text(
                   'Cible Design & Contrat',
                   style: theme.textTheme.titleSmall?.copyWith(
@@ -1646,16 +2158,39 @@ class _PromoteBusinessObjectsDialogState
             ),
           ),
 
-          // 3. Règles de gestion (RG) associées à l'objet
-          _buildBusinessRulesSection(
-            theme: theme,
-            colors: colors,
-            project: project,
-            object: object,
-            draft: draft,
+                    // Règles de gestion (RG) associées à l'objet
+                    _buildBusinessRulesSection(
+                      theme: theme,
+                      colors: colors,
+                      project: project,
+                      object: object,
+                      draft: draft,
+                    ),
+                  ],
+                ),
+              ),
+              KeyedSubtree(
+                key: ValueKey('promote-object-detail-tab-${object.id}'),
+                child: BusinessObjectReadOnlyDetailView(
+                  project: project,
+                  object: object,
+                  controller: widget.controller,
+                  diffBundle: diffBundle,
+                  onOpenDiffDialog: hasMultiSourceDiff ? openDiffDialog : null,
+                ),
+              ),
+              KeyedSubtree(
+                key: ValueKey('promote-object-examples-tab-${object.id}'),
+                child: BusinessObjectReadOnlyExamplesView(
+                  project: project,
+                  object: object,
+                  controller: widget.controller,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

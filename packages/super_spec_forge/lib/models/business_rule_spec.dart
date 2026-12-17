@@ -104,6 +104,7 @@ class BusinessRuleSpec {
     required this.title,
     this.category = BusinessRuleCategory.validation,
     this.priority = BusinessRulePriority.high,
+    this.parentRuleCode = '',
     this.description = '',
     List<String> targetObjectIds = const <String>[],
     List<String> targetAttributes = const <String>[],
@@ -140,6 +141,9 @@ class BusinessRuleSpec {
 
   /// Criticité de la règle.
   final BusinessRulePriority priority;
+
+  /// Code de la règle macro parente éventuelle (ex. `RG-001` pour une RG micro rattachée).
+  final String parentRuleCode;
 
   /// Explication métier complète.
   final String description;
@@ -206,6 +210,7 @@ class BusinessRuleSpec {
     String? title,
     BusinessRuleCategory? category,
     BusinessRulePriority? priority,
+    String? parentRuleCode,
     String? description,
     List<String>? targetObjectIds,
     List<String>? targetAttributes,
@@ -224,6 +229,7 @@ class BusinessRuleSpec {
     title: title ?? this.title,
     category: category ?? this.category,
     priority: priority ?? this.priority,
+    parentRuleCode: parentRuleCode ?? this.parentRuleCode,
     description: description ?? this.description,
     targetObjectIds: targetObjectIds ?? this.targetObjectIds,
     targetAttributes: targetAttributes ?? this.targetAttributes,
@@ -259,6 +265,7 @@ class BusinessRuleSpec {
     'title': title,
     'category': category.name,
     'priority': priority.name,
+    if (parentRuleCode.isNotEmpty) 'parentRuleCode': parentRuleCode,
     'description': description,
     'targetObjectIds': targetObjectIds,
     'targetAttributes': targetAttributes,
@@ -310,6 +317,7 @@ class BusinessRuleSpec {
       title: title.isEmpty ? 'Règle de gestion' : title,
       category: BusinessRuleCategory.fromJson(raw['category']),
       priority: BusinessRulePriority.fromJson(raw['priority']),
+      parentRuleCode: (raw['parentRuleCode'] as String?)?.trim() ?? '',
       description: (raw['description'] as String?)?.trim() ?? '',
       targetObjectIds: _stringList(raw['targetObjectIds']),
       targetAttributes: _stringList(raw['targetAttributes']),
@@ -348,6 +356,7 @@ class BusinessRuleSpec {
           other.title == title &&
           other.category == category &&
           other.priority == priority &&
+          other.parentRuleCode == parentRuleCode &&
           other.description == description &&
           listEquals(other.targetObjectIds, targetObjectIds) &&
           listEquals(other.targetAttributes, targetAttributes) &&
@@ -368,6 +377,7 @@ class BusinessRuleSpec {
     title,
     category,
     priority,
+    parentRuleCode,
     description,
     Object.hashAll(targetObjectIds),
     Object.hashAll(targetAttributes),

@@ -139,5 +139,156 @@ void main() {
       expect(reloaded, isNotNull);
       expect(reloaded!.costSpec, equals(richCost));
     });
+
+    test(
+      'SpecProjectStore persiste project_cost/ et chats/project_cost_*.json séparément des costSpec par FEAT',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'spec_forge_project_cost_test_',
+        );
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
+        final projectStore = SpecProjectStore(tempDir);
+        final now = DateTime.utc(2026, 6, 10, 12, 0);
+        final unitCostFeat1 = CostForgeSpec(
+          wbsItems: [
+            CostWbsItemSpec(
+              id: 'wbs_unit_f1',
+              code: 'WBS-001',
+              title: 'Lot spécifique FEAT-01',
+              discipline: CostDiscipline.backend,
+              priority: RequirementPriority.must,
+              optimisticDays: 2.0,
+              mostLikelyDays: 3.0,
+              pessimisticDays: 5.0,
+            ),
+          ],
+        );
+        final projectCost = CostForgeSpec(
+          currentStage: CostForgeStage.buildWbs,
+          currency: CostCurrency.eur,
+          targetUsersCount: 500,
+          wbsItems: [
+            CostWbsItemSpec(
+              id: 'wbs_proj_socle',
+              code: 'WBS-001',
+              title: 'Socle Data Entreprise',
+              discipline: CostDiscipline.dataModel,
+              priority: RequirementPriority.must,
+              optimisticDays: 3.0,
+              mostLikelyDays: 5.0,
+              pessimisticDays: 8.0,
+              businessObjectIds: const ['obj_entreprise'],
+              featureIds: const ['feat_01', 'feat_02'],
+              isSharedCore: true,
+              origin: 'seed',
+            ),
+          ],
+          runItems: [
+            CostRunItemSpec(
+              id: 'run_proj_prod',
+              code: 'RUN-001',
+              name: 'Cluster Production Mutualisé',
+              category: CostRunCategory.cloudInfra,
+              environment: CostEnvironmentScope.prod,
+              unitCost: 420.0,
+            ),
+          ],
+          riskItems: [
+            CostRiskItemSpec(
+              id: 'rsk_proj_01',
+              code: 'RSK-001',
+              title: 'Risque migration données',
+              probabilityPct: 40.0,
+              impactDays: 5.0,
+              featureIds: const ['feat_01', 'feat_02'],
+            ),
+          ],
+          stageStates: {
+            CostForgeStage.buildWbs: CostStageState(
+              stage: CostForgeStage.buildWbs,
+              status: SpecStageStatus.inProgress,
+              messages: [
+                SpecChatMessage(
+                  id: 'pmsg_1',
+                  isUser: true,
+                  text: 'Chiffre tout le projet sans doublonner Entreprise.',
+                ),
+              ],
+            ),
+          },
+        );
+
+        final multiProject = SpecForgeProject(
+          id: 'proj_multi_persist',
+          name: 'Suite Multi-FEAT',
+          initialIdea: 'Application multi-features avec coût projet',
+          createdAt: now,
+          updatedAt: now,
+          projectCostSpec: projectCost,
+          initiatives: [
+            SpecInitiative(
+              id: 'init_01',
+              code: 'INIT-01',
+              name: 'Initiative 1',
+              features: [
+                SpecFeatureSpec(
+                  id: 'feat_01',
+                  code: 'FEAT-01',
+                  name: 'Feature 1',
+                  costSpec: unitCostFeat1,
+                ),
+                SpecFeatureSpec(
+                  id: 'feat_02',
+                  code: 'FEAT-02',
+                  name: 'Feature 2',
+                ),
+              ],
+            ),
+          ],
+          activeFeatureId: 'feat_01',
+        );
+
+        await projectStore.saveProject(multiProject);
+
+        final sep = Platform.pathSeparator;
+        final projectsRoot = Directory('${tempDir.path}${sep}projects');
+        final projDir = projectsRoot.listSync().whereType<Directory>().single;
+        expect(
+          File('${projDir.path}${sep}project_cost${sep}assumptions.json')
+              .existsSync(),
+          isTrue,
+        );
+        expect(
+          Directory('${projDir.path}${sep}project_cost${sep}wbs').existsSync(),
+          isTrue,
+        );
+        expect(
+          File('${projDir.path}${sep}chats${sep}project_cost_buildWbs.json')
+              .existsSync(),
+          isTrue,
+        );
+
+        final reloaded = await projectStore.loadProject('proj_multi_persist');
+        expect(reloaded, isNotNull);
+        expect(reloaded!.projectCostSpec, equals(projectCost));
+        expect(
+          reloaded.projectCostSpec.wbsItems.single.isSharedCore,
+          isTrue,
+        );
+        expect(
+          reloaded.projectCostSpec.wbsItems.single.featureIds,
+          equals(<String>['feat_01', 'feat_02']),
+        );
+        expect(
+          reloaded.featureById('feat_01')!.costSpec,
+          equals(unitCostFeat1),
+        );
+        expect(reloaded.featureById('feat_02')!.costSpec.hasContent, isFalse);
+      },
+    );
   });
 }

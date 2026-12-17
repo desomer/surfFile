@@ -25,6 +25,8 @@ abstract final class GlossaryGovernanceAiAgent {
   static const Set<String> workspaceToolNames = <String>{
     'list_workspace_projects',
     'search_across_projects',
+    'semantic_search_workspace',
+    'find_similar_workspace_items',
     'get_context_map_overview',
     'list_design_domain_models',
     'list_value_objects',

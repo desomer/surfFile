@@ -380,6 +380,108 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
       ];
 
   static const List<({String title, String detail, IconData icon})>
+  _siDecisionReasons = <({String title, String detail, IconData icon})>[
+    (
+      title: '1. Optimisation locale par probabilité vs cohérence globale du SI',
+      detail:
+          'Un LLM génère la réponse statistiquement la plus plausible à partir de sa fenêtre de contexte immédiate. Il optimise ce qui « compile et répond vite » dans un module isolé, au détriment des invariants transverses, de l’urbanisation entre domaines et de la maintenabilité sur 5 à 10 ans.',
+      icon: Icons.my_location_rounded,
+    ),
+    (
+      title: '2. Cécité au contexte organisationnel, politique et réglementaire',
+      detail:
+          'Découper des Bounded Contexts (loi de Conway), arbitrer entre autonomie des équipes, souveraineté des données, conformité (RGPD, DORA, NIS2) et contraintes contractuelles dépend de réalités humaines et juridiques absentes du code source.',
+      icon: Icons.balance_rounded,
+    ),
+    (
+      title: '3. Compromis irréversibles & coûts cachés invisibles au Jour 1',
+      detail:
+          'Choisir entre cohérence forte et eventual consistency (Saga), modèle relationnel strict ou événementiel, cache ou recalcul ne se juge pas sur la syntaxe. Sans visibilité sur la volumétrie réelle ni le coût d’une migration à chaud, l’IA opte tantôt pour un raccourci fragile, tantôt pour un over-engineering coûteux.',
+      icon: Icons.compare_arrows_rounded,
+    ),
+    (
+      title: '4. Lissage silencieux des ambiguïtés et dilemmes métier',
+      detail:
+          'Face à deux règles de gestion contradictoires, un cas limite financier ou un arbitrage sécurité/ergonomie (RBAC, audit), l’IA « comble le vide » avec un compromis moyen plausible — là où un expert doit trancher nettement ou dire non.',
+      icon: Icons.call_split_rounded,
+    ),
+    (
+      title: '5. Absence d’imputabilité en production (Day 2)',
+      detail:
+          'Une IA ne porte ni la responsabilité juridique d’une faille, ni l’astreinte à 3h du matin face à une transaction bloquée. Plus le SI est critique, plus chaque décision structurante (ADR, contrat, schéma, règle RG-xxx) doit être posée, comprise et assumée par des humains.',
+      icon: Icons.gavel_rounded,
+    ),
+  ];
+
+  static const List<({String title, String detail, IconData icon})>
+  _aiFirstShotFrontendLimits = <({String title, String detail, IconData icon})>[
+    (
+      title: '1. Cécité visuelle & ergonomie réelle (« coder sans voir »)',
+      detail:
+          'Un LLM écrit du layout (CSS, Flutter, Vue, React) à l’aveugle, sans voir le rendu réel dans le viewport : débordements (overflow), alignements instables, hiérarchie visuelle plate, contrastes WCAG non tenus et responsive cassé dès qu’un texte s’allonge.',
+      icon: Icons.visibility_off_outlined,
+    ),
+    (
+      title: '2. Explosion combinatoire des états d’interface',
+      detail:
+          'Le premier jet ne couvre que le « happy path » et oublie presque toujours les états critiques : chargement (skeleton/spinner), états vides, erreurs réseau partielles, double-clic concurrent, annulation, pagination, filtres combinés et formulaires non enregistrés.',
+      icon: Icons.toggle_off_outlined,
+    ),
+    (
+      title: '3. État client, cycle de vie & effets de bord fragiles',
+      detail:
+          'Re-renders en boucle, listeners non libérés, race conditions entre appels API asynchrones et désynchronisation entre cache local et état serveur après mutation apparaissent dès les vrais clics utilisateur.',
+      icon: Icons.sync_problem_rounded,
+    ),
+    (
+      title: '4. Dérive du Design System, accessibilité & navigation',
+      detail:
+          'Sans tokens, composants atomiques et guards RBAC strictement imposés, l’IA réinvente des styles locaux, duplique des widgets existants, casse la navigation clavier/focus et laisse des impasses de routage.',
+      icon: Icons.palette_outlined,
+    ),
+    (
+      title: '5. Ping-pong de retouches & régressions en cascade',
+      detail:
+          'Corriger un écran en langage naturel (« décale ce bouton », « garde la sélection au tri ») fait souvent régresser un autre comportement d’interface — transformant les 10 % restants en longues boucles de retouches.',
+      icon: Icons.replay_rounded,
+    ),
+  ];
+
+  static const List<({String title, String detail, IconData icon})>
+  _aiFirstShotBackendLimits = <({String title, String detail, IconData icon})>[
+    (
+      title: '1. Ambiguïté des règles métier & oubli des cas limites',
+      detail:
+          'Sur un prompt générique, l’IA produit une logique nominale plausible mais rate les invariants critiques : arrondis financiers, TVA, fuseaux horaires, droits RBAC par ressource, transitions d’état interdites et règles Quand / Si / Alors en conflit.',
+      icon: Icons.rule_rounded,
+    ),
+    (
+      title: '2. Désalignement des contrats, schémas & données réelles',
+      detail:
+          'Noms de champs approximatifs ou incohérents entre DTO, OpenAPI, événements AsyncAPI et base de données : nullabilité mal gérée, types laxistes, contraintes d’unicité, relations 1:N, formats de dates et migrations cassantes.',
+      icon: Icons.schema_outlined,
+    ),
+    (
+      title: '3. Concurrence, transactions & résilience distribuée omises',
+      detail:
+          'Dès le premier jet, l’IA omet couramment l’idempotence, le verrouillage optimiste (__v), les transactions multi-agrégats, les Sagas avec compensation/rollback, les timeouts/retries et la gestion des échecs partiels sur les APIs externes.',
+      icon: Icons.alt_route_rounded,
+    ),
+    (
+      title: '4. Performance sous charge & failles de sécurité silencieuses',
+      detail:
+          'Un endpoint qui passe avec 5 lignes en base locale cache souvent des requêtes N+1, des index manquants, des chargements mémoire non bornés, ou des brèches BOLA/IDOR, injections et fuites PII dans les logs.',
+      icon: Icons.security_rounded,
+    ),
+    (
+      title: '5. Tests complaisants & décalage d’environnement',
+      detail:
+          'Quand l’IA écrit code et tests dans la même foulée, ses mocks trop permissifs valident ses propres hypothèses erronées (voire des APIs ou versions de librairies obsolètes/hallucinées), reportant les pannes à l’intégration.',
+      icon: Icons.science_outlined,
+    ),
+  ];
+
+  static const List<({String title, String detail, IconData icon})>
   _agenticDebtFaces = <({String title, String detail, IconData icon})>[
     (
       title: '1. Dette fonctionnelle (« combler le vide »)',
@@ -450,6 +552,12 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
       detail:
           'Un Skill conseille au LLM quoi faire, mais ne peut ni valider un JSON Schema Draft 2020-12, ni exécuter un audit de cohérence inter-couches, ni calculer un PERT/TCO exact ou vérifier un nommage face au glossaire.',
       icon: Icons.rule_folder_outlined,
+    ),
+    (
+      title: '5. Charge cognitive & commandes de lancement difficiles à retenir',
+      detail:
+          'Multiplier les skills oblige chaque développeur à mémoriser des dizaines de commandes slash, de noms d’invocation ou d’arguments exacts pour déclencher le bon workflow au bon moment — créant une friction mentale permanente, des oublis fréquents et le réflexe de revenir à des prompts approximatifs.',
+      icon: Icons.keyboard_command_key_rounded,
     ),
   ];
 
@@ -768,6 +876,82 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
         color: colors.primary,
         fontWeight: FontWeight.w700,
         letterSpacing: 1.1,
+      ),
+    );
+  }
+
+  Widget _buildAiFirstShotLimitsPanel({
+    required ThemeData theme,
+    required ColorScheme colors,
+    required Key panelKey,
+    required IconData icon,
+    required String heading,
+    required List<({String title, String detail, IconData icon})> items,
+  }) {
+    return Container(
+      key: panelKey,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.7),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  heading,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  items[i].icon,
+                  size: 17,
+                  color: colors.primary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: RichText(
+                    text: TextSpan(
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        height: 1.45,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: '${items[i].title} : ',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        TextSpan(text: items[i].detail),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1201,7 +1385,7 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Beaucoup d’équipes pensent résoudre la gouvernance IA en accumulant des dizaines de fichiers « Skills » génériques censés tout cadrer à la volée. En pratique, piloter une usine logicielle critique par une collection de Skills pose quatre problèmes structurels :',
+                'Beaucoup d’équipes pensent résoudre la gouvernance IA en accumulant des dizaines de fichiers « Skills » génériques censés tout cadrer à la volée. En pratique, piloter une usine logicielle critique par une collection de Skills pose cinq problèmes structurels :',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   height: 1.5,
                   color: colors.onSurfaceVariant,
@@ -1348,6 +1532,201 @@ class _SuperSpecForgeLandingViewState extends State<SuperSpecForgeLandingView>
                 ),
                 child: Text(
                   'Le meilleur des deux mondes avec SpecForge : vous pilotez vos spécifications, JSON Schemas et architectures dans une IHM visuelle interactive (avec chat IA côte à côte), tout en conservant des fichiers propres versionnés sous Git, OpenSpec (specs/) et des prompts prêts pour vos agents CLI dans l’IDE.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    height: 1.45,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: colors.outlineVariant.withValues(alpha: 0.75),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            key: const ValueKey('landing-si-decisions-tile'),
+            leading: Icon(
+              Icons.account_tree_outlined,
+              color: colors.primary,
+            ),
+            title: Text(
+              'Pourquoi l’IA peine (et se trompe souvent) face aux décisions d’un SI d’envergure ?',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              'Déplier pour comprendre les 5 raisons structurelles qui rendent les arbitrages d’architecture et métier non délégables à l’IA',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Développer un système d’information d’entreprise ne se résume pas à produire du code qui compile : c’est prendre en continu des milliers d’arbitrages d’urbanisation, de compromis métier, de conformité, d’exploitation et de TCO. Sur ces choix décisifs, l’IA reste structurellement limitée et choisit fréquemment la mauvaise option :',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  height: 1.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
+              for (var i = 0; i < _siDecisionReasons.length; i++) ...[
+                if (i > 0) const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      _siDecisionReasons[i].icon,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: RichText(
+                        text: TextSpan(
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            height: 1.45,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: '${_siDecisionReasons[i].title} : ',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            TextSpan(text: _siDecisionReasons[i].detail),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: colors.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Text(
+                  'Avec SpecForge, l’IA ne décide plus à l’aveugle : vos experts posent et verrouillent les vrais arbitrages (lexique, règles RG-xxx, contextes DDD, ADR MADR, contrats et Sagas) avant de déléguer l’exécution répétitive aux agents.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    height: 1.45,
+                    color: colors.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: colors.outlineVariant.withValues(alpha: 0.75),
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            key: const ValueKey('landing-ai-first-shot-limits-tile'),
+            leading: Icon(
+              Icons.loop_rounded,
+              color: colors.primary,
+            ),
+            title: Text(
+              'Pourquoi le développement via IA ne fonctionne-t-il presque jamais du premier coup ? (Front & Back)',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              'Déplier pour analyser les limites concrètes côté Frontend et côté Backend qui créent les boucles de correction',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+            childrenPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Un agent IA donne l’illusion de livrer 85 à 90 % d’une fonctionnalité en quelques secondes. Pourtant, le code fonctionne très rarement du premier coup en conditions réelles : un LLM prédit une implémentation statistiquement plausible à partir d’un contexte partiel, sans voir l’écran rendu, sans exécuter la base de données ni affronter les contraintes du SI. Les 10 à 15 % restants concentrent l’essentiel des bugs et déclenchent un « effet ping-pong » coûteux en tokens et en régressions — pour des raisons distinctes en Frontend et en Backend :',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  height: 1.5,
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final twoColumns = constraints.maxWidth >= 820;
+                  final panelWidth = twoColumns
+                      ? (constraints.maxWidth - 16) / 2
+                      : constraints.maxWidth;
+                  return Wrap(
+                    spacing: 16,
+                    runSpacing: 16,
+                    children: [
+                      SizedBox(
+                        width: panelWidth,
+                        child: _buildAiFirstShotLimitsPanel(
+                          theme: theme,
+                          colors: colors,
+                          panelKey: const ValueKey(
+                            'landing-ai-first-shot-frontend-card',
+                          ),
+                          icon: Icons.web_outlined,
+                          heading: 'Côté Frontend · UI, UX, États & Rendu',
+                          items: _aiFirstShotFrontendLimits,
+                        ),
+                      ),
+                      SizedBox(
+                        width: panelWidth,
+                        child: _buildAiFirstShotLimitsPanel(
+                          theme: theme,
+                          colors: colors,
+                          panelKey: const ValueKey(
+                            'landing-ai-first-shot-backend-card',
+                          ),
+                          icon: Icons.dns_outlined,
+                          heading:
+                              'Côté Backend · Domaine, Données & Production',
+                          items: _aiFirstShotBackendLimits,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: colors.primary.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Text(
+                  'Comment SpecForge maximise la réussite dès le premier jet : plutôt que de corriger un code deviné à l’aveugle, il verrouille l’amont avant la génération. Côté Frontend, il cadre parcours, états d’écran, Design System (DESIGN.md, TOKENS.json, composants atomiques) et guards RBAC — ou bascule sur le studio No-Code IA SuperDesigner quand le code sur-mesure n’est pas requis. Côté Backend, il fournit des JSON Schemas stricts, règles RG-xxx, contrats OpenAPI/AsyncAPI, Sagas, ADR Acceptés et suites BDD/TDD rédigées avant le code — éliminant l’essentiel des allers-retours.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     height: 1.45,
                     color: colors.onSurface,

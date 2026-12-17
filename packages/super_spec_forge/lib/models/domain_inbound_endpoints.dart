@@ -3,6 +3,8 @@
 /// ([DomainInboundEndpoints], [EndpointDetails]).
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
@@ -67,16 +69,23 @@ class EndpointPropertyMeta {
     if (deprecated) 'deprecated': true,
   };
 
+  static String _stringifyMetaField(Object? raw) {
+    if (raw == null) return '';
+    if (raw is String) return raw;
+    if (raw is num || raw is bool) return raw.toString();
+    return jsonEncode(raw);
+  }
+
   /// Désérialise les métadonnées de propriété.
   factory EndpointPropertyMeta.fromJson(Object? raw) {
     if (raw is! Map) {
       throw const FormatException('Métadonnées de propriété d’endpoint invalides.');
     }
     return EndpointPropertyMeta(
-      description: raw['description'] as String? ?? '',
-      example: raw['example'] as String? ?? '',
-      format: raw['format'] as String? ?? '',
-      deprecated: raw['deprecated'] as bool? ?? false,
+      description: _stringifyMetaField(raw['description']),
+      example: _stringifyMetaField(raw['example']),
+      format: _stringifyMetaField(raw['format']),
+      deprecated: raw['deprecated'] is bool ? raw['deprecated']! as bool : false,
     );
   }
 

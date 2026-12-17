@@ -13,6 +13,7 @@ import '../../models/qa/qa_fixture_spec.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/reverse_spec_moderation.dart';
 import '../../models/spec_cahier_des_charges.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_vision.dart';
 import '../../models/ux/ux_journey_spec.dart';
@@ -21,6 +22,7 @@ import '../../services/exporters/gherkin_feature_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../reverse_spec_moderation_badge.dart';
 import '../spec_anomaly_dialog.dart';
+import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_step_catalog_pane.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 
@@ -648,6 +650,9 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
     final qaSpec = project.qaSpec;
     final lang = qaSpec.gherkinLanguage;
 
@@ -705,63 +710,71 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                   const QaBddTddPhilosophyHelpButton(
                     initialFocus: QaBddTddHelpFocus.bdd,
                   ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qa-seed-gherkin-btn'),
-                    onPressed: () => _seedFeatures(context),
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                    label: const Text('Générer depuis UC & Parcours'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('qa-add-feature-btn'),
-                    onPressed: () => _openFeatureDialog(context, project),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('+ Nouvelle feature'),
-                  ),
+                  if (canEdit) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('qa-seed-gherkin-btn'),
+                      onPressed: () => _seedFeatures(context),
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                      label: const Text('Générer depuis UC & Parcours'),
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('qa-add-feature-btn'),
+                      onPressed: () => _openFeatureDialog(context, project),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('+ Nouvelle feature'),
+                    ),
+                  ],
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Syntaxe Gherkin :',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+          if (!isLight) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Syntaxe Gherkin :',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              Wrap(
-                key: const ValueKey('qa-gherkin-lang-toggle'),
-                spacing: 6,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ChoiceChip(
-                    key: const ValueKey('qa-gherkin-lang-fr'),
-                    label: const Text('FR (# language: fr)'),
-                    selected: lang == GherkinKeywordLanguage.fr,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => widget.controller.setGherkinLanguage(
-                      GherkinKeywordLanguage.fr,
+                Wrap(
+                  key: const ValueKey('qa-gherkin-lang-toggle'),
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ChoiceChip(
+                      key: const ValueKey('qa-gherkin-lang-fr'),
+                      label: const Text('FR (# language: fr)'),
+                      selected: lang == GherkinKeywordLanguage.fr,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: canEdit
+                          ? (_) => widget.controller.setGherkinLanguage(
+                              GherkinKeywordLanguage.fr,
+                            )
+                          : null,
                     ),
-                  ),
-                  ChoiceChip(
-                    key: const ValueKey('qa-gherkin-lang-en'),
-                    label: const Text('EN (Feature/Given/When/Then)'),
-                    selected: lang == GherkinKeywordLanguage.en,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => widget.controller.setGherkinLanguage(
-                      GherkinKeywordLanguage.en,
+                    ChoiceChip(
+                      key: const ValueKey('qa-gherkin-lang-en'),
+                      label: const Text('EN (Feature/Given/When/Then)'),
+                      selected: lang == GherkinKeywordLanguage.en,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: canEdit
+                          ? (_) => widget.controller.setGherkinLanguage(
+                              GherkinKeywordLanguage.en,
+                            )
+                          : null,
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                  ],
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -770,6 +783,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
   Widget _buildEmptyState(BuildContext context, SpecForgeProject project) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return Center(
       child: SingleChildScrollView(
@@ -817,33 +831,41 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => _seedFeatures(context),
-                        icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                        label: const Text('Générer depuis UC & Parcours'),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () => _openFeatureDialog(context, project),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('+ Nouvelle feature'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: widget.controller.isSending
-                            ? null
-                            : () => widget.controller.kickoffQaStageIfEmpty(
-                                QaForgeStage.gherkinFeatures,
-                              ),
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text('Démarrer avec le chat IA'),
-                      ),
-                    ],
-                  ),
+                  if (canEdit) ...[
+                    const SizedBox(height: 20),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: () => _seedFeatures(context),
+                          icon: const Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('Générer depuis UC & Parcours'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: () => _openFeatureDialog(context, project),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('+ Nouvelle feature'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: widget.controller.isSending
+                              ? null
+                              : () => widget.controller.kickoffQaStageIfEmpty(
+                                  QaForgeStage.gherkinFeatures,
+                                ),
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Démarrer avec le chat IA'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -862,6 +884,14 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLight = SpecForgePrismScope.of(context).infoLevel.isLight;
+    final showTraceability =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.gherkinTraceability,
+        );
 
     return ListView.separated(
       padding: const EdgeInsets.all(12),
@@ -953,7 +983,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                       ),
                     ),
                   ],
-                  if (feature.tags.isNotEmpty) ...[
+                  if (showTraceability && feature.tags.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 4,
@@ -979,6 +1009,25 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
     required String? focusedScenarioId,
   }) {
     final colors = Theme.of(context).colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final showCodePreviewTab =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.gherkinCodePreviewTab,
+        );
+    final showStepCatalogTab =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.gherkinStepCatalogTab,
+        );
+    final tabCount =
+        1 + (showCodePreviewTab ? 1 : 0) + (showStepCatalogTab ? 1 : 0);
+
     final lang = project.qaSpec.gherkinLanguage;
     final exportedContent = GherkinFeatureExporter.exportFeature(
       feature,
@@ -996,8 +1045,8 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
     }
 
     return DefaultTabController(
-      key: ValueKey('qa-feature-tabs-${feature.id}'),
-      length: 3,
+      key: ValueKey('qa-feature-tabs-${feature.id}-$tabCount'),
+      length: tabCount,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1011,15 +1060,17 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                   key: ValueKey('qa-feature-structured-tab'),
                   text: 'Éditeur Structuré',
                 ),
-                const Tab(
-                  key: ValueKey('qa-feature-code-preview-tab'),
-                  text: 'Aperçu .feature',
-                ),
-                Tab(
-                  key: const ValueKey('qa-feature-step-catalog-tab'),
-                  text:
-                      'Catalogue d’étapes (${project.qaSpec.stepCatalog.length})',
-                ),
+                if (showCodePreviewTab)
+                  const Tab(
+                    key: ValueKey('qa-feature-code-preview-tab'),
+                    text: 'Aperçu .feature',
+                  ),
+                if (showStepCatalogTab)
+                  Tab(
+                    key: const ValueKey('qa-feature-step-catalog-tab'),
+                    text:
+                        'Catalogue d’étapes (${project.qaSpec.stepCatalog.length})',
+                  ),
               ],
             ),
           ),
@@ -1032,16 +1083,19 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                   feature: feature,
                   focusedScenarioId: focusedScenarioId,
                   lang: lang,
+                  fileName: fileName,
                 ),
-                _FeatureCodePreviewPane(
-                  fileName: 'features/$fileName',
-                  language: lang,
-                  content: exportedContent,
-                ),
-                QaBddStepCatalogPane(
-                  controller: widget.controller,
-                  project: project,
-                ),
+                if (showCodePreviewTab)
+                  _FeatureCodePreviewPane(
+                    fileName: 'features/$fileName',
+                    language: lang,
+                    content: exportedContent,
+                  ),
+                if (showStepCatalogTab)
+                  QaBddStepCatalogPane(
+                    controller: widget.controller,
+                    project: project,
+                  ),
               ],
             ),
           ),
@@ -1056,9 +1110,20 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
     required GherkinFeatureSpec feature,
     required String? focusedScenarioId,
     required GherkinKeywordLanguage lang,
+    required String fileName,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    final showTraceability =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.gherkinTraceability,
+        );
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -1068,6 +1133,7 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
           project: project,
           feature: feature,
           lang: lang,
+          fileName: fileName,
         ),
         const SizedBox(height: 18),
         Wrap(
@@ -1090,15 +1156,16 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
                 ),
               ],
             ),
-            FilledButton.tonalIcon(
-              key: const ValueKey('qa-add-scenario-btn'),
-              onPressed: () => _openScenarioDialog(context, project, feature),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('+ Nouveau scénario'),
-            ),
+            if (canEdit)
+              FilledButton.tonalIcon(
+                key: const ValueKey('qa-add-scenario-btn'),
+                onPressed: () => _openScenarioDialog(context, project, feature),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('+ Nouveau scénario'),
+              ),
           ],
         ),
-        if (feature.scenarios.isNotEmpty) ...[
+        if (showTraceability && feature.scenarios.isNotEmpty) ...[
           const SizedBox(height: 10),
           BddCoverageSummaryBar(feature: feature, qaSpec: project.qaSpec),
         ],
@@ -1115,11 +1182,18 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
               ReverseSpecArtifactKind.gherkinFeature,
               ReverseSpecArtifactKind.gherkinScenario,
             },
-            onApproveAll: () =>
-                widget.controller.approveAllReverseSpecArtifacts(const {
-                  ReverseSpecArtifactKind.gherkinFeature,
-                  ReverseSpecArtifactKind.gherkinScenario,
-                }),
+            onApproveAll: canEdit
+                ? () => widget.controller.approveAllReverseSpecArtifacts(const {
+                    ReverseSpecArtifactKind.gherkinFeature,
+                    ReverseSpecArtifactKind.gherkinScenario,
+                  })
+                : null,
+            onOpenAuditReport: project.reverseSpecAuditReport == null
+                ? null
+                : () => showReverseSpecAuditReportDialog(
+                    context,
+                    project.reverseSpecAuditReport!,
+                  ),
           ),
         ],
         const SizedBox(height: 12),
@@ -1178,221 +1252,279 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
     required SpecForgeProject project,
     required GherkinFeatureSpec feature,
     required GherkinKeywordLanguage lang,
+    required String fileName,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final module = _findModule(project, feature.moduleId);
     final persona = _findPersona(project, feature.personaId);
 
-    return Card(
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    return PrismCardExpertScope(
+      key: ValueKey('qa-feature-header-scope-${feature.id}'),
+      toggleKey: ValueKey('prism-card-expert-feature-${feature.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+        final cardShowTraceability =
+            !cardIsLight &&
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+              notionId: QaWizardNotions.gherkinTraceability,
+            );
+
+        return Card(
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _CodeBadge(
-                      text: feature.code,
-                      backgroundColor: colors.primaryContainer,
-                      foregroundColor: colors.onPrimaryContainer,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _CodeBadge(
+                          text: feature.code,
+                          backgroundColor: colors.primaryContainer,
+                          foregroundColor: colors.onPrimaryContainer,
+                        ),
+                        _CodeBadge(
+                          text: '${lang.featureKeyword}:',
+                          backgroundColor: colors.secondaryContainer,
+                          foregroundColor: colors.onSecondaryContainer,
+                        ),
+                        if (module != null)
+                          _MetaBadge(
+                            icon: Icons.folder_outlined,
+                            label: module.name,
+                          )
+                        else if (feature.moduleId.isNotEmpty)
+                          _MetaBadge(
+                            icon: Icons.folder_outlined,
+                            label: feature.moduleId,
+                          ),
+                        if (persona != null)
+                          _MetaBadge(
+                            icon: Icons.person_outline_rounded,
+                            label: persona.name,
+                          )
+                        else if (feature.personaId.isNotEmpty)
+                          _MetaBadge(
+                            icon: Icons.person_outline_rounded,
+                            label: feature.personaId,
+                          ),
+                      ],
                     ),
-                    _CodeBadge(
-                      text: '${lang.featureKeyword}:',
-                      backgroundColor: colors.secondaryContainer,
-                      foregroundColor: colors.onSecondaryContainer,
-                    ),
-                    if (module != null)
-                      _MetaBadge(
-                        icon: Icons.folder_outlined,
-                        label: module.name,
-                      )
-                    else if (feature.moduleId.isNotEmpty)
-                      _MetaBadge(
-                        icon: Icons.folder_outlined,
-                        label: feature.moduleId,
-                      ),
-                    if (persona != null)
-                      _MetaBadge(
-                        icon: Icons.person_outline_rounded,
-                        label: persona.name,
-                      )
-                    else if (feature.personaId.isNotEmpty)
-                      _MetaBadge(
-                        icon: Icons.person_outline_rounded,
-                        label: feature.personaId,
-                      ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    OutlinedButton.icon(
-                      key: const ValueKey('qa-edit-feature-btn'),
-                      onPressed: () => _openFeatureDialog(
-                        context,
-                        project,
-                        existing: feature,
-                      ),
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('Modifier'),
-                    ),
-                    IconButton(
-                      key: const ValueKey('qa-delete-feature-btn'),
-                      tooltip: 'Supprimer cette feature',
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 20,
-                        color: colors.error,
-                      ),
-                      onPressed: () => _deleteFeature(project, feature),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              feature.title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (feature.tags.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [for (final tag in feature.tags) _TagPill(tag: tag)],
-              ),
-            ],
-            if (feature.narrative.trim().isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border(
-                    left: BorderSide(color: colors.primary, width: 3),
-                  ),
-                ),
-                child: Text(
-                  feature.narrative,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontStyle: FontStyle.italic,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.layers_outlined,
-                      size: 18,
-                      color: colors.secondary,
-                    ),
-                    Text(
-                      '${lang.backgroundKeyword} (${feature.backgroundSteps.length})',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        expertToggle,
+                        if (cardCanEdit) ...[
+                          OutlinedButton.icon(
+                            key: const ValueKey('qa-edit-feature-btn'),
+                            onPressed: () => _openFeatureDialog(
+                              cardCtx,
+                              project,
+                              existing: feature,
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: const Text('Modifier'),
+                          ),
+                          IconButton(
+                            key: const ValueKey('qa-delete-feature-btn'),
+                            tooltip: 'Supprimer cette feature',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: colors.error,
+                            ),
+                            onPressed: () => _deleteFeature(project, feature),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
-                TextButton.icon(
-                  key: const ValueKey('qa-add-bg-step-btn'),
-                  onPressed: () =>
-                      _openBackgroundStepDialog(context, project, feature),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('+ Étape de contexte'),
+                const SizedBox(height: 10),
+                Text(
+                  feature.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+                if (cardIsExpert) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    key: ValueKey('qa-feature-expert-meta-${feature.id}'),
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      _MetaBadge(
+                        icon: Icons.fingerprint_rounded,
+                        label: 'id: ${feature.id}',
+                      ),
+                      _MetaBadge(
+                        icon: Icons.description_outlined,
+                        label: 'features/$fileName',
+                      ),
+                      _MetaBadge(
+                        icon: Icons.translate_rounded,
+                        label: lang.gherkinHeader,
+                      ),
+                    ],
+                  ),
+                ],
+                if (cardShowTraceability && feature.tags.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tag in feature.tags) _TagPill(tag: tag),
+                    ],
+                  ),
+                ],
+                if (feature.narrative.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border(
+                        left: BorderSide(color: colors.primary, width: 3),
+                      ),
+                    ),
+                    child: Text(
+                      feature.narrative,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontStyle: FontStyle.italic,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+                if (!cardIsLight || feature.backgroundSteps.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Divider(height: 1),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.layers_outlined,
+                            size: 18,
+                            color: colors.secondary,
+                          ),
+                          Text(
+                            '${lang.backgroundKeyword} (${feature.backgroundSteps.length})',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (cardCanEdit)
+                        TextButton.icon(
+                          key: const ValueKey('qa-add-bg-step-btn'),
+                          onPressed: () => _openBackgroundStepDialog(
+                            cardCtx,
+                            project,
+                            feature,
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('+ Étape de contexte'),
+                        ),
+                    ],
+                  ),
+                  if (feature.backgroundSteps.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Aucune précondition partagée (${lang.backgroundKeyword}). Optionnel.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < feature.backgroundSteps.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      _GherkinStepTile(
+                        step: feature.backgroundSteps[i],
+                        language: lang,
+                        canEdit: cardCanEdit,
+                        showCatalogId: !cardIsLight,
+                        upButtonKey: ValueKey(
+                          'qa-bg-step-up-btn-${feature.backgroundSteps[i].id}',
+                        ),
+                        downButtonKey: ValueKey(
+                          'qa-bg-step-down-btn-${feature.backgroundSteps[i].id}',
+                        ),
+                        editButtonKey: ValueKey(
+                          'qa-bg-step-edit-btn-${feature.backgroundSteps[i].id}',
+                        ),
+                        deleteButtonKey: ValueKey(
+                          'qa-bg-step-delete-btn-${feature.backgroundSteps[i].id}',
+                        ),
+                        onMoveUp: i > 0
+                            ? () => _moveBackgroundStep(project, feature, i, -1)
+                            : null,
+                        onMoveDown: i < feature.backgroundSteps.length - 1
+                            ? () => _moveBackgroundStep(project, feature, i, 1)
+                            : null,
+                        onEdit: () => _openBackgroundStepDialog(
+                          cardCtx,
+                          project,
+                          feature,
+                          existing: feature.backgroundSteps[i],
+                        ),
+                        onDelete: () => _deleteBackgroundStep(
+                          project,
+                          feature,
+                          feature.backgroundSteps[i].id,
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
               ],
             ),
-            if (feature.backgroundSteps.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Aucune précondition partagée (${lang.backgroundKeyword}). Optionnel.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              )
-            else ...[
-              const SizedBox(height: 8),
-              for (var i = 0; i < feature.backgroundSteps.length; i++) ...[
-                if (i > 0) const SizedBox(height: 6),
-                _GherkinStepTile(
-                  step: feature.backgroundSteps[i],
-                  language: lang,
-                  upButtonKey: ValueKey(
-                    'qa-bg-step-up-btn-${feature.backgroundSteps[i].id}',
-                  ),
-                  downButtonKey: ValueKey(
-                    'qa-bg-step-down-btn-${feature.backgroundSteps[i].id}',
-                  ),
-                  editButtonKey: ValueKey(
-                    'qa-bg-step-edit-btn-${feature.backgroundSteps[i].id}',
-                  ),
-                  deleteButtonKey: ValueKey(
-                    'qa-bg-step-delete-btn-${feature.backgroundSteps[i].id}',
-                  ),
-                  onMoveUp: i > 0
-                      ? () => _moveBackgroundStep(project, feature, i, -1)
-                      : null,
-                  onMoveDown: i < feature.backgroundSteps.length - 1
-                      ? () => _moveBackgroundStep(project, feature, i, 1)
-                      : null,
-                  onEdit: () => _openBackgroundStepDialog(
-                    context,
-                    project,
-                    feature,
-                    existing: feature.backgroundSteps[i],
-                  ),
-                  onDelete: () => _deleteBackgroundStep(
-                    project,
-                    feature,
-                    feature.backgroundSteps[i].id,
-                  ),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -1411,223 +1543,288 @@ class _QaGherkinEditorViewState extends State<QaGherkinEditorView> {
         ? lang.scenarioOutlineKeyword
         : lang.scenarioKeyword;
 
-    return Card(
-      key: ValueKey('qa-scenario-card-${scenario.id}'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      color: isFocused
-          ? colors.primaryContainer.withValues(alpha: 0.16)
-          : colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: isFocused ? colors.primary : colors.outlineVariant,
-          width: isFocused ? 1.5 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () =>
-            _focusSelection(featureId: feature.id, scenarioId: scenario.id),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
+    return PrismCardExpertScope(
+      key: ValueKey('qa-scenario-scope-${scenario.id}'),
+      toggleKey: ValueKey('prism-card-expert-scenario-${scenario.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+        final cardShowTraceability =
+            !cardIsLight &&
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+              notionId: QaWizardNotions.gherkinTraceability,
+            );
+
+        return Card(
+          key: ValueKey('qa-scenario-card-${scenario.id}'),
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: isFocused
+              ? colors.primaryContainer.withValues(alpha: 0.16)
+              : colors.surfaceContainerLow,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isFocused
+                  ? colors.primary
+                  : (isLocalExpert
+                        ? colors.primary.withValues(alpha: 0.65)
+                        : colors.outlineVariant),
+              width: isFocused ? 1.5 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () =>
+                _focusSelection(featureId: feature.id, scenarioId: scenario.id),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Wrap(
-                    spacing: 6,
+                    spacing: 8,
                     runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      _CodeBadge(
-                        text: scenario.code,
-                        backgroundColor: colors.primaryContainer,
-                        foregroundColor: colors.onPrimaryContainer,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _CodeBadge(
+                            text: scenario.code,
+                            backgroundColor: colors.primaryContainer,
+                            foregroundColor: colors.onPrimaryContainer,
+                          ),
+                          _CodeBadge(
+                            text: kindLabel,
+                            icon: scenario.isOutline
+                                ? Icons.table_chart_outlined
+                                : Icons.check_circle_outline_rounded,
+                            backgroundColor: scenario.isOutline
+                                ? colors.tertiaryContainer
+                                : colors.secondaryContainer,
+                            foregroundColor: scenario.isOutline
+                                ? colors.onTertiaryContainer
+                                : colors.onSecondaryContainer,
+                          ),
+                          ReverseSpecModerationBadge(
+                            entry: project.activeFeature.reverseSpecModeration
+                                .entryFor(
+                                  ReverseSpecArtifactKind.gherkinScenario,
+                                  scenario.id,
+                                ),
+                            onModerate: cardCanEdit
+                                ? (status, {reviewerNote}) => widget.controller
+                                      .moderateReverseSpecArtifact(
+                                        kind: ReverseSpecArtifactKind
+                                            .gherkinScenario,
+                                        artifactId: scenario.id,
+                                        status: status,
+                                        reviewerNote: reviewerNote,
+                                      )
+                                : null,
+                          ),
+                        ],
                       ),
-                      _CodeBadge(
-                        text: kindLabel,
-                        icon: scenario.isOutline
-                            ? Icons.table_chart_outlined
-                            : Icons.check_circle_outline_rounded,
-                        backgroundColor: scenario.isOutline
-                            ? colors.tertiaryContainer
-                            : colors.secondaryContainer,
-                        foregroundColor: scenario.isOutline
-                            ? colors.onTertiaryContainer
-                            : colors.onSecondaryContainer,
-                      ),
-                      ReverseSpecModerationBadge(
-                        entry: project.activeFeature.reverseSpecModeration
-                            .entryFor(
-                              ReverseSpecArtifactKind.gherkinScenario,
-                              scenario.id,
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          expertToggle,
+                          if (cardCanEdit) ...[
+                            IconButton(
+                              key: ValueKey(
+                                'qa-edit-scenario-btn-${scenario.id}',
+                              ),
+                              tooltip: 'Modifier le scénario',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              onPressed: () => _openScenarioDialog(
+                                cardCtx,
+                                project,
+                                feature,
+                                existing: scenario,
+                              ),
                             ),
-                        onModerate: (status, {reviewerNote}) =>
-                            widget.controller.moderateReverseSpecArtifact(
-                              kind: ReverseSpecArtifactKind.gherkinScenario,
-                              artifactId: scenario.id,
-                              status: status,
-                              reviewerNote: reviewerNote,
+                            IconButton(
+                              key: ValueKey(
+                                'qa-delete-scenario-btn-${scenario.id}',
+                              ),
+                              tooltip: 'Supprimer le scénario',
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: colors.error,
+                              ),
+                              onPressed: () =>
+                                  _deleteScenario(project, feature, scenario),
                             ),
+                          ],
+                        ],
                       ),
                     ],
                   ),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      IconButton(
-                        key: ValueKey('qa-edit-scenario-btn-${scenario.id}'),
-                        tooltip: 'Modifier le scénario',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(Icons.edit_outlined, size: 18),
-                        onPressed: () => _openScenarioDialog(
-                          context,
+                  const SizedBox(height: 6),
+                  Text(
+                    scenario.title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (cardIsExpert) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      key: ValueKey('qa-scenario-expert-meta-${scenario.id}'),
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _MetaBadge(
+                          icon: Icons.fingerprint_rounded,
+                          label: 'id: ${scenario.id}',
+                        ),
+                        _MetaBadge(
+                          icon: Icons.format_list_numbered_rounded,
+                          label: '${scenario.steps.length} pas',
+                        ),
+                        if (scenario.isOutline)
+                          _MetaBadge(
+                            icon: Icons.table_rows_outlined,
+                            label: '${scenario.examples.rows.length} ex.',
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (cardShowTraceability &&
+                      (scenario.tags.isNotEmpty || traceChips.isNotEmpty)) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tag in scenario.tags) _TagPill(tag: tag),
+                        ...traceChips,
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (scenario.steps.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: colors.outlineVariant),
+                      ),
+                      child: Text(
+                        'Aucun pas Given / When / Then défini.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < scenario.steps.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      _GherkinStepTile(
+                        step: scenario.steps[i],
+                        language: lang,
+                        canEdit: cardCanEdit,
+                        showCatalogId: !cardIsLight,
+                        upButtonKey: ValueKey(
+                          'qa-step-up-btn-${scenario.id}-${scenario.steps[i].id}',
+                        ),
+                        downButtonKey: ValueKey(
+                          'qa-step-down-btn-${scenario.id}-${scenario.steps[i].id}',
+                        ),
+                        editButtonKey: ValueKey(
+                          'qa-step-edit-btn-${scenario.id}-${scenario.steps[i].id}',
+                        ),
+                        deleteButtonKey: ValueKey(
+                          'qa-step-delete-btn-${scenario.id}-${scenario.steps[i].id}',
+                        ),
+                        onMoveUp: i > 0
+                            ? () => _moveScenarioStep(
+                                project,
+                                feature,
+                                scenario,
+                                i,
+                                -1,
+                              )
+                            : null,
+                        onMoveDown: i < scenario.steps.length - 1
+                            ? () => _moveScenarioStep(
+                                project,
+                                feature,
+                                scenario,
+                                i,
+                                1,
+                              )
+                            : null,
+                        onEdit: () => _openScenarioStepDialog(
+                          cardCtx,
                           project,
                           feature,
-                          existing: scenario,
+                          scenario,
+                          existing: scenario.steps[i],
                         ),
-                      ),
-                      IconButton(
-                        key: ValueKey('qa-delete-scenario-btn-${scenario.id}'),
-                        tooltip: 'Supprimer le scénario',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: colors.error,
+                        onDelete: () => _deleteScenarioStep(
+                          project,
+                          feature,
+                          scenario,
+                          scenario.steps[i].id,
                         ),
-                        onPressed: () =>
-                            _deleteScenario(project, feature, scenario),
                       ),
                     ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                scenario.title,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (scenario.tags.isNotEmpty || traceChips.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final tag in scenario.tags) _TagPill(tag: tag),
-                    ...traceChips,
+                  if (cardCanEdit) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        TextButton.icon(
+                          key: ValueKey('qa-add-step-btn-${scenario.id}'),
+                          onPressed: () => _openScenarioStepDialog(
+                            cardCtx,
+                            project,
+                            feature,
+                            scenario,
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('+ Ajouter un pas'),
+                        ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
-              const SizedBox(height: 12),
-              if (scenario.steps.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
-                  child: Text(
-                    'Aucun pas Given / When / Then défini.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
+                  if (scenario.isOutline) ...[
+                    const SizedBox(height: 10),
+                    _ScenarioExamplesSection(
+                      scenario: scenario,
+                      language: lang,
+                      canEdit: cardCanEdit,
+                      onEditExamples: () => _openExamplesDialog(
+                        cardCtx,
+                        project,
+                        feature,
+                        scenario,
+                      ),
                     ),
-                  ),
-                )
-              else
-                for (var i = 0; i < scenario.steps.length; i++) ...[
-                  if (i > 0) const SizedBox(height: 6),
-                  _GherkinStepTile(
-                    step: scenario.steps[i],
-                    language: lang,
-                    upButtonKey: ValueKey(
-                      'qa-step-up-btn-${scenario.id}-${scenario.steps[i].id}',
-                    ),
-                    downButtonKey: ValueKey(
-                      'qa-step-down-btn-${scenario.id}-${scenario.steps[i].id}',
-                    ),
-                    editButtonKey: ValueKey(
-                      'qa-step-edit-btn-${scenario.id}-${scenario.steps[i].id}',
-                    ),
-                    deleteButtonKey: ValueKey(
-                      'qa-step-delete-btn-${scenario.id}-${scenario.steps[i].id}',
-                    ),
-                    onMoveUp: i > 0
-                        ? () => _moveScenarioStep(
-                            project,
-                            feature,
-                            scenario,
-                            i,
-                            -1,
-                          )
-                        : null,
-                    onMoveDown: i < scenario.steps.length - 1
-                        ? () => _moveScenarioStep(
-                            project,
-                            feature,
-                            scenario,
-                            i,
-                            1,
-                          )
-                        : null,
-                    onEdit: () => _openScenarioStepDialog(
-                      context,
-                      project,
-                      feature,
-                      scenario,
-                      existing: scenario.steps[i],
-                    ),
-                    onDelete: () => _deleteScenarioStep(
-                      project,
-                      feature,
-                      scenario,
-                      scenario.steps[i].id,
-                    ),
-                  ),
-                ],
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  TextButton.icon(
-                    key: ValueKey('qa-add-step-btn-${scenario.id}'),
-                    onPressed: () => _openScenarioStepDialog(
-                      context,
-                      project,
-                      feature,
-                      scenario,
-                    ),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('+ Ajouter un pas'),
-                  ),
+                  ],
                 ],
               ),
-              if (scenario.isOutline) ...[
-                const SizedBox(height: 10),
-                _ScenarioExamplesSection(
-                  scenario: scenario,
-                  language: lang,
-                  onEditExamples: () =>
-                      _openExamplesDialog(context, project, feature, scenario),
-                ),
-              ],
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1859,6 +2056,8 @@ class _GherkinStepTile extends StatelessWidget {
     required this.onMoveDown,
     required this.onEdit,
     required this.onDelete,
+    this.canEdit = true,
+    this.showCatalogId = true,
     this.upButtonKey,
     this.downButtonKey,
     this.editButtonKey,
@@ -1871,6 +2070,8 @@ class _GherkinStepTile extends StatelessWidget {
   final VoidCallback? onMoveDown;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final bool canEdit;
+  final bool showCatalogId;
   final Key? upButtonKey;
   final Key? downButtonKey;
   final Key? editButtonKey;
@@ -1977,7 +2178,7 @@ class _GherkinStepTile extends StatelessWidget {
           step.text,
           style: theme.textTheme.bodyMedium?.copyWith(height: 1.35),
         ),
-        if (step.stepCatalogId.isNotEmpty) ...[
+        if (showCatalogId && step.stepCatalogId.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
             'Catalogue : ${step.stepCatalogId}',
@@ -2009,8 +2210,10 @@ class _GherkinStepTile extends StatelessWidget {
                     keywordBadge,
                     const SizedBox(width: 8),
                     Expanded(child: textWidget),
-                    const SizedBox(width: 6),
-                    actionButtons,
+                    if (canEdit) ...[
+                      const SizedBox(width: 6),
+                      actionButtons,
+                    ],
                   ],
                 );
               }
@@ -2022,7 +2225,10 @@ class _GherkinStepTile extends StatelessWidget {
                     runSpacing: 4,
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [keywordBadge, actionButtons],
+                    children: [
+                      keywordBadge,
+                      if (canEdit) actionButtons,
+                    ],
                   ),
                   const SizedBox(height: 4),
                   textWidget,
@@ -2067,11 +2273,13 @@ class _ScenarioExamplesSection extends StatelessWidget {
     required this.scenario,
     required this.language,
     required this.onEditExamples,
+    this.canEdit = true,
   });
 
   final GherkinScenarioSpec scenario;
   final GherkinKeywordLanguage language;
   final VoidCallback onEditExamples;
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -2134,12 +2342,13 @@ class _ScenarioExamplesSection extends StatelessWidget {
                   ),
                 ],
               ),
-              OutlinedButton.icon(
-                key: ValueKey('qa-edit-examples-btn-${scenario.id}'),
-                onPressed: onEditExamples,
-                icon: const Icon(Icons.table_chart_outlined, size: 16),
-                label: const Text('Éditer les Exemples'),
-              ),
+              if (canEdit)
+                OutlinedButton.icon(
+                  key: ValueKey('qa-edit-examples-btn-${scenario.id}'),
+                  onPressed: onEditExamples,
+                  icon: const Icon(Icons.table_chart_outlined, size: 16),
+                  label: const Text('Éditer les Exemples'),
+                ),
             ],
           ),
           if (outlineVars.isNotEmpty) ...[

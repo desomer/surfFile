@@ -394,6 +394,10 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
           _buildAuditSummaryCard(context, bundle!),
           if (bundle!.coverage.isNotEmpty || bundle!.audit.nextSteps.isNotEmpty)
             _buildCoverageExpansion(context, bundle!),
+          if (bundle!.boundedContexts.any((bc) => bc.exposedApis.isNotEmpty))
+            _buildExposedApisExpansion(context, bundle!),
+          if (bundle!.crossContextFlows.isNotEmpty)
+            _buildCrossContextFlowsExpansion(context, bundle!),
           if (bundle!.missingNeighborBcIdsFor(selectedBcIds).isNotEmpty)
             _buildMissingNeighborsAlert(context, bundle!),
           if (bundle!.warnings.isNotEmpty)
@@ -525,8 +529,110 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
                   context,
                   '${b.contextMapRelations.length} relation(s) DDD',
                 ),
+              if (b.boundedContexts.any((bc) => bc.exposedApis.isNotEmpty))
+                _miniStatChip(
+                  context,
+                  '${b.boundedContexts.fold<int>(0, (s, bc) => s + bc.exposedApis.length)} API exposée(s)',
+                ),
+              if (b.crossContextFlows.isNotEmpty)
+                _miniStatChip(
+                  context,
+                  '${b.crossContextFlows.length} flux inter-contextes',
+                ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildExposedApisExpansion(BuildContext context, ReverseSpecBundle b) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final totalApis = b.boundedContexts.fold<int>(
+      0,
+      (sum, bc) => sum + bc.exposedApis.length,
+    );
+    return Material(
+      key: const ValueKey('reverse-engineering-exposed-apis-section'),
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        title: Text(
+          'Routes API & contrats exposés ($totalApis)',
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final bc in b.boundedContexts)
+            if (bc.exposedApis.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(
+                  '${bc.name} (${bc.exposedApis.length})',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              for (final api in bc.exposedApis)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    '• [${api.protocol}] ${api.endpoint.isNotEmpty ? api.endpoint : api.name}'
+                    '${api.endpoint.isNotEmpty && api.name.isNotEmpty ? ' — ${api.name}' : ''}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCrossContextFlowsExpansion(
+    BuildContext context,
+    ReverseSpecBundle b,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Material(
+      key: const ValueKey('reverse-engineering-cross-context-flows-section'),
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        title: Text(
+          'Flux inter-contextes (${b.crossContextFlows.length})',
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final flow in b.crossContextFlows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                '• ${flow.name} '
+                '(${b.boundedContextById(flow.sourceContextId)?.name ?? flow.sourceContextId} → '
+                '${b.boundedContextById(flow.targetContextId)?.name ?? flow.targetContextId})'
+                '${flow.targetCommand.isNotEmpty ? ' · Commande : ${flow.targetCommand}' : ''}'
+                '${flow.policy.isNotEmpty ? ' · Politique : ${flow.policy}' : ''}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
         ],
       ),
     );
@@ -732,6 +838,16 @@ class ReverseEngineeringImportSelectionStep extends StatelessWidget {
                         context,
                         '${bddFile?.scenariosCount ?? 0} scénario(s) BDD',
                       ),
+                      if (bc.exposedApis.isNotEmpty)
+                        _miniStatChip(
+                          context,
+                          '${bc.exposedApis.length} API',
+                        ),
+                      if (bc.publishedEventIds.isNotEmpty)
+                        _miniStatChip(
+                          context,
+                          '${bc.publishedEventIds.length} Event(s)',
+                        ),
                       if (b.openQuestionsCountForBc(bc.id) > 0)
                         _miniStatChip(
                           context,
@@ -1011,11 +1127,34 @@ class ReverseEngineeringProjectMappingStep extends StatelessWidget {
                 FilterChip(
                   key: const ValueKey('reverse-engineering-opt-design-catalog'),
                   label: const Text(
-                    'Design · Urbanisme (Context Map, C4, Applicatifs)',
+                    'Design · Urbanisme (Capability Map, Context Map, Applicatifs & Fonctions, C4)',
                   ),
                   selected: options.importDesignCatalog,
-                  onSelected: (v) =>
-                      onOptionsChanged(options.copyWith(importDesignCatalog: v)),
+                  onSelected: (v) => onOptionsChanged(
+                    options.copyWith(
+                      importDesignCatalog: v,
+                      importInboundEndpoints:
+                          v ? options.importInboundEndpoints : false,
+                    ),
+                  ),
+                ),
+                FilterChip(
+                  key: const ValueKey(
+                    'reverse-engineering-opt-inbound-endpoints',
+                  ),
+                  tooltip:
+                      'Pré-remplit l’éditeur Endpoints entrants avec les routes REST détectées dans exposedApis (sans écraser les routes existantes).',
+                  label: const Text(
+                    'Design · Endpoints entrants (routes REST)',
+                  ),
+                  selected:
+                      options.importDesignCatalog &&
+                      options.importInboundEndpoints,
+                  onSelected: options.importDesignCatalog
+                      ? (v) => onOptionsChanged(
+                          options.copyWith(importInboundEndpoints: v),
+                        )
+                      : null,
                 ),
               ],
             ),

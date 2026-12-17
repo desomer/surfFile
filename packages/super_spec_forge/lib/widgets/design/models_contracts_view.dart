@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart'
@@ -14,11 +15,13 @@ import '../../services/glossary_governance_analyzer.dart';
 import '../../services/pure_js_sandbox_runner.dart';
 import '../../services/spec_design_drift_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import '../workspace/promote_business_objects_dialog.dart';
 import 'contract_domain_layer_view.dart';
 import 'contract_entry_view.dart';
 import 'design_domain_breadcrumb.dart';
+import 'domain_contracts_chat_pane.dart';
 import 'domain_contracts_editor.dart';
 import 'iteration_snapshot_dialogs.dart';
 
@@ -134,6 +137,12 @@ class ModelsContractsNavigationController extends ChangeNotifier {
 }
 
 class _ModelsContractsViewState extends State<ModelsContractsView> {
+  static const double _defaultChatFraction = 0.22;
+
+  final GlobalKey _chatSplitKey = GlobalKey();
+  double _chatFraction = _defaultChatFraction;
+  double _chatDragOffset = SpecSplitHandle.width / 2;
+
   String? _selectedId;
 
   /// Entrée de la fiche, conservée pendant l'animation de retour à la liste.
@@ -413,53 +422,13 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
                     _KeepAlive(
-                      child: DomainContractsEditor(
-                        key: ValueKey(selected.id),
+                      child: _buildCatalogWithChat(
+                        context,
+                        selected: selected,
                         document: document,
                         specDriftReport: specDriftReport,
                         backendServices: backendServices,
                         selectedServiceId: selectedServiceId,
-                        onOpen: (id) =>
-                            _goTo(1, domainId: selected.id, entryId: id),
-                        onOpenDomainLayer: (id) =>
-                            _goTo(2, domainId: selected.id, entryId: id),
-                        onSave: (next) async {
-                          final gov = widget.controller.glossaryGovernance;
-                          if (gov.policy.enforceOnCreateAndRename &&
-                              gov.activeRulesCount > 0 &&
-                              gov.policy.coversScope(
-                                GlossaryModelingScope.designContractsModels,
-                              )) {
-                            for (final group in next.groups) {
-                              for (final entry in group.children) {
-                                final check = widget.controller
-                                    .checkGlossaryIdentifier(
-                                      identifier: entry.name,
-                                      scope: GlossaryModelingScope
-                                          .designContractsModels,
-                                      targetKind: GlossaryTargetKind
-                                          .designContractEntryName,
-                                      domainId: selected.id,
-                                      domainName: selected.name,
-                                    );
-                                if (check.hasBlockingViolation) {
-                                  final v = check.violations.first;
-                                  throw FormatException(
-                                    'Gouvernance Glossaire : ${v.explanation}'
-                                    '${v.canAutoRemediate ? ' Suggestion : « ${v.suggestedReplacement} ».' : ''}',
-                                  );
-                                }
-                              }
-                            }
-                          }
-                          await widget.controller.updateDomainContracts(
-                            selected.id,
-                            next,
-                          );
-                        },
-                        codeFraction: _codeFraction,
-                        onCodeFractionChanged: (value) =>
-                            setState(() => _codeFraction = value),
                       ),
                     ),
                     if (opened == null)
@@ -509,6 +478,172 @@ class _ModelsContractsViewState extends State<ModelsContractsView> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildCatalogWithChat(
+    BuildContext context, {
+    required FunctionalDomain selected,
+    required DomainContracts document,
+    required DomainSpecDriftReport? specDriftReport,
+    required List<Microservice> backendServices,
+    required String? selectedServiceId,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final editor = DomainContractsEditor(
+      key: ValueKey(selected.id),
+      document: document,
+      specDriftReport: specDriftReport,
+      backendServices: backendServices,
+      selectedServiceId: selectedServiceId,
+      onOpen: (id) => _goTo(1, domainId: selected.id, entryId: id),
+      onOpenDomainLayer: (id) => _goTo(2, domainId: selected.id, entryId: id),
+      onSave: (next) async {
+        final gov = widget.controller.glossaryGovernance;
+        if (gov.policy.enforceOnCreateAndRename &&
+            gov.activeRulesCount > 0 &&
+            gov.policy.coversScope(
+              GlossaryModelingScope.designContractsModels,
+            )) {
+          for (final group in next.groups) {
+            for (final entry in group.children) {
+              final check = widget.controller.checkGlossaryIdentifier(
+                identifier: entry.name,
+                scope: GlossaryModelingScope.designContractsModels,
+                targetKind: GlossaryTargetKind.designContractEntryName,
+                domainId: selected.id,
+                domainName: selected.name,
+              );
+              if (check.hasBlockingViolation) {
+                final v = check.violations.first;
+                throw FormatException(
+                  'Gouvernance Glossaire : ${v.explanation}'
+                  '${v.canAutoRemediate ? ' Suggestion : « ${v.suggestedReplacement} ».' : ''}',
+                );
+              }
+            }
+          }
+        }
+        await widget.controller.updateDomainContracts(selected.id, next);
+      },
+      codeFraction: _codeFraction,
+      onCodeFractionChanged: (value) => setState(() => _codeFraction = value),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final collapsed = _chatFraction <= 0;
+        const minChatWidth = 260.0;
+        const minWorkspaceWidth = 480.0;
+        final available = math.max(
+          0.0,
+          constraints.maxWidth - SpecSplitHandle.width,
+        );
+        final roomy = available > minChatWidth + minWorkspaceWidth;
+        final minFrac = roomy ? minChatWidth / available : 0.22;
+        final maxFrac = roomy
+            ? (available - minWorkspaceWidth) / available
+            : 0.56;
+        final double leadingWidth = collapsed
+            ? 38.0
+            : (available * _chatFraction.clamp(minFrac, maxFrac))
+                  .clamp(
+                    roomy ? minChatWidth : 180.0,
+                    roomy ? 520.0 : math.max(180.0, available * 0.56),
+                  )
+                  .toDouble();
+
+        return SpecChatSplitRow(
+          key: _chatSplitKey,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (collapsed)
+              Container(
+                key: const ValueKey('domain-contracts-chat-collapsed'),
+                width: 38,
+                color: colors.surfaceContainerLow,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  spacing: 8,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('domain-contracts-chat-expand'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Afficher le chat IA Modèles & Contrats',
+                      onPressed: () =>
+                          setState(() => _chatFraction = _defaultChatFraction),
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                    Icon(
+                      Icons.schema_outlined,
+                      size: 16,
+                      color: colors.primary,
+                    ),
+                  ],
+                ),
+              )
+            else
+              SizedBox(
+                key: const ValueKey('domain-contracts-chat-pane-wrapper'),
+                width: leadingWidth,
+                child: DomainContractsChatPane(
+                  key: ValueKey('domain-contracts-chat-${selected.id}'),
+                  controller: widget.controller,
+                  domain: selected,
+                  selectedServiceId: selectedServiceId,
+                  specDriftReport: specDriftReport,
+                  onCollapse: () => setState(() => _chatFraction = 0),
+                  pickAttachments: widget.pickAttachments,
+                  pasteAttachments: widget.pasteAttachments,
+                  hasClipboardMedia: widget.hasClipboardMedia,
+                  pasteClipboardMedia: widget.pasteClipboardMedia,
+                ),
+              ),
+            SpecSplitHandle(
+              key: const ValueKey('domain-contracts-chat-split-handle'),
+              onDoubleTap: () =>
+                  setState(() => _chatFraction = _defaultChatFraction),
+              onHorizontalDragDown: (drag) {
+                final box =
+                    _chatSplitKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                _chatDragOffset = box == null || collapsed
+                    ? SpecSplitHandle.width / 2
+                    : (box.globalToLocal(drag.globalPosition).dx - leadingWidth)
+                          .clamp(0.0, SpecSplitHandle.width);
+              },
+              onHorizontalDragUpdate: (drag) {
+                final box =
+                    _chatSplitKey.currentContext?.findRenderObject()
+                        as RenderBox?;
+                if (box == null || available <= 0) return;
+                final localX = box.globalToLocal(drag.globalPosition).dx;
+                final nextWidth = localX - _chatDragOffset;
+                setState(() {
+                  if (collapsed) {
+                    if (nextWidth >= 140) {
+                      _chatFraction = (nextWidth / available).clamp(
+                        minFrac,
+                        maxFrac,
+                      );
+                    }
+                    return;
+                  }
+                  if (nextWidth < 140) {
+                    _chatFraction = 0;
+                  } else {
+                    _chatFraction = (nextWidth / available).clamp(
+                      minFrac,
+                      maxFrac,
+                    );
+                  }
+                });
+              },
+            ),
+            Expanded(child: editor),
+          ],
+        );
+      },
     );
   }
 }

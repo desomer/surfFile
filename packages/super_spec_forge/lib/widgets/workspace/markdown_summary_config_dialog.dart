@@ -12,18 +12,24 @@ import '../../models/spec_forge_prism.dart';
 /// Ouvre la boîte de dialogue de configuration du résumé pour [markdown].
 ///
 /// Retourne les [MarkdownSummaryOptions] validées si l'utilisateur clique sur
-/// « Générer le résumé », ou `null` s'il annule.
+/// le bouton de génération, ou `null` s'il annule.
 Future<MarkdownSummaryOptions?> showMarkdownSummaryConfigDialog(
   BuildContext context, {
   required String title,
   required String markdown,
   required MarkdownSummaryOptions initialOptions,
+  String dialogTitle = 'Résumer le document',
+  String generateButtonLabel = 'Générer le résumé',
+  String? systemInstructionOverride,
 }) => showDialog<MarkdownSummaryOptions>(
   context: context,
   builder: (_) => _MarkdownSummaryConfigDialog(
     title: title,
     markdown: markdown,
     initialOptions: initialOptions,
+    dialogTitle: dialogTitle,
+    generateButtonLabel: generateButtonLabel,
+    systemInstructionOverride: systemInstructionOverride,
   ),
 );
 
@@ -32,11 +38,17 @@ class _MarkdownSummaryConfigDialog extends StatefulWidget {
     required this.title,
     required this.markdown,
     required this.initialOptions,
+    required this.dialogTitle,
+    required this.generateButtonLabel,
+    this.systemInstructionOverride,
   });
 
   final String title;
   final String markdown;
   final MarkdownSummaryOptions initialOptions;
+  final String dialogTitle;
+  final String generateButtonLabel;
+  final String? systemInstructionOverride;
 
   @override
   State<_MarkdownSummaryConfigDialog> createState() =>
@@ -97,6 +109,7 @@ class _MarkdownSummaryConfigDialogState
       title: widget.title,
       markdown: widget.markdown,
       options: _buildOptions(),
+      systemInstructionOverride: widget.systemInstructionOverride,
     );
     try {
       await Clipboard.setData(ClipboardData(text: prompt));
@@ -147,7 +160,7 @@ class _MarkdownSummaryConfigDialogState
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('Résumer le document'),
+                Text(widget.dialogTitle),
                 Text(
                   widget.title,
                   maxLines: 1,
@@ -422,6 +435,8 @@ class _MarkdownSummaryConfigDialogState
                           title: widget.title,
                           markdown: widget.markdown,
                           options: options,
+                          systemInstructionOverride:
+                              widget.systemInstructionOverride,
                         ),
                         style: theme.textTheme.bodySmall?.copyWith(
                           fontFamily: 'monospace',
@@ -461,7 +476,7 @@ class _MarkdownSummaryConfigDialogState
               ? () => Navigator.of(context).pop(options)
               : null,
           icon: const Icon(Icons.auto_awesome_rounded, size: 16),
-          label: const Text('Générer le résumé'),
+          label: Text(widget.generateButtonLabel),
         ),
       ],
     );

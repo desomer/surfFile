@@ -2,11 +2,14 @@
 /// configurations du workspace ([DomainManagementView]).
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show VibeChatAttachment;
 
 import '../../ai/systems_services_ai.dart';
 import '../../models/architecture_decision_record.dart';
@@ -14,30 +17,39 @@ import '../../models/domain_catalog.dart';
 import '../../models/domain_iteration_snapshot.dart';
 import '../../services/domain_env_exporter.dart';
 import '../../services/domain_secret_cipher.dart';
-import '../../services/event_storming_operations.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
 import '../../services/exporters/domain_design_spec_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
-import '../workspace/event_storming/event_storming_step_column.dart'
-    show EventStormPostItColors;
+import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'adr_management_view.dart';
+import 'applicatif_card.dart';
+import 'domain_management_chat_pane.dart';
 
 /// Vue de gestion des domaines fonctionnels depuis le menu Design.
 class DomainManagementView extends StatefulWidget {
   /// Crée la vue connectée au [controller].
   const DomainManagementView({
     required this.controller,
+    this.initialDomainId,
     this.onDomainSelected,
     this.onOpenAdrWorkspace,
     this.onOpenSystemsServices,
+    this.onOpenServiceCapabilities,
     this.onOpenContextMap,
+    this.pickAttachments,
+    this.pasteAttachments,
+    this.hasClipboardMedia,
+    this.pasteClipboardMedia,
     super.key,
   });
 
   /// Contrôleur principal.
   final SpecForgeController controller;
+
+  /// Identifiant optionnel du domaine pré-sélectionné à l'ouverture de la vue.
+  final String? initialDomainId;
 
   /// Signale au shell le domaine affiché dans le panneau de détail.
   final ValueChanged<String?>? onDomainSelected;
@@ -48,19 +60,52 @@ class DomainManagementView extends StatefulWidget {
   /// Ouvre la vue « Systèmes & Services » contextualisée sur [domainId].
   final ValueChanged<String>? onOpenSystemsServices;
 
+  /// Ouvre directement l'atelier « Fonctions applicatives » de l'applicatif
+  /// [serviceId] du domaine [domainId].
+  final void Function(String domainId, String serviceId)?
+  onOpenServiceCapabilities;
+
   /// Ouvre l'atelier « Urbanisme & Cartographie SI » filtré sur [domainId].
   final ValueChanged<String>? onOpenContextMap;
+
+  /// Sélecteurs optionnels de pièces jointes et presse-papiers pour le chat IA.
+  final Future<List<VibeChatAttachment>> Function()? pickAttachments;
+  final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
+  final bool Function()? hasClipboardMedia;
+  final Future<List<VibeChatAttachment>> Function()? pasteClipboardMedia;
 
   @override
   State<DomainManagementView> createState() => _DomainManagementViewState();
 }
 
 class _DomainManagementViewState extends State<DomainManagementView> {
+  static const double _defaultChatFraction = 0.30;
+  static const double _defaultMasterWidth = 340.0;
+  static const double _minMasterWidth = 200.0;
+  static const double _minDetailWidth = 320.0;
+
+  final GlobalKey _splitKey = GlobalKey();
+  final GlobalKey _masterSplitKey = GlobalKey();
+  double _chatFraction = _defaultChatFraction;
+  double _dragOffset = SpecSplitHandle.width / 2;
+  double _masterDragOffset = SpecSplitHandle.width / 2;
   String? _selectedDomainId;
   DomainSystemKind? _selectedApplicatifKind;
   int _domainAdrPage = 0;
   int _workspaceAdrPage = 0;
   final DomainSecretCipher _cipher = DomainSecretCipher();
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDomainId = widget.initialDomainId;
+    if (_selectedDomainId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.onDomainSelected?.call(_selectedDomainId);
+      });
+    }
+  }
 
   void _selectDomain(String? id) {
     setState(() {
@@ -130,20 +175,265 @@ class _DomainManagementViewState extends State<DomainManagementView> {
             _buildHeader(context, catalog),
             const Divider(height: 1),
             Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: 390,
-                    child: _buildDomainList(context, catalog, selected),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: selected == null
-                        ? _buildEmptySelection(context, catalog)
-                        : _buildDomainDetails(context, catalog, selected),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  const dividerWidth = SpecSplitHandle.width;
+                  const collapsedRailWidth = 40.0;
+                  const minChatWidth = 240.0;
+                  const minWorkspaceWidth = 480.0;
+                  final totalWidth = constraints.maxWidth;
+                  final availableWidth = (totalWidth - dividerWidth).clamp(
+                    0.0,
+                    double.infinity,
+                  );
+                  final isCollapsed = _chatFraction <= 0.0;
+                  final chatWidth = isCollapsed
+                      ? 0.0
+                      : (availableWidth <= minChatWidth + minWorkspaceWidth
+                            ? (availableWidth * _chatFraction).clamp(
+                                180.0,
+                                (availableWidth * 0.42).clamp(
+                                  180.0,
+                                  double.infinity,
+                                ),
+                              )
+                            : (availableWidth * _chatFraction).clamp(
+                                minChatWidth,
+                                (availableWidth - minWorkspaceWidth).clamp(
+                                  minChatWidth,
+                                  540.0,
+                                ),
+                              ));
+                  final colors = Theme.of(context).colorScheme;
+
+                  return SpecChatSplitRow(
+                    key: _splitKey,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (isCollapsed)
+                        Container(
+                          key: const ValueKey(
+                            'domain-management-chat-collapsed',
+                          ),
+                          width: collapsedRailWidth,
+                          color: colors.surfaceContainerLow,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Column(
+                            children: [
+                              IconButton(
+                                key: const ValueKey(
+                                  'domain-management-chat-expand-btn',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Afficher l’Architecte Domaines IA',
+                                onPressed: () => setState(
+                                  () => _chatFraction = _defaultChatFraction,
+                                ),
+                                icon: const Icon(Icons.chevron_right_rounded),
+                              ),
+                              const SizedBox(height: 8),
+                              Icon(
+                                Icons.domain_rounded,
+                                size: 16,
+                                color: colors.primary,
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: chatWidth,
+                          child: DomainManagementChatPane(
+                            controller: widget.controller,
+                            selectedDomain: selected,
+                            onCollapse: () =>
+                                setState(() => _chatFraction = 0.0),
+                            pickAttachments: widget.pickAttachments,
+                            pasteAttachments: widget.pasteAttachments,
+                            hasClipboardMedia: widget.hasClipboardMedia,
+                            pasteClipboardMedia: widget.pasteClipboardMedia,
+                          ),
+                        ),
+                      SpecSplitHandle(
+                        key: const ValueKey('domain-management-split-handle'),
+                        onDoubleTap: () => setState(
+                          () => _chatFraction = _defaultChatFraction,
+                        ),
+                        onHorizontalDragDown: (details) {
+                          final box =
+                              _splitKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box != null && !isCollapsed) {
+                            final localX = box
+                                .globalToLocal(details.globalPosition)
+                                .dx;
+                            _dragOffset = (localX - chatWidth).clamp(
+                              0.0,
+                              SpecSplitHandle.width,
+                            );
+                          } else {
+                            _dragOffset = SpecSplitHandle.width / 2;
+                          }
+                        },
+                        onHorizontalDragUpdate: (details) {
+                          final box =
+                              _splitKey.currentContext?.findRenderObject()
+                                  as RenderBox?;
+                          if (box == null || availableWidth <= 0) return;
+                          final localX = box
+                              .globalToLocal(details.globalPosition)
+                              .dx;
+                          final nextWidth = localX - _dragOffset;
+                          final minFrac =
+                              availableWidth > minChatWidth + minWorkspaceWidth
+                              ? (minChatWidth / availableWidth)
+                              : 0.22;
+                          final maxFrac =
+                              availableWidth > minChatWidth + minWorkspaceWidth
+                              ? ((availableWidth - minWorkspaceWidth) /
+                                    availableWidth)
+                              : 0.55;
+                          setState(() {
+                            if (isCollapsed) {
+                              if (nextWidth > 60) {
+                                _chatFraction = (nextWidth / availableWidth)
+                                    .clamp(minFrac, maxFrac);
+                              }
+                              return;
+                            }
+                            if (nextWidth < 140) {
+                              _chatFraction = 0.0;
+                            } else {
+                              _chatFraction = (nextWidth / availableWidth)
+                                  .clamp(minFrac, maxFrac);
+                            }
+                          });
+                        },
+                      ),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, workspaceConstraints) {
+                            const masterDividerWidth = SpecSplitHandle.width;
+                            final availableWorkspaceWidth =
+                                (workspaceConstraints.maxWidth -
+                                        masterDividerWidth)
+                                    .clamp(0.0, double.infinity);
+                            final double minMasterWidth;
+                            final double maxMasterWidth;
+                            if (availableWorkspaceWidth <=
+                                _minMasterWidth + _minDetailWidth) {
+                              minMasterWidth = availableWorkspaceWidth * 0.22;
+                              maxMasterWidth = availableWorkspaceWidth * 0.65;
+                            } else {
+                              minMasterWidth = _minMasterWidth;
+                              maxMasterWidth =
+                                  availableWorkspaceWidth - _minDetailWidth;
+                            }
+                            final defaultWidth = availableWorkspaceWidth >= 900
+                                ? _defaultMasterWidth
+                                : (availableWorkspaceWidth * 0.36).clamp(
+                                    minMasterWidth,
+                                    _defaultMasterWidth,
+                                  );
+                            final storedWidth = widget.controller.panelWidth(
+                              SpecForgeController
+                                  .domainManagementMasterPanelKey,
+                            );
+                            final listWidth = (storedWidth ?? defaultWidth)
+                                .clamp(minMasterWidth, maxMasterWidth)
+                                .toDouble();
+
+                            return Row(
+                              key: _masterSplitKey,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  key: const ValueKey(
+                                    'domain-management-master-pane',
+                                  ),
+                                  width: listWidth,
+                                  child: _buildDomainList(
+                                    context,
+                                    catalog,
+                                    selected,
+                                  ),
+                                ),
+                                SpecSplitHandle(
+                                  key: const ValueKey(
+                                    'domain-management-master-split-handle',
+                                  ),
+                                  onDoubleTap: () => setState(() {
+                                    unawaited(
+                                      widget.controller.clearPanelWidth(
+                                        SpecForgeController
+                                            .domainManagementMasterPanelKey,
+                                      ),
+                                    );
+                                  }),
+                                  onHorizontalDragDown: (details) {
+                                    final box =
+                                        _masterSplitKey.currentContext
+                                                ?.findRenderObject()
+                                            as RenderBox?;
+                                    if (box != null) {
+                                      final localX = box
+                                          .globalToLocal(details.globalPosition)
+                                          .dx;
+                                      _masterDragOffset = (localX - listWidth)
+                                          .clamp(0.0, SpecSplitHandle.width);
+                                    } else {
+                                      _masterDragOffset =
+                                          SpecSplitHandle.width / 2;
+                                    }
+                                  },
+                                  onHorizontalDragUpdate: (details) {
+                                    final box =
+                                        _masterSplitKey.currentContext
+                                                ?.findRenderObject()
+                                            as RenderBox?;
+                                    if (box == null ||
+                                        availableWorkspaceWidth <= 0) {
+                                      return;
+                                    }
+                                    final localX = box
+                                        .globalToLocal(details.globalPosition)
+                                        .dx;
+                                    final nextWidth =
+                                        (localX - _masterDragOffset)
+                                            .clamp(
+                                              minMasterWidth,
+                                              maxMasterWidth,
+                                            )
+                                            .toDouble();
+                                    setState(() {
+                                      widget.controller.setPanelWidth(
+                                        SpecForgeController
+                                            .domainManagementMasterPanelKey,
+                                        nextWidth,
+                                      );
+                                    });
+                                  },
+                                  onHorizontalDragEnd: (_) => unawaited(
+                                    widget.controller.persistPanelWidths(),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: selected == null
+                                      ? _buildEmptySelection(context, catalog)
+                                      : _buildDomainDetails(
+                                          context,
+                                          catalog,
+                                          selected,
+                                        ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -351,8 +641,16 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     final serviceCount = catalog.microservices
         .where((item) => item.domainId == domain.id)
         .length;
+    final auditCount = catalog.auditLog
+        .where((event) => event.domainId == domain.id)
+        .length;
     final techStack = catalog.techStackForDomain(domain);
-    final adrCount = widget.controller.adrCatalog.forDomain(domain.id).length;
+    final adrCatalog = widget.controller.adrCatalog;
+    final adrCount = adrCatalog.forDomain(domain.id).length;
+    final workspaceAcceptedAdrCount = adrCatalog.workspaceWide
+        .where((r) => r.status.isBinding)
+        .length;
+    final totalAdrTabCount = adrCount + workspaceAcceptedAdrCount;
     return DefaultTabController(
       length: 4,
       child: Column(
@@ -436,15 +734,40 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               ],
             ),
           ),
-          const TabBar(
+          TabBar(
             tabs: [
-              Tab(
-                key: ValueKey('domain-tab-environments'),
-                text: 'Environnements',
+              _buildCountTab(
+                key: const ValueKey('domain-tab-environments'),
+                badgeKey: const ValueKey('domain-tab-environments-count'),
+                label: 'Environnements',
+                count: environmentCount,
+                colors: colors,
               ),
-              Tab(key: ValueKey('domain-tab-services'), text: 'Applicatifs'),
-              Tab(key: ValueKey('domain-tab-audit'), text: 'Audit'),
-              Tab(key: ValueKey('domain-tab-adr'), text: 'ADR'),
+              _buildCountTab(
+                key: const ValueKey('domain-tab-services'),
+                badgeKey: const ValueKey('domain-tab-services-count'),
+                label: 'Applicatifs',
+                count: serviceCount,
+                colors: colors,
+              ),
+              _buildCountTab(
+                key: const ValueKey('domain-tab-audit'),
+                badgeKey: const ValueKey('domain-tab-audit-count'),
+                label: 'Audit',
+                count: auditCount,
+                colors: colors,
+              ),
+              _buildCountTab(
+                key: const ValueKey('domain-tab-adr'),
+                badgeKey: const ValueKey('domain-tab-adr-count'),
+                label: 'ADR',
+                count: totalAdrTabCount,
+                colors: colors,
+                badgeTooltip: workspaceAcceptedAdrCount > 0
+                    ? '$adrCount ADR propre(s) au domaine · '
+                          '$workspaceAcceptedAdrCount transverse(s) applicable(s)'
+                    : null,
+              ),
             ],
           ),
           Expanded(
@@ -457,6 +780,35 @@ class _DomainManagementViewState extends State<DomainManagementView> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCountTab({
+    required Key key,
+    required Key badgeKey,
+    required String label,
+    required int count,
+    required ColorScheme colors,
+    String? badgeTooltip,
+  }) {
+    final badge = _DomainTabCountBadge(
+      key: badgeKey,
+      count: count,
+      colors: colors,
+    );
+    return Tab(
+      key: key,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+          if (badgeTooltip != null)
+            Tooltip(message: badgeTooltip, child: badge)
+          else
+            badge,
         ],
       ),
     );
@@ -757,39 +1109,6 @@ class _DomainManagementViewState extends State<DomainManagementView> {
     );
   }
 
-  IconData _iconForApplicatifKind(DomainSystemKind kind) => switch (kind) {
-    DomainSystemKind.externalApp => Icons.public_rounded,
-    DomainSystemKind.openSourceTool => Icons.handyman_rounded,
-    DomainSystemKind.webFront => Icons.web_rounded,
-    DomainSystemKind.mobileApp => Icons.smartphone_rounded,
-    DomainSystemKind.bff => Icons.mediation_rounded,
-    DomainSystemKind.microservice => Icons.dns_outlined,
-    DomainSystemKind.monolith => Icons.apartment_rounded,
-  };
-
-  Color _accentForApplicatifKind(
-    DomainSystemKind kind,
-    ColorScheme colors,
-    bool isDark,
-  ) => switch (kind) {
-    DomainSystemKind.externalApp =>
-      EventStormPostItColors.externalSystem(isDark).foreground,
-    DomainSystemKind.openSourceTool => colors.tertiary,
-    DomainSystemKind.webFront || DomainSystemKind.mobileApp => colors.secondary,
-    DomainSystemKind.bff ||
-    DomainSystemKind.microservice ||
-    DomainSystemKind.monolith => colors.primary,
-  };
-
-  String _familyLabelForKind(DomainSystemKind kind) => switch (kind) {
-    DomainSystemKind.externalApp => 'Externe',
-    DomainSystemKind.openSourceTool => 'Open-Source',
-    DomainSystemKind.webFront || DomainSystemKind.mobileApp => 'Frontend',
-    DomainSystemKind.bff ||
-    DomainSystemKind.microservice ||
-    DomainSystemKind.monolith => 'Backend',
-  };
-
   Widget _buildApplicatifs(
     BuildContext context,
     DomainCatalog catalog,
@@ -897,7 +1216,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                   FilterChip(
                     key: ValueKey('domain-applicatifs-filter-${kind.name}'),
                     visualDensity: VisualDensity.compact,
-                    avatar: Icon(_iconForApplicatifKind(kind), size: 15),
+                    avatar: Icon(iconForApplicatifKind(kind), size: 15),
                     label: Text('${kind.shortLabel} (${countByKind[kind]})'),
                     selected: activeFilter == kind,
                     onSelected: (selected) => setState(
@@ -946,7 +1265,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                             'domain-applicatifs-empty-add-${kind.name}',
                           ),
                           visualDensity: VisualDensity.compact,
-                          avatar: Icon(_iconForApplicatifKind(kind), size: 15),
+                          avatar: Icon(iconForApplicatifKind(kind), size: 15),
                           label: Text('+ ${kind.shortLabel}'),
                           onPressed: () => _editApplicatif(
                             context,
@@ -963,540 +1282,33 @@ class _DomainManagementViewState extends State<DomainManagementView> {
           )
         else
           for (final service in filteredServices)
-            _buildApplicatifCard(context, catalog, domain, service),
+            ApplicatifCard(
+              key: ValueKey('domain-applicatif-${service.id}'),
+              catalog: catalog,
+              domain: domain,
+              service: service,
+              adrCatalog: widget.controller.adrCatalog,
+              keyPrefix: 'domain-applicatif',
+              variant: ApplicatifCardVariant.detailed,
+              onToggleActive: (next) =>
+                  _toggleApplicatifActive(catalog, domain, service, next),
+              onEdit: () => _editApplicatif(
+                context,
+                catalog,
+                domain,
+                existing: service,
+              ),
+              onDelete: () =>
+                  _deleteApplicatif(context, catalog, domain, service),
+              onOpenCapabilities: widget.onOpenServiceCapabilities == null
+                  ? null
+                  : () =>
+                        widget.onOpenServiceCapabilities!(domain.id, service.id),
+              onOpenAdrWorkspace: widget.onOpenAdrWorkspace,
+            ),
       ],
     );
   }
-
-  Widget _buildApplicatifCard(
-    BuildContext context,
-    DomainCatalog catalog,
-    FunctionalDomain domain,
-    Microservice service,
-  ) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final kindAccent = _accentForApplicatifKind(service.kind, colors, isDark);
-    final extPalette = EventStormPostItColors.externalSystem(isDark);
-    final extSuggestedId = service.kind.isOffTheShelf
-        ? EventStormingOperations.nextCatalogId(
-            'EXT',
-            service.name,
-            const <String>{},
-          )
-        : null;
-
-    final explicitStack = catalog.techStackForService(service);
-    final domainStack = catalog.techStackForDomain(domain);
-
-    final boundEntries = catalog.configurationEntries
-        .where((entry) => entry.microserviceId == service.id)
-        .toList();
-    final plainCount = boundEntries
-        .where((e) => e.entryType == ConfigurationEntryType.plainVariable)
-        .length;
-    final secretCount = boundEntries
-        .where((e) => e.entryType == ConfigurationEntryType.secret)
-        .length;
-    final uninitSecrets = boundEntries
-        .where(
-          (e) =>
-              e.entryType == ConfigurationEntryType.secret && !e.isInitialized,
-        )
-        .length;
-    final envCount = boundEntries.map((e) => e.environmentId).toSet().length;
-
-    final impactingAdrs = widget.controller.adrCatalog
-        .forSystem(service.id)
-        .where(
-          (adr) =>
-              adr.status == AdrStatus.accepted ||
-              adr.status == AdrStatus.proposed,
-        )
-        .toList()
-      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
-    final hasBreakingImpact = impactingAdrs.any(
-      (adr) => adr.systemImpacts.any(
-        (imp) => imp.systemId == service.id && imp.breakingChange,
-      ),
-    );
-
-    final configParts = <String>[
-      if (plainCount > 0) '$plainCount var.',
-      if (secretCount > 0) '$secretCount secret(s)',
-    ];
-    final configSummary = configParts.isEmpty
-        ? '0 config'
-        : '${configParts.join(' · ')} ($envCount env.)';
-
-    final vendorLabel = switch (service.kind) {
-      DomainSystemKind.externalApp => 'Fournisseur : ${service.vendor}',
-      DomainSystemKind.openSourceTool => 'Licence / Projet : ${service.vendor}',
-      _ => 'Équipe / Éditeur : ${service.vendor}',
-    };
-    final vendorIcon = switch (service.kind) {
-      DomainSystemKind.externalApp => Icons.business_rounded,
-      DomainSystemKind.openSourceTool => Icons.code_rounded,
-      _ => Icons.groups_outlined,
-    };
-
-    return Card(
-      key: ValueKey('domain-applicatif-${service.id}'),
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      color: service.isActive
-          ? colors.surfaceContainerLow
-          : colors.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: service.kind.isOffTheShelf
-              ? extPalette.border.withValues(alpha: 0.75)
-              : colors.outlineVariant,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: (service.isActive ? kindAccent : colors.outline)
-                        .withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    _iconForApplicatifKind(service.kind),
-                    size: 20,
-                    color: service.isActive ? kindAccent : colors.outline,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            service.name,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: service.isActive
-                                  ? colors.onSurface
-                                  : colors.onSurfaceVariant,
-                            ),
-                          ),
-                          _ApplicatifBadge(
-                            key: ValueKey(
-                              'domain-applicatif-type-${service.id}',
-                            ),
-                            icon: _iconForApplicatifKind(service.kind),
-                            label: service.kind.label,
-                            foreground: service.isActive
-                                ? kindAccent
-                                : colors.onSurfaceVariant,
-                            background:
-                                (service.isActive
-                                        ? kindAccent
-                                        : colors.outline)
-                                    .withValues(alpha: 0.12),
-                            borderColor:
-                                (service.isActive
-                                        ? kindAccent
-                                        : colors.outline)
-                                    .withValues(alpha: 0.35),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              service.serviceCode,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          _ApplicatifBadge(
-                            key: ValueKey(
-                              'domain-applicatif-status-${service.id}',
-                            ),
-                            icon: Icons.circle,
-                            iconSize: 7,
-                            label: service.isActive ? 'Actif' : 'Inactif',
-                            foreground: service.isActive
-                                ? colors.primary
-                                : colors.onSurfaceVariant,
-                            background: service.isActive
-                                ? colors.primaryContainer.withValues(
-                                    alpha: 0.45,
-                                  )
-                                : colors.surfaceContainerHighest,
-                          ),
-                        ],
-                      ),
-                      if (service.description.isNotEmpty)
-                        Text(
-                          service.description,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Tooltip(
-                      message: service.isActive ? 'Désactiver' : 'Activer',
-                      child: Switch(
-                        key: ValueKey('domain-applicatif-active-${service.id}'),
-                        value: service.isActive,
-                        onChanged: (next) => _toggleApplicatifActive(
-                          catalog,
-                          domain,
-                          service,
-                          next,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      key: ValueKey('domain-applicatif-edit-${service.id}'),
-                      tooltip: 'Modifier ${service.name}',
-                      iconSize: 18,
-                      onPressed: () => _editApplicatif(
-                        context,
-                        catalog,
-                        domain,
-                        existing: service,
-                      ),
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                    IconButton(
-                      key: ValueKey('domain-applicatif-delete-${service.id}'),
-                      tooltip: 'Supprimer ${service.name}',
-                      iconSize: 18,
-                      onPressed: () =>
-                          _deleteApplicatif(context, catalog, domain, service),
-                      icon: const Icon(Icons.delete_outline_rounded),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const Divider(height: 20),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _ApplicatifBadge(
-                  icon: Icons.category_outlined,
-                  label: 'Famille : ${_familyLabelForKind(service.kind)}',
-                  foreground: colors.onSurfaceVariant,
-                  background: colors.surfaceContainerHighest.withValues(
-                    alpha: 0.65,
-                  ),
-                ),
-                if (!service.kind.isOffTheShelf)
-                  _ApplicatifBadge(
-                    key: ValueKey('domain-applicatif-stack-${service.id}'),
-                    icon: explicitStack != null
-                        ? Icons.layers_rounded
-                        : (domainStack != null
-                              ? Icons.layers_outlined
-                              : Icons.layers_clear_outlined),
-                    label: explicitStack != null
-                        ? 'Stack : ${explicitStack.name}'
-                        : (domainStack != null
-                              ? 'Stack : ${domainStack.name} (domaine applicatif)'
-                              : 'Stack : non définie'),
-                    foreground: explicitStack != null
-                        ? colors.onSecondaryContainer
-                        : colors.onSurfaceVariant,
-                    background: explicitStack != null
-                        ? colors.secondaryContainer.withValues(alpha: 0.6)
-                        : colors.surfaceContainerHighest.withValues(
-                            alpha: 0.55,
-                          ),
-                  ),
-                if (service.vendor.isNotEmpty)
-                  _ApplicatifBadge(
-                    key: ValueKey('domain-applicatif-vendor-${service.id}'),
-                    icon: vendorIcon,
-                    label: vendorLabel,
-                    foreground: colors.onSurface,
-                    background: colors.surfaceContainerHighest.withValues(
-                      alpha: 0.75,
-                    ),
-                  ),
-                if (extSuggestedId != null)
-                  Tooltip(
-                    message:
-                        'Importable comme système externe (EXT-*) en Event Storming',
-                    child: Container(
-                      key: ValueKey('domain-applicatif-ext-${service.id}'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: extPalette.background,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: extPalette.border),
-                      ),
-                      child: Text(
-                        extSuggestedId,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontFamily: 'monospace',
-                          fontWeight: FontWeight.w700,
-                          color: extPalette.foreground,
-                        ),
-                      ),
-                    ),
-                  ),
-                _ApplicatifBadge(
-                  key: ValueKey('domain-applicatif-config-${service.id}'),
-                  icon: Icons.tune_rounded,
-                  label: configSummary,
-                  foreground: boundEntries.isEmpty
-                      ? colors.onSurfaceVariant
-                      : colors.onSurface,
-                  background: colors.surfaceContainerHighest.withValues(
-                    alpha: boundEntries.isEmpty ? 0.45 : 0.75,
-                  ),
-                ),
-                if (uninitSecrets > 0)
-                  _ApplicatifBadge(
-                    key: ValueKey(
-                      'domain-applicatif-uninit-secrets-badge-${service.id}',
-                    ),
-                    icon: Icons.warning_amber_rounded,
-                    label: '$uninitSecrets secret(s) à initialiser',
-                    foreground: colors.error,
-                    background: colors.errorContainer.withValues(alpha: 0.5),
-                    borderColor: colors.error.withValues(alpha: 0.4),
-                    onTap: () {
-                      final envById = <String, LogicalEnvironment>{
-                        for (final env in catalog.environments) env.id: env,
-                      };
-                      final missing = boundEntries
-                          .where(
-                            (e) =>
-                                e.entryType == ConfigurationEntryType.secret &&
-                                !e.isInitialized,
-                          )
-                          .toList();
-                      showSpecAnomalyDialog(
-                        context,
-                        title:
-                            'Secrets à initialiser — ${service.name} ($uninitSecrets)',
-                        subtitle: '${domain.name} · ${service.serviceCode}',
-                        items: <SpecAnomalyCauseItem>[
-                          for (final s in missing)
-                            SpecAnomalyCauseItem(
-                              code: s.configKey,
-                              title:
-                                  'Secret « ${s.configKey} » (${envById[s.environmentId]?.name ?? s.environmentId})',
-                              description:
-                                  'L’applicatif « ${service.name} » dépend du secret « ${s.configKey} » qui n’est pas encore initialisé.'
-                                  '${s.description.isNotEmpty ? '\nUsage : ${s.description}' : ''}',
-                              suggestion:
-                                  'Ouvrez l’onglet « Environnements & Configurations » pour initialiser la valeur chiffrée de « ${s.configKey} ».',
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                if (impactingAdrs.isNotEmpty)
-                  ActionChip(
-                    key: ValueKey('domain-applicatif-adr-badge-${service.id}'),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    avatar: Icon(
-                      hasBreakingImpact
-                          ? Icons.warning_amber_rounded
-                          : Icons.gavel_rounded,
-                      size: 14,
-                      color: hasBreakingImpact ? colors.error : colors.primary,
-                    ),
-                    backgroundColor: hasBreakingImpact
-                        ? colors.errorContainer.withValues(alpha: 0.45)
-                        : colors.primaryContainer.withValues(alpha: 0.45),
-                    label: Text(
-                      '${impactingAdrs.length} ADR'
-                      '${hasBreakingImpact ? ' · Breaking' : ''}',
-                    ),
-                    labelStyle: theme.textTheme.labelSmall?.copyWith(
-                      color: hasBreakingImpact ? colors.error : colors.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    tooltip:
-                        'Voir les décisions ADR impactant ${service.name}',
-                    onPressed: () => _showApplicatifAdrImpactsDialog(
-                      context,
-                      domain,
-                      service,
-                      impactingAdrs,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showApplicatifAdrImpactsDialog(
-    BuildContext context,
-    FunctionalDomain domain,
-    Microservice service,
-    List<ArchitectureDecisionRecord> adrs,
-  ) => showDialog<void>(
-    context: context,
-    builder: (dialogContext) {
-      final theme = Theme.of(dialogContext);
-      final colors = theme.colorScheme;
-      return AlertDialog(
-        key: ValueKey('domain-applicatif-adr-dialog-${service.id}'),
-        title: Row(
-          spacing: 8,
-          children: [
-            Icon(Icons.gavel_rounded, color: colors.primary),
-            Expanded(
-              child: Text(
-                'Impacts ADR sur « ${service.name} » (${service.serviceCode})',
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.separated(
-            shrinkWrap: true,
-            itemCount: adrs.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (_, index) {
-              final adr = adrs[index];
-              final impact = adr.systemImpacts
-                  .where((i) => i.systemId == service.id)
-                  .firstOrNull;
-              final statusColor = adrStatusColor(adr.status, colors);
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(
-                    color: impact?.breakingChange == true
-                        ? colors.error.withValues(alpha: 0.7)
-                        : colors.outlineVariant,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${adr.code} · ${adr.title}',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Chip(
-                            backgroundColor: statusColor.withValues(
-                              alpha: 0.14,
-                            ),
-                            label: Text(
-                              adr.status.label,
-                              style: TextStyle(
-                                color: statusColor,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          if (impact != null) ...[
-                            Chip(
-                              label: Text(impact.impactType.label),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            Chip(
-                              label: Text(impact.severity.label),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            if (impact.breakingChange)
-                              Chip(
-                                backgroundColor: colors.errorContainer
-                                    .withValues(alpha: 0.5),
-                                label: Text(
-                                  'Breaking / Indispo',
-                                  style: TextStyle(
-                                    color: colors.error,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ],
-                      ),
-                      if (impact != null && impact.summary.isNotEmpty)
-                        Text(impact.summary)
-                      else if (adr.decision.isNotEmpty)
-                        Text(adr.decision),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          if (widget.onOpenAdrWorkspace != null)
-            TextButton.icon(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-                widget.onOpenAdrWorkspace!(domain.id);
-              },
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Ouvrir dans l’atelier ADR'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Fermer'),
-          ),
-        ],
-      );
-    },
-  );
 
   Widget _buildAudit(
     BuildContext context,
@@ -2466,7 +2278,7 @@ class _DomainManagementViewState extends State<DomainManagementView> {
                                 child: Row(
                                   children: [
                                     Icon(
-                                      _iconForApplicatifKind(kind),
+                                      iconForApplicatifKind(kind),
                                       size: 17,
                                     ),
                                     const SizedBox(width: 8),
@@ -3257,60 +3069,37 @@ class _DomainManagementViewState extends State<DomainManagementView> {
   }
 }
 
-class _ApplicatifBadge extends StatelessWidget {
-  const _ApplicatifBadge({
-    required this.icon,
-    required this.label,
-    required this.foreground,
-    required this.background,
-    this.borderColor,
-    this.iconSize = 13,
-    this.onTap,
+class _DomainTabCountBadge extends StatelessWidget {
+  const _DomainTabCountBadge({
+    required this.count,
+    required this.colors,
     super.key,
   });
 
-  final IconData icon;
-  final String label;
-  final Color foreground;
-  final Color background;
-  final Color? borderColor;
-  final double iconSize;
-  final VoidCallback? onTap;
+  final int count;
+  final ColorScheme colors;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    final hasItems = count > 0;
+    return DecoratedBox(
       decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(8),
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
+        color: hasItems
+            ? colors.primaryContainer
+            : colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(10),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: iconSize, color: foreground),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: foreground,
-              fontWeight: FontWeight.w600,
-            ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        child: Text(
+          '$count',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: hasItems
+                ? colors.onPrimaryContainer
+                : colors.onSurfaceVariant,
           ),
-        ],
-      ),
-    );
-    if (onTap == null) return pill;
-    return Tooltip(
-      message: 'Cliquer pour voir la cause de l’alerte',
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: pill,
         ),
       ),
     );

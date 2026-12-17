@@ -7,8 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../../models/c4_architecture_spec.dart';
+import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
+import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
+import 'context_map_filter_bar.dart';
 
 enum _C4Level { systemContext, containerDiagram, componentDiagram }
 
@@ -40,6 +46,7 @@ class C4ModelTab extends StatefulWidget {
   const C4ModelTab({
     required this.catalog,
     required this.onCatalogChanged,
+    this.filters = ContextMapFilterState.empty,
     this.onPreviewMermaid,
     super.key,
   });
@@ -49,6 +56,9 @@ class C4ModelTab extends StatefulWidget {
 
   /// Callback de persistance du catalogue mis à jour.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
+
+  /// Filtres transverses globaux.
+  final ContextMapFilterState filters;
 
   /// Callback ouvrant l'aperçu Mermaid / Markdown C4.
   final VoidCallback? onPreviewMermaid;
@@ -211,11 +221,254 @@ class _C4ModelTabState extends State<C4ModelTab> {
     for (final bc in widget.catalog.boundedContexts) bc.id: 'BC : ${bc.name}',
   };
 
+  Future<void> _moderateArtifact(
+    ReverseSpecArtifactKind kind,
+    String artifactId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  }) async {
+    final nextReg = widget.catalog.reverseSpecModeration.withStatus(
+      kind: kind,
+      artifactId: artifactId,
+      status: status,
+      reviewerNote: reviewerNote,
+    );
+    if (nextReg == widget.catalog.reverseSpecModeration) return;
+    await widget.onCatalogChanged(
+      widget.catalog.copyWith(
+        reverseSpecModeration: nextReg,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
+  bool _matchesBc(BoundedContext bc) {
+    final f = widget.filters;
+    if (f.domainId != null &&
+        f.domainId!.isNotEmpty &&
+        bc.domainId != f.domainId) {
+      return false;
+    }
+    if (f.boundedContextId != null &&
+        f.boundedContextId!.isNotEmpty &&
+        bc.id != f.boundedContextId) {
+      return false;
+    }
+    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+      return false;
+    }
+    if (f.ownerTeam != null &&
+        f.ownerTeam!.isNotEmpty &&
+        bc.ownerTeam.trim().toLowerCase() !=
+            f.ownerTeam!.trim().toLowerCase()) {
+      return false;
+    }
+    if (f.onlyPendingModeration) {
+      final bcPending = widget.catalog.reverseSpecModeration.hasPendingFor(
+        ReverseSpecArtifactKind.boundedContext,
+        bc.id,
+      );
+      final containerPending = _c4.containers.any(
+        (c) =>
+            c.boundedContextId == bc.id &&
+            widget.catalog.reverseSpecModeration.hasPendingFor(
+              ReverseSpecArtifactKind.c4Container,
+              c.id,
+            ),
+      );
+      if (!bcPending && !containerPending) return false;
+    }
+    final q = f.searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return bc.name.toLowerCase().contains(q) ||
+        bc.code.toLowerCase().contains(q) ||
+        bc.ownerTeam.toLowerCase().contains(q) ||
+        bc.description.toLowerCase().contains(q);
+  }
+
+  bool _matchesContainerStructure(C4ContainerNode c) {
+    final f = widget.filters;
+    if (f.c4ContainerKind != null && c.kind != f.c4ContainerKind) {
+      return false;
+    }
+    final bc = widget.catalog.boundedContextById(c.boundedContextId);
+    final svc = c.linkedMicroserviceId != null
+        ? widget.catalog.serviceById(c.linkedMicroserviceId)
+        : null;
+    if (f.systemKind != null && (svc == null || svc.kind != f.systemKind)) {
+      return false;
+    }
+    if (f.domainId != null && f.domainId!.isNotEmpty) {
+      final matchesDomain =
+          (bc != null && bc.domainId == f.domainId) ||
+          (svc != null && svc.domainId == f.domainId);
+      if (!matchesDomain) return false;
+    }
+    if (f.boundedContextId != null &&
+        f.boundedContextId!.isNotEmpty &&
+        c.boundedContextId != f.boundedContextId) {
+      return false;
+    }
+    if (f.strategicType != null &&
+        (bc == null || bc.strategicType != f.strategicType)) {
+      return false;
+    }
+    if (f.ownerTeam != null && f.ownerTeam!.isNotEmpty) {
+      if (bc == null ||
+          bc.ownerTeam.trim().toLowerCase() !=
+              f.ownerTeam!.trim().toLowerCase()) {
+        return false;
+      }
+    }
+    if (f.unlinkedOnly && (c.kind.isExternal || c.boundedContextId != null)) {
+      return false;
+    }
+    if (f.onlyPendingModeration) {
+      final selfPending = widget.catalog.reverseSpecModeration.hasPendingFor(
+        ReverseSpecArtifactKind.c4Container,
+        c.id,
+      );
+      final compPending = _c4.components.any(
+        (comp) =>
+            comp.containerId == c.id &&
+            widget.catalog.reverseSpecModeration.hasPendingFor(
+              ReverseSpecArtifactKind.c4Component,
+              comp.id,
+            ),
+      );
+      if (!selfPending && !compPending) return false;
+    }
+    return true;
+  }
+
+  bool _matchesContainerSearch(C4ContainerNode c, String q) {
+    if (q.isEmpty) return true;
+    final bc = widget.catalog.boundedContextById(c.boundedContextId);
+    return c.name.toLowerCase().contains(q) ||
+        c.technology.toLowerCase().contains(q) ||
+        c.description.toLowerCase().contains(q) ||
+        c.kind.label.toLowerCase().contains(q) ||
+        (bc != null &&
+            (bc.name.toLowerCase().contains(q) ||
+                bc.ownerTeam.toLowerCase().contains(q)));
+  }
+
+  bool _matchesComponentSearch(C4ComponentNode comp, String q) {
+    if (q.isEmpty) return true;
+    return comp.name.toLowerCase().contains(q) ||
+        comp.technology.toLowerCase().contains(q) ||
+        comp.description.toLowerCase().contains(q) ||
+        comp.kind.label.toLowerCase().contains(q);
+  }
+
+  bool _matchesContainer(C4ContainerNode c) {
+    if (!_matchesContainerStructure(c)) return false;
+    final q = widget.filters.searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (_matchesContainerSearch(c, q)) return true;
+    return _c4.components.any(
+      (comp) => comp.containerId == c.id && _matchesComponentSearch(comp, q),
+    );
+  }
+
+  List<C4Actor> get _filteredActors {
+    final f = widget.filters;
+    final q = f.searchQuery.trim().toLowerCase();
+    return _c4.actors.where((a) {
+      if (f.onlyPendingModeration &&
+          !widget.catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.c4Actor,
+            a.id,
+          )) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      return a.name.toLowerCase().contains(q) ||
+          a.description.toLowerCase().contains(q) ||
+          a.linkedPersonaName.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  List<BoundedContext> get _filteredBcs =>
+      widget.catalog.boundedContexts.where(_matchesBc).toList();
+
+  List<C4ContainerNode> get _filteredContainers =>
+      _c4.containers.where(_matchesContainer).toList();
+
+  List<C4Relation> _filteredRelations(Map<String, String> nodesById) {
+    final f = widget.filters;
+    final q = f.searchQuery.trim().toLowerCase();
+    final hasStructuralFilter =
+        f.hasBoundedContextScopeFilter ||
+        f.systemKind != null ||
+        f.c4ContainerKind != null ||
+        f.unlinkedOnly;
+    final visibleIds = <String>{
+      if (!hasStructuralFilter) ..._filteredActors.map((a) => a.id),
+      for (final bc in _filteredBcs) bc.id,
+      for (final c in _filteredContainers) c.id,
+      for (final c in _filteredContainers)
+        for (final comp in _c4.components)
+          if (comp.containerId == c.id) comp.id,
+    };
+    return _c4.relations.where((rel) {
+      if (f.dependencyMode == ContextDependencyMode.asyncEvent && !rel.isAsync) {
+        return false;
+      }
+      if (f.dependencyMode == ContextDependencyMode.syncApi && rel.isAsync) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !widget.catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.c4Relation,
+            rel.id,
+          )) {
+        return false;
+      }
+      if (hasStructuralFilter &&
+          !visibleIds.contains(rel.sourceId) &&
+          !visibleIds.contains(rel.targetId)) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      final srcLabel = (nodesById[rel.sourceId] ?? rel.sourceId).toLowerCase();
+      final tgtLabel = (nodesById[rel.targetId] ?? rel.targetId).toLowerCase();
+      return srcLabel.contains(q) ||
+          tgtLabel.contains(q) ||
+          rel.label.toLowerCase().contains(q) ||
+          rel.technology.toLowerCase().contains(q);
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
+    final showComponentLevel =
+        isExpert ||
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.c4ComponentLevel,
+        );
+    final showRelationsList =
+        !isLight &&
+        (isExpert ||
+            SpecForgePageVisibilityScope.isNotionVisible(
+              context,
+              descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+              notionId: ContextMapWizardNotions.c4RelationsList,
+            ));
+    final activeLevel =
+        (!showComponentLevel && _level == _C4Level.componentDiagram)
+        ? _C4Level.containerDiagram
+        : _level;
     final nodesById = _allNodeOptions();
+    final filteredRelations = _filteredRelations(nodesById);
 
     return Column(
       key: const ValueKey('context-map-c4-tab'),
@@ -231,54 +484,58 @@ class _C4ModelTabState extends State<C4ModelTab> {
             children: [
               SegmentedButton<_C4Level>(
                 key: const ValueKey('c4-level-toggle'),
-                segments: const [
-                  ButtonSegment(
+                segments: [
+                  const ButtonSegment(
                     value: _C4Level.systemContext,
                     icon: Icon(Icons.public_outlined, size: 16),
                     label: Text('L1 · System Context'),
                   ),
-                  ButtonSegment(
+                  const ButtonSegment(
                     value: _C4Level.containerDiagram,
                     icon: Icon(Icons.view_in_ar_outlined, size: 16),
                     label: Text('L2 · Container Diagram'),
                   ),
-                  ButtonSegment(
-                    value: _C4Level.componentDiagram,
-                    icon: Icon(Icons.extension_outlined, size: 16),
-                    label: Text('L3 · Component Diagram'),
-                  ),
+                  if (showComponentLevel)
+                    const ButtonSegment(
+                      value: _C4Level.componentDiagram,
+                      icon: Icon(Icons.extension_outlined, size: 16),
+                      label: Text('L3 · Component Diagram'),
+                    ),
                 ],
-                selected: {_level},
+                selected: {activeLevel},
                 onSelectionChanged: (s) => setState(() => _level = s.first),
               ),
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('c4-add-actor-btn'),
-                    onPressed: () => _editActor(),
-                    icon: const Icon(Icons.person_add_outlined, size: 16),
-                    label: const Text('Acteur'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('c4-add-container-btn'),
-                    onPressed: () => _editContainer(),
-                    icon: const Icon(Icons.add_box_outlined, size: 16),
-                    label: const Text('Conteneur'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('c4-add-component-btn'),
-                    onPressed: () => _editComponent(),
-                    icon: const Icon(Icons.extension_outlined, size: 16),
-                    label: const Text('Composant L3'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('c4-add-relation-btn'),
-                    onPressed: () => _editRelation(),
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                    label: const Text('Flux C4'),
-                  ),
+                  if (canEdit) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('c4-add-actor-btn'),
+                      onPressed: () => _editActor(),
+                      icon: const Icon(Icons.person_add_outlined, size: 16),
+                      label: const Text('Acteur'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('c4-add-container-btn'),
+                      onPressed: () => _editContainer(),
+                      icon: const Icon(Icons.add_box_outlined, size: 16),
+                      label: const Text('Conteneur'),
+                    ),
+                    if (showComponentLevel)
+                      OutlinedButton.icon(
+                        key: const ValueKey('c4-add-component-btn'),
+                        onPressed: () => _editComponent(),
+                        icon: const Icon(Icons.extension_outlined, size: 16),
+                        label: const Text('Composant L3'),
+                      ),
+                    FilledButton.icon(
+                      key: const ValueKey('c4-add-relation-btn'),
+                      onPressed: () => _editRelation(),
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                      label: const Text('Flux C4'),
+                    ),
+                  ],
                   if (widget.onPreviewMermaid != null)
                     OutlinedButton.icon(
                       key: const ValueKey('c4-preview-mermaid-btn'),
@@ -303,9 +560,9 @@ class _C4ModelTabState extends State<C4ModelTab> {
                 _buildActorsBand(context, colors),
 
                 // Niveau 1 : Systèmes / Bounded Contexts, Niveau 2 : Conteneurs, Niveau 3 : Composants
-                if (_level == _C4Level.systemContext)
+                if (activeLevel == _C4Level.systemContext)
                   _buildSystemContextBoard(context, colors)
-                else if (_level == _C4Level.containerDiagram)
+                else if (activeLevel == _C4Level.containerDiagram)
                   _buildContainerDiagramBoard(context, colors)
                 else
                   _buildComponentDiagramBoard(context, colors),
@@ -314,81 +571,151 @@ class _C4ModelTabState extends State<C4ModelTab> {
                 _buildExternalSystemsBand(context, colors),
 
                 // Liste des flux C4
-                Card(
-                  elevation: 0,
-                  margin: EdgeInsets.zero,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: colors.outlineVariant),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 8,
-                      children: [
-                        Text(
-                          'Flux & Interactions C4 (${_c4.relations.length})',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (_c4.relations.isEmpty)
+                if (showRelationsList)
+                  Card(
+                    key: const ValueKey('c4-relations-card'),
+                    elevation: 0,
+                    margin: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: colors.outlineVariant),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
                           Text(
-                            'Aucun flux C4 déclaré. Cliquez sur « + Flux C4 » ou « Synchroniser ».',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
+                            'Flux & Interactions C4 (${filteredRelations.length})',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
-                          )
-                        else
-                          for (final rel in _c4.relations)
-                            ListTile(
-                              dense: true,
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(
-                                rel.isAsync
-                                    ? Icons.bolt_rounded
-                                    : Icons.sync_alt_rounded,
-                                size: 18,
-                                color: colors.primary,
+                          ),
+                          if (filteredRelations.isEmpty)
+                            Text(
+                              canEdit
+                                  ? 'Aucun flux C4 déclaré. Cliquez sur « + Flux C4 » ou « Synchroniser ».'
+                                  : 'Aucun flux C4 déclaré.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
                               ),
-                              title: Text(
-                                '${nodesById[rel.sourceId] ?? rel.sourceId} → '
-                                '${nodesById[rel.targetId] ?? rel.targetId}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${rel.label}'
-                                '${rel.technology.isEmpty ? '' : ' [${rel.technology}]'}'
-                                '${rel.isAsync ? ' · Async' : ''}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.edit_outlined,
-                                      size: 16,
+                            )
+                          else
+                            for (final rel in filteredRelations)
+                              Builder(
+                                builder: (context) {
+                                  final relMod = widget
+                                      .catalog
+                                      .reverseSpecModeration
+                                      .entryFor(
+                                        ReverseSpecArtifactKind.c4Relation,
+                                        rel.id,
+                                      );
+                                  final relStyle = moderationCardDecoration(
+                                    relMod,
+                                    colors,
+                                  );
+                                  final tile = ListTile(
+                                    dense: true,
+                                    contentPadding: relStyle.cardBg != null
+                                        ? const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          )
+                                        : EdgeInsets.zero,
+                                    leading: Icon(
+                                      rel.isAsync
+                                          ? Icons.bolt_rounded
+                                          : Icons.sync_alt_rounded,
+                                      size: 18,
+                                      color: colors.primary,
                                     ),
-                                    onPressed: () =>
-                                        _editRelation(existing: rel),
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 16,
+                                    title: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          '${nodesById[rel.sourceId] ?? rel.sourceId} → '
+                                          '${nodesById[rel.targetId] ?? rel.targetId}',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (relMod != null)
+                                          ReverseSpecModerationBadge(
+                                            entry: relMod,
+                                            showQuickApprove: canEdit,
+                                            onModerate: canEdit
+                                                ? (
+                                                    status, {
+                                                    reviewerNote,
+                                                  }) => _moderateArtifact(
+                                                    ReverseSpecArtifactKind
+                                                        .c4Relation,
+                                                    rel.id,
+                                                    status,
+                                                    reviewerNote: reviewerNote,
+                                                  )
+                                                : null,
+                                          ),
+                                      ],
                                     ),
-                                    onPressed: () => _deleteRelation(rel),
-                                  ),
-                                ],
+                                    subtitle: Text(
+                                      '${isExpert ? 'id:${rel.id} · ' : ''}'
+                                      '${rel.label}'
+                                      '${rel.technology.isEmpty ? '' : ' [${rel.technology}]'}'
+                                      '${rel.isAsync ? ' · Async' : ''}',
+                                    ),
+                                    trailing: canEdit
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              IconButton(
+                                                icon: const Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 16,
+                                                ),
+                                                onPressed: () => _editRelation(
+                                                  existing: rel,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                  size: 16,
+                                                ),
+                                                onPressed: () =>
+                                                    _deleteRelation(rel),
+                                              ),
+                                            ],
+                                          )
+                                        : null,
+                                  );
+                                  if (relStyle.cardBg == null &&
+                                      relStyle.cardBorder == null) {
+                                    return tile;
+                                  }
+                                  return Container(
+                                    decoration: BoxDecoration(
+                                      color: relStyle.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: relStyle.cardBorder != null
+                                          ? Border.all(
+                                              color: relStyle.cardBorder!,
+                                              width: relStyle.borderWidth,
+                                            )
+                                          : null,
+                                    ),
+                                    child: tile,
+                                  );
+                                },
                               ),
-                            ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
           ),
@@ -399,6 +726,8 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   Widget _buildActorsBand(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
+    final actors = _filteredActors;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -411,13 +740,13 @@ class _C4ModelTabState extends State<C4ModelTab> {
         spacing: 8,
         children: [
           Text(
-            'Acteurs / Personas (${_c4.actors.length})',
+            'Acteurs / Personas (${actors.length})',
             style: theme.textTheme.labelLarge?.copyWith(
               color: colors.primary,
               fontWeight: FontWeight.w700,
             ),
           ),
-          if (_c4.actors.isEmpty)
+          if (actors.isEmpty)
             Text(
               'Aucun acteur C4 déclaré.',
               style: theme.textTheme.bodySmall?.copyWith(
@@ -428,21 +757,61 @@ class _C4ModelTabState extends State<C4ModelTab> {
             Wrap(
               spacing: 10,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                for (final actor in _c4.actors)
-                  InputChip(
-                    key: ValueKey('c4-actor-${actor.id}'),
-                    avatar: Icon(
-                      actor.isExternal
-                          ? Icons.person_outline
-                          : Icons.badge_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      '${actor.name}${actor.isExternal ? ' (Externe)' : ''}',
-                    ),
-                    onPressed: () => _editActor(existing: actor),
-                    onDeleted: () => _deleteActor(actor),
+                for (final actor in actors)
+                  Builder(
+                    builder: (context) {
+                      final actorMod = widget.catalog.reverseSpecModeration
+                          .entryFor(ReverseSpecArtifactKind.c4Actor, actor.id);
+                      final actorStyle = moderationCardDecoration(
+                        actorMod,
+                        colors,
+                      );
+                      final chip = InputChip(
+                        key: ValueKey('c4-actor-${actor.id}'),
+                        backgroundColor: actorStyle.cardBg,
+                        side: actorStyle.cardBorder != null
+                            ? BorderSide(
+                                color: actorStyle.cardBorder!,
+                                width: actorStyle.borderWidth,
+                              )
+                            : null,
+                        avatar: Icon(
+                          actor.isExternal
+                              ? Icons.person_outline
+                              : Icons.badge_outlined,
+                          size: 16,
+                        ),
+                        label: Text(
+                          '${actor.name}${actor.isExternal ? ' (Externe)' : ''}',
+                        ),
+                        onPressed: canEdit
+                            ? () => _editActor(existing: actor)
+                            : null,
+                        onDeleted: canEdit ? () => _deleteActor(actor) : null,
+                      );
+                      if (actorMod == null) return chip;
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          chip,
+                          ReverseSpecModerationBadge(
+                            entry: actorMod,
+                            showQuickApprove: canEdit,
+                            onModerate: canEdit
+                                ? (status, {reviewerNote}) => _moderateArtifact(
+                                    ReverseSpecArtifactKind.c4Actor,
+                                    actor.id,
+                                    status,
+                                    reviewerNote: reviewerNote,
+                                  )
+                                : null,
+                          ),
+                        ],
+                      );
+                    },
                   ),
               ],
             ),
@@ -453,7 +822,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   Widget _buildSystemContextBoard(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
-    final bcs = widget.catalog.boundedContexts;
+    final bcs = _filteredBcs;
     return Container(
       key: const ValueKey('c4-system-context-board'),
       padding: const EdgeInsets.all(14),
@@ -487,55 +856,108 @@ class _C4ModelTabState extends State<C4ModelTab> {
                 for (final bc in bcs)
                   SizedBox(
                     width: 260,
-                    child: Card(
-                      elevation: 0,
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: strategicTypeColor(bc.strategicType, colors),
-                          width: 1.5,
-                        ),
+                    child: PrismCardExpertScope(
+                      toggleKey: ValueKey(
+                        'prism-card-expert-c4-sys-${bc.id}',
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 4,
-                          children: [
-                            Text(
-                              '[System · ${bc.strategicType.label}]',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: strategicTypeColor(
-                                  bc.strategicType,
-                                  colors,
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final bcMod = widget.catalog.reverseSpecModeration
+                            .entryFor(
+                              ReverseSpecArtifactKind.boundedContext,
+                              bc.id,
+                            );
+                        final bcStyle = moderationCardDecoration(bcMod, colors);
+                        return Card(
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: bcStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color:
+                                  bcStyle.cardBorder ??
+                                  strategicTypeColor(bc.strategicType, colors),
+                              width: bcStyle.cardBorder != null ? 1.8 : 1.5,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 4,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '[System · ${bc.strategicType.label}]',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: strategicTypeColor(
+                                                bc.strategicType,
+                                                colors,
+                                              ),
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                  ],
                                 ),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Text(
-                              bc.name,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (bc.ownerTeam.isNotEmpty)
-                              Text(
-                                'Owner Team : ${bc.ownerTeam}',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
+                                Text(
+                                  bc.name,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            Text(
-                              '${_c4.containers.where((c) => c.boundedContextId == bc.id).length} conteneur(s) · '
-                              '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s)',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.primary,
-                              ),
+                                if (bcMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: bcMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) =>
+                                              _moderateArtifact(
+                                                ReverseSpecArtifactKind
+                                                    .boundedContext,
+                                                bc.id,
+                                                status,
+                                                reviewerNote: reviewerNote,
+                                              )
+                                        : null,
+                                  ),
+                                if (cardIsExpert)
+                                  Text(
+                                    'id: ${bc.id} · code: ${bc.code}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (bc.ownerTeam.isNotEmpty)
+                                  Text(
+                                    'Owner Team : ${bc.ownerTeam}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (!cardIsLight)
+                                  Text(
+                                    '${_c4.containers.where((c) => c.boundedContextId == bc.id).length} conteneur(s) · '
+                                    '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s)',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
@@ -547,7 +969,7 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   Widget _buildContainerDiagramBoard(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
-    final internalContainers = _c4.containers
+    final internalContainers = _filteredContainers
         .where((c) => !c.kind.isExternal)
         .toList();
     final byBc = <String?, List<C4ContainerNode>>{};
@@ -636,69 +1058,122 @@ class _C4ModelTabState extends State<C4ModelTab> {
               for (final c in containers)
                 SizedBox(
                   width: 245,
-                  child: Card(
-                    key: ValueKey('c4-container-${c.id}'),
-                    elevation: 0,
-                    margin: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 4,
-                        children: [
-                          Row(
+                  child: PrismCardExpertScope(
+                    toggleKey: ValueKey('prism-card-expert-c4-cont-${c.id}'),
+                    builder: (cardCtx, expertToggle, isLocalExpert) {
+                      final cardPrism = SpecForgePrismScope.of(cardCtx);
+                      final cardIsLight = cardPrism.infoLevel.isLight;
+                      final cardIsExpert = cardPrism.infoLevel.isExpert;
+                      final cardCanEdit = cardPrism.canEdit;
+                      final cMod = widget.catalog.reverseSpecModeration
+                          .entryFor(ReverseSpecArtifactKind.c4Container, c.id);
+                      final cStyle = moderationCardDecoration(cMod, colors);
+                      return Card(
+                        key: ValueKey('c4-container-${c.id}'),
+                        elevation: 0,
+                        margin: EdgeInsets.zero,
+                        color: cStyle.cardBg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color: cStyle.cardBorder ?? colors.outlineVariant,
+                            width: cStyle.borderWidth,
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
                             children: [
-                              Icon(
-                                _iconForC4Kind(c.kind),
-                                size: 16,
-                                color: colors.primary,
+                              Row(
+                                children: [
+                                  Icon(
+                                    _iconForC4Kind(c.kind),
+                                    size: 16,
+                                    color: colors.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      c.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ),
+                                  expertToggle,
+                                  if (cardCanEdit) ...[
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.edit_outlined,
+                                        size: 15,
+                                      ),
+                                      onPressed: () =>
+                                          _editContainer(existing: c),
+                                    ),
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        size: 15,
+                                      ),
+                                      onPressed: () => _deleteContainer(c),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  c.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
+                              if (cMod != null)
+                                ReverseSpecModerationBadge(
+                                  entry: cMod,
+                                  showQuickApprove: cardCanEdit,
+                                  onModerate: cardCanEdit
+                                      ? (status, {reviewerNote}) =>
+                                            _moderateArtifact(
+                                              ReverseSpecArtifactKind
+                                                  .c4Container,
+                                              c.id,
+                                              status,
+                                              reviewerNote: reviewerNote,
+                                            )
+                                      : null,
+                                ),
+                              Text(
+                                cardIsLight
+                                    ? '[${c.kind.shortLabel}]'
+                                    : '[${c.kind.label}${c.technology.isEmpty ? '' : ' · ${c.technology}'}]',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.primary,
+                                ),
+                              ),
+                              if (cardIsExpert)
+                                Text(
+                                  'id: ${c.id}'
+                                  '${c.linkedMicroserviceId != null ? ' · svc: ${c.linkedMicroserviceId}' : ''}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontSize: 10,
+                                    color: colors.onSurfaceVariant,
                                   ),
                                 ),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(Icons.edit_outlined, size: 15),
-                                onPressed: () => _editContainer(existing: c),
-                              ),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 15,
+                              if (!cardIsLight && c.description.isNotEmpty)
+                                Text(
+                                  c.description,
+                                  maxLines: cardIsExpert ? null : 2,
+                                  overflow: cardIsExpert
+                                      ? TextOverflow.visible
+                                      : TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall,
                                 ),
-                                onPressed: () => _deleteContainer(c),
-                              ),
                             ],
                           ),
-                          Text(
-                            '[${c.kind.label}${c.technology.isEmpty ? '' : ' · ${c.technology}'}]',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.primary,
-                            ),
-                          ),
-                          if (c.description.isNotEmpty)
-                            Text(
-                              c.description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      );
+                    },
                   ),
                 ),
             ],
@@ -710,7 +1185,8 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   Widget _buildComponentDiagramBoard(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
-    final containers = _c4.containers;
+    final q = widget.filters.searchQuery.trim().toLowerCase();
+    final containers = _filteredContainers;
     if (containers.isEmpty) {
       return Container(
         key: const ValueKey('c4-component-board'),
@@ -736,8 +1212,15 @@ class _C4ModelTabState extends State<C4ModelTab> {
       children: [
         for (final container in containers)
           () {
+            final containerMatchesQuery = _matchesContainerSearch(container, q);
             final comps = _c4.components
-                .where((c) => c.containerId == container.id)
+                .where(
+                  (c) =>
+                      c.containerId == container.id &&
+                      (q.isEmpty ||
+                          containerMatchesQuery ||
+                          _matchesComponentSearch(c, q)),
+                )
                 .toList();
             return Container(
               padding: const EdgeInsets.all(14),
@@ -788,74 +1271,151 @@ class _C4ModelTabState extends State<C4ModelTab> {
                         for (final comp in comps)
                           SizedBox(
                             width: 245,
-                            child: Card(
-                              key: ValueKey('c4-component-${comp.id}'),
-                              elevation: 0,
-                              margin: EdgeInsets.zero,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                side: BorderSide(color: colors.outlineVariant),
+                            child: PrismCardExpertScope(
+                              toggleKey: ValueKey(
+                                'prism-card-expert-c4-comp-${comp.id}',
                               ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  spacing: 4,
-                                  children: [
-                                    Row(
+                              builder: (cardCtx, expertToggle, isLocalExpert) {
+                                final cardPrism =
+                                    SpecForgePrismScope.of(cardCtx);
+                                final cardIsLight = cardPrism.infoLevel.isLight;
+                                final cardIsExpert =
+                                    cardPrism.infoLevel.isExpert;
+                                final cardCanEdit = cardPrism.canEdit;
+                                final compMod = widget
+                                    .catalog
+                                    .reverseSpecModeration
+                                    .entryFor(
+                                      ReverseSpecArtifactKind.c4Component,
+                                      comp.id,
+                                    );
+                                final compStyle = moderationCardDecoration(
+                                  compMod,
+                                  colors,
+                                );
+                                return Card(
+                                  key: ValueKey('c4-component-${comp.id}'),
+                                  elevation: 0,
+                                  margin: EdgeInsets.zero,
+                                  color: compStyle.cardBg,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    side: BorderSide(
+                                      color:
+                                          compStyle.cardBorder ??
+                                          colors.outlineVariant,
+                                      width: compStyle.borderWidth,
+                                    ),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      spacing: 4,
                                       children: [
-                                        Icon(
-                                          _iconForC4ComponentKind(comp.kind),
-                                          size: 15,
-                                          color: colors.tertiary,
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              _iconForC4ComponentKind(
+                                                comp.kind,
+                                              ),
+                                              size: 15,
+                                              color: colors.tertiary,
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                comp.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: theme
+                                                    .textTheme
+                                                    .titleSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                            ),
+                                            expertToggle,
+                                            if (cardCanEdit) ...[
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.edit_outlined,
+                                                  size: 15,
+                                                ),
+                                                onPressed: () => _editComponent(
+                                                  existing: comp,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                  size: 15,
+                                                ),
+                                                onPressed: () =>
+                                                    _deleteComponent(comp),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            comp.name,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.titleSmall
+                                        if (compMod != null)
+                                          ReverseSpecModerationBadge(
+                                            entry: compMod,
+                                            showQuickApprove: cardCanEdit,
+                                            onModerate: cardCanEdit
+                                                ? (
+                                                    status, {
+                                                    reviewerNote,
+                                                  }) => _moderateArtifact(
+                                                    ReverseSpecArtifactKind
+                                                        .c4Component,
+                                                    comp.id,
+                                                    status,
+                                                    reviewerNote: reviewerNote,
+                                                  )
+                                                : null,
+                                          ),
+                                        Text(
+                                          cardIsLight
+                                              ? '[${comp.kind.shortLabel}]'
+                                              : '[${comp.kind.label}${comp.technology.isEmpty ? '' : ' · ${comp.technology}'}]',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: colors.tertiary,
+                                              ),
+                                        ),
+                                        if (cardIsExpert)
+                                          Text(
+                                            'id: ${comp.id}',
+                                            style: theme.textTheme.labelSmall
                                                 ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 10,
+                                                  color:
+                                                      colors.onSurfaceVariant,
                                                 ),
                                           ),
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const Icon(
-                                            Icons.edit_outlined,
-                                            size: 15,
+                                        if (!cardIsLight &&
+                                            comp.description.isNotEmpty)
+                                          Text(
+                                            comp.description,
+                                            maxLines: cardIsExpert ? null : 2,
+                                            overflow: cardIsExpert
+                                                ? TextOverflow.visible
+                                                : TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall,
                                           ),
-                                          onPressed: () =>
-                                              _editComponent(existing: comp),
-                                        ),
-                                        IconButton(
-                                          visualDensity: VisualDensity.compact,
-                                          icon: const Icon(
-                                            Icons.delete_outline,
-                                            size: 15,
-                                          ),
-                                          onPressed: () =>
-                                              _deleteComponent(comp),
-                                        ),
                                       ],
                                     ),
-                                    Text(
-                                      '[${comp.kind.label}${comp.technology.isEmpty ? '' : ' · ${comp.technology}'}]',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(color: colors.tertiary),
-                                    ),
-                                    if (comp.description.isNotEmpty)
-                                      Text(
-                                        comp.description,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall,
-                                      ),
-                                  ],
-                                ),
-                              ),
+                                  ),
+                                );
+                              },
                             ),
                           ),
                       ],
@@ -870,7 +1430,10 @@ class _C4ModelTabState extends State<C4ModelTab> {
 
   Widget _buildExternalSystemsBand(BuildContext context, ColorScheme colors) {
     final theme = Theme.of(context);
-    final externals = _c4.containers.where((c) => c.kind.isExternal).toList();
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
+    final externals = _filteredContainers
+        .where((c) => c.kind.isExternal)
+        .toList();
     if (externals.isEmpty) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.all(12),
@@ -893,15 +1456,53 @@ class _C4ModelTabState extends State<C4ModelTab> {
           Wrap(
             spacing: 10,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final ext in externals)
-                InputChip(
-                  avatar: const Icon(Icons.public_rounded, size: 16),
-                  label: Text(
-                    '${ext.name}${ext.technology.isEmpty ? '' : ' (${ext.technology})'}',
-                  ),
-                  onPressed: () => _editContainer(existing: ext),
-                  onDeleted: () => _deleteContainer(ext),
+                Builder(
+                  builder: (context) {
+                    final extMod = widget.catalog.reverseSpecModeration
+                        .entryFor(ReverseSpecArtifactKind.c4Container, ext.id);
+                    final extStyle = moderationCardDecoration(extMod, colors);
+                    final chip = InputChip(
+                      key: ValueKey('c4-ext-container-${ext.id}'),
+                      backgroundColor: extStyle.cardBg,
+                      side: extStyle.cardBorder != null
+                          ? BorderSide(
+                              color: extStyle.cardBorder!,
+                              width: extStyle.borderWidth,
+                            )
+                          : null,
+                      avatar: const Icon(Icons.public_rounded, size: 16),
+                      label: Text(
+                        '${ext.name}${ext.technology.isEmpty ? '' : ' (${ext.technology})'}',
+                      ),
+                      onPressed: canEdit
+                          ? () => _editContainer(existing: ext)
+                          : null,
+                      onDeleted: canEdit ? () => _deleteContainer(ext) : null,
+                    );
+                    if (extMod == null) return chip;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        chip,
+                        ReverseSpecModerationBadge(
+                          entry: extMod,
+                          showQuickApprove: canEdit,
+                          onModerate: canEdit
+                              ? (status, {reviewerNote}) => _moderateArtifact(
+                                  ReverseSpecArtifactKind.c4Container,
+                                  ext.id,
+                                  status,
+                                  reviewerNote: reviewerNote,
+                                )
+                              : null,
+                        ),
+                      ],
+                    );
+                  },
                 ),
             ],
           ),
@@ -1071,11 +1672,15 @@ class _C4ContainerDialogState extends State<_C4ContainerDialog> {
                     : null,
               ),
               DropdownButtonFormField<C4ContainerKind>(
+                isExpanded: true,
                 initialValue: _kind,
                 decoration: const InputDecoration(labelText: 'Type C4'),
                 items: [
                   for (final k in C4ContainerKind.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
+                    DropdownMenuItem(
+                      value: k,
+                      child: Text(k.label, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _kind = v);
@@ -1090,6 +1695,7 @@ class _C4ContainerDialogState extends State<_C4ContainerDialog> {
               ),
               if (bcs.isNotEmpty)
                 DropdownButtonFormField<String?>(
+                  isExpanded: true,
                   initialValue: bcs.any((b) => b.id == _bcId) ? _bcId : null,
                   decoration: const InputDecoration(
                     labelText: 'Bounded Context parent (System Boundary)',
@@ -1097,12 +1703,15 @@ class _C4ContainerDialogState extends State<_C4ContainerDialog> {
                   items: [
                     const DropdownMenuItem<String?>(
                       value: null,
-                      child: Text('Aucun (Transverse / Externe)'),
+                      child: Text(
+                        'Aucun (Transverse / Externe)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     for (final bc in bcs)
                       DropdownMenuItem<String?>(
                         value: bc.id,
-                        child: Text(bc.name),
+                        child: Text(bc.name, overflow: TextOverflow.ellipsis),
                       ),
                   ],
                   onChanged: (v) => setState(() => _bcId = v),
@@ -1196,22 +1805,30 @@ class _C4RelationDialogState extends State<_C4RelationDialog> {
           spacing: 12,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _sourceId,
               decoration: const InputDecoration(labelText: 'Source *'),
               items: [
                 for (final e in widget.nodes.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text(e.value, overflow: TextOverflow.ellipsis),
+                  ),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _sourceId = v);
               },
             ),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _targetId,
               decoration: const InputDecoration(labelText: 'Cible *'),
               items: [
                 for (final e in widget.nodes.entries)
-                  DropdownMenuItem(value: e.key, child: Text(e.value)),
+                  DropdownMenuItem(
+                    value: e.key,
+                    child: Text(e.value, overflow: TextOverflow.ellipsis),
+                  ),
               ],
               validator: (v) =>
                   v == _sourceId ? 'Choisissez une cible distincte.' : null,
@@ -1339,7 +1956,10 @@ class _C4ComponentDialogState extends State<_C4ComponentDialog> {
                 ),
                 items: [
                   for (final c in widget.containers)
-                    DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _containerId = v);
@@ -1357,11 +1977,15 @@ class _C4ComponentDialogState extends State<_C4ComponentDialog> {
                     : null,
               ),
               DropdownButtonFormField<C4ComponentKind>(
+                isExpanded: true,
                 initialValue: _kind,
                 decoration: const InputDecoration(labelText: 'Catégorie L3'),
                 items: [
                   for (final k in C4ComponentKind.values)
-                    DropdownMenuItem(value: k, child: Text(k.label)),
+                    DropdownMenuItem(
+                      value: k,
+                      child: Text(k.label, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _kind = v);

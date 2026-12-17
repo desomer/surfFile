@@ -163,13 +163,16 @@ class DesignLinksView extends StatefulWidget {
   /// Illustration SVG monochrome affichée à côté de la citation Design.
   static const quoteIllustrationSvg = QuoteIllustrations.design;
 
-  /// Sections par défaut (urbaniste & architecte, concepteur backend,
-  /// concepteur frontend, puis concepteur BFF).
+  /// Libellé de la carte « Dictionnaire technique & Modèle ».
+  static const modelingDictionaryLabel = 'Dictionnaire technique & Modèle';
+
+  /// Sections par défaut (urbaniste & architecte, conventions & gouvernance
+  /// glossaire, concepteur backend, concepteur frontend, concepteur BFF, puis
+  /// Reverse Design).
   static const List<DesignLinkSection> defaultSections = <DesignLinkSection>[
     DesignLinkSection(
       id: 'urban_planner_architect',
       title: 'Pour l’urbaniste & architecte',
-      showSeparatorAfter: true,
       roles: <SpecForgeRole>{SpecForgeRole.architect},
       items: <DesignLinkItem>[
         DesignLinkItem(
@@ -186,7 +189,7 @@ class DesignLinksView extends StatefulWidget {
           id: 'systems_services',
           label: 'Applicatifs',
           icon: Icons.apps_rounded,
-          subtitle: 'Fronts, BFF, services, apps & capabilities',
+          subtitle: 'Application Components & Fonctions applicatives',
           roles: <SpecForgeRole>{
             SpecForgeRole.product,
             SpecForgeRole.architect,
@@ -225,6 +228,26 @@ class DesignLinksView extends StatefulWidget {
           roles: <SpecForgeRole>{
             SpecForgeRole.architect,
             SpecForgeRole.product,
+            SpecForgeRole.dev,
+          },
+        ),
+      ],
+    ),
+    DesignLinkSection(
+      id: 'conventions_governance',
+      title: 'Conventions & Gouvernance Glossaire',
+      showSeparatorAfter: true,
+      roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
+      items: <DesignLinkItem>[
+        DesignLinkItem(
+          id: 'modeling_dictionary',
+          label: modelingDictionaryLabel,
+          icon: Icons.rule_folder_outlined,
+          subtitle: 'Conventions techniques, casse & règles globales',
+          tooltip:
+              'Règles techniques (Id, Ref, Code, Number, dates, booléens) et préférences globales de modélisation',
+          roles: <SpecForgeRole>{
+            SpecForgeRole.architect,
             SpecForgeRole.dev,
           },
         ),
@@ -369,6 +392,7 @@ class DesignLinksView extends StatefulWidget {
     DesignLinkSection(
       id: 'bff_designer',
       title: 'Pour le concepteur BFF',
+      showSeparatorAfter: true,
       roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
       items: <DesignLinkItem>[
         DesignLinkItem(
@@ -406,6 +430,21 @@ class DesignLinksView extends StatefulWidget {
           tooltip:
               'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
           isComingSoon: true,
+        ),
+      ],
+    ),
+    DesignLinkSection(
+      id: 'reverse_design',
+      title: 'Reverse Design',
+      roles: <SpecForgeRole>{SpecForgeRole.architect, SpecForgeRole.dev},
+      items: <DesignLinkItem>[
+        DesignLinkItem(
+          id: 'reverse_design_backend_api',
+          label: 'Reverse API Backend',
+          icon: Icons.manage_search_rounded,
+          subtitle: 'Modèles, VO, Mapping sortant, Use Cases & API',
+          tooltip:
+              'Préparer un prompt d’audit lecture seule d’un dépôt backend et importer ses JSON pour pré-remplir Modèles & Contrats, Value Objects, Mapping sortant, Cas d’usage & Points d’entrée entrants',
         ),
       ],
     ),
@@ -496,8 +535,9 @@ class DesignLinksView extends StatefulWidget {
   /// ([activeProject], [activeDesignDomainId]), de la spécification UX
   /// ([uxSpec]) et du nom du projet actif ([activeProjectName]).
   ///
-  /// - La section globale « Pour l’urbaniste & architecte » reflète toujours
-  ///   l'ensemble du workspace.
+  /// - Les sections globales « Pour l’urbaniste & architecte » et
+  ///   « Conventions & Gouvernance Glossaire » reflètent toujours l'ensemble du
+  ///   workspace.
   /// - Lorsque [activeProject] est fourni, les 3 sections concepteurs
   ///   (Backend, Frontend, BFF) filtrent les métriques du [domainCatalog] sur
   ///   les domaines impactés par [activeProject], avec repli sur
@@ -696,6 +736,18 @@ class DesignLinksView extends StatefulWidget {
         ? '$domainsCount dom. · $bcCount BC · $appsCount app. · Poupées russes'
         : 'Vue IcePanel en poupées russes · Zoom progressif SI';
 
+    final String modelDictionarySubtitle;
+    if (modelPreferences != null) {
+      final activeRulesCount = modelPreferences.technicalRules
+          .where((r) => r.enabled)
+          .length;
+      modelDictionarySubtitle =
+          '$activeRulesCount règle(s) · ${modelPreferences.attributeCase.label} · ${modelPreferences.idStrategy.shortLabel}';
+    } else {
+      modelDictionarySubtitle =
+          'Conventions techniques, casse & règles globales';
+    }
+
     final String glossaryGovernanceSubtitle;
     if (glossaryGovernance != null &&
         (glossaryGovernance.rules.isNotEmpty ||
@@ -883,7 +935,6 @@ class DesignLinksView extends StatefulWidget {
       DesignLinkSection(
         id: 'urban_planner_architect',
         title: 'Pour l’urbaniste & architecte',
-        showSeparatorAfter: true,
         roles: const <SpecForgeRole>{SpecForgeRole.architect},
         items: <DesignLinkItem>[
           DesignLinkItem(
@@ -942,6 +993,29 @@ class DesignLinksView extends StatefulWidget {
             roles: const <SpecForgeRole>{
               SpecForgeRole.architect,
               SpecForgeRole.product,
+              SpecForgeRole.dev,
+            },
+          ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'conventions_governance',
+        title: 'Conventions & Gouvernance Glossaire',
+        showSeparatorAfter: true,
+        roles: const <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'modeling_dictionary',
+            label: modelingDictionaryLabel,
+            icon: Icons.rule_folder_outlined,
+            subtitle: modelDictionarySubtitle,
+            tooltip:
+                'Règles techniques (Id, Ref, Code, Number, dates, booléens) et préférences globales de modélisation',
+            roles: const <SpecForgeRole>{
+              SpecForgeRole.architect,
               SpecForgeRole.dev,
             },
           ),
@@ -1098,6 +1172,7 @@ class DesignLinksView extends StatefulWidget {
         id: 'bff_designer',
         title: withProject('Pour le concepteur BFF'),
         titleAccent: projectAccent,
+        showSeparatorAfter: true,
         roles: const <SpecForgeRole>{
           SpecForgeRole.architect,
           SpecForgeRole.dev,
@@ -1138,6 +1213,24 @@ class DesignLinksView extends StatefulWidget {
             tooltip:
                 'Configurer les sessions/cookies sécurisés, le CSRF, les guards RBAC, le cache-aside Redis et le rate-limiting',
             isComingSoon: true,
+          ),
+        ],
+      ),
+      const DesignLinkSection(
+        id: 'reverse_design',
+        title: 'Reverse Design',
+        roles: <SpecForgeRole>{
+          SpecForgeRole.architect,
+          SpecForgeRole.dev,
+        },
+        items: <DesignLinkItem>[
+          DesignLinkItem(
+            id: 'reverse_design_backend_api',
+            label: 'Reverse API Backend',
+            icon: Icons.manage_search_rounded,
+            subtitle: 'Modèles, VO, Mapping sortant, Use Cases & API',
+            tooltip:
+                'Préparer un prompt d’audit lecture seule d’un dépôt backend et importer ses JSON pour pré-remplir Modèles & Contrats, Value Objects, Mapping sortant, Cas d’usage & Points d’entrée entrants',
           ),
         ],
       ),

@@ -2,11 +2,14 @@
 /// ([SpecPortfolioWizardStep], [PortfolioWizardStepper], [PortfolioBriefWorkspace]).
 library;
 
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
+import '../../services/brief_document_structure_extractor.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_forge_prism_scope.dart';
 
@@ -252,6 +255,7 @@ class PortfolioBriefWorkspace extends StatefulWidget {
     required this.onEnsureChatVisible,
     this.pickAttachments,
     this.pasteAttachments,
+    this.pickDirectory,
     super.key,
   });
 
@@ -270,6 +274,9 @@ class PortfolioBriefWorkspace extends StatefulWidget {
   /// Lecteur optionnel du presse-papiers (remplace [VibeChatAttachment.fromClipboard] en test).
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
 
+  /// Sélecteur optionnel de dossier (remplace [ApplicationSelectorDialog.pickDirectoryNative] en test).
+  final DirectoryPickerCallback? pickDirectory;
+
   @override
   State<PortfolioBriefWorkspace> createState() =>
       _PortfolioBriefWorkspaceState();
@@ -279,7 +286,9 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
   late final TextEditingController _briefController;
   String? _lastProjectId;
   String _lastSyncedBrief = '';
+  String? _lastPickedDirectory;
   String? _importError;
+  String? _importNotice;
   bool _importing = false;
 
   @override
@@ -327,6 +336,7 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
     setState(() {
       _importing = true;
       _importError = null;
+      _importNotice = null;
     });
     try {
       final picked = await loader();
@@ -346,6 +356,114 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
       if (mounted) {
         setState(() => _importing = false);
       }
+    }
+  }
+
+  Future<void> _importFolder() async {
+    if (_importing) return;
+    setState(() {
+      _importing = true;
+      _importError = null;
+      _importNotice = null;
+    });
+    try {
+      final chosenPath = widget.pickDirectory != null
+          ? await widget.pickDirectory!(_lastPickedDirectory)
+          : await ApplicationSelectorDialog.pickDirectoryNative(
+              _lastPickedDirectory,
+              description: 'Sélectionner un dossier de documents de brief',
+            );
+      if (!mounted) return;
+      final trimmedPath = chosenPath?.trim() ?? '';
+      if (trimmedPath.isEmpty) return;
+
+      _lastPickedDirectory = trimmedPath;
+      final result = await VibeChatAttachment.fromDirectory(
+        Directory(trimmedPath),
+      );
+      if (!mounted) return;
+
+      if (result.attachments.isEmpty) {
+        final skipped = result.skippedPaths.length;
+        setState(() {
+          _importError = skipped > 0
+              ? 'Aucun fichier compatible trouvé dans ce dossier ($skipped fichier${skipped > 1 ? 's' : ''} ignoré${skipped > 1 ? 's' : ''}).'
+              : 'Le dossier sélectionné ne contient aucun fichier à importer.';
+        });
+        return;
+      }
+
+      final beforeCount = widget.controller.project?.briefDocuments.length ?? 0;
+      await widget.controller.addBriefDocuments(result.attachments);
+      if (!mounted) return;
+      final afterCount = widget.controller.project?.briefDocuments.length ?? 0;
+      final addedCount = afterCount - beforeCount;
+      final duplicateCount = result.attachments.length - addedCount;
+      final folderLabel = _folderLabel(trimmedPath);
+
+      final parts = <String>[
+        if (addedCount > 0)
+          '$addedCount fichier${addedCount > 1 ? 's' : ''} importé${addedCount > 1 ? 's' : ''} depuis « $folderLabel »'
+        else
+          'Tous les fichiers compatibles de « $folderLabel » sont déjà présents dans le brief',
+        if (addedCount > 0 && duplicateCount > 0)
+          '$duplicateCount déjà présent${duplicateCount > 1 ? 's' : ''}',
+        if (result.skippedPaths.isNotEmpty)
+          '${result.skippedPaths.length} ignoré${result.skippedPaths.length > 1 ? 's' : ''} (format non pris en charge ou > 20 Mo)',
+        if (result.truncated)
+          'limite de ${VibeChatAttachment.defaultMaxDirectoryFiles} fichiers / 50 Mo atteinte',
+      ];
+      setState(() => _importNotice = '${parts.join(' · ')}.');
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _importError = 'Impossible d’importer le dossier : $error',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _importing = false);
+      }
+    }
+  }
+
+  static String _folderLabel(String path) {
+    final segments = path
+        .replaceAll('\\', '/')
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return segments.isEmpty ? path : segments.last;
+  }
+
+  Future<void> _summarizeBriefWithAi({bool forceRegenerate = false}) async {
+    if (_importing || widget.controller.isSending) return;
+    setState(() {
+      _importError = null;
+      _importNotice = null;
+    });
+    final outcome = await widget.controller.summarizeBriefDocumentsWithAi(
+      forceRegenerate: forceRegenerate,
+    );
+    if (!mounted) return;
+    if (outcome.error != null) {
+      setState(
+        () => _importError = 'Impossible de résumer le brief : ${outcome.error}',
+      );
+      return;
+    }
+    if (outcome.summarizedCount == 0 && !outcome.updatedOverview) {
+      setState(
+        () => _importNotice =
+            'L’index sémantique IA du brief est déjà à jour pour tous les documents.',
+      );
+    } else {
+      final parts = <String>[
+        if (outcome.summarizedCount > 0)
+          '${outcome.summarizedCount} document${outcome.summarizedCount > 1 ? 's' : ''} résumé${outcome.summarizedCount > 1 ? 's' : ''} par l’IA',
+        if (outcome.updatedOverview) 'synthèse globale mise à jour',
+      ];
+      setState(() => _importNotice = '${parts.join(' · ')}.');
     }
   }
 
@@ -403,7 +521,26 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final sending = widget.controller.isSending;
+    final summarizingBrief = widget.controller.isSummarizingBrief;
     final docs = project.briefDocuments;
+    final structures = [
+      for (final doc in docs) BriefDocumentStructureExtractor.extract(doc),
+    ];
+    final summarizedDocsCount = structures
+        .where(
+          (s) =>
+              project.briefIndex.summaryForFingerprint(s.contentFingerprint) !=
+              null,
+        )
+        .length;
+    final collectionFp = BriefDocumentStructureExtractor.collectionFingerprint(
+      docs,
+    );
+    final briefAiUpToDate =
+        docs.isNotEmpty &&
+        summarizedDocsCount == docs.length &&
+        project.briefIndex.globalOverview.trim().isNotEmpty &&
+        project.briefIndex.globalOverviewFingerprint == collectionFp;
     final briefDirty = _briefController.text.trim() != project.initialIdea;
     final showQuickAiActions =
         SpecForgePageVisibilityScope.isNotionVisible(
@@ -472,55 +609,191 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Icon(
-                        Icons.folder_open_rounded,
-                        size: 20,
-                        color: colors.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Documents de brief (${docs.length})',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.folder_open_rounded,
+                            size: 20,
+                            color: colors.primary,
                           ),
-                        ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Documents de brief (${docs.length})',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
-                      FilledButton.tonalIcon(
-                        key: const ValueKey('portfolio-brief-import-btn'),
-                        onPressed: _importing
-                            ? null
-                            : () => _importFrom(
-                                widget.pickAttachments ??
-                                    VibeChatAttachment.pickFiles,
-                                failurePrefix: 'Impossible d’importer le document',
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (docs.isNotEmpty)
+                            OutlinedButton.icon(
+                              key: const ValueKey(
+                                'portfolio-brief-summarize-ai-btn',
                               ),
-                        icon: const Icon(Icons.upload_file_rounded, size: 18),
-                        label: const Text('Importer des documents'),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton.icon(
-                        key: const ValueKey('portfolio-brief-paste-btn'),
-                        onPressed: _importing
-                            ? null
-                            : () => _importFrom(
-                                widget.pasteAttachments ??
-                                    VibeChatAttachment.fromClipboard,
-                                failurePrefix:
-                                    'Impossible de coller depuis le presse-papiers',
-                                emptyMessage:
-                                    'Aucun fichier, image ou texte détecté dans le presse-papiers.',
+                              onPressed: (_importing || sending)
+                                  ? null
+                                  : () => _summarizeBriefWithAi(
+                                      forceRegenerate: briefAiUpToDate,
+                                    ),
+                              icon: Icon(
+                                briefAiUpToDate
+                                    ? Icons.verified_outlined
+                                    : Icons.auto_awesome_outlined,
+                                size: 18,
                               ),
-                        icon: const Icon(
-                          Icons.content_paste_go_rounded,
-                          size: 18,
-                        ),
-                        label: const Text('Coller'),
+                              label: Text(
+                                briefAiUpToDate
+                                    ? 'Index IA à jour (${docs.length}/${docs.length})'
+                                    : summarizedDocsCount > 0
+                                    ? 'Résumer par IA ($summarizedDocsCount/${docs.length})'
+                                    : 'Résumer par IA',
+                              ),
+                            ),
+                          FilledButton.tonalIcon(
+                            key: const ValueKey(
+                              'portfolio-brief-import-folder-btn',
+                            ),
+                            onPressed: _importing ? null : _importFolder,
+                            icon: const Icon(
+                              Icons.drive_folder_upload_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Importer un dossier'),
+                          ),
+                          FilledButton.tonalIcon(
+                            key: const ValueKey('portfolio-brief-import-btn'),
+                            onPressed: _importing
+                                ? null
+                                : () => _importFrom(
+                                    widget.pickAttachments ??
+                                        VibeChatAttachment.pickFiles,
+                                    failurePrefix:
+                                        'Impossible d’importer le document',
+                                  ),
+                            icon: const Icon(
+                              Icons.upload_file_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Importer des documents'),
+                          ),
+                          OutlinedButton.icon(
+                            key: const ValueKey('portfolio-brief-paste-btn'),
+                            onPressed: _importing
+                                ? null
+                                : () => _importFrom(
+                                    widget.pasteAttachments ??
+                                        VibeChatAttachment.fromClipboard,
+                                    failurePrefix:
+                                        'Impossible de coller depuis le presse-papiers',
+                                    emptyMessage:
+                                        'Aucun fichier, image ou texte détecté dans le presse-papiers.',
+                                  ),
+                            icon: const Icon(
+                              Icons.content_paste_go_rounded,
+                              size: 18,
+                            ),
+                            label: const Text('Coller'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
+                  if (summarizingBrief) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      key: const ValueKey('portfolio-brief-summarizing-banner'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              widget.controller.briefSummaryStatus.isNotEmpty
+                                  ? widget.controller.briefSummaryStatus
+                                  : 'Résumé IA du brief en cours…',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onPrimaryContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: widget.controller.stopAiGeneration,
+                            icon: const Icon(
+                              Icons.stop_circle_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Arrêter'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (_importNotice != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      key: const ValueKey('portfolio-brief-import-notice'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.secondaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: colors.onSecondaryContainer,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _importNotice!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSecondaryContainer,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            iconSize: 16,
+                            onPressed: () =>
+                                setState(() => _importNotice = null),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: colors.onSecondaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (_importError != null) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -599,72 +872,160 @@ class _PortfolioBriefWorkspaceState extends State<PortfolioBriefWorkspace> {
                     )
                   else
                     Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (var i = 0; i < docs.length; i++)
+                        if (project.briefIndex.globalOverview.trim().isNotEmpty)
                           Container(
-                            key: ValueKey('portfolio-brief-doc-$i'),
-                            margin: EdgeInsets.only(
-                              bottom: i < docs.length - 1 ? 8 : 0,
+                            key: const ValueKey(
+                              'portfolio-brief-global-overview',
                             ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
-                            ),
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: colors.surface,
+                              color: colors.primaryContainer.withValues(
+                                alpha: 0.35,
+                              ),
                               borderRadius: BorderRadius.circular(10),
-                              border: Border.all(color: colors.outlineVariant),
+                              border: Border.all(
+                                color: colors.primary.withValues(alpha: 0.3),
+                              ),
                             ),
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Icon(
-                                  _iconForDocument(docs[i]),
-                                  size: 20,
-                                  color: colors.primary,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        docs[i].name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                      Text(
-                                        '${docs[i].mimeType} · ${_formatSize(docs[i].textContent?.length ?? docs[i].bytes.length)}',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Tooltip(
-                                  message: 'Retirer ce document du brief',
-                                  child: IconButton(
-                                    key: ValueKey(
-                                      'portfolio-brief-doc-remove-$i',
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 16,
+                                      color: colors.primary,
                                     ),
-                                    visualDensity: VisualDensity.compact,
-                                    iconSize: 18,
-                                    onPressed: () => widget.controller
-                                        .removeBriefDocumentAt(i),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Synthèse IA du dossier de brief',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: colors.primary,
+                                          ),
                                     ),
-                                  ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  project.briefIndex.globalOverview.trim(),
+                                  style: theme.textTheme.bodySmall,
                                 ),
                               ],
                             ),
                           ),
+                        for (var i = 0; i < docs.length; i++) ...[
+                          Builder(
+                            builder: (context) {
+                              final doc = docs[i];
+                              final structure = structures[i];
+                              final aiSummary = project.briefIndex
+                                  .summaryForFingerprint(
+                                    structure.contentFingerprint,
+                                  );
+                              final metaParts = <String>[
+                                doc.mimeType,
+                                _formatSize(
+                                  doc.textContent?.length ?? doc.bytes.length,
+                                ),
+                                if (structure.lineCount > 0)
+                                  '${structure.lineCount} lignes',
+                                if (structure.sections.isNotEmpty)
+                                  '${structure.sections.length} section${structure.sections.length > 1 ? 's' : ''}',
+                                if (structure.detectedCodes.isNotEmpty)
+                                  structure.detectedCodes.take(4).join(', '),
+                              ];
+                              return Container(
+                                key: ValueKey('portfolio-brief-doc-$i'),
+                                margin: EdgeInsets.only(
+                                  bottom: i < docs.length - 1 ? 8 : 0,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: colors.outlineVariant,
+                                  ),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Icon(
+                                        _iconForDocument(doc),
+                                        size: 20,
+                                        color: colors.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            doc.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                          Text(
+                                            metaParts.join(' · '),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
+                                          ),
+                                          if (aiSummary != null) ...[
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              aiSummary.summary,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: colors.onSurface,
+                                                  ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    Tooltip(
+                                      message: 'Retirer ce document du brief',
+                                      child: IconButton(
+                                        key: ValueKey(
+                                          'portfolio-brief-doc-remove-$i',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        iconSize: 18,
+                                        onPressed: () => widget.controller
+                                            .removeBriefDocumentAt(i),
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                       ],
                     ),
                 ],

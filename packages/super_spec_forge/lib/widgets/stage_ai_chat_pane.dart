@@ -7,6 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_stage_chat.dart';
 import '../services/spec_forge_controller.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'spec_stage_quick_actions.dart';
@@ -64,6 +65,7 @@ class StageAiChatPane extends StatefulWidget {
 class _StageAiChatPaneState extends State<StageAiChatPane> {
   final _scrollController = ScrollController();
   int _lastMessageCount = 0;
+  bool _attachBriefDirectly = false;
 
   @override
   void dispose() {
@@ -115,6 +117,10 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
           isStandaloneProjectView: widget.isStandaloneProjectView,
           stageState: stageState,
           isSending: widget.controller.isSending,
+          briefDocuments: project.briefDocuments,
+          attachBriefDirectly: _attachBriefDirectly,
+          onToggleAttachBriefDirectly: (next) =>
+              setState(() => _attachBriefDirectly = next),
           chatWidthFraction: widget.chatWidthFraction,
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: () => widget.controller.clearStageChat(stage),
@@ -303,10 +309,31 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
               prompt,
               stageOverride: widget.stageOverride,
             ),
+            onAnalyzeWithBriefDirect: () => widget.controller.sendUserMessage(
+              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape « ${stage.title} ».',
+              stageOverride: widget.stageOverride,
+            ),
           ),
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          briefDocuments: project.briefDocuments,
+          attachBriefDirectly: _attachBriefDirectly,
+          onClearAttachBriefDirectly: () =>
+              setState(() => _attachBriefDirectly = false),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: widget.controller,
+            scopeKey: 'spec:${project.id}:${project.activeFeatureId}:${stage.name}',
+            workshopKind: WorkshopCollabTargetFactory.kindForSpecStage(stage),
+            title: '${stage.title} — ${project.name}',
+            subtitle: project.activeFeature.name,
+            contextInspectionBuilder: () =>
+                widget.controller.inspectSpecStageAiContext(stage),
+            onApplyToNativeAgent: (prompt) => widget.controller.sendUserMessage(
+              prompt,
+              stageOverride: widget.stageOverride,
+            ),
+          ),
           sending: widget.controller.isSending,
           hintText:
               'Répondre, joindre ou coller (Ctrl+V) pour ${stage.agentTitle}…',
@@ -315,6 +342,13 @@ class _StageAiChatPaneState extends State<StageAiChatPane> {
             attachments: attachments,
             stageOverride: widget.stageOverride,
           ),
+          onSendWithBrief: (text, attachments, includeBrief) =>
+              widget.controller.sendUserMessage(
+                text,
+                attachments: attachments,
+                includeBriefDocuments: includeBrief,
+                stageOverride: widget.stageOverride,
+              ),
           onStop: widget.controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,
           pasteAttachments: widget.pasteAttachments,
@@ -334,6 +368,9 @@ class _AgentHeader extends StatelessWidget {
     required this.isStandaloneProjectView,
     required this.stageState,
     required this.isSending,
+    required this.briefDocuments,
+    required this.attachBriefDirectly,
+    required this.onToggleAttachBriefDirectly,
     required this.chatWidthFraction,
     required this.onCycleChatSize,
     required this.onClearChat,
@@ -349,6 +386,9 @@ class _AgentHeader extends StatelessWidget {
   final bool isStandaloneProjectView;
   final SpecStageState stageState;
   final bool isSending;
+  final List<VibeChatAttachment> briefDocuments;
+  final bool attachBriefDirectly;
+  final ValueChanged<bool> onToggleAttachBriefDirectly;
   final double? chatWidthFraction;
   final VoidCallback? onCycleChatSize;
   final VoidCallback onClearChat;
@@ -441,6 +481,16 @@ class _AgentHeader extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (briefDocuments.isNotEmpty)
+                SpecBriefDirectToggleChip(
+                  chipKey: const ValueKey(
+                    '$specChatKeyPrefix-brief-direct-toggle',
+                  ),
+                  briefDocuments: briefDocuments,
+                  selected: attachBriefDirectly,
+                  enabled: !isSending,
+                  onChanged: onToggleAttachBriefDirectly,
+                ),
               SpecChatContextButton(
                 keyPrefix: specChatKeyPrefix,
                 onPressed: onShowContext,

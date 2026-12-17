@@ -135,8 +135,11 @@ abstract final class OutboundAclExporter {
         ..writeln('| Code / Statut externe | Erreur Métier Domaine | Retryable | Stratégie de repli | Description |')
         ..writeln('|---|---|---|---|---|');
       for (final e in details.errorMappings) {
+        final targetError = e.domainErrorName.trim().isEmpty
+            ? '_Repli uniquement_'
+            : '`${e.domainErrorName}`';
         buf.writeln(
-          '| `${e.externalStatusOrCode}` | `${e.domainErrorName}` | ${e.retryable ? 'Oui' : 'Non'} | ${_escapeCell(e.fallbackStrategy)} | ${_escapeCell(e.description)} |',
+          '| `${e.externalStatusOrCode}` | $targetError | ${e.retryable ? 'Oui' : 'Non'} | ${_escapeCell(e.fallbackStrategy)} | ${_escapeCell(e.description)} |',
         );
       }
     }
@@ -149,7 +152,9 @@ abstract final class OutboundAclExporter {
         '${res.authHeaderOrParam.isNotEmpty && res.authScheme != 'none' ? ' via `${res.authHeaderOrParam}`' : ''}'
         '${res.secretConfigKey.isNotEmpty ? ' (Secret / Config : `${res.secretConfigKey}`)' : ''}',
       )
-      ..writeln('- **Timeout** : `${res.timeoutMs} ms`')
+      ..writeln(
+        '- **Timeout** : ${res.timeoutMs == 0 ? '_Non configuré (`0 ms`)_' : '`${res.timeoutMs} ms`'}',
+      )
       ..writeln(
         '- **Retry** : `${res.maxRetries}` tentative(s) (`${res.backoffStrategy}`)',
       )

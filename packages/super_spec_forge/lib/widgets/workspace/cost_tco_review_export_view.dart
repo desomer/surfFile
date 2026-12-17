@@ -10,14 +10,17 @@ import 'package:shortid/shortid.dart';
 
 import '../../models/cost/cost_coherence_issue.dart';
 import '../../models/cost/cost_forge_spec.dart';
+import '../../models/cost/cost_forge_stage.dart';
 import '../../models/cost/cost_risk_item_spec.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/cost_coherence_analyzer.dart';
+import '../../services/cost_project_aggregator.dart';
 import '../../services/exporters/cost_csv_exporter.dart';
 import '../../services/exporters/cost_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
+import 'cost_calculation_help_dialog.dart';
 import 'markdown_viewer_dialog.dart';
 
 /// Vue exécutive de l'étape 4 du wizard d'estimation de coût IT : TCO 1/3/5 ans,
@@ -50,11 +53,21 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
 
   @override
   Widget build(BuildContext context) {
-    final project = widget.controller.project;
-    if (project == null) return const SizedBox.shrink();
+    final rawProject = widget.controller.project;
+    final project = widget.controller.effectiveCostProject;
+    if (rawProject == null || project == null) return const SizedBox.shrink();
 
+    final effectiveScope = widget.controller.effectiveCostScopeMode;
+    final isWholeProject =
+        effectiveScope == CostWorkspaceScopeMode.wholeProject;
+    final mutualReport = isWholeProject
+        ? widget.controller.costMutualizationReport
+        : null;
     final spec = project.costSpec;
     final summary = CostCalculator.compute(spec);
+    final allocation = isWholeProject
+        ? CostCalculator.computeAllocationBreakdown(spec, rawProject)
+        : null;
     final localIssues = CostCoherenceAnalyzer.analyze(project);
     final localIds = <String>{for (final i in localIssues) i.id};
     final aiIssues = spec.coherenceIssues
@@ -62,8 +75,16 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
         .toList();
     final allIssues = <CostCoherenceIssue>[...localIssues, ...aiIssues];
 
-    final markdown = CostMarkdownExporter.export(project);
-    final csvFiles = CostCsvExporter.exportAllFiles(project);
+    final markdown = CostMarkdownExporter.export(
+      project,
+      rawProject: rawProject,
+      scopeMode: effectiveScope,
+    );
+    final csvFiles = CostCsvExporter.exportAllFiles(
+      project,
+      rawProject: rawProject,
+      scopeMode: effectiveScope,
+    );
     final jsonPreview = const JsonEncoder.withIndent(
       '  ',
     ).convert(spec.toJson());
@@ -96,18 +117,27 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                FilledButton.icon(
-                  key: const ValueKey('cost-export-all-btn'),
-                  onPressed: () => _exportAllToDisk(
-                    context,
-                    project: project,
-                    markdown: markdown,
-                    csvFiles: csvFiles,
-                    jsonContent: jsonPreview,
-                    exportDirPath: exportDirPath,
-                  ),
-                  icon: const Icon(Icons.save_alt_rounded, size: 16),
-                  label: const Text('Exporter Dossier Coûts IT'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    const CostCalculationHelpButton(
+                      stage: CostForgeStage.tcoReviewExport,
+                    ),
+                    FilledButton.icon(
+                      key: const ValueKey('cost-export-all-btn'),
+                      onPressed: () => _exportAllToDisk(
+                        context,
+                        project: project,
+                        markdown: markdown,
+                        csvFiles: csvFiles,
+                        jsonContent: jsonPreview,
+                        exportDirPath: exportDirPath,
+                      ),
+                      icon: const Icon(Icons.save_alt_rounded, size: 16),
+                      label: const Text('Exporter Dossier Coûts IT'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -126,7 +156,14 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
           Expanded(
             child: TabBarView(
               children: [
-                _buildExecutiveSummaryTab(spec, summary, theme, colors),
+                _buildExecutiveSummaryTab(
+                  spec,
+                  summary,
+                  theme,
+                  colors,
+                  allocation: allocation,
+                  mutualReport: mutualReport,
+                ),
                 _buildRisksTab(context, spec, summary, theme, colors),
                 _buildAuditTab(allIssues, theme, colors),
                 _buildMarkdownTab(
@@ -149,8 +186,10 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
     CostForgeSpec spec,
     CostProjectSummary summary,
     ThemeData theme,
-    ColorScheme colors,
-  ) {
+    ColorScheme colors, {
+    CostProjectAllocationBreakdown? allocation,
+    CostMutualizationReport? mutualReport,
+  }) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -293,6 +332,94 @@ class _CostTcoReviewExportViewState extends State<CostTcoReviewExportView> {
               ),
             ),
           ),
+          if (allocation != null && allocation.hasItems) ...[
+            const SizedBox(height: 16),
+            Card(
+              key: const ValueKey('cost-tco-feature-allocation-card'),
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ventilation Build Cible : Socle mutualisé & Features',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (mutualReport != null &&
+                        mutualReport.mutualizedObjects.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${mutualReport.mutualizedObjects.length} objet(s) métier(s) mutualisé(s) entre FEAT chiffré(s) une seule fois dans le socle (${mutualReport.rawBusinessObjectDeclarations} déclarations → ${mutualReport.canonicalObjects.length} objets uniques).',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    if (allocation.sharedCore.itemCount > 0)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          Icons.hub_outlined,
+                          size: 18,
+                          color: colors.tertiary,
+                        ),
+                        title: Text(
+                          '${allocation.sharedCore.label} (${allocation.sharedCore.itemCount} lot(s))',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Direct : ${CostCalculator.formatDays(allocation.sharedCore.effectiveDirectDays)} · '
+                          '${allocation.sharedCore.sharePct.toStringAsFixed(1)} % du Build',
+                        ),
+                        trailing: Text(
+                          CostCalculator.formatAmount(
+                            allocation.sharedCore.effectiveTotalCost,
+                            spec.currency,
+                          ),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: colors.tertiary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    for (final b in allocation.byFeature)
+                      if (b.itemCount > 0)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.extension_outlined,
+                            size: 18,
+                            color: colors.primary,
+                          ),
+                          title: Text(
+                            '${b.code} — ${b.label} (${b.itemCount} lot(s))',
+                          ),
+                          subtitle: Text(
+                            '${b.initiativeCode.isNotEmpty ? '${b.initiativeCode} · ' : ''}'
+                            'Direct : ${CostCalculator.formatDays(b.effectiveDirectDays)} · '
+                            '${b.sharePct.toStringAsFixed(1)} % du Build',
+                          ),
+                          trailing: Text(
+                            CostCalculator.formatAmount(
+                              b.effectiveTotalCost,
+                              spec.currency,
+                            ),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

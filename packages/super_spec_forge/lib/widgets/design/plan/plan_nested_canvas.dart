@@ -1,12 +1,14 @@
 /// Canevas interactif en poupées russes façon IcePanel ([PlanNestedCanvas]) :
-/// disposition hiérarchique récursive, zoom/pan libre, niveau de détail
-/// adaptatif (LOD), drill-down par double-clic, tracé des relations DDD/C4 et
-/// calque de parcours numérotés.
+/// disposition hiérarchique récursive, zoom visuel ±10 % à la molette avec
+/// enrichissement progressif du détail, zoom sémantique pur (`L1`..`L6`, texte
+/// à taille fixe) via `Ctrl + molette`, drill-down par double-clic, tracé des
+/// relations DDD/C4 et calque de parcours numérotés.
 library;
 
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../models/architecture_plan_graph.dart';
@@ -58,19 +60,25 @@ IconData planNodeIcon(PlanNodeKind kind) => switch (kind) {
   PlanNodeKind.uiComponent => Icons.dashboard_customize_outlined,
 };
 
-/// Canevas zoomable et déplaçable affichant le sous-arbre [focusNode] sous
-/// forme de poupées russes imbriquées jusqu'à [maxDisplayDepth].
+/// Canevas zoomable et panoramique affichant le sous-arbre [focusNode] sous
+/// forme de poupées russes imbriquées :
+/// - molette seule : zoom visuel ±10 % centré sur la boîte survolée, révélant
+///   progressivement plus de détail ;
+/// - `Ctrl + molette` : zoom sémantique sur les paliers [PlanZoomDepth]
+///   (`L1`..`L6`) sans modifier l'échelle optique des textes.
 class PlanNestedCanvas extends StatefulWidget {
   /// Crée le canevas interactif du Plan.
   const PlanNestedCanvas({
     required this.graph,
     required this.focusNode,
-    required this.maxDisplayDepth,
+    required this.zoomDepth,
+    required this.minZoomDepth,
     required this.transformationController,
     required this.selectedNodeId,
     required this.selectedEdgeId,
     required this.activeFlow,
     required this.showEdges,
+    required this.onZoomDepthChanged,
     required this.onSelectNode,
     required this.onSelectEdge,
     required this.onDrillDownNode,
@@ -84,10 +92,13 @@ class PlanNestedCanvas extends StatefulWidget {
   /// Nœud racine affiché dans le viewport (racine Entreprise ou nœud zoomé).
   final PlanNode focusNode;
 
-  /// Profondeur logique maximale rendue sous forme de boîtes imbriquées.
-  final int maxDisplayDepth;
+  /// Palier courant de zoom sémantique (`L1`..`L6`).
+  final PlanZoomDepth zoomDepth;
 
-  /// Contrôleur `InteractiveViewer` piloté par la barre d'outils.
+  /// Profondeur minimale atteignable depuis [focusNode] (`1..6`).
+  final int minZoomDepth;
+
+  /// Contrôleur `InteractiveViewer` piloté par la molette et la barre d'outils.
   final TransformationController transformationController;
 
   /// Identifiant du nœud actuellement sélectionné dans l'inspecteur.
@@ -102,8 +113,11 @@ class PlanNestedCanvas extends StatefulWidget {
   /// Indique si les flèches de relations DDD / dépendances / C4 sont visibles.
   final bool showEdges;
 
-  /// Facteur de zoom courant (pour adapter le niveau de détail sémantique).
+  /// Facteur de zoom visuel courant (`0.25..2.80`).
   final double zoomScale;
+
+  /// Callback invoqué lors d'un changement de palier sémantique (`Ctrl + molette`).
+  final ValueChanged<PlanZoomDepth> onZoomDepthChanged;
 
   /// Callback de sélection d'un nœud.
   final ValueChanged<PlanNode> onSelectNode;
@@ -115,13 +129,18 @@ class PlanNestedCanvas extends StatefulWidget {
   final ValueChanged<PlanNode> onDrillDownNode;
 
   @override
-  State<PlanNestedCanvas> createState() => _PlanNestedCanvasState();
+  State<PlanNestedCanvas> createState() => PlanNestedCanvasState();
 }
 
-class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
+/// État public de [PlanNestedCanvas] exposant l'ancrage de translation lors
+/// des changements de palier sémantique depuis la barre d'outils.
+class PlanNestedCanvasState extends State<PlanNestedCanvas> {
   String? _lastTappedNodeId;
   DateTime? _lastTapTime;
   String? _hoveredNodeId;
+  double _scrollDeltaAccumulator = 0.0;
+  DateTime? _lastScrollTime;
+  _PlanLayoutResult? _lastLayout;
 
   _LayoutBox? _findHoveredBox(
     Offset viewportPosition,
@@ -147,12 +166,188 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
     }
   }
 
+  /// Recalcule la translation (à l'échelle optique courante) avant un passage à
+  /// [nextDepth] afin de maintenir [preferredNodeId] (ou le centre du viewport)
+  /// stable à l'écran.
+  void anchorTranslationForZoom(
+    PlanZoomDepth nextDepth, {
+    String? preferredNodeId,
+    Size? viewportSize,
+  }) {
+    final oldLayout = _lastLayout;
+    if (oldLayout == null) return;
+    final currentScale = widget.transformationController.value
+        .getMaxScaleOnAxis();
+    final nextProfile = _PlanDetailProfile.from(
+      zoomDepth: nextDepth,
+      focusDepth: widget.focusNode.depth,
+      zoomScale: currentScale,
+    );
+    final nextLayout = _PlanLayoutEngine.compute(
+      root: widget.focusNode,
+      maxDisplayDepth: nextProfile.maxDisplayDepth,
+      profile: nextProfile,
+    );
+
+    if (preferredNodeId != null &&
+        oldLayout.nodeRects.containsKey(preferredNodeId)) {
+      _applyNodeAnchorTransform(
+        anchorNodeId: preferredNodeId,
+        targetScale: currentScale,
+        oldLayout: oldLayout,
+        nextLayout: nextLayout,
+      );
+      return;
+    }
+
+    if (viewportSize != null &&
+        viewportSize.width > 0 &&
+        viewportSize.height > 0) {
+      _applyProportionalAnchorTransform(
+        viewportAnchor: Offset(
+          viewportSize.width / 2,
+          viewportSize.height / 2,
+        ),
+        targetScale: currentScale,
+        oldLayout: oldLayout,
+        nextLayout: nextLayout,
+      );
+    }
+  }
+
+  void _applyNodeAnchorTransform({
+    required String anchorNodeId,
+    required double targetScale,
+    required _PlanLayoutResult oldLayout,
+    required _PlanLayoutResult nextLayout,
+  }) {
+    final oldRect = oldLayout.nodeRects[anchorNodeId];
+    if (oldRect == null) return;
+    final nextVisibleIds = nextLayout.nodeRects.keys.toSet();
+    final resolvedNextId =
+        widget.graph.resolveVisibleEndpoint(
+          anchorNodeId,
+          nextVisibleIds,
+          stopAtRootId: widget.focusNode.id,
+        ) ??
+        widget.focusNode.id;
+    final nextRect = nextLayout.nodeRects[resolvedNextId];
+    if (nextRect == null) return;
+
+    final matrix = widget.transformationController.value;
+    final oldCenterViewport = MatrixUtils.transformPoint(
+      matrix,
+      oldRect.center,
+    );
+    final newTx = oldCenterViewport.dx - nextRect.center.dx * targetScale;
+    final newTy = oldCenterViewport.dy - nextRect.center.dy * targetScale;
+    widget.transformationController.value =
+        Matrix4.diagonal3Values(targetScale, targetScale, 1.0)
+          ..setTranslationRaw(newTx, newTy, 0.0);
+  }
+
+  void _applyProportionalAnchorTransform({
+    required Offset viewportAnchor,
+    required double targetScale,
+    required _PlanLayoutResult oldLayout,
+    required _PlanLayoutResult nextLayout,
+  }) {
+    final oldScene = widget.transformationController.toScene(viewportAnchor);
+    final rx = oldLayout.canvasSize.width > 0
+        ? oldScene.dx / oldLayout.canvasSize.width
+        : 0.5;
+    final ry = oldLayout.canvasSize.height > 0
+        ? oldScene.dy / oldLayout.canvasSize.height
+        : 0.5;
+    final nextScene = Offset(
+      rx * nextLayout.canvasSize.width,
+      ry * nextLayout.canvasSize.height,
+    );
+    final newTx = viewportAnchor.dx - nextScene.dx * targetScale;
+    final newTy = viewportAnchor.dy - nextScene.dy * targetScale;
+    widget.transformationController.value =
+        Matrix4.diagonal3Values(targetScale, targetScale, 1.0)
+          ..setTranslationRaw(newTx, newTy, 0.0);
+  }
+
   void _handlePointerSignal(
     PointerSignalEvent event,
     _PlanLayoutResult layout,
   ) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0.0) return;
 
+    if (HardwareKeyboard.instance.isControlPressed) {
+      _handleSemanticScroll(event, layout);
+    } else {
+      _handleVisualScroll(event, layout);
+    }
+  }
+
+  void _handleSemanticScroll(
+    PointerScrollEvent event,
+    _PlanLayoutResult layout,
+  ) {
+    final now = DateTime.now();
+    if (_lastScrollTime != null &&
+        now.difference(_lastScrollTime!) > const Duration(milliseconds: 350)) {
+      _scrollDeltaAccumulator = 0.0;
+    }
+    _lastScrollTime = now;
+    _scrollDeltaAccumulator += -event.scrollDelta.dy;
+
+    const stepThreshold = 100.0;
+    if (_scrollDeltaAccumulator.abs() < stepThreshold) return;
+
+    final step = _scrollDeltaAccumulator > 0 ? 1 : -1;
+    _scrollDeltaAccumulator = 0.0;
+
+    final targetDepthValue = (widget.zoomDepth.depth + step).clamp(
+      widget.minZoomDepth,
+      PlanZoomDepth.values.length,
+    );
+    final nextDepth = PlanZoomDepth.fromDepth(targetDepthValue);
+    if (nextDepth == widget.zoomDepth) return;
+
+    final currentScale = widget.transformationController.value
+        .getMaxScaleOnAxis();
+    final nextProfile = _PlanDetailProfile.from(
+      zoomDepth: nextDepth,
+      focusDepth: widget.focusNode.depth,
+      zoomScale: currentScale,
+    );
+    final nextLayout = _PlanLayoutEngine.compute(
+      root: widget.focusNode,
+      maxDisplayDepth: nextProfile.maxDisplayDepth,
+      profile: nextProfile,
+    );
+
+    final hoveredBox = _findHoveredBox(event.localPosition, layout);
+    if (hoveredBox != null) {
+      if (_hoveredNodeId != hoveredBox.node.id) {
+        _hoveredNodeId = hoveredBox.node.id;
+      }
+      _applyNodeAnchorTransform(
+        anchorNodeId: hoveredBox.node.id,
+        targetScale: currentScale,
+        oldLayout: layout,
+        nextLayout: nextLayout,
+      );
+    } else {
+      _applyProportionalAnchorTransform(
+        viewportAnchor: event.localPosition,
+        targetScale: currentScale,
+        oldLayout: layout,
+        nextLayout: nextLayout,
+      );
+    }
+
+    widget.onZoomDepthChanged(nextDepth);
+  }
+
+  void _handleVisualScroll(
+    PointerScrollEvent event,
+    _PlanLayoutResult layout,
+  ) {
     // Pas exact de ±10 % par cran standard de molette (120 px).
     final notches = (-event.scrollDelta.dy / 120.0).clamp(-2.0, 2.0);
     final matrix = widget.transformationController.value;
@@ -160,15 +355,51 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final nextScale = (currentScale + notches * 0.10).clamp(0.25, 2.80);
     if ((nextScale - currentScale).abs() < 0.0001) return;
 
+    final currentProfile = _PlanDetailProfile.from(
+      zoomDepth: widget.zoomDepth,
+      focusDepth: widget.focusNode.depth,
+      zoomScale: currentScale,
+    );
+    final nextProfile = _PlanDetailProfile.from(
+      zoomDepth: widget.zoomDepth,
+      focusDepth: widget.focusNode.depth,
+      zoomScale: nextScale,
+    );
+
     final hoveredBox = _findHoveredBox(event.localPosition, layout);
+    if (hoveredBox != null && _hoveredNodeId != hoveredBox.node.id) {
+      setState(() => _hoveredNodeId = hoveredBox.node.id);
+    }
+
+    if (nextProfile != currentProfile) {
+      final nextLayout = _PlanLayoutEngine.compute(
+        root: widget.focusNode,
+        maxDisplayDepth: nextProfile.maxDisplayDepth,
+        profile: nextProfile,
+      );
+      if (hoveredBox != null) {
+        _applyNodeAnchorTransform(
+          anchorNodeId: hoveredBox.node.id,
+          targetScale: nextScale,
+          oldLayout: layout,
+          nextLayout: nextLayout,
+        );
+      } else {
+        _applyProportionalAnchorTransform(
+          viewportAnchor: event.localPosition,
+          targetScale: nextScale,
+          oldLayout: layout,
+          nextLayout: nextLayout,
+        );
+      }
+      return;
+    }
+
     final Offset focalScene;
     final Offset focalViewport;
     if (hoveredBox != null) {
       focalScene = hoveredBox.rect.center;
       focalViewport = MatrixUtils.transformPoint(matrix, focalScene);
-      if (_hoveredNodeId != hoveredBox.node.id) {
-        setState(() => _hoveredNodeId = hoveredBox.node.id);
-      }
     } else {
       focalViewport = event.localPosition;
       focalScene = widget.transformationController.toScene(focalViewport);
@@ -204,8 +435,6 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
     final colors = theme.colorScheme;
     final focusNode = widget.focusNode;
     final graph = widget.graph;
-    final maxDisplayDepth = widget.maxDisplayDepth;
-    final zoomScale = widget.zoomScale;
     final activeFlow = widget.activeFlow;
     final showEdges = widget.showEdges;
     final selectedNodeId = widget.selectedNodeId;
@@ -238,19 +467,18 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
       );
     }
 
-    // Zoom sémantique : à partir de 1.55x, on révèle un niveau de détail supplémentaire.
-    final semanticMaxDepth = zoomScale >= 1.55
-        ? math.min(5, maxDisplayDepth + 1)
-        : maxDisplayDepth;
-
-    bool shouldShowAttributes(PlanNode node) =>
-        zoomScale >= 1.15 || node.depth >= 4 || focusNode.depth >= 3;
+    final profile = _PlanDetailProfile.from(
+      zoomDepth: widget.zoomDepth,
+      focusDepth: focusNode.depth,
+      zoomScale: widget.zoomScale,
+    );
 
     final layout = _PlanLayoutEngine.compute(
       root: focusNode,
-      maxDisplayDepth: semanticMaxDepth,
-      showAttributesFor: shouldShowAttributes,
+      maxDisplayDepth: profile.maxDisplayDepth,
+      profile: profile,
     );
+    _lastLayout = layout;
 
     final visibleNodeIds = layout.nodeRects.keys.toSet();
     final renderedEdges = _resolveVisibleEdges(
@@ -291,7 +519,7 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
           child: InteractiveViewer(
             transformationController: widget.transformationController,
             constrained: false,
-            boundaryMargin: const EdgeInsets.all(320),
+            boundaryMargin: const EdgeInsets.all(640),
             minScale: 0.25,
             maxScale: 2.8,
             scaleEnabled: false,
@@ -323,24 +551,24 @@ class _PlanNestedCanvasState extends State<PlanNestedCanvas> {
                         isFocusRoot: box.node.id == focusNode.id,
                         isSelected: box.node.id == selectedNodeId,
                         isHovered: box.node.id == _hoveredNodeId,
-                    flowSteps: flowStepByNode[box.node.id] ?? const [],
-                    isDimmed:
-                        activeFlow != null &&
-                        box.node.id != focusNode.id &&
-                        !flowHighlightIds.contains(box.node.id) &&
-                        !_hasHighlightedDescendant(
-                          box.node,
-                          flowHighlightIds,
-                          layout.nodeRects,
-                        ),
-                    showAttributes: shouldShowAttributes(box.node),
-                    onTap: () => _handleNodeTap(box.node),
-                    onDrillDown: box.node.children.isNotEmpty &&
-                            box.node.id != focusNode.id
-                        ? () => widget.onDrillDownNode(box.node)
-                        : null,
-                  ),
-                ),
+                        flowSteps: flowStepByNode[box.node.id] ?? const [],
+                        isDimmed:
+                            activeFlow != null &&
+                            box.node.id != focusNode.id &&
+                            !flowHighlightIds.contains(box.node.id) &&
+                            !_hasHighlightedDescendant(
+                              box.node,
+                              flowHighlightIds,
+                              layout.nodeRects,
+                            ),
+                        detailProfile: profile,
+                        onTap: () => _handleNodeTap(box.node),
+                        onDrillDown: box.node.children.isNotEmpty &&
+                                box.node.id != focusNode.id
+                            ? () => widget.onDrillDownNode(box.node)
+                            : null,
+                      ),
+                    ),
 
               // Flèches de liaisons DDD / Dépendances / Flux C4 + Parcours actif
               if (showEdges || activeFlow != null)
@@ -505,6 +733,127 @@ Offset _planEdgeAnchor(Rect rect, Offset towards) {
   return Offset(c.dx + dx * t, c.dy + dy * t);
 }
 
+class _PlanDetailProfile {
+  const _PlanDetailProfile({
+    required this.maxDisplayDepth,
+    required this.leafWidth,
+    required this.maxBadges,
+    required this.maxDescriptionLines,
+    required this.maxAttributes,
+    required this.showMetadataLine,
+  });
+
+  final int maxDisplayDepth;
+  final double leafWidth;
+  final int maxBadges;
+  final int maxDescriptionLines;
+  final int maxAttributes;
+  final bool showMetadataLine;
+
+  factory _PlanDetailProfile.from({
+    required PlanZoomDepth zoomDepth,
+    required int focusDepth,
+    double zoomScale = 1.0,
+  }) {
+    final visualDepthBonus = zoomScale >= 2.10
+        ? 2
+        : (zoomScale >= 1.55 ? 1 : 0);
+    final effectiveDepth = PlanZoomDepth.fromDepth(
+      zoomDepth.depth + visualDepthBonus,
+    );
+    final base = _forDepth(effectiveDepth, focusDepth: focusDepth);
+    if (zoomScale >= 1.15) {
+      return _PlanDetailProfile(
+        maxDisplayDepth: base.maxDisplayDepth,
+        leafWidth: base.leafWidth,
+        maxBadges: base.maxBadges,
+        maxDescriptionLines: math.max(base.maxDescriptionLines, 2),
+        maxAttributes: math.max(base.maxAttributes, 4),
+        showMetadataLine: base.showMetadataLine,
+      );
+    }
+    return base;
+  }
+
+  static _PlanDetailProfile _forDepth(
+    PlanZoomDepth zoomDepth, {
+    required int focusDepth,
+  }) {
+    final depth = zoomDepth.depth;
+    final showDeepAttrs = focusDepth >= 3;
+    return switch (zoomDepth) {
+      PlanZoomDepth.l1DomainsCapabilities => _PlanDetailProfile(
+        maxDisplayDepth: depth,
+        leafWidth: 248.0,
+        maxBadges: 2,
+        maxDescriptionLines: 0,
+        maxAttributes: showDeepAttrs ? 4 : 0,
+        showMetadataLine: false,
+      ),
+      PlanZoomDepth.l2BoundedContexts => _PlanDetailProfile(
+        maxDisplayDepth: depth,
+        leafWidth: 248.0,
+        maxBadges: 3,
+        maxDescriptionLines: 0,
+        maxAttributes: showDeepAttrs ? 4 : 0,
+        showMetadataLine: false,
+      ),
+      PlanZoomDepth.l3Applications => _PlanDetailProfile(
+        maxDisplayDepth: depth,
+        leafWidth: 248.0,
+        maxBadges: 3,
+        maxDescriptionLines: 0,
+        maxAttributes: showDeepAttrs ? 4 : 0,
+        showMetadataLine: false,
+      ),
+      PlanZoomDepth.l4ServicesApis => const _PlanDetailProfile(
+        maxDisplayDepth: 4,
+        leafWidth: 256.0,
+        maxBadges: 3,
+        maxDescriptionLines: 2,
+        maxAttributes: 4,
+        showMetadataLine: false,
+      ),
+      PlanZoomDepth.l5ComponentsAggregates => const _PlanDetailProfile(
+        maxDisplayDepth: 5,
+        leafWidth: 264.0,
+        maxBadges: 4,
+        maxDescriptionLines: 2,
+        maxAttributes: 5,
+        showMetadataLine: true,
+      ),
+      PlanZoomDepth.l6DetailedSpecs => const _PlanDetailProfile(
+        maxDisplayDepth: 6,
+        leafWidth: 292.0,
+        maxBadges: 6,
+        maxDescriptionLines: 3,
+        maxAttributes: 8,
+        showMetadataLine: true,
+      ),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _PlanDetailProfile &&
+      other.maxDisplayDepth == maxDisplayDepth &&
+      other.leafWidth == leafWidth &&
+      other.maxBadges == maxBadges &&
+      other.maxDescriptionLines == maxDescriptionLines &&
+      other.maxAttributes == maxAttributes &&
+      other.showMetadataLine == showMetadataLine;
+
+  @override
+  int get hashCode => Object.hash(
+    maxDisplayDepth,
+    leafWidth,
+    maxBadges,
+    maxDescriptionLines,
+    maxAttributes,
+    showMetadataLine,
+  );
+}
+
 class _PlanDollCard extends StatelessWidget {
   const _PlanDollCard({
     required this.node,
@@ -514,7 +863,7 @@ class _PlanDollCard extends StatelessWidget {
     required this.isHovered,
     required this.flowSteps,
     required this.isDimmed,
-    required this.showAttributes,
+    required this.detailProfile,
     required this.onTap,
     this.onDrillDown,
   });
@@ -526,9 +875,23 @@ class _PlanDollCard extends StatelessWidget {
   final bool isHovered;
   final List<PlanFlowStep> flowSteps;
   final bool isDimmed;
-  final bool showAttributes;
+  final _PlanDetailProfile detailProfile;
   final VoidCallback onTap;
   final VoidCallback? onDrillDown;
+
+  static String metadataLineFor(PlanNode node) {
+    final parts = <String>[];
+    final subLower = node.subtitle.toLowerCase();
+    final owner = node.ownerTeam.trim();
+    if (owner.isNotEmpty && !subLower.contains(owner.toLowerCase())) {
+      parts.add(owner);
+    }
+    final tech = node.protocolOrTech.trim();
+    if (tech.isNotEmpty && !subLower.contains(tech.toLowerCase())) {
+      parts.add(tech);
+    }
+    return parts.join(' · ');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -691,21 +1054,53 @@ class _PlanDollCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (node.badges.isNotEmpty) ...[
+                            if (detailProfile.showMetadataLine &&
+                                metadataLineFor(node).isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                metadataLineFor(node),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
+                            if (node.badges.isNotEmpty &&
+                                detailProfile.maxBadges > 0) ...[
                               const SizedBox(height: 6),
                               Wrap(
                                 spacing: 4,
                                 runSpacing: 4,
                                 children: [
-                                  for (final b in node.badges.take(3))
+                                  for (final b in node.badges.take(
+                                    detailProfile.maxBadges,
+                                  ))
                                     _MiniTag(text: b, color: colors.secondary),
                                 ],
                               ),
                             ],
-                            if (showAttributes &&
+                            if (detailProfile.maxDescriptionLines > 0 &&
+                                node.description.trim().isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                node.description.trim(),
+                                maxLines: detailProfile.maxDescriptionLines,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 10.5,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (detailProfile.maxAttributes > 0 &&
                                 node.attributes.isNotEmpty) ...[
                               const SizedBox(height: 6),
-                              for (final attr in node.attributes.take(4))
+                              for (final attr in node.attributes.take(
+                                detailProfile.maxAttributes,
+                              ))
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 2),
                                   child: Text(
@@ -851,7 +1246,6 @@ class _MeasuredSubtree {
 
 class _PlanLayoutEngine {
   static const double _margin = 36.0;
-  static const double _leafWidth = 248.0;
   static const double _gap = 18.0;
   static const double _headerHeight = 56.0;
   static const double _padSide = 16.0;
@@ -860,12 +1254,12 @@ class _PlanLayoutEngine {
   static _PlanLayoutResult compute({
     required PlanNode root,
     required int maxDisplayDepth,
-    required bool Function(PlanNode node) showAttributesFor,
+    required _PlanDetailProfile profile,
   }) {
     final measured = _measure(
       root,
       maxDisplayDepth: maxDisplayDepth,
-      showAttributesFor: showAttributesFor,
+      profile: profile,
     );
 
     final orderedBoxes = <_LayoutBox>[];
@@ -906,22 +1300,50 @@ class _PlanLayoutEngine {
   static _MeasuredSubtree _measure(
     PlanNode node, {
     required int maxDisplayDepth,
-    required bool Function(PlanNode node) showAttributesFor,
+    required _PlanDetailProfile profile,
   }) {
     final expand = node.children.isNotEmpty && node.depth < maxDisplayDepth;
     if (!expand) {
       var h = 76.0;
-      if (node.badges.isNotEmpty) {
-        final badgeChars = node.badges.take(3).fold<int>(0, (s, b) => s + b.length);
-        h += badgeChars > 24 ? 50.0 : 28.0;
+      if (profile.showMetadataLine &&
+          _PlanDollCard.metadataLineFor(node).isNotEmpty) {
+        h += 22.0;
       }
-      if (showAttributesFor(node) && node.attributes.isNotEmpty) {
-        h += math.min(4, node.attributes.length) * 18.0 + 10.0;
+      if (node.badges.isNotEmpty && profile.maxBadges > 0) {
+        final shownBadges = node.badges.take(profile.maxBadges);
+        final badgeChars = shownBadges.fold<int>(
+          0,
+          (s, b) => s + b.length + 3,
+        );
+        final charsPerRow = ((profile.leafWidth - 24) / 7.5).floor().clamp(
+          16,
+          48,
+        );
+        final badgeRows = (badgeChars / charsPerRow).ceil().clamp(1, 3);
+        h += 6.0 + badgeRows * 24.0;
+      }
+      if (profile.maxDescriptionLines > 0 &&
+          node.description.trim().isNotEmpty) {
+        final charsPerLine = ((profile.leafWidth - 24) / 6.2).floor().clamp(
+          24,
+          52,
+        );
+        final estLines = (node.description.trim().length / charsPerLine)
+            .ceil()
+            .clamp(1, profile.maxDescriptionLines);
+        h += 6.0 + estLines * 16.0;
+      }
+      if (profile.maxAttributes > 0 && node.attributes.isNotEmpty) {
+        final attrCount = math.min(
+          profile.maxAttributes,
+          node.attributes.length,
+        );
+        h += 6.0 + attrCount * 18.0 + 4.0;
       }
       if (node.children.isNotEmpty) h += 34.0;
       return _MeasuredSubtree(
         node: node,
-        size: Size(_leafWidth, h),
+        size: Size(profile.leafWidth, h),
         isExpandedContainer: false,
         childOffsets: const <Offset>[],
         children: const <_MeasuredSubtree>[],
@@ -933,7 +1355,7 @@ class _PlanLayoutEngine {
         _measure(
           child,
           maxDisplayDepth: maxDisplayDepth,
-          showAttributesFor: showAttributesFor,
+          profile: profile,
         ),
     ];
 

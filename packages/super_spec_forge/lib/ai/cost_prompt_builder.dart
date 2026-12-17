@@ -15,6 +15,8 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/ux/ux_forge_stage.dart';
+import '../services/cost_project_aggregator.dart';
+import 'brief_documents_tools.dart';
 import 'cost_stage_agent.dart';
 import 'qa_prompt_builder.dart';
 import 'spec_app_tools.dart';
@@ -94,33 +96,46 @@ abstract final class CostPromptBuilder {
     CostForgeStage stage, {
     EnterpriseRateCard? enterpriseRateCard,
     BusinessObjectModelPreferences? modelPreferencesOverride,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
   }) {
-    final hasUx = project.uxSpec.hasContent;
-    final hasQa = project.qaSpec.hasContent;
+    final effectiveMode = CostProjectAggregator.effectiveScopeMode(
+      project,
+      scopeMode,
+    );
+    final isWholeProject = effectiveMode == CostWorkspaceScopeMode.wholeProject;
+    final effectiveProject = isWholeProject
+        ? CostProjectAggregator.resolveEffectiveProject(project, effectiveMode)
+        : project;
+    final scopeLabel = isWholeProject
+        ? 'le projet complet « ${project.name} » (${CostProjectAggregator.scopedFeatures(project).length} features consolidées, objets métiers mutualisés dédupliqués)'
+        : 'la feature « ${project.activeFeature.displayLabel} » du projet « ${project.name} »';
+    final hasUx = effectiveProject.uxSpec.hasContent;
+    final hasQa = effectiveProject.qaSpec.hasContent;
     final hasEnterprise = enterpriseRateCard != null;
     return switch (stage) {
       CostForgeStage.rateCardAssumptions =>
-        'Nous démarrons l’étape Coûts 1 (Équipe, TJM & Hypothèses) du projet « ${project.name} ». '
+        'Nous démarrons l’étape Coûts 1 (Équipe, TJM & Hypothèses) pour $scopeLabel. '
             'En t’appuyant sur la vision, les personas, le cahier d’exigence, la complexité technique'
             '${hasEnterprise ? ' et la grille tarifaire d’entreprise de référence,' : ','} '
             'propose ou pose les questions nécessaires pour calibrer la devise, le mode de delivery, la volumétrie cible d’utilisateurs, '
             'les profils TJM, les calibres T-shirt PERT, les ratios transverses, les gains de productivité IA et les hypothèses budgétaires.\n\n'
-            '${SpecPromptBuilder.businessObjectPreferencesDirective(project, modelPreferencesOverride: modelPreferencesOverride)}',
+            '${SpecPromptBuilder.businessObjectPreferencesDirective(effectiveProject, modelPreferencesOverride: modelPreferencesOverride)}',
       CostForgeStage.buildWbs =>
-        'Nous passons à l’étape Coûts 2 (Chiffrage Build CAPEX / WBS) du projet « ${project.name} ». '
+        'Nous passons à l’étape Coûts 2 (Chiffrage Build CAPEX / WBS) pour $scopeLabel. '
             'En t’appuyant sur la grille de profils TJM active, les modules, les exigences fonctionnelles et non fonctionnelles, '
-            'l’Event Storming, les objets métiers'
+            'l’Event Storming, les objets métiers${isWholeProject ? ' (en chiffrant chaque objet métier mutualisé UNE SEULE FOIS dans un lot socle `isSharedCore: true`)' : ''}'
             '${hasUx ? ', les écrans UX (SCR-xxx)' : ''}'
             '${hasQa ? ' et les suites BDD/TDD (BDD-xxx / TDD-xxx)' : ''}, '
             'pose tes questions ou structure les lots WBS traçables (WBS-001…) avec priorités MoSCoW, profils, tailles T-shirt et charges PERT 3 points en jours/homme.',
       CostForgeStage.runOpex =>
-        'Nous passons à l’étape Coûts 3 (Coûts Run, Cloud & Licences OPEX) du projet « ${project.name} » '
-            '(cible : ${project.costSpec.targetUsersCount} utilisateurs actifs, devise : ${project.costSpec.currency.code}). '
+        'Nous passons à l’étape Coûts 3 (Coûts Run, Cloud & Licences OPEX) pour $scopeLabel '
+            '(cible : ${effectiveProject.costSpec.targetUsersCount} utilisateurs actifs, devise : ${effectiveProject.costSpec.currency.code}). '
             'En t’appuyant sur les exigences non fonctionnelles (SLA, sécurité, volumétrie), les objets métiers et les intégrations externes/IA, '
-            'pose tes questions ou dimensionne les postes récurrents OPEX (RUN-001…) couvrant Cloud, BDD/stockage, APIs tierces, tokens IA, licences SaaS, MCO/TMA et sécurité/conformité.',
+            'pose tes questions ou dimensionne les postes récurrents OPEX mutualisés (RUN-001…) couvrant Cloud, BDD/stockage, APIs tierces, tokens IA, licences SaaS, MCO/TMA et sécurité/conformité.',
       CostForgeStage.tcoReviewExport =>
-        'Nous passons à l’étape Coûts 4 (Synthèse TCO, Risques & Export) du projet « ${project.name} ». '
-            'Audite la cohérence globale Build + Run + Spécifications, identifie et valorise les risques budgétaires en EMV (RSK-001…) '
+        'Nous passons à l’étape Coûts 4 (Synthèse TCO, Risques & Export) pour $scopeLabel. '
+            'Audite la cohérence globale Build + Run + Spécifications${isWholeProject ? ' (en vérifiant l’absence de double comptage sur les objets métiers mutualisés)' : ''}, '
+            'identifie et valorise les risques budgétaires en EMV (RSK-001…) '
             'à partir des hotspots Event Storming et des exigences critiques, remonte les alertes FinOps éventuelles dans `coherenceIssues` '
             'et consolide la synthèse exécutive TCO à 1, 3 et 5 ans.',
     };
@@ -227,6 +242,7 @@ abstract final class CostPromptBuilder {
     EnterpriseRateCard? enterpriseRateCard,
     CompanyGlossary? companyGlossary,
     BusinessObjectModelPreferences? modelPreferencesOverride,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
     String? focusedCostItemId,
     String? focusedProfileId,
     String? focusedWbsItemId,
@@ -235,49 +251,65 @@ abstract final class CostPromptBuilder {
     Set<String>? toolNames,
   }) {
     final agent = CostStageAgent.forStage(stage);
-    final stageState = project.costSpec.stageStateFor(stage);
+    final effectiveMode = CostProjectAggregator.effectiveScopeMode(
+      project,
+      scopeMode,
+    );
+    final isWholeProject = effectiveMode == CostWorkspaceScopeMode.wholeProject;
+    final projection = isWholeProject
+        ? CostProjectAggregator.buildWholeProjectProjectionWithReport(project)
+        : null;
+    final effectiveProject = projection?.projectedProject ?? project;
+
+    final stageState = effectiveProject.costSpec.stageStateFor(stage);
     final specCatalogJson = const JsonEncoder.withIndent(
       '  ',
-    ).convert(UxPromptBuilder.buildCompactSpecCatalogJson(project));
+    ).convert(UxPromptBuilder.buildCompactSpecCatalogJson(effectiveProject));
     final costContextJson = const JsonEncoder.withIndent(
       '  ',
-    ).convert(project.costSpec.toCompactContextJson(stage));
+    ).convert(effectiveProject.costSpec.toCompactContextJson(stage));
     final costSummaryJson = const JsonEncoder.withIndent(
       '  ',
-    ).convert(SpecForgeToolRegistry.buildCostSummaryJson(project.costSpec));
+    ).convert(
+      SpecForgeToolRegistry.buildCostSummaryJson(effectiveProject.costSpec),
+    );
 
     final previousSummaries = <String>[
-      for (final specStage in project.enabledSpecStages)
-        if (project.stageStateFor(specStage).stageSummary.trim().isNotEmpty)
-          '- Spec ${project.stepNumberFor(specStage)} (${specStage.title}) : '
-              '${project.stageStateFor(specStage).stageSummary.trim()}',
-      if (project.uxSpec.hasContent)
+      for (final specStage in effectiveProject.enabledSpecStages)
+        if (effectiveProject
+            .stageStateFor(specStage)
+            .stageSummary
+            .trim()
+            .isNotEmpty)
+          '- Spec ${effectiveProject.stepNumberFor(specStage)} (${specStage.title}) : '
+              '${effectiveProject.stageStateFor(specStage).stageSummary.trim()}',
+      if (effectiveProject.uxSpec.hasContent)
         for (final uxStage in UxForgeStage.values)
-          if (project.uxSpec
+          if (effectiveProject.uxSpec
               .stageStateFor(uxStage)
               .stageSummary
               .trim()
               .isNotEmpty)
             '- UX ${uxStage.stepNumber} (${uxStage.title}) : '
-                '${project.uxSpec.stageStateFor(uxStage).stageSummary.trim()}',
-      if (project.qaSpec.hasContent)
+                '${effectiveProject.uxSpec.stageStateFor(uxStage).stageSummary.trim()}',
+      if (effectiveProject.qaSpec.hasContent)
         for (final qaStage in QaForgeStage.values)
-          if (project.qaSpec
+          if (effectiveProject.qaSpec
               .stageStateFor(qaStage)
               .stageSummary
               .trim()
               .isNotEmpty)
             '- QA ${qaStage.stepNumber} (${qaStage.title}) : '
-                '${project.qaSpec.stageStateFor(qaStage).stageSummary.trim()}',
+                '${effectiveProject.qaSpec.stageStateFor(qaStage).stageSummary.trim()}',
       for (final costStage in CostForgeStage.values)
         if (costStage.index < stage.index &&
-            project.costSpec
+            effectiveProject.costSpec
                 .stageStateFor(costStage)
                 .stageSummary
                 .trim()
                 .isNotEmpty)
           '- Coûts ${costStage.stepNumber} (${costStage.title}) : '
-              '${project.costSpec.stageStateFor(costStage).stageSummary.trim()}',
+              '${effectiveProject.costSpec.stageStateFor(costStage).stageSummary.trim()}',
     ];
 
     final history = _buildHistory(
@@ -288,6 +320,11 @@ abstract final class CostPromptBuilder {
     final buffer = StringBuffer()
       ..writeln(
         'ÉTAPE COÛTS / FINOPS ACTIVE : ${stage.stepNumber}/${CostForgeStage.values.length} — ${stage.title} (Agent : ${agent.stage.agentTitle})',
+      )
+      ..writeln(
+        isWholeProject
+            ? 'PORTÉE DE CHIFFRAGE : TOUT LE PROJET (${projection!.report.totalScopedFeatures} features consolidées — objets métiers mutualisés dédupliqués, socle Run unique, ventilation Socle + FEAT)'
+            : 'PORTÉE DE CHIFFRAGE : FEATURE ACTIVE (${project.activeFeature.displayLabel})',
       )
       ..writeln()
       ..writeln(
@@ -300,7 +337,7 @@ abstract final class CostPromptBuilder {
       ..writeln()
       ..writeln(
         SpecPromptBuilder.businessObjectPreferencesDirective(
-          project,
+          effectiveProject,
           modelPreferencesOverride: modelPreferencesOverride,
         ),
       )
@@ -315,6 +352,23 @@ abstract final class CostPromptBuilder {
           toolNames: toolNames ?? SpecForgeToolRegistry.costStageToolNames,
         ),
       );
+
+    if (isWholeProject && projection != null) {
+      final mutualJson = const JsonEncoder.withIndent(
+        '  ',
+      ).convert(projection.report.toAiJson(project));
+      buffer
+        ..writeln()
+        ..writeln(
+          'CARTOGRAPHIE MULTI-FEATURES & OBJETS MÉTIERS MUTUALISÉS (ANTI-DOUBLE-COMPTAGE) :',
+        )
+        ..writeln(
+          'IMPORTANT : Les objets listés dans `mutualizedBusinessObjects` sont partagés par plusieurs FEAT. '
+          'Chiffre chacun de ces objets UNE SEULE FOIS dans un lot Data socle (`isSharedCore: true`) avec tous ses `featureIds`. '
+          'Renseigne `featureIds` sur les lots spécifiques à une feature et `isSharedCore: true` sur les lots transverses (Design System, SSO, CI/CD, socle Data).',
+        )
+        ..writeln(mutualJson);
+    }
 
     final rateCardSection = enterpriseRateCardBlock(enterpriseRateCard);
     if (rateCardSection.isNotEmpty) {
@@ -344,10 +398,17 @@ abstract final class CostPromptBuilder {
       ..writeln('CATALOGUE COMPACT DES SPÉCIFICATIONS MÉTIERS (JSON) :')
       ..writeln(specCatalogJson);
 
-    if (project.eventStorming.hasContent) {
+    final briefBlock = BriefDocumentsToolExecutor.buildPromptBlock(project);
+    if (briefBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(briefBlock);
+    }
+
+    if (effectiveProject.eventStorming.hasContent) {
       final esJson = const JsonEncoder.withIndent(
         '  ',
-      ).convert(buildCompactEventStormingSummaryJson(project));
+      ).convert(buildCompactEventStormingSummaryJson(effectiveProject));
       buffer
         ..writeln()
         ..writeln(
@@ -356,10 +417,10 @@ abstract final class CostPromptBuilder {
         ..writeln(esJson);
     }
 
-    if (project.uxSpec.hasContent) {
+    if (effectiveProject.uxSpec.hasContent) {
       final uxSummaryJson = const JsonEncoder.withIndent(
         '  ',
-      ).convert(QaPromptBuilder.buildCompactUxSummaryJson(project));
+      ).convert(QaPromptBuilder.buildCompactUxSummaryJson(effectiveProject));
       buffer
         ..writeln()
         ..writeln(
@@ -374,10 +435,10 @@ abstract final class CostPromptBuilder {
         );
     }
 
-    if (project.qaSpec.hasContent) {
+    if (effectiveProject.qaSpec.hasContent) {
       final qaSummaryJson = const JsonEncoder.withIndent(
         '  ',
-      ).convert(buildCompactQaSummaryJson(project));
+      ).convert(buildCompactQaSummaryJson(effectiveProject));
       buffer
         ..writeln()
         ..writeln(
@@ -403,7 +464,7 @@ abstract final class CostPromptBuilder {
       ..writeln(costSummaryJson);
 
     final focusBlock = buildCostFocusScopeBlock(
-      project: project,
+      project: effectiveProject,
       focusedCostItemId: focusedCostItemId,
       focusedProfileId: focusedProfileId,
       focusedWbsItemId: focusedWbsItemId,

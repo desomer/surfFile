@@ -797,6 +797,7 @@ class _BuildDesignItemsViewState extends State<BuildDesignItemsView> {
     initialStackId: targetService != null
         ? targetService.techStackId
         : domain.techStackId,
+    pickDirectory: widget.pickDirectory,
     onStackSaved: (profile, {required created}) {
       final latestCatalog = widget.controller.domainCatalog;
       final latestDomain =

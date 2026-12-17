@@ -4,6 +4,7 @@
 /// Stocke le référentiel sous `<workspace>/domains/` selon un découpage fin :
 /// - `domains/catalog.json` : manifeste léger (`updatedAt`, version de format) ;
 /// - `domains/audit_log.json` : journal d'audit append-only immuable ;
+/// - `domains/domains_chat.json` : historique du chat IA « Gestion des domaines applicatifs » ;
 /// - `domains/tech_stacks/<slug>.json` (+ `_order.json`) : profils de stacks ;
 /// - `domains/shared_value_objects/<slug>.json` (+ `_order.json`, `chat.json`) : Shared Kernel ;
 /// - `domains/architecture/` : `bounded_contexts/`, `enterprise_capabilities/`, relations, C4, flux, chat ;
@@ -87,6 +88,10 @@ class DomainCatalogStore {
   File get auditLogFile =>
       File('${domainsDirectory.path}${Platform.pathSeparator}audit_log.json');
 
+  /// Fichier d'historique du chat IA `domains/domains_chat.json`.
+  File get domainsChatFile =>
+      File('${domainsDirectory.path}${Platform.pathSeparator}domains_chat.json');
+
   /// Sous-dossier `domains/tech_stacks/`.
   Directory get techStacksDirectory =>
       Directory('${domainsDirectory.path}${Platform.pathSeparator}tech_stacks');
@@ -123,12 +128,14 @@ class DomainCatalogStore {
     final hasSharedVos = await sharedValueObjectsDirectory.exists();
     final hasArch = await architectureDirectory.exists();
     final hasAudit = await auditLogFile.exists();
+    final hasDomainsChat = await domainsChatFile.exists();
     if (!hasCatalog &&
         !hasItems &&
         !hasStacks &&
         !hasSharedVos &&
         !hasArch &&
-        !hasAudit) {
+        !hasAudit &&
+        !hasDomainsChat) {
       return DomainCatalog.empty;
     }
 
@@ -164,6 +171,7 @@ class DomainCatalogStore {
     );
     final auditLogFuture = _loadAuditLog();
     final architectureFuture = _loadArchitecture();
+    final domainsChatFuture = _loadChatFile(domainsChatFile);
     final domainsBundleFuture = _loadDomainsBundle();
 
     await Future.wait<Object?>([
@@ -172,6 +180,7 @@ class DomainCatalogStore {
       sharedVoChatFuture,
       auditLogFuture,
       architectureFuture,
+      domainsChatFuture,
       domainsBundleFuture,
     ]);
 
@@ -197,6 +206,7 @@ class DomainCatalogStore {
       businessProcesses: arch.businessProcesses,
       c4Architecture: arch.c4Architecture,
       architectureChat: arch.architectureChat,
+      domainsChat: await domainsChatFuture,
       updatedAt: updatedAt,
     );
     catalog.validate();
@@ -238,6 +248,10 @@ class DomainCatalogStore {
         catalog.sharedValueObjectsChat,
       ),
       _syncArchitecture(catalog),
+      if (catalog.domainsChat.isNotEmpty)
+        _writeChatFile(domainsChatFile, catalog.domainsChat)
+      else
+        _deleteFileIfExists(domainsChatFile),
       _syncDomains(catalog),
     ];
 

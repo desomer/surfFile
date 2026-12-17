@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/domain_catalog.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/impact_analysis_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
@@ -198,6 +199,255 @@ abstract final class ImpactAnalysisEngine {
       siblingFeatureObjectsCount: siblingObjectsCount,
       valueObjectsCount: voCount,
     );
+  }
+
+  /// Exécute la recherche déterministe [analyze] puis l'enrichit par les
+  /// rapprochements hybrides (FTS5 + vecteurs sémantiques) sur les domaines,
+  /// services, capacités, modèles Design, Value Objects, features sœurs et ADR.
+  ///
+  /// Ne supprime aucun constat déterministe et préserve les décisions utilisateur
+  /// (`accepted` / `rejected`) déjà enregistrées.
+  static Future<ImpactAnalysisScanResult> analyzeHybrid({
+    required SpecForgeProject project,
+    required DomainCatalog domainCatalog,
+    required Future<HybridSearchResponse> Function(HybridSearchQuery query)
+    hybridSearch,
+    DateTime? now,
+    double minSemanticScore = 36.0,
+  }) async {
+    final baseResult = analyze(
+      project: project,
+      domainCatalog: domainCatalog,
+      now: now,
+    );
+
+    final queryText = _buildFeatureConceptualQuery(project);
+    if (queryText.isEmpty) return baseResult;
+
+    final response = await hybridSearch(
+      HybridSearchQuery(
+        query: queryText,
+        entityKinds: const <HybridEntityKind>{
+          HybridEntityKind.domain,
+          HybridEntityKind.service,
+          HybridEntityKind.capability,
+          HybridEntityKind.designContract,
+          HybridEntityKind.valueObject,
+          HybridEntityKind.businessObject,
+          HybridEntityKind.adr,
+        },
+        mode: HybridSearchMode.hybrid,
+        limit: 40,
+        minScore: minSemanticScore,
+      ),
+    );
+    if (response.hits.isEmpty) return baseResult;
+
+    final existingDecisionsById = <String, ImpactDecisionStatus>{
+      for (final f in project.impactAnalysis.findings) f.id: f.status,
+    };
+    final existingSimDecisionsById = <String, ImpactDecisionStatus>{
+      for (final s in project.impactAnalysis.similarities) s.id: s.status,
+    };
+
+    final findings = List<ImpactFindingSpec>.from(baseResult.spec.findings);
+    final findingsIndexByTargetKey = <String, int>{
+      for (var i = 0; i < findings.length; i++)
+        '${findings[i].targetKind.name}:${findings[i].targetId}': i,
+    };
+    final findingIds = <String>{for (final f in findings) f.id};
+
+    final similarities = List<ArchitectureSimilaritySpec>.from(
+      baseResult.spec.similarities,
+    );
+    final simIds = <String>{for (final s in similarities) s.id};
+
+    var addedFindings = baseResult.addedFindingsCount;
+    var updatedFindings = baseResult.updatedFindingsCount;
+    var addedSims = baseResult.addedSimilaritiesCount;
+
+    for (final hit in response.hits) {
+      // Ignore les objets appartenant déjà à la feature courante du même projet.
+      if (hit.projectId == project.id &&
+          hit.featureId == project.activeFeatureId) {
+        continue;
+      }
+
+      final scoreInt = hit.score.round().clamp(1, 99);
+      final matchTag = hit.matchKind == HybridMatchKind.semantic
+          ? 'sémantique ($scoreInt%)'
+          : 'hybride ($scoreInt%)';
+
+      if (hit.entityKind == HybridEntityKind.adr) {
+        final simId = 'sim_adr_${_slugId(hit.entityId)}';
+        if (simIds.contains(simId)) continue;
+        simIds.add(simId);
+        similarities.add(
+          ArchitectureSimilaritySpec(
+            id: simId,
+            title:
+                'ADR applicable : ${hit.code.isNotEmpty ? '${hit.code} — ' : ''}${hit.title}',
+            category: ArchitectureSimilarityCategory.crossCutting,
+            sourceLabel: hit.domainName.isNotEmpty
+                ? 'Registre ADR (${hit.domainName})'
+                : 'Registre ADR (Transverse)',
+            sourceDomainId: hit.domainId,
+            similarityScore: scoreInt,
+            similarityDescription:
+                'Rapprochement ${hit.matchKind.label.toLowerCase()} ($scoreInt%) avec la décision ${hit.code.isNotEmpty ? hit.code : hit.title} : ${hit.snippet}',
+            designRecommendation:
+                'Vérifier la conformité de cette feature vis-à-vis de ${hit.code.isNotEmpty ? hit.code : hit.title} avant d’entrer en phase Design.',
+            reusableElements: <String>[
+              if (hit.code.isNotEmpty) hit.code,
+              hit.title,
+            ],
+            status:
+                existingSimDecisionsById[simId] ??
+                ImpactDecisionStatus.proposed,
+            autoDetected: true,
+          ),
+        );
+        addedSims++;
+        continue;
+      }
+
+      final (ImpactTargetKind targetKind, String idPrefix, String sourceScope) =
+          switch (hit.entityKind) {
+            HybridEntityKind.domain => (
+              ImpactTargetKind.domain,
+              'imp_dom_',
+              'design',
+            ),
+            HybridEntityKind.service => (
+              ImpactTargetKind.service,
+              'imp_svc_',
+              'design',
+            ),
+            HybridEntityKind.capability => (
+              ImpactTargetKind.capability,
+              'imp_cap_',
+              'design',
+            ),
+            HybridEntityKind.designContract => (
+              ImpactTargetKind.businessObject,
+              'imp_dobj_',
+              'design',
+            ),
+            HybridEntityKind.valueObject => (
+              ImpactTargetKind.businessObject,
+              'imp_vo_',
+              'design',
+            ),
+            HybridEntityKind.businessObject => (
+              ImpactTargetKind.businessObject,
+              'imp_fobj_',
+              'feature',
+            ),
+            _ => (ImpactTargetKind.businessObject, 'imp_hyb_', 'design'),
+          };
+
+      final targetKey = '${targetKind.name}:${hit.entityId}';
+      final existingIdx = findingsIndexByTargetKey[targetKey];
+      if (existingIdx != null) {
+        // Renforce le score si la similarité sémantique dépasse le score lexical.
+        final prev = findings[existingIdx];
+        final boostedScore = scoreInt > prev.similarityScore
+            ? scoreInt
+            : prev.similarityScore;
+        final nextTerms = <String>{...prev.matchedTerms, matchTag}.toList();
+        if (boostedScore != prev.similarityScore ||
+            nextTerms.length != prev.matchedTerms.length) {
+          findings[existingIdx] = prev.copyWith(
+            similarityScore: boostedScore,
+            matchedTerms: nextTerms,
+          );
+          updatedFindings++;
+        }
+        continue;
+      }
+
+      final findingId = '$idPrefix${_slugId('${hit.domainId}_${hit.entityId}')}';
+      if (findingIds.contains(findingId)) continue;
+      findingIds.add(findingId);
+      findingsIndexByTargetKey[targetKey] = findings.length;
+
+      final level = scoreInt >= 65
+          ? ImpactLevel.high
+          : (scoreInt >= 45 ? ImpactLevel.medium : ImpactLevel.low);
+      final action = targetKind == ImpactTargetKind.businessObject
+          ? (scoreInt >= 70 ? ImpactActionType.reuse : ImpactActionType.extend)
+          : (scoreInt >= 65
+                ? ImpactActionType.extend
+                : ImpactActionType.integrate);
+
+      findings.add(
+        ImpactFindingSpec(
+          id: findingId,
+          targetKind: targetKind,
+          targetId: hit.entityId,
+          targetCode: hit.code,
+          targetName: hit.title,
+          targetDomainId: hit.domainId,
+          targetDomainName: hit.domainName.isNotEmpty
+              ? hit.domainName
+              : (hit.projectName.isNotEmpty
+                    ? '${hit.projectName}${hit.featureName.isNotEmpty ? ' · ${hit.featureName}' : ''}'
+                    : ''),
+          sourceScope: sourceScope,
+          impactLevel: level,
+          actionType: action,
+          similarityScore: scoreInt,
+          matchedTerms: <String>[matchTag],
+          rationale:
+              'Rapprochement ${hit.matchKind.label.toLowerCase()} ($scoreInt%) détecté par le moteur hybride sur « ${hit.title} » : ${hit.snippet}',
+          proposedChanges: targetKind == ImpactTargetKind.businessObject
+              ? 'Évaluer la réutilisation ou l’extension additive de « ${hit.title} » avant de créer un nouvel objet métier.'
+              : 'Vérifier l’alignement fonctionnel et l’intégration avec « ${hit.title} ».',
+          status:
+              existingDecisionsById[findingId] ?? ImpactDecisionStatus.proposed,
+          autoDetected: true,
+        ),
+      );
+      addedFindings++;
+    }
+
+    findings.sort((a, b) {
+      final scoreCmp = b.similarityScore.compareTo(a.similarityScore);
+      if (scoreCmp != 0) return scoreCmp;
+      return a.targetKind.index.compareTo(b.targetKind.index);
+    });
+    similarities.sort((a, b) => b.similarityScore.compareTo(a.similarityScore));
+
+    return ImpactAnalysisScanResult(
+      spec: baseResult.spec.copyWith(
+        findings: findings,
+        similarities: similarities,
+      ),
+      inventory: baseResult.inventory,
+      addedFindingsCount: addedFindings,
+      updatedFindingsCount: updatedFindings,
+      addedSimilaritiesCount: addedSims,
+      updatedSimilaritiesCount: baseResult.updatedSimilaritiesCount,
+    );
+  }
+
+  static String _buildFeatureConceptualQuery(SpecForgeProject project) {
+    final feat = project.activeFeature;
+    final parts = <String>[
+      if (feat.name.trim().isNotEmpty) feat.name.trim(),
+      if (feat.description.trim().isNotEmpty) feat.description.trim(),
+      if (feat.vision.ideaSummary.trim().isNotEmpty)
+        feat.vision.ideaSummary.trim(),
+      if (feat.vision.problemStatement.trim().isNotEmpty)
+        feat.vision.problemStatement.trim(),
+      for (final req in feat.cahierDesCharges.functionalRequirements.take(8))
+        req.title.trim(),
+      for (final term in project.lexicon.terms.take(8)) term.term.trim(),
+      for (final obj in feat.businessObjects.take(6))
+        '${obj.name} ${obj.technicalName}'.trim(),
+    ].where((s) => s.isNotEmpty).toList();
+    final joined = parts.join(' — ');
+    return joined.length <= 1200 ? joined : joined.substring(0, 1200);
   }
 
   /// Exécute une recherche d'impact complète sur [project] vis-à-vis de

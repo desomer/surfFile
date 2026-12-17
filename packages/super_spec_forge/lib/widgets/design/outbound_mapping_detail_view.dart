@@ -801,6 +801,10 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
       final retries = int.tryParse(_retriesCtrl.text.trim()) ?? res.maxRetries;
       final threshold =
           int.tryParse(_cbThresholdCtrl.text.trim()) ?? res.failureThreshold;
+      final normalizedTimeout = timeout <= 0 ? 0 : timeout.clamp(50, 600000);
+      final normalizedThreshold = res.circuitBreakerEnabled
+          ? threshold.clamp(1, 1000)
+          : threshold.clamp(0, 1000);
       await _saveDetails(
         detail.copyWith(
           title: _titleCtrl.text.trim(),
@@ -810,9 +814,9 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
           resilience: res.copyWith(
             authHeaderOrParam: _authHeaderCtrl.text.trim(),
             secretConfigKey: _secretKeyCtrl.text.trim(),
-            timeoutMs: timeout.clamp(50, 600000),
+            timeoutMs: normalizedTimeout,
             maxRetries: retries.clamp(0, 20),
-            failureThreshold: threshold.clamp(1, 1000),
+            failureThreshold: normalizedThreshold,
             idempotencyKeySource: _idempotencyCtrl.text.trim(),
           ),
         ),
@@ -1103,13 +1107,23 @@ class _OutboundMappingDetailViewState extends State<OutboundMappingDetailView>
                         children: [
                           Switch(
                             value: res.circuitBreakerEnabled,
-                            onChanged: (v) => _saveDetails(
-                              detail.copyWith(
-                                resilience: res.copyWith(
-                                  circuitBreakerEnabled: v,
+                            onChanged: (v) {
+                              final nextThreshold =
+                                  v && res.failureThreshold < 1
+                                  ? 5
+                                  : res.failureThreshold;
+                              if (nextThreshold != res.failureThreshold) {
+                                _cbThresholdCtrl.text = '$nextThreshold';
+                              }
+                              _saveDetails(
+                                detail.copyWith(
+                                  resilience: res.copyWith(
+                                    circuitBreakerEnabled: v,
+                                    failureThreshold: nextThreshold,
+                                  ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
                           const Text('Circuit Breaker activé'),
                           const SizedBox(width: 12),

@@ -14,6 +14,7 @@ import 'package:super_container_layout/super_container_layout.dart'
         DirectoryPickerCallback,
         VibeChatAttachment;
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
 import '../../models/run/user_story_wizard_models.dart';
@@ -24,6 +25,7 @@ import '../../models/spec_stage_chat.dart';
 import '../../services/spec_forge_controller.dart';
 import '../../services/user_story_slicing_engine.dart';
 import '../build/markdown_rules_preview.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_split_handle.dart';
@@ -1331,6 +1333,31 @@ class _UserStoryWizardViewState extends State<UserStoryWizardView> {
             keyPrefix: _chatKeyPrefix,
             sending: _runningAi,
             conversationUsages: _chatMessages.map((m) => m.usage),
+            workshopCollab: (project != null && initiative != null && feature != null)
+                ? WorkshopCollabTargetFactory.build(
+                    controller: widget.controller,
+                    scopeKey:
+                        'user_story_slicing:${project.id}:${feature.id}',
+                    workshopKind: SpecWorkshopKind.userStorySlicing,
+                    title: 'Découpage User Stories — ${feature.name}',
+                    subtitle: project.name,
+                    contextInspectionBuilder: () =>
+                        widget.controller.inspectUserStorySlicingAiContext(
+                          project: project,
+                          initiative: initiative,
+                          feature: feature,
+                          config: _config.copyWith(
+                            customGuidance: _guidanceCtrl.text,
+                          ),
+                          currentDrafts: _drafts,
+                          userInstruction: _lastUserInstruction,
+                        ),
+                    onApplyToNativeAgent: (prompt) => _runAiRefinement(
+                      instructionOverride: prompt,
+                      generateBaseIfEmpty: true,
+                    ),
+                  )
+                : null,
             hintText: composerHint,
             onSend: (text, attachments) {
               if (feature != null) {

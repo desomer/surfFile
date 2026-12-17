@@ -406,6 +406,17 @@ abstract final class ReverseSpecProjectImporter {
           )
         : SpecStageState(stage: SpecForgeStage.lexicon);
 
+    final importedAuditReport = _buildAuditReport(
+      bundle,
+      selectedBcIds: plan.selectedBoundedContextIds,
+      importedAt: now,
+    );
+    final mergedAuditReport = isMerge && existingProject.reverseSpecAuditReport != null
+        ? (importedAuditReport != null
+              ? existingProject.reverseSpecAuditReport!.merge(importedAuditReport)
+              : existingProject.reverseSpecAuditReport)
+        : importedAuditReport;
+
     final SpecForgeProject rawProject;
     if (isMerge) {
       rawProject = existingProject.copyWith(
@@ -413,6 +424,7 @@ abstract final class ReverseSpecProjectImporter {
         lexicon: mergedLexicon,
         lexiconStageState: lexiconStageState,
         reverseSpecModeration: mergedProjectModeration,
+        reverseSpecAuditReport: mergedAuditReport,
         initiatives: <SpecInitiative>[
           ...existingProject.initiatives,
           ...createdInitiatives,
@@ -435,6 +447,7 @@ abstract final class ReverseSpecProjectImporter {
         lexicon: mergedLexicon,
         lexiconStageState: lexiconStageState,
         reverseSpecModeration: mergedProjectModeration,
+        reverseSpecAuditReport: mergedAuditReport,
         initiatives: createdInitiatives,
         activeFeatureId: firstFeatureId,
       );
@@ -493,36 +506,80 @@ abstract final class ReverseSpecProjectImporter {
 
     for (final bcId in bcIds) {
       final ctx = bundle.contextFilesByBcId[bcId];
+      final bdd = bundle.bddFilesByBcId[bcId];
+      final scopedRules = ctx == null
+          ? const <ReverseSpecBusinessRule>[]
+          : _filterByFeatureScope(
+              ctx.businessRules,
+              (r) => r.featureIds,
+              sourceFeatIds,
+            );
+      final scopedFlows = ctx == null
+          ? const <ReverseSpecEventStormFlow>[]
+          : _filterByFeatureScope(
+              ctx.eventStormFlows,
+              (f) => f.featureIds,
+              sourceFeatIds,
+            );
+      final scopedBddReqs = bdd == null
+          ? const <ReverseSpecBddRequirement>[]
+          : [
+              for (final cap in bdd.capabilities)
+                ..._scopedBddRequirementsForCapability(
+                  bdd,
+                  cap,
+                  sourceFeatIds,
+                ),
+            ];
       if (ctx != null) {
-        for (final obj in ctx.businessObjects) {
+        final scopedObjs = _scopedBusinessObjectsForFeature(
+          ctx: ctx,
+          sourceFeatIds: sourceFeatIds,
+          scopedRules: scopedRules,
+          scopedFlows: scopedFlows,
+          scopedBddReqs: scopedBddReqs,
+        );
+        for (final obj in scopedObjs) {
           objIds.add(obj.id);
         }
-        for (final rule in ctx.businessRules) {
-          if (_matchesFeatureScope(rule.featureIds, sourceFeatIds)) {
-            ruleIds.add(rule.id);
-          }
+        for (final rule in scopedRules) {
+          ruleIds.add(rule.id);
         }
-        for (final flow in ctx.eventStormFlows) {
-          if (_matchesFeatureScope(flow.featureIds, sourceFeatIds)) {
-            flowIds.add(flow.id);
-          }
+        for (final flow in scopedFlows) {
+          flowIds.add(flow.id);
         }
+        final scopedLocalIds = <String>{
+          ...sourceFeatIds,
+          for (final o in scopedObjs) o.id,
+          for (final r in scopedRules) r.id,
+          for (final e in ctx.domainEvents)
+            if (_matchesFeatureScope(e.featureIds, sourceFeatIds)) e.id,
+        };
         for (final q in ctx.openQuestions) {
-          questionIds.add(q.id);
+          if (_matchesQuestionScope(
+            q,
+            sourceFeatIds: sourceFeatIds,
+            bcIds: bcIds,
+            scopedArtifactIds: scopedLocalIds,
+          )) {
+            questionIds.add(q.id);
+          }
         }
       }
-      final bdd = bundle.bddFilesByBcId[bcId];
       if (bdd != null) {
         for (final q in bdd.openQuestions) {
-          questionIds.add(q.id);
-        }
-        for (final cap in bdd.capabilities) {
-          for (final req in cap.requirements) {
-            if (_matchesFeatureScope(req.featureIds, sourceFeatIds)) {
-              bddReqs++;
-              bddScns += req.scenarios.length;
-            }
+          if (_matchesQuestionScope(
+            q,
+            sourceFeatIds: sourceFeatIds,
+            bcIds: bcIds,
+            scopedArtifactIds: <String>{...sourceFeatIds, ...objIds, ...ruleIds},
+          )) {
+            questionIds.add(q.id);
           }
+        }
+        for (final req in scopedBddReqs) {
+          bddReqs++;
+          bddScns += req.scenarios.length;
         }
       }
     }
@@ -612,13 +669,18 @@ abstract final class ReverseSpecProjectImporter {
       }
     }
 
-    // 1) Vision (étape 1)
+    // 1) Vision (étape 1) : personas + rôles d'habilitation orphelins
     final specPersonas = <SpecPersona>[];
     if (options.importVision) {
       final usedPersonaIds = <String>{};
+      final coveredRoleIds = <String>{};
       for (final ctx in ctxFiles) {
+        final bcName =
+            bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
         for (final p in ctx.personas) {
           if (!usedPersonaIds.add(p.id)) continue;
+          coveredRoleIds.addAll(p.roleIds);
+          final specPersonaId = _safeId('persona', p.id);
           final roleDesc = [
             if (p.description.isNotEmpty) p.description,
             for (final roleId in p.roleIds)
@@ -627,27 +689,90 @@ abstract final class ReverseSpecProjectImporter {
           ].join(' — ');
           specPersonas.add(
             SpecPersona(
-              id: _safeId('persona', p.id),
+              id: specPersonaId,
               name: p.name,
               role: roleDesc,
               goals: p.goals,
               painPoints: p.painPoints,
             ),
           );
+          trackModeration(
+            kind: ReverseSpecArtifactKind.persona,
+            id: specPersonaId,
+            assessment: p.assessment,
+            sourceContext: bcName,
+            evidenceIds: p.evidenceIds,
+          );
         }
       }
       if (specPersonas.isEmpty) {
         for (final p in personasById.values) {
+          coveredRoleIds.addAll(p.roleIds);
+          final specPersonaId = _safeId('persona', p.id);
+          final roleDesc = [
+            if (p.description.isNotEmpty) p.description,
+            for (final roleId in p.roleIds)
+              if (rolesById[roleId] case final role?)
+                'Rôle ${role.name}${role.permissions.isNotEmpty ? ' (${role.permissions.join(', ')})' : ''}',
+          ].join(' — ');
           specPersonas.add(
             SpecPersona(
-              id: _safeId('persona', p.id),
+              id: specPersonaId,
               name: p.name,
-              role: p.description,
+              role: roleDesc,
               goals: p.goals,
               painPoints: p.painPoints,
             ),
           );
+          trackModeration(
+            kind: ReverseSpecArtifactKind.persona,
+            id: specPersonaId,
+            assessment: p.assessment,
+            evidenceIds: p.evidenceIds,
+          );
         }
+      }
+
+      // Ajouter les rôles d'habilitation orphelins (non rattachés à un persona)
+      final scopedRoles = <({String sourceCtx, ReverseSpecRole role})>[];
+      final seenRoleIds = <String>{};
+      for (final ctx in ctxFiles) {
+        final bcName =
+            bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
+        for (final r in ctx.roles) {
+          if (seenRoleIds.add(r.id)) {
+            scopedRoles.add((sourceCtx: bcName, role: r));
+          }
+        }
+      }
+      if (scopedRoles.isEmpty) {
+        for (final r in bundle.roles) {
+          if (seenRoleIds.add(r.id)) {
+            scopedRoles.add((sourceCtx: primaryContextLabel, role: r));
+          }
+        }
+      }
+      for (final entry in scopedRoles) {
+        final r = entry.role;
+        if (coveredRoleIds.contains(r.id)) continue;
+        final rolePersonaId = _safeId('role', r.id);
+        specPersonas.add(
+          SpecPersona(
+            id: rolePersonaId,
+            name: r.name,
+            role: r.description.isNotEmpty
+                ? 'Rôle d’habilitation — ${r.description}'
+                : 'Rôle d’habilitation',
+            goals: r.permissions,
+          ),
+        );
+        trackModeration(
+          kind: ReverseSpecArtifactKind.persona,
+          id: rolePersonaId,
+          assessment: r.assessment,
+          sourceContext: entry.sourceCtx,
+          evidenceIds: r.evidenceIds,
+        );
       }
     }
 
@@ -671,9 +796,41 @@ abstract final class ReverseSpecProjectImporter {
           )
         : SpecVision.empty;
 
+    // Pré-filtrage déterministe des artefacts par featureIds (évite la
+    // duplication intégrale du Bounded Context sur chaque feature).
+    final scopedRulesByBcId = <String, List<ReverseSpecBusinessRule>>{
+      for (final ctx in ctxFiles)
+        ctx.boundedContextId: _filterByFeatureScope(
+          ctx.businessRules,
+          (r) => r.featureIds,
+          sourceFeatIds,
+        ),
+    };
+    final scopedFlowsByBcId = <String, List<ReverseSpecEventStormFlow>>{
+      for (final ctx in ctxFiles)
+        ctx.boundedContextId: _filterByFeatureScope(
+          ctx.eventStormFlows,
+          (f) => f.featureIds,
+          sourceFeatIds,
+        ),
+    };
+    final scopedBddReqsByBcId = <String, List<ReverseSpecBddRequirement>>{
+      for (final bcId in bcIds)
+        if (bundle.bddFilesByBcId[bcId] case final bddFile?)
+          bcId: [
+            for (final cap in bddFile.capabilities)
+              ..._scopedBddRequirementsForCapability(
+                bddFile,
+                cap,
+                sourceFeatIds,
+              ),
+          ],
+    };
+
     // 2) Objets métier (étape 6) — construits avant les RG pour résoudre les targetObjectIds
     final businessObjects = <BusinessObjectSpec>[];
     final reverseObjIdToSpecId = <String, String>{};
+    final scopedSourceObjIds = <String>{};
     if (options.importBusinessObjects) {
       final attrsByObjId = <String, Set<String>>{};
       final sourceObjects = <({String bcName, ReverseSpecBusinessObject obj})>[];
@@ -682,7 +839,21 @@ abstract final class ReverseSpecProjectImporter {
       for (final ctx in ctxFiles) {
         final bcName =
             bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
-        for (final obj in ctx.businessObjects) {
+        final scopedObjs = _scopedBusinessObjectsForFeature(
+          ctx: ctx,
+          sourceFeatIds: sourceFeatIds,
+          scopedRules:
+              scopedRulesByBcId[ctx.boundedContextId] ??
+              const <ReverseSpecBusinessRule>[],
+          scopedFlows:
+              scopedFlowsByBcId[ctx.boundedContextId] ??
+              const <ReverseSpecEventStormFlow>[],
+          scopedBddReqs:
+              scopedBddReqsByBcId[ctx.boundedContextId] ??
+              const <ReverseSpecBddRequirement>[],
+        );
+        for (final obj in scopedObjs) {
+          scopedSourceObjIds.add(obj.id);
           if (obj.attributes.isNotEmpty) {
             attrsByObjId
                 .putIfAbsent(obj.id, () => <String>{})
@@ -822,33 +993,75 @@ abstract final class ReverseSpecProjectImporter {
     }
 
     // 3) Règles de gestion (étape 8) : contextes + macroBusinessRules transverses
+    // Résolution en 2 passes pour renseigner parentRuleCode (RG macro → RG micro)
     final businessRules = <BusinessRuleSpec>[];
     final reverseRuleIdToCode = <String, String>{};
     if (options.importBusinessRules) {
       final seenRuleIds = <String>{};
+      final stagedRules =
+          <({ReverseSpecBusinessRule rule, String sourceCtx, String code, String specRuleId})>[];
       var ruleSeq = 1;
 
-      void addRule(ReverseSpecBusinessRule rule, {required String sourceCtx}) {
+      void stageRule(ReverseSpecBusinessRule rule, {required String sourceCtx}) {
         if (!seenRuleIds.add(rule.id)) return;
         final code = 'RG-${ruleSeq.toString().padLeft(3, '0')}';
         final specRuleId = _safeId('rg', rule.id);
         reverseRuleIdToCode[rule.id] = code;
-        final evidenceMd = _buildEvidenceMarkdown(
+        stagedRules.add((
+          rule: rule,
+          sourceCtx: sourceCtx,
+          code: code,
+          specRuleId: specRuleId,
+        ));
+        ruleSeq++;
+      }
+
+      for (final ctx in ctxFiles) {
+        final bcName =
+            bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
+        final effectiveRules =
+            scopedRulesByBcId[ctx.boundedContextId] ??
+            const <ReverseSpecBusinessRule>[];
+        for (final rule in effectiveRules) {
+          stageRule(rule, sourceCtx: bcName);
+        }
+      }
+
+      // Inclure les RG macro transverses de index.json couvrant ces Bounded Contexts
+      for (final macroRule in bundle.macroBusinessRules) {
+        final applies =
+            macroRule.boundedContextIds.isEmpty ||
+            macroRule.boundedContextIds.any(bcIdSet.contains);
+        if (applies) {
+          stageRule(macroRule, sourceCtx: 'Index global (RG macro)');
+        }
+      }
+
+      for (final staged in stagedRules) {
+        final rule = staged.rule;
+        final parentCode = rule.parentRuleId.isNotEmpty
+            ? (reverseRuleIdToCode[rule.parentRuleId] ?? '')
+            : '';
+        final baseEvidenceMd = _buildEvidenceMarkdown(
           bundle,
           evidenceIds: rule.evidenceIds,
           assessment: rule.assessment,
-          sourceContext: sourceCtx,
+          sourceContext: staged.sourceCtx,
           enforcement: rule.enforcement,
         );
+        final evidenceMd = parentCode.isNotEmpty
+            ? '- **Règle macro parente** : `$parentCode`\n$baseEvidenceMd'
+            : baseEvidenceMd;
         businessRules.add(
           BusinessRuleSpec(
-            id: specRuleId,
-            code: code,
+            id: staged.specRuleId,
+            code: staged.code,
             title: rule.title,
             category: BusinessRuleCategory.fromJson(rule.category),
             priority: rule.level == 'macro'
                 ? BusinessRulePriority.critical
                 : BusinessRulePriority.high,
+            parentRuleCode: parentCode,
             description: _annotateWithAssessment(
               rule.description,
               rule.assessment,
@@ -868,35 +1081,11 @@ abstract final class ReverseSpecProjectImporter {
         );
         trackModeration(
           kind: ReverseSpecArtifactKind.businessRule,
-          id: specRuleId,
+          id: staged.specRuleId,
           assessment: rule.assessment,
-          sourceContext: sourceCtx,
+          sourceContext: staged.sourceCtx,
           evidenceIds: rule.evidenceIds,
         );
-        ruleSeq++;
-      }
-
-      for (final ctx in ctxFiles) {
-        final bcName =
-            bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
-        final scopedRules = ctx.businessRules
-            .where((r) => _matchesFeatureScope(r.featureIds, sourceFeatIds))
-            .toList(growable: false);
-        final effectiveRules =
-            scopedRules.isNotEmpty ? scopedRules : ctx.businessRules;
-        for (final rule in effectiveRules) {
-          addRule(rule, sourceCtx: bcName);
-        }
-      }
-
-      // Inclure les RG macro transverses de index.json couvrant ces Bounded Contexts
-      for (final macroRule in bundle.macroBusinessRules) {
-        final applies =
-            macroRule.boundedContextIds.isEmpty ||
-            macroRule.boundedContextIds.any(bcIdSet.contains);
-        if (applies) {
-          addRule(macroRule, sourceCtx: 'Index global (RG macro)');
-        }
       }
     }
 
@@ -922,17 +1111,21 @@ abstract final class ReverseSpecProjectImporter {
       }
 
       final bddFile = bundle.bddFilesByBcId[bcId];
+      final bcName = bc?.name ?? bcId;
       if (bddFile != null) {
         for (final cap in bddFile.capabilities) {
-          final scopedReqs = cap.requirements
-              .where((r) => _matchesFeatureScope(r.featureIds, sourceFeatIds))
-              .toList(growable: false);
-          final effectiveReqs =
-              scopedReqs.isNotEmpty ? scopedReqs : cap.requirements;
+          final effectiveReqs = _scopedBddRequirementsForCapability(
+            bddFile,
+            cap,
+            sourceFeatIds,
+          );
+          if (effectiveReqs.isEmpty) continue;
 
           final scenariosForCap = <GherkinScenarioSpec>[];
+          final capEvidenceIds = <String>{};
           var scnSeq = 1;
           for (final req in effectiveReqs) {
+            capEvidenceIds.addAll(req.evidenceIds);
             final exfCode = 'EXF-${exfSeq.toString().padLeft(3, '0')}';
             final exfId = _safeId('exf', '${bcId}_${req.id}');
             if (options.importSpecifications) {
@@ -949,6 +1142,13 @@ abstract final class ReverseSpecProjectImporter {
                       '[${scn.category}] ${scn.name}',
                   ],
                 ),
+              );
+              trackModeration(
+                kind: ReverseSpecArtifactKind.requirement,
+                id: exfId,
+                assessment: req.assessment,
+                sourceContext: bcName,
+                evidenceIds: req.evidenceIds,
               );
               exfSeq++;
             }
@@ -975,9 +1175,10 @@ abstract final class ReverseSpecProjectImporter {
                   })
                     reverseRuleIdToCode[rId] ?? rId,
                 ];
+                final scnSpecId = _safeId('scn', '${bddFeatSeq}_${scnSeq}_${scn.id}');
                 scenariosForCap.add(
                   GherkinScenarioSpec(
-                    id: _safeId('scn', '${bddFeatSeq}_${scnSeq}_${scn.id}'),
+                    id: scnSpecId,
                     code: 'SCN-${scnSeq.toString().padLeft(3, '0')}',
                     title: scn.name,
                     tags: <String>[
@@ -991,15 +1192,25 @@ abstract final class ReverseSpecProjectImporter {
                     businessRuleIds: mappedRuleCodes,
                   ),
                 );
+                trackModeration(
+                  kind: ReverseSpecArtifactKind.gherkinScenario,
+                  id: scnSpecId,
+                  assessment: scn.assessment,
+                  sourceContext: bcName,
+                  evidenceIds: scn.evidenceIds.isNotEmpty
+                      ? scn.evidenceIds
+                      : req.evidenceIds,
+                );
                 scnSeq++;
               }
             }
           }
 
           if (options.importBddGherkin && scenariosForCap.isNotEmpty) {
+            final gfId = _safeId('gherkin', '${bcId}_${cap.id}_$bddFeatSeq');
             gherkinFeatures.add(
               GherkinFeatureSpec(
-                id: _safeId('gherkin', '${bcId}_${cap.id}_$bddFeatSeq'),
+                id: gfId,
                 code: 'BDD-${bddFeatSeq.toString().padLeft(3, '0')}',
                 title: cap.name,
                 moduleId: options.importSpecifications ? modId : '',
@@ -1007,6 +1218,12 @@ abstract final class ReverseSpecProjectImporter {
                 tags: <String>[if (bc != null) bc.slug],
                 scenarios: scenariosForCap,
               ),
+            );
+            trackModeration(
+              kind: ReverseSpecArtifactKind.gherkinFeature,
+              id: gfId,
+              sourceContext: bcName,
+              evidenceIds: capEvidenceIds.toList(growable: false),
             );
             bddFeatSeq++;
           }
@@ -1018,19 +1235,29 @@ abstract final class ReverseSpecProjectImporter {
     if (options.importSpecifications && functionalRequirements.isEmpty) {
       for (final ctx in ctxFiles) {
         final modId = _safeId('mod', ctx.boundedContextId);
+        final bcName =
+            bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
         final scopedFeats = ctx.features
             .where((f) => sourceFeatIds.isEmpty || sourceFeatIds.contains(f.id))
             .toList(growable: false);
         for (final feat in scopedFeats) {
+          final exfId = _safeId('exf', '${ctx.boundedContextId}_${feat.id}');
           functionalRequirements.add(
             FunctionalRequirement(
-              id: _safeId('exf', '${ctx.boundedContextId}_${feat.id}'),
+              id: exfId,
               code: 'EXF-${exfSeq.toString().padLeft(3, '0')}',
               title: feat.name,
               description: feat.description,
               moduleId: modId,
               priority: featPlan.priority,
             ),
+          );
+          trackModeration(
+            kind: ReverseSpecArtifactKind.requirement,
+            id: exfId,
+            assessment: feat.assessment,
+            sourceContext: bcName,
+            evidenceIds: feat.evidenceIds,
           );
           exfSeq++;
         }
@@ -1045,11 +1272,9 @@ abstract final class ReverseSpecProjectImporter {
       for (final ctx in ctxFiles) {
         final bcName =
             bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
-        final scopedFlows = ctx.eventStormFlows
-            .where((f) => _matchesFeatureScope(f.featureIds, sourceFeatIds))
-            .toList(growable: false);
         final effectiveFlows =
-            scopedFlows.isNotEmpty ? scopedFlows : ctx.eventStormFlows;
+            scopedFlowsByBcId[ctx.boundedContextId] ??
+            const <ReverseSpecEventStormFlow>[];
         for (final flow in effectiveFlows) {
           if (!seenUcTitles.add(flow.name.trim().toLowerCase())) continue;
           final ucId = _safeId('uc', '${ucSeq++}_${flow.id}');
@@ -1090,72 +1315,55 @@ abstract final class ReverseSpecProjectImporter {
           );
         }
       }
-      // Compléter avec les exigences BDD si aucun flux n'a produit ce UseCase
+      // Compléter avec les exigences BDD du périmètre si aucun flux n'a produit ce UseCase
       for (final bcId in bcIds) {
         final bddFile = bundle.bddFilesByBcId[bcId];
         if (bddFile == null) continue;
         final bcName = bundle.boundedContextById(bcId)?.name ?? bddFile.slug;
-        for (final cap in bddFile.capabilities) {
-          for (final req in cap.requirements) {
-            if (!seenUcTitles.add(req.name.trim().toLowerCase())) continue;
-            final ucId = _safeId('uc', '${ucSeq++}_${req.id}');
-            final nominal = req.scenarios
-                .where((s) => s.category == 'nominal')
-                .firstOrNull;
-            final pre = <String>[];
-            final main = <String>[];
-            final post = <String>[];
-            if (nominal != null) {
-              var phase = 'GIVEN';
-              for (final step in nominal.steps) {
-                final kw = step.keyword.toUpperCase();
-                if (kw == 'GIVEN' || kw == 'WHEN' || kw == 'THEN') phase = kw;
-                if (phase == 'GIVEN') pre.add(step.text);
-                if (phase == 'WHEN') main.add(step.text);
-                if (phase == 'THEN') post.add(step.text);
-              }
+        final effectiveReqs =
+            scopedBddReqsByBcId[bcId] ?? const <ReverseSpecBddRequirement>[];
+        for (final req in effectiveReqs) {
+          if (!seenUcTitles.add(req.name.trim().toLowerCase())) continue;
+          final ucId = _safeId('uc', '${ucSeq++}_${req.id}');
+          final nominal = req.scenarios
+              .where((s) => s.category == 'nominal')
+              .firstOrNull;
+          final pre = <String>[];
+          final main = <String>[];
+          final post = <String>[];
+          if (nominal != null) {
+            var phase = 'GIVEN';
+            for (final step in nominal.steps) {
+              final kw = step.keyword.toUpperCase();
+              if (kw == 'GIVEN' || kw == 'WHEN' || kw == 'THEN') phase = kw;
+              if (phase == 'GIVEN') pre.add(step.text);
+              if (phase == 'WHEN') main.add(step.text);
+              if (phase == 'THEN') post.add(step.text);
             }
-            final alts = <String>[
-              for (final s in req.scenarios)
-                if (s.category != 'nominal') '[${s.category}] ${s.name}',
-            ];
-            useCases.add(
-              UseCaseSpec(
-                id: ucId,
-                title: req.name,
-                actorId: specPersonas.isNotEmpty ? specPersonas.first.id : '',
-                preconditions: pre,
-                mainFlow: main.isNotEmpty ? main : <String>[req.statement],
-                alternativeFlows: alts,
-                postconditions: post,
-              ),
-            );
-            trackModeration(
-              kind: ReverseSpecArtifactKind.useCase,
-              id: ucId,
-              assessment: req.assessment,
-              sourceContext: bcName,
-              evidenceIds: req.evidenceIds,
-            );
           }
+          final alts = <String>[
+            for (final s in req.scenarios)
+              if (s.category != 'nominal') '[${s.category}] ${s.name}',
+          ];
+          useCases.add(
+            UseCaseSpec(
+              id: ucId,
+              title: req.name,
+              actorId: specPersonas.isNotEmpty ? specPersonas.first.id : '',
+              preconditions: pre,
+              mainFlow: main.isNotEmpty ? main : <String>[req.statement],
+              alternativeFlows: alts,
+              postconditions: post,
+            ),
+          );
+          trackModeration(
+            kind: ReverseSpecArtifactKind.useCase,
+            id: ucId,
+            assessment: req.assessment,
+            sourceContext: bcName,
+            evidenceIds: req.evidenceIds,
+          );
         }
-      }
-    }
-
-    // Marquer les exigences fonctionnelles et personas dans le registre de modération
-    for (final p in specPersonas) {
-      trackModeration(kind: ReverseSpecArtifactKind.persona, id: p.id);
-    }
-    for (final r in functionalRequirements) {
-      trackModeration(kind: ReverseSpecArtifactKind.requirement, id: r.id);
-    }
-    for (final gf in gherkinFeatures) {
-      trackModeration(kind: ReverseSpecArtifactKind.gherkinFeature, id: gf.id);
-      for (final scn in gf.scenarios) {
-        trackModeration(
-          kind: ReverseSpecArtifactKind.gherkinScenario,
-          id: scn.id,
-        );
       }
     }
 
@@ -1180,12 +1388,18 @@ abstract final class ReverseSpecProjectImporter {
         );
         if (doc != null) {
           eventStormDocs.add(doc);
+          final esEvidenceIds = <String>{
+            for (final fl in scopedFlowsByBcId[ctx.boundedContextId] ??
+                const <ReverseSpecEventStormFlow>[])
+              ...fl.evidenceIds,
+          };
           trackModeration(
             kind: ReverseSpecArtifactKind.eventStorm,
             id: doc.id,
             sourceContext:
                 bundle.boundedContextById(ctx.boundedContextId)?.name ??
                 ctx.slug,
+            evidenceIds: esEvidenceIds.toList(growable: false),
           );
         }
       }
@@ -1211,6 +1425,9 @@ abstract final class ReverseSpecProjectImporter {
             featPlan: featPlan,
             bcIds: bcIdSet,
             ctxFiles: ctxFiles,
+            sourceFeatIds: sourceFeatIds,
+            scopedSourceObjIds: scopedSourceObjIds,
+            scopedRulesByBcId: scopedRulesByBcId,
             reverseObjIdToSpecId: reverseObjIdToSpecId,
             businessObjects: businessObjects,
             businessRules: businessRules,
@@ -1246,17 +1463,24 @@ abstract final class ReverseSpecProjectImporter {
             gherkinFeatures: gherkinFeatures,
           )
         : const <BddStepCatalogEntry>[];
+    final validCatalogIds = <String>{
+      for (final entry in importedStepCatalog) entry.id,
+    };
+    final sanitizedGherkinFeatures =
+        options.importBddGherkin && gherkinFeatures.isNotEmpty
+        ? _stripUnresolvedStepCatalogIds(gherkinFeatures, validCatalogIds)
+        : gherkinFeatures;
     final hasQaContent =
         qaFixtures.isNotEmpty ||
-        gherkinFeatures.isNotEmpty ||
+        sanitizedGherkinFeatures.isNotEmpty ||
         importedStepCatalog.isNotEmpty;
     final qaSpec = hasQaContent
         ? QaForgeSpec(
-            currentStage: gherkinFeatures.isNotEmpty
+            currentStage: sanitizedGherkinFeatures.isNotEmpty
                 ? QaForgeStage.gherkinFeatures
                 : QaForgeStage.testFixtures,
             fixtures: qaFixtures,
-            features: gherkinFeatures,
+            features: sanitizedGherkinFeatures,
             stepCatalog: importedStepCatalog,
             stageStates: <QaForgeStage, QaStageState>{
               for (final stage in QaForgeStage.values)
@@ -1266,15 +1490,15 @@ abstract final class ReverseSpecProjectImporter {
                       (stage == QaForgeStage.testFixtures &&
                               qaFixtures.isNotEmpty) ||
                           (stage == QaForgeStage.gherkinFeatures &&
-                              gherkinFeatures.isNotEmpty)
+                              sanitizedGherkinFeatures.isNotEmpty)
                       ? SpecStageStatus.inProgress
                       : SpecStageStatus.notStarted,
                   stageSummary: switch (stage) {
                     QaForgeStage.testFixtures when qaFixtures.isNotEmpty =>
                       '${qaFixtures.length} fixture(s) extraite(s) des scénarios BDD.',
                     QaForgeStage.gherkinFeatures
-                        when gherkinFeatures.isNotEmpty =>
-                      '${gherkinFeatures.length} feature(s) BDD et ${importedStepCatalog.length} étape(s) de catalogue importée(s) depuis l’audit.',
+                        when sanitizedGherkinFeatures.isNotEmpty =>
+                      '${sanitizedGherkinFeatures.length} feature(s) BDD et ${importedStepCatalog.length} étape(s) de catalogue importée(s) depuis l’audit.',
                     _ => '',
                   },
                 ),
@@ -1382,11 +1606,11 @@ abstract final class ReverseSpecProjectImporter {
     required Map<String, ReverseSpecRole> rolesById,
     required Map<String, ReverseSpecPersona> personasById,
   }) {
-    final scopedFlows = ctx.eventStormFlows
-        .where((f) => _matchesFeatureScope(f.featureIds, sourceFeatIds))
-        .toList(growable: false);
-    final effectiveFlows =
-        scopedFlows.isNotEmpty ? scopedFlows : ctx.eventStormFlows;
+    final effectiveFlows = _filterByFeatureScope(
+      ctx.eventStormFlows,
+      (f) => f.featureIds,
+      sourceFeatIds,
+    );
     if (effectiveFlows.isEmpty) return null;
 
     final bc = bundle.boundedContextById(ctx.boundedContextId);
@@ -1627,25 +1851,46 @@ abstract final class ReverseSpecProjectImporter {
     required Set<String> bcIds,
     required List<GherkinFeatureSpec> gherkinFeatures,
   }) {
-    if (bundle.stepCatalogEntries.isEmpty) {
+    final referencedSamples =
+        <String, ({GherkinStepKeyword keyword, String text})>{};
+
+    void scanSteps(List<GherkinStep> steps) {
+      var phase = GherkinStepKeyword.given;
+      for (final step in steps) {
+        if (step.keyword == GherkinStepKeyword.given ||
+            step.keyword == GherkinStepKeyword.when ||
+            step.keyword == GherkinStepKeyword.then) {
+          phase = step.keyword;
+        }
+        final catId = step.stepCatalogId.trim();
+        if (catId.isNotEmpty) {
+          referencedSamples.putIfAbsent(
+            catId,
+            () => (keyword: phase, text: step.text.trim()),
+          );
+        }
+      }
+    }
+
+    for (final f in gherkinFeatures) {
+      scanSteps(f.backgroundSteps);
+      for (final scn in f.scenarios) {
+        scanSteps(scn.steps);
+      }
+    }
+
+    if (bundle.stepCatalogEntries.isEmpty && referencedSamples.isEmpty) {
       return const <BddStepCatalogEntry>[];
     }
-    final referencedIds = <String>{
-      for (final f in gherkinFeatures) ...[
-        for (final s in f.backgroundSteps)
-          if (s.stepCatalogId.isNotEmpty) s.stepCatalogId,
-        for (final scn in f.scenarios)
-          for (final s in scn.steps)
-            if (s.stepCatalogId.isNotEmpty) s.stepCatalogId,
-      ],
-    };
+
     final result = <BddStepCatalogEntry>[];
     final seenIds = <String>{};
+    final restrictToReferenced = referencedSamples.isNotEmpty;
     for (final entry in bundle.stepCatalogEntries) {
-      final matchesScope =
-          referencedIds.contains(entry.id) ||
-          entry.boundedContextIds.isEmpty ||
-          entry.boundedContextIds.any(bcIds.contains);
+      final matchesScope = restrictToReferenced
+          ? referencedSamples.containsKey(entry.id)
+          : (entry.boundedContextIds.isEmpty ||
+                entry.boundedContextIds.any(bcIds.contains));
       if (!matchesScope || !seenIds.add(entry.id)) continue;
       final kw = GherkinStepKeyword.fromJson(entry.keyword);
       final canonicalKw = switch (kw) {
@@ -1667,7 +1912,59 @@ abstract final class ReverseSpecProjectImporter {
         ),
       );
     }
+
+    // Défense en profondeur : si un stepCatalogId référencé par un scénario est
+    // absent de bdd/step-catalog.json, synthétiser l'entrée manquante depuis le
+    // texte de l'étape afin d'éviter toute erreur orpheline COH-QA-BDD-004.
+    for (final missing in referencedSamples.entries) {
+      if (seenIds.contains(missing.key)) continue;
+      final sampleText = missing.value.text;
+      if (sampleText.isEmpty) continue;
+      final derivedPattern =
+          BddStepCatalogEntry.derivePatternFromStepText(sampleText);
+      final effectivePattern = derivedPattern.isNotEmpty
+          ? derivedPattern
+          : sampleText;
+      seenIds.add(missing.key);
+      result.add(
+        BddStepCatalogEntry(
+          id: missing.key,
+          keyword: missing.value.keyword,
+          pattern: effectivePattern,
+          notes:
+              'Entrée synthétisée automatiquement lors de l’import Reverse Spec (absente de bdd/step-catalog.json).',
+        ),
+      );
+    }
+
     return result;
+  }
+
+  /// Supprime tout `stepCatalogId` non résolu des étapes Gherkin (repli sûr si
+  /// aucune entrée de catalogue n'a pu être importée ni synthétisée).
+  static List<GherkinFeatureSpec> _stripUnresolvedStepCatalogIds(
+    List<GherkinFeatureSpec> features,
+    Set<String> validCatalogIds,
+  ) {
+    List<GherkinStep> sanitizeSteps(List<GherkinStep> steps) => [
+      for (final step in steps)
+        if (step.stepCatalogId.isNotEmpty &&
+            !validCatalogIds.contains(step.stepCatalogId))
+          step.copyWith(stepCatalogId: '')
+        else
+          step,
+    ];
+
+    return [
+      for (final feat in features)
+        feat.copyWith(
+          backgroundSteps: sanitizeSteps(feat.backgroundSteps),
+          scenarios: [
+            for (final scn in feat.scenarios)
+              scn.copyWith(steps: sanitizeSteps(scn.steps)),
+          ],
+        ),
+    ];
   }
 
   static ImpactAnalysisSpec _buildImpactAnalysis({
@@ -1772,12 +2069,105 @@ abstract final class ReverseSpecProjectImporter {
       seq++;
     }
 
+    // 3) Flux inter-contextes (`index.json -> crossContextFlows`)
+    for (final flow in bundle.crossContextFlows) {
+      final touches =
+          bcIds.contains(flow.sourceContextId) ||
+          bcIds.contains(flow.targetContextId);
+      if (!touches) continue;
+      final peerBcId = bcIds.contains(flow.sourceContextId) &&
+              flow.targetContextId.isNotEmpty
+          ? flow.targetContextId
+          : (flow.sourceContextId.isNotEmpty
+                ? flow.sourceContextId
+                : flow.targetContextId);
+      final key = 'ccflow:${flow.id}';
+      if (!seenKeys.add(key)) continue;
+      final srcName =
+          bundle.boundedContextById(flow.sourceContextId)?.name ??
+          flow.sourceContextId;
+      final tgtName =
+          bundle.boundedContextById(flow.targetContextId)?.name ??
+          flow.targetContextId;
+      final peerBc = bundle.boundedContextById(peerBcId);
+      final findingId = _safeId('imp', '${seq}_${flow.id}');
+      findings.add(
+        ImpactFindingSpec(
+          id: findingId,
+          code: 'IMP-${seq.toString().padLeft(3, '0')}',
+          targetKind: ImpactTargetKind.domain,
+          targetId: peerBcId.isNotEmpty ? peerBcId : flow.id,
+          targetCode: peerBc?.slug ?? peerBcId,
+          targetName: peerBc?.name ?? flow.name,
+          sourceScope: 'reverse_spec',
+          impactLevel: ImpactLevel.high,
+          actionType: ImpactActionType.integrate,
+          rationale: [
+            'Flux inter-contextes « ${flow.name} » ($srcName → $tgtName)',
+            if (flow.targetCommand.isNotEmpty)
+              'Commande cible : ${flow.targetCommand}',
+            if (flow.policy.isNotEmpty) 'Politique : ${flow.policy}',
+            if (flow.description.isNotEmpty) flow.description,
+          ].join(' · '),
+        ),
+      );
+      onTrack(
+        kind: ReverseSpecArtifactKind.impactFinding,
+        id: findingId,
+        assessment: flow.assessment,
+        sourceContext: 'Flux inter-contextes',
+        evidenceIds: flow.evidenceIds,
+      );
+      seq++;
+    }
+
     if (findings.isEmpty) return ImpactAnalysisSpec.empty;
     return ImpactAnalysisSpec(
       summary:
           '${findings.length} dépendance(s) et interaction(s) inter-contextes détectée(s) lors du reverse engineering.',
       findings: findings,
     );
+  }
+
+  static ReverseSpecAuditReport? _buildAuditReport(
+    ReverseSpecBundle bundle, {
+    required Set<String> selectedBcIds,
+    required DateTime importedAt,
+  }) {
+    final exposedApisCount = bundle.boundedContexts
+        .where((bc) => selectedBcIds.isEmpty || selectedBcIds.contains(bc.id))
+        .fold<int>(0, (sum, bc) => sum + bc.exposedApis.length);
+    final crossContextFlowsCount = bundle.crossContextFlows
+        .where(
+          (f) =>
+              selectedBcIds.isEmpty ||
+              selectedBcIds.contains(f.sourceContextId) ||
+              selectedBcIds.contains(f.targetContextId),
+        )
+        .length;
+    final report = ReverseSpecAuditReport(
+      repository: bundle.audit.repository.isNotEmpty
+          ? bundle.audit.repository
+          : bundle.sourceLocation,
+      revision: bundle.audit.revision,
+      status: bundle.audit.status,
+      executionMode: bundle.audit.executionMode,
+      summary: bundle.audit.summary,
+      importedAt: importedAt,
+      coverage: [
+        for (final cov in bundle.coverage)
+          ReverseSpecAuditCoverageItem(
+            path: cov.path,
+            status: cov.status,
+            reason: cov.reason,
+            boundedContextId: cov.boundedContextId,
+          ),
+      ],
+      nextSteps: bundle.audit.nextSteps,
+      crossContextFlowsCount: crossContextFlowsCount,
+      exposedApisCount: exposedApisCount,
+    );
+    return report.hasContent ? report : null;
   }
 
   static List<QaFixtureSpec> _buildQaFixturesFromBdd({
@@ -1804,11 +2194,12 @@ abstract final class ReverseSpecProjectImporter {
       if (bdd == null) continue;
       final bcName = bundle.boundedContextById(bcId)?.name ?? bdd.slug;
       for (final cap in bdd.capabilities) {
-        final scopedReqs = cap.requirements
-            .where((r) => _matchesFeatureScope(r.featureIds, sourceFeatIds))
-            .toList(growable: false);
-        final effectiveReqs =
-            scopedReqs.isNotEmpty ? scopedReqs : cap.requirements;
+        final effectiveReqs = _scopedBddRequirementsForCapability(
+          bdd,
+          cap,
+          sourceFeatIds,
+        );
+        if (effectiveReqs.isEmpty) continue;
         for (final req in effectiveReqs) {
           final primaryObjId = req.businessObjectIds
                   .map((id) => reverseObjIdToSpecId[id])
@@ -1871,6 +2262,9 @@ abstract final class ReverseSpecProjectImporter {
     required ReverseSpecFeaturePlan featPlan,
     required Set<String> bcIds,
     required List<ReverseSpecContextFile> ctxFiles,
+    required Set<String> sourceFeatIds,
+    required Set<String> scopedSourceObjIds,
+    required Map<String, List<ReverseSpecBusinessRule>> scopedRulesByBcId,
     required Map<String, String> reverseObjIdToSpecId,
     required List<BusinessObjectSpec> businessObjects,
     required List<BusinessRuleSpec> businessRules,
@@ -1878,26 +2272,50 @@ abstract final class ReverseSpecProjectImporter {
   }) {
     final collected = <({String sourceLabel, ReverseSpecOpenQuestion question})>[];
     final seenQuestionIds = <String>{};
-    final localArtifactIds = <String>{...bcIds, ...featPlan.sourceFeatureIds};
+    final localArtifactIds = <String>{
+      ...bcIds,
+      ...sourceFeatIds,
+      ...scopedSourceObjIds,
+    };
     final ruleTargetObjectIds = <String, List<String>>{};
+
+    for (final ctx in ctxFiles) {
+      for (final rule in ctx.businessRules) {
+        ruleTargetObjectIds[rule.id] = rule.targetObjectIds;
+      }
+      final scopedRules =
+          scopedRulesByBcId[ctx.boundedContextId] ??
+          const <ReverseSpecBusinessRule>[];
+      for (final rule in scopedRules) {
+        localArtifactIds.add(rule.id);
+      }
+      if (sourceFeatIds.isEmpty) {
+        for (final obj in ctx.businessObjects) {
+          localArtifactIds.add(obj.id);
+        }
+        for (final feat in ctx.features) {
+          localArtifactIds.add(feat.id);
+        }
+      }
+      for (final evt in ctx.domainEvents) {
+        if (_matchesFeatureScope(evt.featureIds, sourceFeatIds)) {
+          localArtifactIds.add(evt.id);
+        }
+      }
+    }
 
     for (final ctx in ctxFiles) {
       final bcName =
           bundle.boundedContextById(ctx.boundedContextId)?.name ?? ctx.slug;
-      for (final obj in ctx.businessObjects) {
-        localArtifactIds.add(obj.id);
-      }
-      for (final rule in ctx.businessRules) {
-        localArtifactIds.add(rule.id);
-        ruleTargetObjectIds[rule.id] = rule.targetObjectIds;
-      }
-      for (final feat in ctx.features) {
-        localArtifactIds.add(feat.id);
-      }
-      for (final evt in ctx.domainEvents) {
-        localArtifactIds.add(evt.id);
-      }
       for (final q in ctx.openQuestions) {
+        if (!_matchesQuestionScope(
+          q,
+          sourceFeatIds: sourceFeatIds,
+          bcIds: bcIds,
+          scopedArtifactIds: localArtifactIds,
+        )) {
+          continue;
+        }
         if (seenQuestionIds.add(q.id)) {
           collected.add((sourceLabel: 'Contexte $bcName', question: q));
         }
@@ -1909,6 +2327,14 @@ abstract final class ReverseSpecProjectImporter {
       if (bdd == null) continue;
       final bcName = bundle.boundedContextById(bcId)?.name ?? bdd.slug;
       for (final q in bdd.openQuestions) {
+        if (!_matchesQuestionScope(
+          q,
+          sourceFeatIds: sourceFeatIds,
+          bcIds: bcIds,
+          scopedArtifactIds: localArtifactIds,
+        )) {
+          continue;
+        }
         if (seenQuestionIds.add(q.id)) {
           collected.add((sourceLabel: 'BDD $bcName', question: q));
         }
@@ -2258,6 +2684,126 @@ abstract final class ReverseSpecProjectImporter {
       return true;
     }
     return artifactFeatureIds.any(planSourceFeatureIds.contains);
+  }
+
+  /// Filtre [items] selon [sourceFeatIds] :
+  /// - si [sourceFeatIds] est vide ou qu'aucun élément de [items] ne renseigne
+  ///   `featureIds`, conserve tous les éléments ;
+  /// - sinon, conserve uniquement les éléments liés à [sourceFeatIds] (ou non
+  ///   tagués), sans jamais injecter les éléments explicitement rattachés à
+  ///   d'autres features.
+  static List<T> _filterByFeatureScope<T>(
+    List<T> items,
+    List<String> Function(T item) featureIdsOf,
+    Set<String> sourceFeatIds,
+  ) {
+    if (sourceFeatIds.isEmpty || items.isEmpty) return items;
+    final anyTagged = items.any((item) => featureIdsOf(item).isNotEmpty);
+    if (!anyTagged) return items;
+    return items
+        .where((item) => _matchesFeatureScope(featureIdsOf(item), sourceFeatIds))
+        .toList(growable: false);
+  }
+
+  /// Retourne les exigences BDD de [cap] applicables à [sourceFeatIds].
+  ///
+  /// Le test de présence de tags `featureIds` porte sur l'ensemble du fichier
+  /// [bddFile] (et non capability par capability) afin d'éviter qu'une
+  /// capability sans correspondance ne soit recopiée intégralement sur toutes
+  /// les features du Bounded Context.
+  static List<ReverseSpecBddRequirement> _scopedBddRequirementsForCapability(
+    ReverseSpecBddFile bddFile,
+    ReverseSpecBddCapability cap,
+    Set<String> sourceFeatIds,
+  ) {
+    if (sourceFeatIds.isEmpty || cap.requirements.isEmpty) {
+      return cap.requirements;
+    }
+    final anyTaggedInFile = bddFile.capabilities.any(
+      (c) => c.requirements.any((r) => r.featureIds.isNotEmpty),
+    );
+    if (!anyTaggedInFile) return cap.requirements;
+    return cap.requirements
+        .where((r) => _matchesFeatureScope(r.featureIds, sourceFeatIds))
+        .toList(growable: false);
+  }
+
+  /// Retourne les objets métier de [ctx] pertinents pour la feature courante.
+  ///
+  /// Lorsque [sourceFeatIds] est renseigné et que les règles/flux/événements/
+  /// exigences BDD du périmètre référencent explicitement des objets métier,
+  /// seuls ces objets (et leurs cibles de relations directes) sont retenus.
+  /// À défaut de tout lien explicite, tous les objets du Bounded Context sont
+  /// conservés en repli.
+  static List<ReverseSpecBusinessObject> _scopedBusinessObjectsForFeature({
+    required ReverseSpecContextFile ctx,
+    required Set<String> sourceFeatIds,
+    required List<ReverseSpecBusinessRule> scopedRules,
+    required List<ReverseSpecEventStormFlow> scopedFlows,
+    required List<ReverseSpecBddRequirement> scopedBddReqs,
+  }) {
+    if (sourceFeatIds.isEmpty || ctx.businessObjects.length <= 1) {
+      return ctx.businessObjects;
+    }
+    final eventsById = <String, ReverseSpecDomainEvent>{
+      for (final e in ctx.domainEvents) e.id: e,
+    };
+    final referencedIds = <String>{};
+    for (final rule in scopedRules) {
+      referencedIds.addAll(rule.targetObjectIds);
+    }
+    for (final req in scopedBddReqs) {
+      referencedIds.addAll(req.businessObjectIds);
+    }
+    final scopedEvents = _filterByFeatureScope(
+      ctx.domainEvents,
+      (e) => e.featureIds,
+      sourceFeatIds,
+    );
+    for (final evt in scopedEvents) {
+      referencedIds.addAll(evt.businessObjectIds);
+    }
+    for (final flow in scopedFlows) {
+      for (final step in flow.steps) {
+        if (step.aggregateObjectId.isNotEmpty) {
+          referencedIds.add(step.aggregateObjectId);
+        }
+        for (final evId in step.emittedEventIds) {
+          final ev = eventsById[evId];
+          if (ev != null) referencedIds.addAll(ev.businessObjectIds);
+        }
+      }
+    }
+    if (referencedIds.isEmpty) return ctx.businessObjects;
+
+    // Inclure les cibles de relations directes pour préserver la cohérence
+    // référentielle des BusinessRelation internes à la feature.
+    final expandedIds = Set<String>.from(referencedIds);
+    for (final obj in ctx.businessObjects) {
+      if (referencedIds.contains(obj.id)) {
+        for (final rel in obj.relations) {
+          if (rel.targetObjectId.isNotEmpty) {
+            expandedIds.add(rel.targetObjectId);
+          }
+        }
+      }
+    }
+    final filtered = ctx.businessObjects
+        .where((o) => expandedIds.contains(o.id))
+        .toList(growable: false);
+    return filtered.isNotEmpty ? filtered : ctx.businessObjects;
+  }
+
+  static bool _matchesQuestionScope(
+    ReverseSpecOpenQuestion question, {
+    required Set<String> sourceFeatIds,
+    required Set<String> bcIds,
+    required Set<String> scopedArtifactIds,
+  }) {
+    if (sourceFeatIds.isEmpty || question.relatedIds.isEmpty) return true;
+    return question.relatedIds.any(
+      (id) => scopedArtifactIds.contains(id) || bcIds.contains(id),
+    );
   }
 
   static String _deriveProjectName(

@@ -19,14 +19,19 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/business_object_model_preferences.dart';
 import '../../models/business_object_spec.dart';
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/glossary_governance.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/glossary_governance_analyzer.dart';
+import '../../services/search/workspace_similarity_analyzer.dart';
+import '../collab/workshop_collab_launcher_bar.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_split_handle.dart';
+import '../workspace/hybrid_similarity_widgets.dart';
 import 'glossary_governance_guard_banner.dart';
 
 /// Vue complète de Gouvernance Glossaire anti-synonymes toxiques (Design).
@@ -605,6 +610,40 @@ class _GlossaryGovernanceViewState extends State<GlossaryGovernanceView>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: HiddenSynonymCandidatesCard(
+            onScan: () =>
+                WorkspaceSimilarityAnalyzer.discoverHiddenSynonymCandidates(
+                  index: widget.controller.searchIndexService,
+                  companyGlossary: widget.controller.companyGlossary,
+                  governanceCatalog: catalog,
+                ),
+            onPromoteCandidate: (candidate) async {
+              final existingRule = catalog.rules
+                  .where(
+                    (r) =>
+                        r.canonicalTerm.trim().toLowerCase() ==
+                        candidate.canonicalTerm.trim().toLowerCase(),
+                  )
+                  .firstOrNull;
+              final nextRule = existingRule != null
+                  ? existingRule.copyWith(
+                      toxicSynonyms: <String>[
+                        ...existingRule.toxicSynonyms,
+                        candidate.candidateTerm,
+                      ],
+                    )
+                  : GlossaryToxicSynonymRule(
+                      id: 'gov_${shortid.generate()}',
+                      canonicalTerm: candidate.canonicalTerm,
+                      toxicSynonyms: <String>[candidate.candidateTerm],
+                      rationale: candidate.rationale,
+                    );
+              await widget.controller.upsertGlossaryGovernanceRule(nextRule);
+            },
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
           child: Wrap(
@@ -3302,6 +3341,25 @@ class _GlossaryGovernanceAiChatPaneState
               ],
             ),
           ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: WorkshopCollabLauncherBar(
+            config: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey: 'workspace:glossary_governance',
+              workshopKind: SpecWorkshopKind.glossaryGovernance,
+              title: 'Gouvernance Glossaire',
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectGlossaryGovernanceAiContext(),
+              onApplyToNativeAgent: (prompt) =>
+                  widget.controller.sendGlossaryGovernanceMessage(prompt),
+            ),
+            sending: widget.controller.isSending,
+            keyPrefix: 'glossary-governance-chat',
+          ),
+        ),
         SpecChatInputBar(
           controller: _inputCtrl,
           sending: widget.controller.isSending,

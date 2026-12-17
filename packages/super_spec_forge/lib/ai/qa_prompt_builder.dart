@@ -12,6 +12,7 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../models/ux/ux_forge_stage.dart';
+import 'brief_documents_tools.dart';
 import 'qa_stage_agent.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
@@ -297,6 +298,13 @@ abstract final class QaPromptBuilder {
       ..writeln()
       ..writeln('CATALOGUE COMPACT DES SPÉCIFICATIONS MÉTIERS (JSON) :')
       ..writeln(specCatalogJson);
+
+    final briefBlock = BriefDocumentsToolExecutor.buildPromptBlock(project);
+    if (briefBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(briefBlock);
+    }
 
     if (project.exampleMappings.isNotEmpty &&
         (stage == QaForgeStage.testFixtures ||

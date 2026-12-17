@@ -13,6 +13,7 @@ import '../models/spec_initiative.dart';
 import '../services/cost_calculator.dart';
 import '../services/project_audit_analyzer.dart';
 import '../services/project_documentation_builder.dart';
+import '../services/project_si_impact_aggregator.dart';
 import 'design_links_view.dart';
 import 'quote_illustrations.dart';
 
@@ -58,9 +59,10 @@ class SpecLinksView extends StatelessWidget {
   static const uxWizardLabel = 'Wizard UX & Parcours';
   static const qaWizardLabel = 'Wizard BDD / Gherkin & TDD';
   static const projectAuditLabel = 'Revue & Audit projet / évolution';
+  static const siImpactLabel = 'Impact sur le SI';
   static const costWizardLabel = 'Estimation de coût IT';
   static const userStoryWizardLabel = 'Wizard User Stories';
-  static const promoteToDesignLabel = 'Promouvoir vers Design';
+  static const promoteToDesignLabel = 'Promouvoir les objets métier';
   static const reverseSpecLabel = 'Reverse spec';
 
   /// Construit la portion mise en avant (projet et feature active) du titre
@@ -80,6 +82,21 @@ class SpecLinksView extends StatelessWidget {
     final accent = buildSpecificationSectionAccent(project);
     if (accent == null) return 'Spécifications';
     return 'Spécifications — $accent';
+  }
+
+  /// Construit la portion mise en avant (nom du projet) du titre de la section
+  /// « Estimation ».
+  static String? buildEstimationSectionAccent(SpecForgeProject? project) {
+    if (project == null) return null;
+    final projectName = project.name.trim();
+    return projectName.isEmpty ? null : projectName;
+  }
+
+  /// Construit le titre de la section « Estimation » selon [project].
+  static String buildEstimationSectionTitle(SpecForgeProject? project) {
+    final accent = buildEstimationSectionAccent(project);
+    if (accent == null) return 'Estimation';
+    return 'Estimation — $accent';
   }
 
   /// Construit la portion mise en avant (nom du projet) du titre de la section
@@ -200,6 +217,25 @@ class SpecLinksView extends StatelessWidget {
     return '$featCount FEAT · Spécifications & dossiers techniques';
   }
 
+  static String _buildSiImpactSubtitle(SpecForgeProject? project) {
+    if (project == null) {
+      return 'Impacts SI consolidés sur les FEAT';
+    }
+    final report = ProjectSiImpactAggregator.build(project);
+    if (report.totalFindingsCount == 0) {
+      return 'Aucun impact identifié · ${project.totalFeatureCount} FEAT';
+    }
+    if (report.activeFindingsCount == 0) {
+      return '${report.totalFindingsCount} impact(s) écarté(s) · '
+          '${report.featuresWithFindingsCount}/${project.totalFeatureCount} FEAT';
+    }
+    final highSuffix = report.activeHighImpactCount > 0
+        ? ' · ${report.activeHighImpactCount} fort(s)'
+        : '';
+    return '${report.activeFindingsCount} impact(s)$highSuffix · '
+        '${report.featuresWithFindingsCount}/${project.totalFeatureCount} FEAT';
+  }
+
   static String _buildCostSubtitle(SpecForgeProject? project) {
     if (project == null) {
       return 'PERT (j/h), Build/Run, TCO & gain IA';
@@ -247,16 +283,6 @@ class SpecLinksView extends StatelessWidget {
             roles: const <SpecForgeRole>{
               SpecForgeRole.product,
               SpecForgeRole.architect,
-            },
-          ),
-          DesignLinkItem(
-            id: 'modeling_dictionary',
-            label: modelingDictionaryLabel,
-            icon: Icons.rule_folder_outlined,
-            tooltip: 'Règles techniques (Id, Ref, Code, Number, dates, booléens) et préférences globales de modélisation',
-            roles: const <SpecForgeRole>{
-              SpecForgeRole.architect,
-              SpecForgeRole.dev,
             },
           ),
           DesignLinkItem(
@@ -311,13 +337,23 @@ class SpecLinksView extends StatelessWidget {
                 ? 'Consulter les documents de spécification des FEAT de « ${project.name} » et les dossiers techniques des domaines impactés (par jalon)'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
+          DesignLinkItem(
+            id: 'project_lexicon',
+            label: projectLexiconLabel,
+            icon: Icons.menu_book_rounded,
+            subtitle: project == null
+                ? 'Référentiel partagé du projet / évolution'
+                : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
+            tooltip: project != null
+                ? 'Gérer le lexique métier partagé du projet / évolution « ${project.name} » (référentiel transverse hors stepper)'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+          ),
         ],
       ),
       DesignLinkSection(
         id: 'spec_specification',
         title: buildSpecificationSectionTitle(project),
         titleAccent: buildSpecificationSectionAccent(project),
-        showSeparatorAfter: true,
         items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'initiatives',
@@ -346,17 +382,6 @@ class SpecLinksView extends StatelessWidget {
             highlightSubtitle: project != null,
             tooltip: project != null
                 ? 'Ouvrir le wizard de la feature « ${project.activeFeature.name} » (${project.name})'
-                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
-          ),
-          DesignLinkItem(
-            id: 'project_lexicon',
-            label: projectLexiconLabel,
-            icon: Icons.menu_book_rounded,
-            subtitle: project == null
-                ? 'Référentiel partagé du projet / évolution'
-                : '${project.lexicon.terms.length} terme(s) · Partagé inter-features',
-            tooltip: project != null
-                ? 'Gérer le lexique métier partagé du projet / évolution « ${project.name} » (référentiel transverse hors stepper)'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
@@ -390,6 +415,14 @@ class SpecLinksView extends StatelessWidget {
               SpecForgeRole.dev,
             },
           ),
+        ],
+      ),
+      DesignLinkSection(
+        id: 'spec_estimation',
+        title: buildEstimationSectionTitle(project),
+        titleAccent: buildEstimationSectionAccent(project),
+        showSeparatorAfter: true,
+        items: <DesignLinkItem>[
           DesignLinkItem(
             id: 'project_audit',
             label: projectAuditLabel,
@@ -402,6 +435,15 @@ class SpecLinksView extends StatelessWidget {
             ),
             tooltip: project != null
                 ? 'Auditer la cohérence 360° (Spec, UX, BDD/TDD, inter-features, dérive Design) et statuer Go/No-Go avant chiffrage sur « ${project.name} »'
+                : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
+          ),
+          DesignLinkItem(
+            id: 'si_impact',
+            label: siImpactLabel,
+            icon: Icons.radar_rounded,
+            subtitle: _buildSiImpactSubtitle(project),
+            tooltip: project != null
+                ? 'Consulter et arbitrer la liste consolidée des impacts sur le SI identifiés dans les FEAT de « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           DesignLinkItem(
@@ -457,7 +499,7 @@ class SpecLinksView extends StatelessWidget {
                       ? 'Définissez au moins un objet métier'
                       : '${project.businessObjects.length} objet(s) · ${project.businessRules.length} RG'),
             tooltip: project != null
-                ? 'Ouvrir le wizard de promotion vers Design pour « ${project.name} »'
+                ? 'Ouvrir la page de promotion des objets métier vers Design pour « ${project.name} »'
                 : 'Ouvrez ou créez d’abord un projet / évolution dans Projets / Évolutions',
           ),
           const DesignLinkItem(

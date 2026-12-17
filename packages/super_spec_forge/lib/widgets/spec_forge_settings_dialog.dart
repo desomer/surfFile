@@ -16,13 +16,16 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/hybrid_search_models.dart';
 import '../models/spec_forge_page_visibility.dart';
 import '../services/ai_provider_settings_controller.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
+import '../services/search/embedding_provider.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import 'spec_forge_page_visibility_tab.dart';
+import 'spec_forge_sqlite_index_tab.dart';
 import 'spec_workspace_selector_dialog.dart';
 
 /// Boîte de dialogue unifiée de paramètres ouverte depuis la molette de l'AppBar.
@@ -189,6 +192,9 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   late final TextEditingController _openAiBaseUrlController;
   late final TextEditingController _openAiModelController;
   late final TextEditingController _openAiKeyController;
+  late final TextEditingController _embeddingGeminiModelController;
+  late final TextEditingController _embeddingOpenAiUrlController;
+  late final TextEditingController _embeddingOpenAiModelController;
 
   SpecAiProviderSettingsController? _ownedAiProviderController;
   ClaudeFallbackApiKeyController? _ownedClaudeKeyController;
@@ -209,6 +215,9 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
   ClaudeCliAvailability? _cliAvailability;
   bool _checkingOpenAi = false;
   OpenAiConnectionStatus? _openAiStatus;
+  bool _checkingEmbedding = false;
+  EmbeddingConnectionStatus? _embeddingStatus;
+  bool _rebuildingIndex = false;
 
   SpecAiProviderSettingsController get _effectiveAiProviderController =>
       widget.aiProviderController ??
@@ -230,6 +239,8 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
 
   bool get _hasWorkspaceTab => widget.workspaceController != null;
 
+  bool get _hasSqliteTab => widget.workspaceController != null;
+
   bool get _hasStyleTab =>
       widget.themeSettingsListenable != null &&
       widget.onThemeSettingsChanged != null;
@@ -238,10 +249,16 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
       widget.pageVisibilityDescriptor != null &&
       widget.pageVisibilityController != null;
 
-  int get _styleTabIndex => _hasWorkspaceTab ? 2 : 1;
+  int get _sqliteTabIndex => _hasWorkspaceTab ? 2 : 1;
+
+  int get _styleTabIndex =>
+      1 + (_hasWorkspaceTab ? 1 : 0) + (_hasSqliteTab ? 1 : 0);
 
   int get _pageConfigTabIndex =>
-      1 + (_hasWorkspaceTab ? 1 : 0) + (_hasStyleTab ? 1 : 0);
+      1 +
+      (_hasWorkspaceTab ? 1 : 0) +
+      (_hasSqliteTab ? 1 : 0) +
+      (_hasStyleTab ? 1 : 0);
 
   @override
   void initState() {
@@ -249,6 +266,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     final tabCount =
         1 +
         (_hasWorkspaceTab ? 1 : 0) +
+        (_hasSqliteTab ? 1 : 0) +
         (_hasStyleTab ? 1 : 0) +
         (_hasPageConfigTab ? 1 : 0);
     _tabController = TabController(
@@ -278,6 +296,16 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     );
     _openAiKeyController = TextEditingController(
       text: _effectiveOpenAiKeyController.value,
+    );
+    final emb = _effectiveAiProviderController.value.embeddingSettings;
+    _embeddingGeminiModelController = TextEditingController(
+      text: emb.geminiModel,
+    );
+    _embeddingOpenAiUrlController = TextEditingController(
+      text: emb.openAiBaseUrl,
+    );
+    _embeddingOpenAiModelController = TextEditingController(
+      text: emb.openAiModel,
     );
     _envApiKey = _readSyncEnvKey('GEMINI_API_KEY', widget.resolveEnvApiKey);
     _claudeEnvApiKey = _readSyncEnvKey(
@@ -414,6 +442,9 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     _openAiBaseUrlController.dispose();
     _openAiModelController.dispose();
     _openAiKeyController.dispose();
+    _embeddingGeminiModelController.dispose();
+    _embeddingOpenAiUrlController.dispose();
+    _embeddingOpenAiModelController.dispose();
     super.dispose();
   }
 
@@ -590,6 +621,7 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
     );
     final isThemeDefault = themeSettings == themeDefaults;
     final isWorkspaceTab = _hasWorkspaceTab && _tabController.index == 0;
+    final isSqliteTab = _hasSqliteTab && _tabController.index == _sqliteTabIndex;
     final isStyleTab = _hasStyleTab && _tabController.index == _styleTabIndex;
     final isPageConfigTab =
         _hasPageConfigTab && _tabController.index == _pageConfigTabIndex;
@@ -628,6 +660,12 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                   icon: Icon(Icons.vpn_key_outlined, size: 18),
                   text: 'IA & Clés API',
                 ),
+                if (_hasSqliteTab)
+                  const Tab(
+                    key: ValueKey('spec-forge-settings-tab-sqlite'),
+                    icon: Icon(Icons.storage_outlined, size: 18),
+                    text: 'Index SQLite',
+                  ),
                 if (_hasStyleTab)
                   const Tab(
                     key: ValueKey('spec-forge-settings-tab-style'),
@@ -656,6 +694,11 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
                             Navigator.of(context).pop();
                           }
                         },
+                      )
+                    : isSqliteTab
+                    ? SpecForgeSqliteIndexTab(
+                        controller: widget.workspaceController!,
+                        openInFileExplorer: widget.openInFileExplorer,
                       )
                     : isStyleTab
                     ? ThemeSettingsContent(
@@ -766,6 +809,10 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
             const Divider(height: 1),
             const SizedBox(height: 14),
             _buildChatAudienceSection(theme, scheme, aiSettings),
+            const SizedBox(height: 18),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+            _buildHybridSearchSection(theme, scheme, aiSettings),
           ],
         );
       },
@@ -859,6 +906,311 @@ class _SpecForgeSettingsDialogState extends State<SpecForgeSettingsDialog>
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  void _applyEmbeddingSettings(EmbeddingSettings next) {
+    _effectiveAiProviderController.setEmbeddingSettings(next);
+    widget.workspaceController?.setAiProviderSettings(
+      _effectiveAiProviderController.value,
+    );
+  }
+
+  Future<void> _testEmbeddingConnection() async {
+    if (_checkingEmbedding) return;
+    setState(() {
+      _checkingEmbedding = true;
+      _embeddingStatus = null;
+    });
+    try {
+      final controller = widget.workspaceController;
+      final status = controller != null
+          ? await controller.testEmbeddingConnection()
+          : await RoutingEmbeddingProvider(
+              settingsReader: () => _effectiveAiProviderController.value,
+            ).testConnection();
+      if (!mounted) return;
+      setState(() => _embeddingStatus = status);
+    } finally {
+      if (mounted) setState(() => _checkingEmbedding = false);
+    }
+  }
+
+  Future<void> _rebuildWorkspaceIndex({required bool forceReembed}) async {
+    final controller = widget.workspaceController;
+    if (controller == null || _rebuildingIndex) return;
+    setState(() => _rebuildingIndex = true);
+    try {
+      await controller.rebuildSearchIndex(forceReembed: forceReembed);
+    } finally {
+      if (mounted) setState(() => _rebuildingIndex = false);
+    }
+  }
+
+  Widget _buildHybridSearchSection(
+    ThemeData theme,
+    ColorScheme scheme,
+    SpecAiProviderSettings aiSettings,
+  ) {
+    final emb = aiSettings.embeddingSettings;
+    final workspaceController = widget.workspaceController;
+
+    return Column(
+      key: const ValueKey('spec-forge-hybrid-search-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.hub_outlined, size: 18, color: scheme.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Recherche hybride & Embeddings (.local/search_index.sqlite)',
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Index plein texte SQLite FTS5 toujours actif localement, enrichi par '
+          'vecteurs sémantiques incrémentaux pour la recherche multi-projets, '
+          'l’analyse d’impact, les briefs, les doublons/synonymes et le serveur MCP.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 10),
+        SegmentedButton<EmbeddingProviderMode>(
+          key: const ValueKey('spec-forge-embedding-mode-selector'),
+          segments: <ButtonSegment<EmbeddingProviderMode>>[
+            for (final mode in EmbeddingProviderMode.values)
+              ButtonSegment<EmbeddingProviderMode>(
+                value: mode,
+                label: Text(
+                  switch (mode) {
+                    EmbeddingProviderMode.auto => 'Auto',
+                    EmbeddingProviderMode.disabled => 'FTS5 seul',
+                    EmbeddingProviderMode.gemini => 'Gemini Emb.',
+                    EmbeddingProviderMode.openAiCompatible => 'OpenAI / Local',
+                  },
+                ),
+                tooltip: mode.description,
+              ),
+          ],
+          selected: <EmbeddingProviderMode>{emb.mode},
+          onSelectionChanged: (selection) {
+            if (selection.isEmpty) return;
+            _applyEmbeddingSettings(emb.copyWith(mode: selection.single));
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          emb.mode.description,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        if (emb.mode == EmbeddingProviderMode.gemini ||
+            (emb.mode == EmbeddingProviderMode.auto &&
+                aiSettings.provider == SpecAiProvider.gemini)) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('spec-forge-embedding-gemini-model'),
+                  controller: _embeddingGeminiModelController,
+                  decoration: const InputDecoration(
+                    labelText: 'Modèle Gemini Embeddings',
+                    hintText: EmbeddingSettings.defaultGeminiModel,
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: () {
+                  final val = _embeddingGeminiModelController.text.trim();
+                  _applyEmbeddingSettings(
+                    emb.copyWith(
+                      geminiModel: val.isEmpty
+                          ? EmbeddingSettings.defaultGeminiModel
+                          : val,
+                    ),
+                  );
+                },
+                child: const Text('Appliquer'),
+              ),
+            ],
+          ),
+        ],
+        if (emb.mode == EmbeddingProviderMode.openAiCompatible ||
+            (emb.mode == EmbeddingProviderMode.auto &&
+                aiSettings.provider == SpecAiProvider.openAi)) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  key: const ValueKey('spec-forge-embedding-openai-url'),
+                  controller: _embeddingOpenAiUrlController,
+                  decoration: const InputDecoration(
+                    labelText: 'URL endpoint /v1/embeddings (optionnel)',
+                    hintText: 'http://127.0.0.1:11434/v1',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  key: const ValueKey('spec-forge-embedding-openai-model'),
+                  controller: _embeddingOpenAiModelController,
+                  decoration: const InputDecoration(
+                    labelText: 'Modèle d’embeddings',
+                    hintText: 'nomic-embed-text',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: () {
+                  _applyEmbeddingSettings(
+                    emb.copyWith(
+                      openAiBaseUrl: _embeddingOpenAiUrlController.text.trim(),
+                      openAiModel: _embeddingOpenAiModelController.text.trim(),
+                    ),
+                  );
+                },
+                child: const Text('Appliquer'),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (workspaceController != null)
+          ValueListenableBuilder<WorkspaceIndexStatus>(
+            valueListenable: workspaceController.searchIndexStatus,
+            builder: (context, idxStatus, _) {
+              return Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Icon(
+                          idxStatus.vectorsActive
+                              ? Icons.bolt_rounded
+                              : Icons.manage_search_rounded,
+                          size: 16,
+                          color: idxStatus.vectorsActive
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                        Text(
+                          '${idxStatus.providerLabel} · ${idxStatus.phase.label}',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '(${idxStatus.totalDocs} fragments · ${idxStatus.vectorizedDocs} vecteurs)',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (idxStatus.lastError != null &&
+                        idxStatus.lastError!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        idxStatus.lastError!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.error,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const ValueKey('spec-forge-test-embedding-btn'),
+                          onPressed: _checkingEmbedding
+                              ? null
+                              : _testEmbeddingConnection,
+                          icon: Icon(
+                            _checkingEmbedding
+                                ? Icons.hourglass_top_rounded
+                                : Icons.network_check_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            _checkingEmbedding
+                                ? 'Test en cours…'
+                                : 'Tester les embeddings',
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          key: const ValueKey('spec-forge-reindex-btn'),
+                          onPressed: _rebuildingIndex
+                              ? null
+                              : () => _rebuildWorkspaceIndex(
+                                  forceReembed: false,
+                                ),
+                          icon: const Icon(Icons.sync_rounded, size: 16),
+                          label: const Text('Réindexer'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _rebuildingIndex
+                              ? null
+                              : () => _rebuildWorkspaceIndex(
+                                  forceReembed: true,
+                                ),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('Tout re-vectoriser'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        if (_embeddingStatus != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            _embeddingStatus!.message,
+            key: const ValueKey('spec-forge-embedding-test-result'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: _embeddingStatus!.isAvailable
+                  ? scheme.primary
+                  : scheme.error,
+            ),
+          ),
+        ],
       ],
     );
   }

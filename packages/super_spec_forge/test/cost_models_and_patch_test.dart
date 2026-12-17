@@ -50,6 +50,94 @@ void main() {
       expect(fromShorthand.expectedDays, closeTo(7.5, 1e-6));
     });
 
+    test('CostTShirtSize 2XL et 3XL : defaults, parsing JSON, rétrocompatibilité et costPatch', () {
+      expect(
+        CostTShirtSize.standardSizes,
+        equals(const <CostTShirtSize>[
+          CostTShirtSize.xs,
+          CostTShirtSize.s,
+          CostTShirtSize.m,
+          CostTShirtSize.l,
+          CostTShirtSize.xl,
+          CostTShirtSize.xxl,
+          CostTShirtSize.xxxl,
+        ]),
+      );
+      expect(CostTShirtSize.xxl.code, '2XL');
+      expect(CostTShirtSize.xxxl.code, '3XL');
+      expect(CostTShirtSize.fromJson('2XL'), CostTShirtSize.xxl);
+      expect(CostTShirtSize.fromJson('2xl'), CostTShirtSize.xxl);
+      expect(CostTShirtSize.fromJson('xxl'), CostTShirtSize.xxl);
+      expect(CostTShirtSize.fromJson('3XL'), CostTShirtSize.xxxl);
+      expect(CostTShirtSize.fromJson('3xl'), CostTShirtSize.xxxl);
+      expect(CostTShirtSize.fromJson('xxxl'), CostTShirtSize.xxxl);
+
+      final default2xl = EnterpriseRateCard.defaults.presetFor(CostTShirtSize.xxl);
+      final default3xl = EnterpriseRateCard.defaults.presetFor(CostTShirtSize.xxxl);
+      expect(default2xl.optimisticDays, 24.0);
+      expect(default2xl.mostLikelyDays, 40.0);
+      expect(default2xl.pessimisticDays, 64.0);
+      expect(default3xl.optimisticDays, 48.0);
+      expect(default3xl.mostLikelyDays, 80.0);
+      expect(default3xl.pessimisticDays, 128.0);
+
+      // Rétrocompatibilité : un JSON antérieur contenant XS..XL personnalisés extrapole 2XL et 3XL par doublement
+      final legacySpec = CostForgeSpec.fromJson(<String, Object?>{
+        'tshirtPresets': <Map<String, Object?>>[
+          {'size': 'xs', 'optimisticDays': 0.5, 'mostLikelyDays': 1.0, 'pessimisticDays': 2.0},
+          {'size': 's', 'optimisticDays': 1.5, 'mostLikelyDays': 3.0, 'pessimisticDays': 5.0},
+          {'size': 'm', 'optimisticDays': 4.0, 'mostLikelyDays': 7.0, 'pessimisticDays': 11.0},
+          {'size': 'l', 'optimisticDays': 8.0, 'mostLikelyDays': 14.0, 'pessimisticDays': 22.0},
+          {'size': 'xl', 'optimisticDays': 16.0, 'mostLikelyDays': 28.0, 'pessimisticDays': 44.0},
+        ],
+      });
+      expect(legacySpec.tshirtPresets, hasLength(7));
+      final extrapolated2xl = legacySpec.presetFor(CostTShirtSize.xxl);
+      final extrapolated3xl = legacySpec.presetFor(CostTShirtSize.xxxl);
+      expect(extrapolated2xl.optimisticDays, 32.0);
+      expect(extrapolated2xl.mostLikelyDays, 56.0);
+      expect(extrapolated2xl.pessimisticDays, 88.0);
+      expect(extrapolated3xl.optimisticDays, 64.0);
+      expect(extrapolated3xl.mostLikelyDays, 112.0);
+      expect(extrapolated3xl.pessimisticDays, 176.0);
+
+      // costPatch supporte 2XL / 3XL dans tshirtPresets et wbsItems
+      final baseProject = SpecForgeProject.fromIdea(
+        idea: 'Core ERP',
+        name: 'CoreErp',
+        id: 'proj_core_erp',
+      );
+      final patched = CostPatchApplier.apply(
+        baseProject,
+        costPatch: const <String, Object?>{
+          'tshirtPresets': <Map<String, Object?>>[
+            {'size': '2XL', 'optimisticDays': 25.0, 'mostLikelyDays': 42.0, 'pessimisticDays': 70.0},
+            {'size': '3XL', 'optimisticDays': 50.0, 'mostLikelyDays': 85.0, 'pessimisticDays': 140.0},
+          ],
+          'wbsItems': <Map<String, Object?>>[
+            {
+              'id': 'wbs_big',
+              'code': 'WBS-100',
+              'title': 'Refonte moteur de facturation',
+              'tshirtSize': '2XL',
+            },
+            {
+              'id': 'wbs_huge',
+              'code': 'WBS-101',
+              'title': 'Migration complète multi-pays',
+              'tshirtSize': '3XL',
+            },
+          ],
+        },
+      );
+      final big = patched.project.costSpec.findWbsItem('WBS-100')!;
+      final huge = patched.project.costSpec.findWbsItem('WBS-101')!;
+      expect(big.tshirtSize, CostTShirtSize.xxl);
+      expect(big.mostLikelyDays, 42.0);
+      expect(huge.tshirtSize, CostTShirtSize.xxxl);
+      expect(huge.mostLikelyDays, 85.0);
+    });
+
     test('CostCalculator calcule les lots MoSCoW, le gain IA, le Run multi-années et le TCO 1/3/5 ans', () {
       final spec = CostForgeSpec(
         currency: CostCurrency.eur,
@@ -568,5 +656,379 @@ void main() {
         contains('story(ies)'),
       );
     });
+  });
+
+  group('Chiffrage Projet multi-features & Mutualisation des objets métiers', () {
+    SpecForgeProject buildMultiFeatureProject({
+      bool includeUnitCosts = false,
+    }) {
+      final now = DateTime.utc(2026, 6, 1);
+      final feat1 = SpecFeatureSpec(
+        id: 'feat_01',
+        code: 'FEAT-01',
+        name: 'Simulation & Inscription',
+        cahierDesCharges: SpecCahierDesCharges(
+          functionalRequirements: [
+            FunctionalRequirement(
+              id: 'req_simu',
+              code: 'EXF-001',
+              title: 'Simulation RH initiale',
+              priority: RequirementPriority.must,
+            ),
+          ],
+        ),
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_entreprise_f1',
+            name: 'Entreprise',
+            technicalName: 'Entreprise',
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_siren_1',
+                name: 'siren',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 'attr_rs_1',
+                name: 'raisonSociale',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+            ],
+          ),
+          BusinessObjectSpec(
+            id: 'obj_simu',
+            name: 'SimulationRH',
+            technicalName: 'SimulationRH',
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_score_1',
+                name: 'score',
+                type: BusinessAttributeType.number,
+                required: true,
+              ),
+            ],
+          ),
+        ],
+        costSpec: includeUnitCosts
+            ? CostForgeSpec(
+                wbsItems: [
+                  CostWbsItemSpec(
+                    id: 'wbs_f1_data',
+                    code: 'WBS-001',
+                    title: 'Modèle Entreprise',
+                    discipline: CostDiscipline.dataModel,
+                    priority: RequirementPriority.must,
+                    optimisticDays: 2.0,
+                    mostLikelyDays: 3.0,
+                    pessimisticDays: 5.0,
+                    businessObjectIds: const ['obj_entreprise_f1'],
+                  ),
+                  CostWbsItemSpec(
+                    id: 'wbs_f1_back',
+                    code: 'WBS-002',
+                    title: 'Moteur de simulation RH',
+                    discipline: CostDiscipline.backend,
+                    priority: RequirementPriority.must,
+                    optimisticDays: 3.0,
+                    mostLikelyDays: 5.0,
+                    pessimisticDays: 8.0,
+                    requirementIds: const ['EXF-001'],
+                  ),
+                ],
+                runItems: [
+                  CostRunItemSpec(
+                    id: 'run_f1_cloud',
+                    code: 'RUN-001',
+                    name: 'Cloud Production',
+                    category: CostRunCategory.cloudInfra,
+                    environment: CostEnvironmentScope.prod,
+                    unitCost: 200.0,
+                  ),
+                ],
+              )
+            : CostForgeSpec.empty,
+      );
+
+      final feat2 = SpecFeatureSpec(
+        id: 'feat_02',
+        code: 'FEAT-02',
+        name: 'Compte entreprise & Annuaire',
+        cahierDesCharges: SpecCahierDesCharges(
+          functionalRequirements: [
+            FunctionalRequirement(
+              id: 'req_annuaire',
+              code: 'EXF-001',
+              title: 'Gestion de l’annuaire salariés',
+              priority: RequirementPriority.must,
+            ),
+          ],
+        ),
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_entreprise_f2',
+            name: 'Entreprise',
+            technicalName: 'Entreprise',
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_siren_2',
+                name: 'siren',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 'attr_ape_2',
+                name: 'codeApe',
+                type: BusinessAttributeType.string,
+                required: false,
+              ),
+            ],
+          ),
+          BusinessObjectSpec(
+            id: 'obj_salarie',
+            name: 'Salarié',
+            technicalName: 'Salarie',
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_email_2',
+                name: 'email',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+            ],
+          ),
+        ],
+        costSpec: includeUnitCosts
+            ? CostForgeSpec(
+                wbsItems: [
+                  CostWbsItemSpec(
+                    id: 'wbs_f2_data_shared',
+                    code: 'WBS-001',
+                    title: 'Modèle Entreprise (FEAT-02)',
+                    discipline: CostDiscipline.dataModel,
+                    priority: RequirementPriority.must,
+                    optimisticDays: 2.0,
+                    mostLikelyDays: 4.0,
+                    pessimisticDays: 6.0,
+                    businessObjectIds: const ['obj_entreprise_f2'],
+                  ),
+                  CostWbsItemSpec(
+                    id: 'wbs_f2_data_salarie',
+                    code: 'WBS-002',
+                    title: 'Modèle Salarié',
+                    discipline: CostDiscipline.dataModel,
+                    priority: RequirementPriority.must,
+                    optimisticDays: 1.0,
+                    mostLikelyDays: 2.0,
+                    pessimisticDays: 4.0,
+                    businessObjectIds: const ['obj_salarie'],
+                  ),
+                  CostWbsItemSpec(
+                    id: 'wbs_f2_back',
+                    code: 'WBS-003',
+                    title: 'API Annuaire Salariés',
+                    discipline: CostDiscipline.backend,
+                    priority: RequirementPriority.must,
+                    optimisticDays: 3.0,
+                    mostLikelyDays: 5.0,
+                    pessimisticDays: 8.0,
+                    requirementIds: const ['EXF-001'],
+                  ),
+                ],
+                runItems: [
+                  CostRunItemSpec(
+                    id: 'run_f2_cloud',
+                    code: 'RUN-001',
+                    name: 'Infrastructure Production',
+                    category: CostRunCategory.cloudInfra,
+                    environment: CostEnvironmentScope.prod,
+                    unitCost: 350.0,
+                  ),
+                ],
+              )
+            : CostForgeSpec.empty,
+      );
+
+      return SpecForgeProject(
+        id: 'proj_multi_cost',
+        name: 'Plateforme TPE/PME',
+        initialIdea: 'Plateforme RH multi-features pour TPE/PME',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: [
+          SpecInitiative(
+            id: 'init_01',
+            code: 'INIT-01',
+            name: 'Socle & Onboarding',
+            features: [feat1, feat2],
+          ),
+        ],
+        activeFeatureId: 'feat_02',
+      );
+    }
+
+    test(
+      'CostProjectAggregator & CostAutoSeeder.seedWholeProject dédupliquent les objets métiers mutualisés en un seul lot Socle',
+      () {
+        final project = buildMultiFeatureProject();
+        final projection = CostProjectAggregator
+            .buildWholeProjectProjectionWithReport(project);
+
+        expect(projection.report.totalScopedFeatures, 2);
+        expect(projection.report.rawBusinessObjectDeclarations, 4);
+        expect(projection.report.canonicalObjects, hasLength(3));
+        expect(projection.report.mutualizedObjects, hasLength(1));
+        expect(
+          projection.report.mutualizedObjects.single.canonicalObject.name,
+          'Entreprise',
+        );
+        expect(
+          projection.report.mutualizedObjects.single.canonicalObject.attributes
+              .map((a) => a.name),
+          containsAll(<String>['siren', 'raisonSociale', 'codeApe']),
+        );
+        expect(
+          projection.report.mutualizedObjects.single.featureCodes,
+          equals(<String>['FEAT-01', 'FEAT-02']),
+        );
+
+        final seeded = CostAutoSeeder.seedWholeProject(project);
+        final dataLots = seeded.spec.wbsItems
+            .where((w) => w.discipline == CostDiscipline.dataModel)
+            .toList();
+        expect(dataLots, hasLength(3));
+
+        final entrepriseLot = dataLots.firstWhere(
+          (w) => w.title.contains('Entreprise'),
+        );
+        expect(entrepriseLot.isSharedCore, isTrue);
+        expect(
+          entrepriseLot.featureIds,
+          containsAll(<String>['feat_01', 'feat_02']),
+        );
+
+        final salarieLot = dataLots.firstWhere(
+          (w) => w.title.contains('Salarié'),
+        );
+        expect(salarieLot.isSharedCore, isFalse);
+        expect(salarieLot.featureIds, equals(<String>['feat_02']));
+
+        final breakdown = CostCalculator.computeAllocationBreakdown(
+          seeded.spec,
+          project,
+        );
+        expect(breakdown.sharedCore.itemCount, greaterThanOrEqualTo(1));
+        expect(breakdown.byFeature, hasLength(2));
+        final totalShare =
+            breakdown.sharedCore.sharePct +
+            breakdown.byFeature.fold<double>(0.0, (s, b) => s + b.sharePct);
+        expect(totalShare, closeTo(100.0, 0.1));
+      },
+    );
+
+    test(
+      'CostProjectAggregator.consolidateFromFeatures déduplique les lots Data sur objets mutualisés et le Run partagé (idempotent)',
+      () {
+        final project = buildMultiFeatureProject(includeUnitCosts: true);
+        final result = CostProjectAggregator.consolidateFromFeatures(project);
+
+        expect(result.importedFeatureCount, 2);
+        expect(result.mergedDuplicateWbsCount, 1);
+        expect(result.deduplicatedBusinessObjectNames, contains('Entreprise'));
+        expect(result.savedDaysFromDeduplication, greaterThan(0));
+        expect(result.deduplicatedRunCount, 1);
+        expect(result.spec.runItems, hasLength(1));
+        // Conserve le coût le plus dimensionnant (350 €/mois) sans sommer 200 + 350.
+        expect(result.spec.runItems.single.monthlyCost, closeTo(350.0, 0.01));
+
+        // 5 lots bruts -> 4 lots consolidés (le 2e lot Data Entreprise est fusionné).
+        expect(result.spec.wbsItems, hasLength(4));
+        final entrepriseLot = result.spec.wbsItems.firstWhere(
+          (w) => w.discipline == CostDiscipline.dataModel && w.isSharedCore,
+        );
+        expect(
+          entrepriseLot.featureIds,
+          containsAll(<String>['feat_01', 'feat_02']),
+        );
+        // Garde l'effort PERT le plus complet (4.0 nominal de FEAT-02 > 3.0 de FEAT-01).
+        expect(entrepriseLot.mostLikelyDays, closeTo(4.0, 0.01));
+
+        // Idempotence : une 2e consolidation ne recrée aucun lot.
+        final updatedProject = project.copyWith(projectCostSpec: result.spec);
+        final secondPass = CostProjectAggregator.consolidateFromFeatures(
+          updatedProject,
+        );
+        expect(secondPass.addedWbsCount, 0);
+        expect(secondPass.spec.wbsItems, hasLength(4));
+      },
+    );
+
+    test(
+      'CostCoherenceAnalyzer détecte COST-OBJECT-DUPLICATED et CostPatchApplier/Exporters supportent le mode Tout le projet',
+      () {
+        final base = buildMultiFeatureProject();
+        final patched = CostPatchApplier.apply(
+          base,
+          scopeMode: CostWorkspaceScopeMode.wholeProject,
+          costPatch: <String, Object?>{
+            'wbsItems': <Map<String, Object?>>[
+              {
+                'id': 'wbs_dup_1',
+                'code': 'WBS-001',
+                'title': 'Modèle Entreprise A',
+                'discipline': 'dataModel',
+                'priority': 'must',
+                'days': 3.0,
+                'businessObjectIds': ['obj_entreprise_f1'],
+                'featureIds': ['feat_01'],
+                'isSharedCore': true,
+              },
+              {
+                'id': 'wbs_dup_2',
+                'code': 'WBS-002',
+                'title': 'Modèle Entreprise B',
+                'discipline': 'dataModel',
+                'priority': 'must',
+                'days': 3.0,
+                'businessObjectIds': ['Entreprise'],
+                'featureIds': ['feat_02'],
+              },
+            ],
+          },
+        );
+        // Le patch en mode projet n'altère pas le costSpec de la FEAT active.
+        expect(patched.project.costSpec.wbsItems, isEmpty);
+        expect(patched.project.projectCostSpec.wbsItems, hasLength(2));
+
+        final effective = CostProjectAggregator.resolveEffectiveProject(
+          patched.project,
+          CostWorkspaceScopeMode.wholeProject,
+        );
+        final issues = CostCoherenceAnalyzer.analyze(effective);
+        expect(
+          issues.any((i) => i.code == 'COST-OBJECT-DUPLICATED'),
+          isTrue,
+        );
+
+        final md = CostMarkdownExporter.export(
+          effective,
+          rawProject: patched.project,
+          scopeMode: CostWorkspaceScopeMode.wholeProject,
+        );
+        expect(md, contains('Tout le projet'));
+        expect(md, contains('Ventilation Build Cible : Socle Mutualisé & Features'));
+        expect(md, contains('Entreprise'));
+
+        final csvs = CostCsvExporter.exportAllFiles(
+          effective,
+          rawProject: patched.project,
+          scopeMode: CostWorkspaceScopeMode.wholeProject,
+        );
+        expect(csvs['cost_build_wbs.csv'], contains('Socle mutualisé'));
+        expect(csvs['cost_build_wbs.csv'], contains('Features liées'));
+        expect(csvs['cost_summary_tco.csv'], contains('Ventilation Projet'));
+      },
+    );
   });
 }

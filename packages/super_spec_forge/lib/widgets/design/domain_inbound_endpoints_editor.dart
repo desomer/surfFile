@@ -149,6 +149,8 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
     this.externalTypes = const <String>{},
     this.backendServices = const <Microservice>[],
     this.selectedServiceId,
+    this.initialSearchQuery,
+    this.initialProtocolFilter,
     super.key,
   });
 
@@ -163,6 +165,12 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
 
   /// Identifiant du service backend sélectionné dans le fil d'Ariane (`null` = Domaine global).
   final String? selectedServiceId;
+
+  /// Requête de recherche pré-remplie à l'ouverture dans la barre de filtres.
+  final String? initialSearchQuery;
+
+  /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
+  final String? initialProtocolFilter;
 
   /// Types externes connus du domaine (contrats, DTO, Value Objects).
   final Set<String> externalTypes;
@@ -187,7 +195,7 @@ class DomainInboundEndpointsEditor extends StatefulWidget {
 class _DomainInboundEndpointsEditorState
     extends State<DomainInboundEndpointsEditor> {
   final _store = JsonRepositoryStore(Directory.systemTemp);
-  final _treeController = SuperTreeViewController();
+  final _treeController = SuperTreeViewController(singleExpand: true);
   final _searchCtrl = TextEditingController();
   final _source = JsonTextBinding(repositoryId: _repo, path: 'source');
   final _error = JsonTextBinding(repositoryId: _repo, path: 'error');
@@ -196,7 +204,7 @@ class _DomainInboundEndpointsEditorState
       <String, ({int requestProps, List<String> responseCodes})>{};
   String _protocolFilter = 'all';
   String? _methodFilter;
-  bool _singleExpand = false;
+  bool _singleExpand = true;
   Timer? _sourceSyncTimer;
   int _sourceSyncRevision = 0;
   bool _suppressSourceSync = false;
@@ -460,9 +468,19 @@ class _DomainInboundEndpointsEditorState
     return result;
   }
 
+  static String _normalizeProtocolFilter(String? raw) => switch (raw) {
+    'rest' || 'asyncapi' => raw!,
+    _ => 'all',
+  };
+
   @override
   void initState() {
     super.initState();
+    _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
+    final initialQuery = widget.initialSearchQuery?.trim();
+    if (initialQuery != null && initialQuery.isNotEmpty) {
+      _searchCtrl.text = initialQuery;
+    }
     _store.registerRepository(
       RepositoryImpl(
         id: _repo,
@@ -477,8 +495,16 @@ class _DomainInboundEndpointsEditorState
   @override
   void didUpdateWidget(DomainInboundEndpointsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final initialFiltersChanged =
+        oldWidget.initialSearchQuery != widget.initialSearchQuery ||
+        oldWidget.initialProtocolFilter != widget.initialProtocolFilter;
+    if (initialFiltersChanged) {
+      _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
+      _searchCtrl.text = widget.initialSearchQuery?.trim() ?? '';
+    }
     if (oldWidget.document != widget.document ||
-        oldWidget.selectedServiceId != widget.selectedServiceId) {
+        oldWidget.selectedServiceId != widget.selectedServiceId ||
+        initialFiltersChanged) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));

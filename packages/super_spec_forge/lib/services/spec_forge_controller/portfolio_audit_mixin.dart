@@ -33,11 +33,20 @@ mixin _SpecForgePortfolioAuditMixin
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
     SpecForgePrism? prism,
   }) async {
-    if (_isSending || _project == null) return;
+    final current = _project;
+    if (_isSending || current == null) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty &&
+        !requestsMoreQuestions &&
+        effectiveAttachments.isEmpty) {
       return;
     }
     final effectiveText = trimmed.isNotEmpty
@@ -48,7 +57,7 @@ mixin _SpecForgePortfolioAuditMixin
     await _runPortfolioTurn(
       userDisplayText: effectiveText,
       promptInput: effectiveText,
-      attachments: attachments,
+      attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
       prism: prism,
@@ -192,10 +201,169 @@ mixin _SpecForgePortfolioAuditMixin
     }
     final nextDocs = List<VibeChatAttachment>.from(current.briefDocuments)
       ..removeAt(index);
-    final next = current.copyWith(briefDocuments: nextDocs);
+    final activeFingerprints = <String>{
+      for (final doc in nextDocs)
+        BriefDocumentStructureExtractor.fingerprintOf(doc),
+    };
+    final next = current.copyWith(
+      briefDocuments: nextDocs,
+      briefIndex: current.briefIndex.retainFingerprints(activeFingerprints),
+    );
     _project = next;
     notifyListeners();
     await _persistProject(next);
+  }
+
+  /// Résume de façon incrémentale les documents de brief non encore indexés par
+  /// l'IA (texte + description visuelle des images) puis met à jour la synthèse
+  /// globale du dossier et persiste [SpecForgeProject.briefIndex].
+  Future<({int summarizedCount, bool updatedOverview, String? error})>
+  summarizeBriefDocumentsWithAi({bool forceRegenerate = false}) async {
+    final initialProject = _project;
+    if (initialProject == null || _isSending) {
+      return (summarizedCount: 0, updatedOverview: false, error: null);
+    }
+    final docs = initialProject.briefDocuments;
+    if (docs.isEmpty) {
+      return (summarizedCount: 0, updatedOverview: false, error: null);
+    }
+
+    final batches = BriefSummarizerAi.planPendingBatches(
+      docs,
+      initialProject.briefIndex,
+      forceRegenerate: forceRegenerate,
+    );
+    final collectionFp = BriefDocumentStructureExtractor.collectionFingerprint(
+      docs,
+    );
+    final needsOverview =
+        forceRegenerate ||
+        initialProject.briefIndex.globalOverview.trim().isEmpty ||
+        initialProject.briefIndex.globalOverviewFingerprint != collectionFp;
+
+    if (batches.isEmpty && !needsOverview) {
+      return (summarizedCount: 0, updatedOverview: false, error: null);
+    }
+
+    _isSending = true;
+    _summarizingBrief = true;
+    _stopRequested = false;
+    _briefSummaryStatus = 'Préparation de l’indexation IA du brief…';
+    notifyListeners();
+
+    var workingIndex = initialProject.briefIndex;
+    var summarizedCount = 0;
+    var updatedOverview = false;
+    String? failure;
+
+    Future<String> runSingleJsonCall({
+      required String prompt,
+      required String systemInstruction,
+      List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    }) async {
+      final buffer = StringBuffer();
+      var accumulated = '';
+      await for (final event in _aiService.streamTurn(
+        stage: SpecForgeStage.vision,
+        prompt: prompt,
+        attachments: attachments,
+        speedMode: _speedMode,
+        enforceJsonResponse: true,
+        systemInstructionOverride: systemInstruction,
+        staticGuideOverride: '',
+      )) {
+        if (_stopRequested) break;
+        if (event.accumulatedText.isNotEmpty) {
+          accumulated = event.accumulatedText;
+        } else if (event.deltaText.isNotEmpty) {
+          buffer.write(event.deltaText);
+        }
+      }
+      return accumulated.isNotEmpty ? accumulated : buffer.toString();
+    }
+
+    try {
+      for (var i = 0; i < batches.length; i++) {
+        if (_stopRequested) break;
+        final batch = batches[i];
+        _briefSummaryStatus =
+            'Résumé IA du brief — lot ${i + 1}/${batches.length} (${batch.items.length} ${batch.isImageBatch ? 'image(s)' : 'document(s)'})…';
+        notifyListeners();
+
+        final req = BriefSummarizerAi.buildBatchRequest(
+          batch,
+          projectName: initialProject.name,
+        );
+        final raw = await runSingleJsonCall(
+          prompt: req.prompt,
+          systemInstruction: BriefSummarizerAi.batchSystemInstruction,
+          attachments: req.attachments,
+        );
+        if (_stopRequested) break;
+        final parsed = BriefSummarizerAi.parseBatchResponse(raw, batch);
+        if (parsed.isNotEmpty) {
+          summarizedCount += parsed.length;
+          workingIndex = workingIndex.mergeSummaries(parsed);
+          final latest = _project;
+          if (latest != null && latest.id == initialProject.id) {
+            final updated = latest.copyWith(briefIndex: workingIndex);
+            _project = updated;
+            notifyListeners();
+            await _persistProject(updated);
+          }
+        }
+      }
+
+      if (!_stopRequested && (needsOverview || summarizedCount > 0)) {
+        final latest = _project;
+        if (latest != null &&
+            latest.id == initialProject.id &&
+            latest.briefDocuments.isNotEmpty) {
+          _briefSummaryStatus = 'Rédaction de la synthèse globale du brief…';
+          notifyListeners();
+          final overviewPrompt = BriefSummarizerAi.buildOverviewPrompt(
+            latest,
+            workingIndex,
+          );
+          final rawOverview = await runSingleJsonCall(
+            prompt: overviewPrompt,
+            systemInstruction: BriefSummarizerAi.overviewSystemInstruction,
+          );
+          if (!_stopRequested) {
+            final overview = BriefSummarizerAi.parseOverviewResponse(
+              rawOverview,
+            );
+            if (overview.isNotEmpty) {
+              updatedOverview = true;
+              workingIndex = workingIndex.copyWith(
+                globalOverview: overview,
+                globalOverviewFingerprint:
+                    BriefDocumentStructureExtractor.collectionFingerprint(
+                      latest.briefDocuments,
+                    ),
+              );
+              final updated = latest.copyWith(briefIndex: workingIndex);
+              _project = updated;
+              notifyListeners();
+              await _persistProject(updated);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      failure = '$error';
+    } finally {
+      _isSending = false;
+      _summarizingBrief = false;
+      _briefSummaryStatus = '';
+      notifyListeners();
+    }
+
+    return (
+      summarizedCount: summarizedCount,
+      updatedOverview: updatedOverview,
+      error: failure,
+    );
   }
 
   /// Met à jour le texte de brief ([SpecForgeProject.initialIdea]) du projet actif.
@@ -256,10 +424,9 @@ mixin _SpecForgePortfolioAuditMixin
       prism: prism,
     );
 
-    final effectiveAttachments = <VibeChatAttachment>[
-      ...withUserMsg.briefDocuments,
-      ...attachments,
-    ];
+    // Mode économique par défaut : les documents de brief sont consultés à la demande
+    // via les outils (list/search/read_brief_document) sauf option directe (attachments).
+    final effectiveAttachments = attachments;
     final turnToolTraces = <VibeToolTrace>[];
     final registry =
         _customToolRegistry ??
@@ -272,6 +439,28 @@ mixin _SpecForgePortfolioAuditMixin
           readContextMapFocus: () => contextMapFocusSnapshot,
           readWorkspaceProjects: () => _recentProjects,
           onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
+          onRenameWorkspaceProject: ({projectId, required newName}) async {
+            final targetId = projectId ?? _project?.id ?? '';
+            final prevName = (_project?.id == targetId)
+                ? (_project?.name ?? '')
+                : (_recentProjects
+                          .where((p) => p.id == targetId)
+                          .firstOrNull
+                          ?.name ??
+                      '');
+            final ok = await renameProject(
+              projectId: targetId,
+              name: newName,
+            );
+            return (
+              renamed: ok,
+              previousName: prevName,
+              newName: newName.trim(),
+              projectId: targetId,
+            );
+          },
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: PortfolioSlicingAiAgent.toolNames,
@@ -693,6 +882,29 @@ mixin _SpecForgePortfolioAuditMixin
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
           readContextMapFocus: () => contextMapFocusSnapshot,
+          readWorkspaceProjects: () => _recentProjects,
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
+          onRenameWorkspaceProject: ({projectId, required newName}) async {
+            final targetId = projectId ?? _project?.id ?? '';
+            final prevName = (_project?.id == targetId)
+                ? (_project?.name ?? '')
+                : (_recentProjects
+                          .where((p) => p.id == targetId)
+                          .firstOrNull
+                          ?.name ??
+                      '');
+            final ok = await renameProject(
+              projectId: targetId,
+              name: newName,
+            );
+            return (
+              renamed: ok,
+              previousName: prevName,
+              newName: newName.trim(),
+              projectId: targetId,
+            );
+          },
           onRunUxCoherenceAudit: UxCoherenceAnalyzer.analyze,
           onRunQaCoherenceAudit: QaCoherenceAnalyzer.analyze,
           onUpdateProject: (_) async {},
@@ -1046,6 +1258,8 @@ mixin _SpecForgePortfolioAuditMixin
           readAdrFocus: () => adrFocusSnapshot,
           readWorkspaceProjects: () => _recentProjects,
           onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           readProjectSearchFilters: () => _projectSearchFilters,
           onApplyProjectSearchFilters: (next) =>
               updateProjectSearchFilters(next, fromAiTool: true),
@@ -1061,6 +1275,26 @@ mixin _SpecForgePortfolioAuditMixin
                 notifyListeners();
                 return true;
               },
+          onRenameWorkspaceProject: ({projectId, required newName}) async {
+            final targetId = projectId ?? _project?.id ?? '';
+            final prevName = (_project?.id == targetId)
+                ? (_project?.name ?? '')
+                : (_recentProjects
+                          .where((p) => p.id == targetId)
+                          .firstOrNull
+                          ?.name ??
+                      '');
+            final ok = await renameProject(
+              projectId: targetId,
+              name: newName,
+            );
+            return (
+              renamed: ok,
+              previousName: prevName,
+              newName: newName.trim(),
+              projectId: targetId,
+            );
+          },
           readNow: clock,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},

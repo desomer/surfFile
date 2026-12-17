@@ -4,8 +4,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../models/qa/qa_forge_stage.dart';
+import '../models/spec_forge_page_visibility.dart';
 import '../models/spec_forge_project.dart';
+import '../models/spec_forge_stage.dart';
 import 'spec_anomaly_dialog.dart';
+import 'spec_forge_prism_scope.dart';
 import 'spec_wizard_stepper.dart';
 
 /// Affiche la progression dans les 4 étapes QA spécialisées et permet de naviguer entre elles.
@@ -52,6 +55,18 @@ class QaWizardStepper extends StatelessWidget {
     final colors = theme.colorScheme;
     final hasNavButtons =
         onSwitchToSpecWizard != null || onSwitchToUxWizard != null;
+    final visibleStages = QaForgeStage.values
+        .where(
+          (stage) => SpecForgePageVisibilityScope.isNotionVisible(
+            context,
+            descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+            notionId: QaWizardNotions.forStage(stage),
+          ),
+        )
+        .toList();
+    if (visibleStages.isEmpty && !hasNavButtons) {
+      return const SizedBox.shrink();
+    }
 
     return Container(
       key: const ValueKey('qa-wizard-stepper'),
@@ -104,7 +119,7 @@ class QaWizardStepper extends StatelessWidget {
                 ],
                 const SizedBox(width: 10),
               ],
-              for (var i = 0; i < QaForgeStage.values.length; i++) ...[
+              for (var i = 0; i < visibleStages.length; i++) ...[
                 if (i > 0)
                   showChevrons
                       ? Padding(
@@ -118,23 +133,25 @@ class QaWizardStepper extends StatelessWidget {
                       : const SizedBox(width: 4),
                 Expanded(
                   child: _QaStageStepTile(
-                    stage: QaForgeStage.values[i],
+                    stage: visibleStages[i],
+                    stepNumber: i + 1,
                     itemCount: itemCountForStage(
                       project,
-                      QaForgeStage.values[i],
+                      visibleStages[i],
                     ),
                     isAlertCount:
-                        QaForgeStage.values[i] == QaForgeStage.qaReviewExport,
+                        visibleStages[i] == QaForgeStage.qaReviewExport,
+                    status: project.qaSpec.stageStateFor(visibleStages[i]).status,
                     isValidated: project.qaSpec.isStageValidated(
-                      QaForgeStage.values[i],
+                      visibleStages[i],
                     ),
                     isActive:
-                        project.qaSpec.currentStage == QaForgeStage.values[i],
+                        project.qaSpec.currentStage == visibleStages[i],
                     onTap: disabled
                         ? null
-                        : () => onSelectStage(QaForgeStage.values[i]),
+                        : () => onSelectStage(visibleStages[i]),
                     onAlertBadgeTap:
-                        QaForgeStage.values[i] == QaForgeStage.qaReviewExport &&
+                        visibleStages[i] == QaForgeStage.qaReviewExport &&
                             project.qaSpec.coherenceIssues.isNotEmpty
                         ? () => showSpecAnomalyDialog(
                             context,
@@ -204,8 +221,10 @@ class QaWizardStepper extends StatelessWidget {
 class _QaStageStepTile extends StatelessWidget {
   const _QaStageStepTile({
     required this.stage,
+    required this.stepNumber,
     required this.itemCount,
     required this.isAlertCount,
+    required this.status,
     required this.isValidated,
     required this.isActive,
     required this.onTap,
@@ -213,8 +232,10 @@ class _QaStageStepTile extends StatelessWidget {
   });
 
   final QaForgeStage stage;
+  final int stepNumber;
   final int itemCount;
   final bool isAlertCount;
+  final SpecStageStatus status;
   final bool isValidated;
   final bool isActive;
   final VoidCallback? onTap;
@@ -224,6 +245,28 @@ class _QaStageStepTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final showAgentSubtitle =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.stepperAgentSubtitle,
+        );
+    final showCounts =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.stepperCounts,
+        );
+    final effectiveStatus = isValidated
+        ? SpecStageStatus.validated
+        : (status == SpecStageStatus.validated
+              ? SpecStageStatus.inProgress
+              : status);
 
     final Color bgColor;
     final Color borderColor;
@@ -252,7 +295,7 @@ class _QaStageStepTile extends StatelessWidget {
         return WizardStepBadge(
           badgeKey: ValueKey('qa-step-badge-${stage.name}'),
           badgeTapKey: ValueKey('qa-step-badge-tap-${stage.name}'),
-          count: itemCount,
+          count: (!showCounts && !isAlertCount) ? 0 : itemCount,
           isActive: isActive,
           isAlert: isAlertCount,
           onBadgeTap: onAlertBadgeTap,
@@ -289,7 +332,7 @@ class _QaStageStepTile extends StatelessWidget {
                             color: colors.onSecondary,
                           )
                         : Text(
-                            '${stage.stepNumber}',
+                            '$stepNumber',
                             style: theme.textTheme.labelSmall?.copyWith(
                               fontWeight: FontWeight.w700,
                               color: isActive
@@ -315,14 +358,26 @@ class _QaStageStepTile extends StatelessWidget {
                             color: fgColor,
                           ),
                         ),
-                        Text(
-                          stage.agentTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: fgColor.withValues(alpha: 0.8),
+                        if (showAgentSubtitle)
+                          Text(
+                            stage.agentTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: fgColor.withValues(alpha: 0.8),
+                            ),
                           ),
-                        ),
+                        if (isExpert)
+                          Text(
+                            '${stage.name} · ${effectiveStatus.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              color: fgColor.withValues(alpha: 0.65),
+                            ),
+                          ),
                       ],
                     ),
                   ),

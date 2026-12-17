@@ -95,8 +95,14 @@ class SuperTreeNodeItem {
 /// Contrôleur impératif d'expansion pour [SuperTreeView] (tout ouvrir, tout
 /// fermer et mode accordéon « un seul à la fois »).
 class SuperTreeViewController {
+  /// Crée un contrôleur d'expansion pour [SuperTreeView].
+  ///
+  /// Lorsque [singleExpand] vaut `true`, le mode accordéon (« un seul nœud
+  /// ouvert à la fois » par niveau) est actif dès le premier affichage.
+  SuperTreeViewController({this._singleExpand = false});
+
   _SuperTreeViewState? _state;
-  bool _singleExpand = false;
+  bool _singleExpand;
 
   /// Indique si le mode « un seul nœud ouvert à la fois » (accordéon) est actif.
   bool get singleExpand => _singleExpand;
@@ -789,6 +795,9 @@ class _SuperTreeViewState extends State<SuperTreeView> {
       result.add(buildNode(rawList[i], path, i));
     }
     _nodeByPath.removeWhere((path, _) => !activePaths.contains(path));
+    if (widget.treeController?.singleExpand ?? false) {
+      _enforceSingleExpand(notify: false);
+    }
     _cachedTreeNodes = result;
     return _cachedTreeNodes;
   }

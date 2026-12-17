@@ -580,7 +580,8 @@ class FunctionalDomain {
         mapEquals(a.domainLayers, b.domainLayers) &&
         _chatMapEquals(a.chats, b.chats) &&
         _chatMapEquals(a.domainLayerChats, b.domainLayerChats) &&
-        _businessRulesMapEquals(a.businessRules, b.businessRules);
+        _businessRulesMapEquals(a.businessRules, b.businessRules) &&
+        listEquals(a.catalogChatMessages, b.catalogChatMessages);
   }
 
   @override
@@ -1297,6 +1298,7 @@ class DomainCatalog {
         const <BusinessProcessSpec>[],
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage> architectureChat = const <SpecChatMessage>[],
+    List<SpecChatMessage> domainsChat = const <SpecChatMessage>[],
     ReverseSpecModerationRegistry? reverseSpecModeration,
     DateTime? updatedAt,
   }) : domains = List<FunctionalDomain>.unmodifiable(domains),
@@ -1335,6 +1337,7 @@ class DomainCatalog {
        ),
        c4Architecture = c4Architecture ?? C4ArchitectureSpec.empty,
        architectureChat = List<SpecChatMessage>.unmodifiable(architectureChat),
+       domainsChat = List<SpecChatMessage>.unmodifiable(domainsChat),
        reverseSpecModeration =
            reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
        updatedAt = updatedAt?.toUtc();
@@ -1398,6 +1401,9 @@ class DomainCatalog {
 
   /// Historique de conversation IA de l'atelier d'urbanisme (Capability Map / Context Map / C4).
   final List<SpecChatMessage> architectureChat;
+
+  /// Historique de conversation IA de l'atelier « Gestion des domaines applicatifs ».
+  final List<SpecChatMessage> domainsChat;
 
   /// Horodatage UTC de la dernière modification.
   final DateTime? updatedAt;
@@ -2169,6 +2175,7 @@ class DomainCatalog {
     List<BusinessProcessSpec>? businessProcesses,
     C4ArchitectureSpec? c4Architecture,
     List<SpecChatMessage>? architectureChat,
+    List<SpecChatMessage>? domainsChat,
     ReverseSpecModerationRegistry? reverseSpecModeration,
     DateTime? updatedAt,
   }) => DomainCatalog(
@@ -2192,6 +2199,7 @@ class DomainCatalog {
     businessProcesses: businessProcesses ?? this.businessProcesses,
     c4Architecture: c4Architecture ?? this.c4Architecture,
     architectureChat: architectureChat ?? this.architectureChat,
+    domainsChat: domainsChat ?? this.domainsChat,
     reverseSpecModeration:
         reverseSpecModeration ?? this.reverseSpecModeration,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -2244,6 +2252,8 @@ class DomainCatalog {
     if (!c4Architecture.isEmpty) 'c4Architecture': c4Architecture.toJson(),
     if (architectureChat.isNotEmpty)
       'architectureChat': [for (final msg in architectureChat) msg.toJson()],
+    if (domainsChat.isNotEmpty)
+      'domainsChat': [for (final msg in domainsChat) msg.toJson()],
     if (reverseSpecModeration.isNotEmpty)
       'reverseSpecModeration': reverseSpecModeration.toJson(),
     if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
@@ -2273,6 +2283,7 @@ class DomainCatalog {
     final rawBusinessProcesses = raw['businessProcesses'];
     final rawC4 = raw['c4Architecture'];
     final rawArchChat = raw['architectureChat'];
+    final rawDomainsChat = raw['domainsChat'];
     final catalog = DomainCatalog(
       domains: [
         if (raw['domains'] is List)
@@ -2364,6 +2375,13 @@ class DomainCatalog {
       architectureChat: rawArchChat is List
           ? <SpecChatMessage>[
               for (final msg in rawArchChat)
+                if (msg is Map)
+                  SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
+            ]
+          : const <SpecChatMessage>[],
+      domainsChat: rawDomainsChat is List
+          ? <SpecChatMessage>[
+              for (final msg in rawDomainsChat)
                 if (msg is Map)
                   SpecChatMessage.fromJson(Map<String, Object?>.from(msg)),
             ]

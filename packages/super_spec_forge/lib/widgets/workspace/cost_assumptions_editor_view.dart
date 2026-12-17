@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/cost/cost_forge_spec.dart';
+import '../../models/cost/cost_forge_stage.dart';
+import '../../models/cost/cost_wbs_item_spec.dart';
 import '../../models/enterprise_rate_card.dart';
 import '../../services/cost_calculator.dart';
 import '../../services/spec_forge_controller.dart';
+import 'cost_calculation_help_dialog.dart';
 
 /// Éditeur de l'étape 1 du wizard d'estimation de coût IT : devise, mode de delivery,
 /// grille des profils TJM, abaques T-shirt PERT, ratios transverses et simulateur d'accélération IA.
@@ -23,7 +26,7 @@ class CostAssumptionsEditorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final project = controller.project;
+    final project = controller.effectiveCostProject;
     if (project == null) return const SizedBox.shrink();
 
     final spec = project.costSpec;
@@ -63,6 +66,9 @@ class CostAssumptionsEditorView extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  const CostCalculationHelpButton(
+                    stage: CostForgeStage.rateCardAssumptions,
+                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('cost-import-enterprise-rates-btn'),
                     onPressed: () async {
@@ -540,28 +546,100 @@ class CostAssumptionsEditorView extends StatelessWidget {
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final preset in spec.tshirtPresets)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
-                    child: Text(
-                      '${preset.size.code} : ${preset.optimisticDays}/${preset.mostLikelyDays}/${preset.pessimisticDays} j/h '
-                      '(PERT ${CostCalculator.formatDays(preset.expectedDays)})',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
+                for (final size in CostTShirtSize.standardSizes)
+                  () {
+                    final preset = spec.presetFor(size);
+                    return Tooltip(
+                      message:
+                          'Modifier les bornes PERT (O / M / P) de la taille ${preset.size.code}',
+                      child: Material(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          key: ValueKey(
+                            'cost-tshirt-preset-chip-${preset.size.name}',
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () =>
+                              _showTShirtPresetDialog(context, spec, preset),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: colors.outlineVariant),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '${preset.size.code} : ${_formatPresetDays(preset.optimisticDays)}/${_formatPresetDays(preset.mostLikelyDays)}/${_formatPresetDays(preset.pessimisticDays)} j/h '
+                                  '(PERT ${CostCalculator.formatDays(preset.expectedDays)})',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 14,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+
+  static String _formatPresetDays(double value) =>
+      value == value.roundToDouble()
+          ? value.toStringAsFixed(1)
+          : value.toString();
+
+  Future<void> _showTShirtPresetDialog(
+    BuildContext context,
+    CostForgeSpec spec,
+    TShirtEffortPreset preset,
+  ) async {
+    final matchingWbsCount = spec.wbsItems
+        .where((w) => w.tshirtSize == preset.size)
+        .length;
+
+    final result = await showDialog<
+      ({TShirtEffortPreset preset, bool applyToWbs})
+    >(
+      context: context,
+      builder: (_) => _TShirtPresetEditDialog(
+        preset: preset,
+        matchingWbsCount: matchingWbsCount,
+      ),
+    );
+
+    if (result == null) return;
+    final updatedPreset = result.preset;
+    final nextPresets = <TShirtEffortPreset>[
+      for (final size in CostTShirtSize.standardSizes)
+        size == updatedPreset.size ? updatedPreset : spec.presetFor(size),
+    ];
+    final nextWbs = result.applyToWbs
+        ? <CostWbsItemSpec>[
+            for (final item in spec.wbsItems)
+              item.tshirtSize == updatedPreset.size
+                  ? item.withTShirtPreset(updatedPreset)
+                  : item,
+          ]
+        : spec.wbsItems;
+    await controller.updateCostSpec(
+      spec.copyWith(tshirtPresets: nextPresets, wbsItems: nextWbs),
     );
   }
 
@@ -699,6 +777,213 @@ class CostAssumptionsEditorView extends StatelessWidget {
       nextProfiles.add(saved);
     }
     await controller.updateCostSpec(spec.copyWith(profiles: nextProfiles));
+  }
+}
+
+class _TShirtPresetEditDialog extends StatefulWidget {
+  const _TShirtPresetEditDialog({
+    required this.preset,
+    required this.matchingWbsCount,
+  });
+
+  final TShirtEffortPreset preset;
+  final int matchingWbsCount;
+
+  @override
+  State<_TShirtPresetEditDialog> createState() =>
+      _TShirtPresetEditDialogState();
+}
+
+class _TShirtPresetEditDialogState extends State<_TShirtPresetEditDialog> {
+  late final TextEditingController _optCtrl;
+  late final TextEditingController _mostCtrl;
+  late final TextEditingController _pessCtrl;
+  bool _applyToExistingWbs = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _optCtrl = TextEditingController(
+      text: CostAssumptionsEditorView._formatPresetDays(
+        widget.preset.optimisticDays,
+      ),
+    );
+    _mostCtrl = TextEditingController(
+      text: CostAssumptionsEditorView._formatPresetDays(
+        widget.preset.mostLikelyDays,
+      ),
+    );
+    _pessCtrl = TextEditingController(
+      text: CostAssumptionsEditorView._formatPresetDays(
+        widget.preset.pessimisticDays,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _optCtrl.dispose();
+    _mostCtrl.dispose();
+    _pessCtrl.dispose();
+    super.dispose();
+  }
+
+  TShirtEffortPreset _buildCandidate() {
+    final rawO =
+        (double.tryParse(_optCtrl.text.replaceAll(',', '.')) ??
+                widget.preset.optimisticDays)
+            .clamp(0.0, 10000.0);
+    final rawM =
+        (double.tryParse(_mostCtrl.text.replaceAll(',', '.')) ??
+                widget.preset.mostLikelyDays)
+            .clamp(0.0, 10000.0);
+    final rawP =
+        (double.tryParse(_pessCtrl.text.replaceAll(',', '.')) ??
+                widget.preset.pessimisticDays)
+            .clamp(0.0, 10000.0);
+    final sorted = <double>[rawO, rawM, rawP]..sort();
+    return TShirtEffortPreset(
+      size: widget.preset.size,
+      optimisticDays: sorted[0],
+      mostLikelyDays: sorted[1],
+      pessimisticDays: sorted[2],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = _buildCandidate();
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final defaultPreset = TShirtEffortPreset.defaults.firstWhere(
+      (p) => p.size == widget.preset.size,
+      orElse: () => widget.preset,
+    );
+
+    return AlertDialog(
+      key: ValueKey('cost-tshirt-preset-dialog-${widget.preset.size.name}'),
+      title: Text(
+        'Modifier l’abaque ${widget.preset.size.code} (${widget.preset.size.label})',
+      ),
+      content: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('cost-tshirt-dialog-o'),
+                    controller: _optCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Optimiste O (j/h)',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('cost-tshirt-dialog-m'),
+                    controller: _mostCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Probable M (j/h)',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('cost-tshirt-dialog-p'),
+                    controller: _pessCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Pessimiste P (j/h)',
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Text(
+                'Charge espérée PERT : ${CostCalculator.formatDays(preview.expectedDays)} '
+                '(O=${CostAssumptionsEditorView._formatPresetDays(preview.optimisticDays)}, '
+                'M=${CostAssumptionsEditorView._formatPresetDays(preview.mostLikelyDays)}, '
+                'P=${CostAssumptionsEditorView._formatPresetDays(preview.pessimisticDays)})',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            if (widget.matchingWbsCount > 0) ...[
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _applyToExistingWbs,
+                onChanged: (v) =>
+                    setState(() => _applyToExistingWbs = v ?? true),
+                title: Text(
+                  'Répercuter sur les ${widget.matchingWbsCount} ${widget.matchingWbsCount <= 1 ? 'lot WBS existant' : 'lots WBS existants'} de taille ${widget.preset.size.code}',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            _optCtrl.text = CostAssumptionsEditorView._formatPresetDays(
+              defaultPreset.optimisticDays,
+            );
+            _mostCtrl.text = CostAssumptionsEditorView._formatPresetDays(
+              defaultPreset.mostLikelyDays,
+            );
+            _pessCtrl.text = CostAssumptionsEditorView._formatPresetDays(
+              defaultPreset.pessimisticDays,
+            );
+            setState(() {});
+          },
+          child: const Text('Défaut'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        FilledButton(
+          key: const ValueKey('cost-tshirt-dialog-save-btn'),
+          onPressed: () => Navigator.of(context).pop((
+            preset: _buildCandidate(),
+            applyToWbs: _applyToExistingWbs,
+          )),
+          child: const Text('Enregistrer'),
+        ),
+      ],
+    );
   }
 }
 

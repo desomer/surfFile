@@ -80,6 +80,8 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
     this.externalTypes = const <String>{},
     this.backendServices = const <Microservice>[],
     this.selectedServiceId,
+    this.initialSearchQuery,
+    this.initialProtocolFilter,
     super.key,
   });
 
@@ -94,6 +96,12 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
 
   /// Identifiant du service backend sélectionné dans le fil d'Ariane (`null` = Domaine global).
   final String? selectedServiceId;
+
+  /// Requête de recherche pré-remplie à l'ouverture dans la barre de filtres.
+  final String? initialSearchQuery;
+
+  /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
+  final String? initialProtocolFilter;
 
   /// Domaine fonctionnel propriétaire (pour résoudre modèles & ports).
   final FunctionalDomain domain;
@@ -124,7 +132,7 @@ class DomainOutboundMappingsEditor extends StatefulWidget {
 class _DomainOutboundMappingsEditorState
     extends State<DomainOutboundMappingsEditor> {
   final _store = JsonRepositoryStore(Directory.systemTemp);
-  final _treeController = SuperTreeViewController();
+  final _treeController = SuperTreeViewController(singleExpand: true);
   final _searchCtrl = TextEditingController();
   final _source = JsonTextBinding(repositoryId: _repo, path: 'source');
   final _error = JsonTextBinding(repositoryId: _repo, path: 'error');
@@ -134,7 +142,7 @@ class _DomainOutboundMappingsEditorState
   String _protocolFilter = 'all';
   String? _methodFilter;
   String? _serviceFilterId;
-  bool _singleExpand = false;
+  bool _singleExpand = true;
 
   Timer? _sourceSyncTimer;
   int _sourceSyncRevision = 0;
@@ -233,6 +241,8 @@ class _DomainOutboundMappingsEditorState
     if ((groupName ?? '').toLowerCase().contains(query)) return true;
     if ((svc?.name ?? '').toLowerCase().contains(query)) return true;
     if (detail.title.toLowerCase().contains(query)) return true;
+    if (detail.messageName.toLowerCase().contains(query)) return true;
+    if (detail.asyncProtocol.toLowerCase().contains(query)) return true;
     if (detail.portSignature.toLowerCase().contains(query)) return true;
     if ((_modelShortName(detail.requestDomainEntryId) ?? '')
         .toLowerCase()
@@ -317,7 +327,8 @@ class _DomainOutboundMappingsEditorState
           errorRule: err,
         );
         children.add({
-          'name': '${err.externalStatusOrCode} → ${err.domainErrorName}',
+          'name':
+              '${err.externalStatusOrCode} → ${err.domainErrorName.isEmpty ? err.fallbackStrategy : err.domainErrorName}',
           'type': 'error_mapping',
           'children': const <Map<String, Object?>>[],
         });
@@ -368,9 +379,19 @@ class _DomainOutboundMappingsEditorState
     return rows;
   }
 
+  static String _normalizeProtocolFilter(String? raw) => switch (raw) {
+    'rest' || 'asyncapi' => raw!,
+    _ => 'all',
+  };
+
   @override
   void initState() {
     super.initState();
+    _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
+    final initialQuery = widget.initialSearchQuery?.trim();
+    if (initialQuery != null && initialQuery.isNotEmpty) {
+      _searchCtrl.text = initialQuery;
+    }
     _store.registerRepository(
       RepositoryImpl(
         id: _repo,
@@ -385,10 +406,18 @@ class _DomainOutboundMappingsEditorState
   @override
   void didUpdateWidget(DomainOutboundMappingsEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final initialFiltersChanged =
+        oldWidget.initialSearchQuery != widget.initialSearchQuery ||
+        oldWidget.initialProtocolFilter != widget.initialProtocolFilter;
+    if (initialFiltersChanged) {
+      _protocolFilter = _normalizeProtocolFilter(widget.initialProtocolFilter);
+      _searchCtrl.text = widget.initialSearchQuery?.trim() ?? '';
+    }
     if (oldWidget.document != widget.document ||
         oldWidget.catalog != widget.catalog ||
         oldWidget.domain != widget.domain ||
-        oldWidget.selectedServiceId != widget.selectedServiceId) {
+        oldWidget.selectedServiceId != widget.selectedServiceId ||
+        initialFiltersChanged) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
       if (oldWidget.document.source != widget.document.source) {
         unawaited(_syncExternalSource(widget.document.source));
@@ -1265,7 +1294,7 @@ class _DomainOutboundMappingsEditorState
             ),
             Flexible(
               child: Text(
-                '${err.externalStatusOrCode} → ${err.domainErrorName}',
+                '${err.externalStatusOrCode} → ${err.domainErrorName.isEmpty ? err.fallbackStrategy : err.domainErrorName}',
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontFamily: 'monospace',

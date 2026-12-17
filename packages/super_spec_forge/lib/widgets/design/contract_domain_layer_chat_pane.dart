@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_layer_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -313,6 +315,16 @@ class _ContractDomainLayerChatPaneState
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'domain_layer:${widget.domainId}:${widget.entryId}',
+            workshopKind: SpecWorkshopKind.domainLayer,
+            title: 'Couche Domain · ${widget.modelName}',
+            subtitle: widget.activeTab.label,
+            contextInspectionBuilder: () => _controller
+                .inspectDomainLayerAiContext(widget.domainId, widget.entryId),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:

@@ -5,9 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 
 import '../../models/cost/cost_forge_spec.dart';
+import '../../models/cost/cost_forge_stage.dart';
 import '../../models/cost/cost_run_item_spec.dart';
 import '../../services/cost_calculator.dart';
+import '../../services/cost_project_aggregator.dart';
 import '../../services/spec_forge_controller.dart';
+import 'cost_calculation_help_dialog.dart';
+import 'cost_scope_widgets.dart';
 
 /// Éditeur de l'étape 3 du wizard d'estimation de coût IT : postes récurrents OPEX
 /// (Cloud, BDD, APIs tierces, tokens LLM/IA, licences SaaS, sécurité et TMA/MCO).
@@ -32,9 +36,15 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
 
   @override
   Widget build(BuildContext context) {
-    final project = widget.controller.project;
+    final project = widget.controller.effectiveCostProject;
     if (project == null) return const SizedBox.shrink();
 
+    final isWholeProject =
+        widget.controller.effectiveCostScopeMode ==
+        CostWorkspaceScopeMode.wholeProject;
+    final mutualReport = isWholeProject
+        ? widget.controller.costMutualizationReport
+        : null;
     final spec = project.costSpec;
     final summary = CostCalculator.compute(spec);
     final theme = Theme.of(context);
@@ -81,6 +91,9 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  const CostCalculationHelpButton(
+                    stage: CostForgeStage.runOpex,
+                  ),
                   OutlinedButton.icon(
                     key: const ValueKey('cost-seed-run-btn'),
                     onPressed: () async {
@@ -124,6 +137,29 @@ class _CostRunEditorViewState extends State<CostRunEditorView> {
             ],
           ),
         ),
+        if (isWholeProject && mutualReport != null)
+          CostMutualizationBanner(
+            report: mutualReport,
+            projectCostHasItems:
+                spec.runItems.isNotEmpty || spec.wbsItems.isNotEmpty,
+            onConsolidateFromFeatures: mutualReport.hasPerFeatureCosts
+                ? () async {
+                    final result = await widget.controller
+                        .consolidateFeatureCostsToProject();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          result.totalAdded > 0 || result.totalDeduplicated > 0
+                              ? 'Consolidation (${result.importedFeatureCount} FEAT) : +${result.addedRunCount} poste(s) Run (${result.deduplicatedRunCount} socle(s) mutualisé(s)).'
+                              : 'Les postes Run des FEAT sont déjà consolidés au niveau projet.',
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                : null,
+          ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
           child: Wrap(

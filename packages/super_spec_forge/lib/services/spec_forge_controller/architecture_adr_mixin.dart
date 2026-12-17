@@ -29,6 +29,7 @@ mixin _SpecForgeArchitectureAdrMixin
     if (_adrCatalog == updated) return;
     await _adrStore.saveCatalog(updated);
     _adrCatalog = updated;
+    _scheduleSearchIndexAdrCatalogSync(updated);
     notifyListeners();
   }
 
@@ -430,6 +431,8 @@ mixin _SpecForgeArchitectureAdrMixin
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
           readAdrFocus: () => adrFocusSnapshot,
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           onFocusAdr:
               ({
                 adrId,
@@ -844,6 +847,7 @@ mixin _SpecForgeArchitectureAdrMixin
         );
 
     var currentPrompt = buildPrompt(afterReply: afterAskUserReply);
+    final catalogBeforeTurn = _domainCatalog;
     final userMessage = SpecChatMessage(
       id: 'archmsg_${shortid.generate()}',
       isUser: true,
@@ -869,6 +873,8 @@ mixin _SpecForgeArchitectureAdrMixin
           readModelPreferences: () => _modelPreferences,
           readAdrCatalog: () => _adrCatalog,
           onUpdateDomainCatalog: updateDomainCatalog,
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           readContextMapFocus: () => contextMapFocusSnapshot,
           onFocusContextMap:
               ({
@@ -967,13 +973,24 @@ mixin _SpecForgeArchitectureAdrMixin
 
           var patchSummary = '';
           final patch = response.specPatch;
+          var nextCatalog = _domainCatalog;
           if (patch != null && patch.isNotEmpty) {
             final applied = ContextMapAiAgent.applyPatch(
-              _domainCatalog,
+              nextCatalog,
               patch: patch,
             );
-            await updateDomainCatalog(applied.catalog);
+            nextCatalog = applied.catalog;
             patchSummary = applied.summary;
+          }
+          final trackedCatalog = ContextMapModerationTracker.recordCatalogChanges(
+            before: catalogBeforeTurn,
+            after: nextCatalog,
+            origin: ReverseSpecModerationOrigin.ai,
+            sourceContext: 'IA · $activeTabLabel',
+            assessment: ReverseSpecAssessment.inferred,
+          );
+          if (trackedCatalog != _domainCatalog) {
+            await updateDomainCatalog(trackedCatalog);
           }
           await append(
             SpecChatMessage(

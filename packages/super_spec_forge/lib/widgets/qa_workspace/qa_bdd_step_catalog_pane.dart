@@ -12,6 +12,7 @@ import '../../models/qa/qa_forge_spec.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/spec_lexicon.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 
 /// Barre synthétique affichant la couverture `spec-practice` d'une feature
 /// Gherkin (Nominal, Vide, Limite, Refus, Erreur) et le taux de réutilisation
@@ -432,6 +433,9 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final canEdit = prism.canEdit;
+    final isExpert = prism.infoLevel.isExpert;
     final qa = widget.project.qaSpec;
     final lexiconById = <String, LexiconTerm>{
       for (final t in widget.project.lexicon.terms) t.id: t,
@@ -474,26 +478,27 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
                 ),
               ],
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: const ValueKey('qa-step-catalog-extract-btn'),
-                  onPressed: qa.features.isEmpty
-                      ? null
-                      : () => _extractFromScenarios(context),
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                  label: const Text('Extraire depuis les scénarios'),
-                ),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('qa-step-catalog-add-btn'),
-                  onPressed: () => _openEntryDialog(context),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Nouvelle étape'),
-                ),
-              ],
-            ),
+            if (canEdit)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('qa-step-catalog-extract-btn'),
+                    onPressed: qa.features.isEmpty
+                        ? null
+                        : () => _extractFromScenarios(context),
+                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                    label: const Text('Extraire depuis les scénarios'),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('qa-step-catalog-add-btn'),
+                    onPressed: () => _openEntryDialog(context),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Nouvelle étape'),
+                  ),
+                ],
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -588,28 +593,39 @@ class _QaBddStepCatalogPaneState extends State<QaBddStepCatalogPane> {
                           ),
                           visualDensity: VisualDensity.compact,
                         ),
-                        IconButton(
-                          tooltip: 'Modifier',
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          onPressed: () =>
-                              _openEntryDialog(context, existing: entry),
-                        ),
-                        IconButton(
-                          tooltip: 'Supprimer',
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: colors.error,
+                        if (canEdit) ...[
+                          IconButton(
+                            tooltip: 'Modifier',
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            onPressed: () =>
+                                _openEntryDialog(context, existing: entry),
                           ),
-                          onPressed: () async {
-                            final next = qa.stepCatalog
-                                .where((e) => e.id != entry.id)
-                                .toList();
-                            await _saveCatalog(next);
-                          },
-                        ),
+                          IconButton(
+                            tooltip: 'Supprimer',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: colors.error,
+                            ),
+                            onPressed: () async {
+                              final next = qa.stepCatalog
+                                  .where((e) => e.id != entry.id)
+                                  .toList();
+                              await _saveCatalog(next);
+                            },
+                          ),
+                        ],
                       ],
                     ),
+                    if (isExpert)
+                      Text(
+                        'id: ${entry.id}',
+                        key: ValueKey('qa-step-catalog-expert-id-${entry.id}'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontFamily: 'monospace',
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
                     if (entry.notes.isNotEmpty)
                       Text(
                         entry.notes,

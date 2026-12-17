@@ -45,6 +45,7 @@ abstract final class ProjectAuditAiAgent {
     'run_frontend_navigation_audit',
     'inspect_adr',
     'get_debug_entries',
+    'rename_workspace_project',
   };
 
   /// Guide statique combinant le schéma `"specPatch"` et le guide des outils.

@@ -39,17 +39,22 @@ abstract final class ReverseSpecImportAiAgent {
   static const String systemInstruction = '''
 Tu es le « Reverse Engineering Product Architect » de SuperSpecForge.
 Ta mission :
-1. À partir des Bounded Contexts sélectionnés d'un audit reverse engineering (domaines, capacités, features observées, objets métier, règles de gestion, flux Event Storming et exigences BDD), propose une structuration produit claire et pragmatique pour initialiser un projet SuperSpecForge :
+1. À partir des Bounded Contexts sélectionnés d'un audit reverse engineering (domaines, capacités, features observées, objets métier, règles de gestion, flux Event Storming et exigences BDD), propose une structuration produit claire, consolidée et pragmatique pour initialiser un projet SuperSpecForge :
    - un nom de projet (`projectName`) et une synthèse métier (`projectSummary`),
-   - des **Initiatives stratégiques** (`INIT-01`, `INIT-02`…),
-   - des **Features verticales** (`FEAT-01`, `FEAT-02`…) prêtes à alimenter individuellement les wizards d'initialisation du projet (Vision, Lexique, Cahier des charges, Event Storming, Objets métier, Règles de gestion, BDD/Gherkin).
-2. Rattache chaque initiative et chaque feature aux `boundedContextIds` pertinents (strictement parmi les IDs sélectionnés fournis dans le contexte) et, quand cela s'applique, aux `sourceFeatureIds` existants afin que l'importeur injecte les bons artefacts dans chaque feature.
-3. Évite les découpages purement techniques (ex. « Backend », « Base de données ») : privilégie des tranches verticales orientées valeur métier.
+   - des **Initiatives stratégiques** (`INIT-01`, `INIT-02`… — cible : **2 à 6 initiatives** transverses et équilibrées),
+   - des **Features verticales** (`FEAT-01`, `FEAT-02`… — cible : **2 à 5 features par Bounded Context**, soit typiquement **8 à 20 features max** sur un projet multi-contextes sauf consigne utilisateur contraire) prêtes à alimenter individuellement les wizards d'initialisation du projet (Vision, Lexique, Cahier des charges, Event Storming, Objets métier, Règles de gestion, BDD/Gherkin).
+2. **Consolidation N-vers-1 obligatoire des micro-features sources** : un audit reverse engineering contient souvent trop de micro-features (1 endpoint / 1 use case = 1 feature). Tu DOIS **fusionner plusieurs `sourceFeatureIds` dans une même `FEAT-xx`** pour éviter une explosion de features dans SuperSpecForge :
+   - regroupe le cycle de vie CRUD et les consultations/recherches d'un même concept (ex. créer + consulter + rechercher + modifier → 1 seule feature),
+   - regroupe les opérations symétriques ou inverses (`Activer / Désactiver`, `Suspendre / Réactiver`, `Affilier / Désaffilier`, `Consulter / Remplacer`),
+   - fusionne les endpoints de lecture / recherche / annuaire simples (`rulesCount <= 2` et `eventsCount == 0` / `flowsCount == 0`) dans leur feature métier parente ou dans 1 seule feature d'annuaire/consultation si le parcours est autonome,
+   - rattache les opérations techniques / ops / rattrapage (`resendEvent`, `forceSync`, `reconcile`, expiration technique) à leur feature métier parente (ou regroupe-les en 1 seule feature transverse d'exploitation/résilience).
+3. **Couverture complète et rattachement strict** : rattache chaque initiative et chaque feature aux `boundedContextIds` pertinents (strictement parmi les IDs sélectionnés fournis dans le contexte) et veille à ce que **chaque `sourceFeatureId` pertinent** des contextes sélectionnés soit rattaché à au moins une `FEAT-xx` afin que l'importeur injecte tous les artefacts (RG, objets, flux, scénarios BDD) sans perte.
+4. Évite les découpages purement techniques (ex. « Backend », « Base de données ») : privilégie des tranches verticales orientées valeur métier.
 
 Réponds EXCLUSIVEMENT en français et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown, aucun texte hors JSON).
 Place impérativement la clé "message" EN PREMIER pour le streaming :
 {
-  "message": "Synthèse claire de la proposition de structuration en français",
+  "message": "Synthèse claire de la proposition de structuration en français (mentionnant notamment les regroupements opérés)",
   "specPatch": { ... }
 }
 ''';
@@ -70,12 +75,12 @@ SCHÉMA "specPatch" POUR L'IMPORT REVERSE SPEC :
       "features": [
         {
           "code": "FEAT-01",
-          "name": "Nom de la feature verticale",
-          "description": "Résultat utilisateur et périmètre fonctionnel couvert",
+          "name": "Gestion du cycle de vie des commandes",
+          "description": "Résultat utilisateur et périmètre fonctionnel consolidé",
           "targetRelease": "MVP",
           "priority": "must",
           "boundedContextIds": ["bc-ordering"],
-          "sourceFeatureIds": ["feat-submit-order"]
+          "sourceFeatureIds": ["feat-order-create", "feat-order-read", "feat-submit-order"]
         }
       ]
     }
@@ -84,6 +89,7 @@ SCHÉMA "specPatch" POUR L'IMPORT REVERSE SPEC :
 Règles strictes :
 - Utilise uniquement des `boundedContextIds` figurant dans la liste des contextes sélectionnés.
 - Chaque initiative doit contenir au moins 1 feature.
+- `sourceFeatureIds` accepte plusieurs identifiants sources pour fusionner plusieurs micro-features d'audit en une seule feature verticale cohérente.
 - `priority` vaut `"must"`, `"should"`, `"could"` ou `"wont"`.
 ''';
 
@@ -118,6 +124,15 @@ Règles strictes :
                     'name': f.name,
                     'description': f.description,
                     'initiativeId': f.initiativeId,
+                    'rulesCount': ctx.businessRules
+                        .where((r) => r.featureIds.contains(f.id))
+                        .length,
+                    'eventsCount': ctx.domainEvents
+                        .where((e) => e.featureIds.contains(f.id))
+                        .length,
+                    'flowsCount': ctx.eventStormFlows
+                        .where((fl) => fl.featureIds.contains(f.id))
+                        .length,
                   },
             ],
             'capabilities': [
@@ -174,7 +189,7 @@ Règles strictes :
 
     const encoder = JsonEncoder.withIndent('  ');
     final guidance = userInstruction.trim().isEmpty
-        ? 'Propose la meilleure organisation Projet → Initiatives → Features verticale et équilibrée pour initialiser SuperSpecForge à partir de ces Bounded Contexts.'
+        ? 'Propose la meilleure organisation Projet → Initiatives → Features verticale et équilibrée (2 à 6 initiatives, 2 à 5 features par Bounded Context) en fusionnant les micro-features CRUD, symétriques, lectures simples et opérations ops via sourceFeatureIds.'
         : userInstruction.trim();
 
     return '''## Audit source

@@ -838,9 +838,16 @@ events:
         );
         await tester.pumpAndSettle();
 
-        // Tous visibles au départ
-        expect(find.text('/root/price'), findsNWidgets(2));
-        expect(find.text('orders.created'), findsOneWidget);
+        // « Un seul à la fois » est coché par défaut : seul le 1er groupe
+        // (pricing) est déplié, le 2e groupe frère (events) est refermé.
+        final singleExpandChip = tester.widget<FilterChip>(
+          find.byKey(const ValueKey('inbound-tree-single-expand')),
+        );
+        expect(singleExpandChip.selected, isTrue);
+        expect(find.text('pricing').hitTestable(), findsOneWidget);
+        expect(find.text('events').hitTestable(), findsOneWidget);
+        expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
+        expect(find.text('orders.created').hitTestable(), findsNothing);
 
         // Filtre AsyncAPI uniquement
         await tester.tap(
@@ -848,7 +855,7 @@ events:
         );
         await tester.pumpAndSettle();
         expect(find.text('/root/price'), findsNothing);
-        expect(find.text('orders.created'), findsOneWidget);
+        expect(find.text('orders.created').hitTestable(), findsOneWidget);
 
         // Retour à Tous + filtre texte "orders"
         await tester.tap(
@@ -861,15 +868,15 @@ events:
         );
         await tester.pumpAndSettle();
         expect(find.text('/root/price'), findsNothing);
-        expect(find.text('orders.created'), findsOneWidget);
+        expect(find.text('orders.created').hitTestable(), findsOneWidget);
 
         // Réinitialisation des filtres
         await tester.tap(
           find.byKey(const ValueKey('inbound-tree-reset-filters')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('/root/price'), findsNWidgets(2));
-        expect(find.text('orders.created'), findsOneWidget);
+        expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
+        expect(find.text('orders.created').hitTestable(), findsNothing);
 
         // Tout fermer : les routes enfants des groupes ont une hauteur nulle (non visibles)
         await tester.tap(
@@ -881,11 +888,19 @@ events:
         expect(find.text('/root/price').hitTestable(), findsNothing);
         expect(find.text('orders.created').hitTestable(), findsNothing);
 
-        // Tout ouvrir : toutes les routes redeviennent visibles
+        // Tout ouvrir : désactive « Un seul à la fois » et toutes les routes redeviennent visibles
         await tester.tap(
           find.byKey(const ValueKey('inbound-tree-expand-all')),
         );
         await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<FilterChip>(
+                find.byKey(const ValueKey('inbound-tree-single-expand')),
+              )
+              .selected,
+          isFalse,
+        );
         expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
         expect(find.text('orders.created').hitTestable(), findsOneWidget);
 
@@ -895,9 +910,219 @@ events:
           find.byKey(const ValueKey('inbound-tree-single-expand')),
         );
         await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<FilterChip>(
+                find.byKey(const ValueKey('inbound-tree-single-expand')),
+              )
+              .selected,
+          isTrue,
+        );
         expect(find.text('/root/price').hitTestable(), findsNWidgets(2));
         expect(find.text('orders.created').hitTestable(), findsNothing);
 
+        controller.dispose();
+      },
+    );
+
+    testWidgets(
+      'déplie le contenu des sous-objets référencés (contrats, VO composites, diamants) en stoppant les cycles récursifs',
+      (tester) async {
+        tester.view.physicalSize = const Size(1600, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        var contracts = DomainContracts.parse('''
+entities:
+  CompanyEntity: model
+  CompanyGroup: model
+''');
+        final companyEntry = contracts.groups.single.children.firstWhere(
+          (e) => DomainContracts.technicalNameOf(e) == 'CompanyEntity',
+        );
+        final groupEntry = contracts.groups.single.children.firstWhere(
+          (e) => DomainContracts.technicalNameOf(e) == 'CompanyGroup',
+        );
+
+        final addressVo = ValueObjectSpec(
+          id: 'vo_address',
+          name: 'Adresse postale',
+          technicalName: 'PostalAddress',
+          kind: ValueObjectKind.composite,
+          fields: [
+            BusinessAttribute(
+              id: 'attr_street',
+              name: 'streetLine',
+              type: BusinessAttributeType.string,
+              required: true,
+              description: 'Voie postale',
+            ),
+            BusinessAttribute(
+              id: 'attr_zip',
+              name: 'zipCode',
+              type: BusinessAttributeType.string,
+              required: true,
+            ),
+          ],
+        );
+
+        contracts = contracts.withModel(
+          companyEntry.id,
+          object: BusinessObjectSpec(
+            id: companyEntry.id,
+            name: 'Entreprise',
+            technicalName: 'CompanyEntity',
+            attributes: [
+              BusinessAttribute(
+                id: 'a_siren',
+                name: 'sirenNumber',
+                type: BusinessAttributeType.string,
+                required: true,
+                description: 'Numéro SIREN 9 chiffres',
+              ),
+              BusinessAttribute(
+                id: 'a_hq',
+                name: 'headquarters',
+                type: BusinessAttributeType.valueObject,
+                valueObjectId: addressVo.id,
+              ),
+              BusinessAttribute(
+                id: 'a_billing',
+                name: 'billingAddress',
+                type: BusinessAttributeType.valueObject,
+                valueObjectId: addressVo.id,
+              ),
+              // Cycle direct : CompanyEntity -> CompanyEntity
+              BusinessAttribute(
+                id: 'a_parent',
+                name: 'parentCompany',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: companyEntry.id,
+                nullable: true,
+              ),
+              // Cycle indirect : CompanyEntity -> CompanyGroup -> CompanyEntity
+              BusinessAttribute(
+                id: 'a_group',
+                name: 'holdingGroup',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: groupEntry.id,
+                nullable: true,
+              ),
+            ],
+          ),
+        );
+        contracts = contracts.withModel(
+          groupEntry.id,
+          object: BusinessObjectSpec(
+            id: groupEntry.id,
+            name: 'Groupe',
+            technicalName: 'CompanyGroup',
+            attributes: [
+              BusinessAttribute(
+                id: 'g_label',
+                name: 'groupLabel',
+                type: BusinessAttributeType.string,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 'g_members',
+                name: 'memberCompanies',
+                type: BusinessAttributeType.reference,
+                referenceObjectId: companyEntry.id,
+                isArray: true,
+              ),
+            ],
+          ),
+        );
+
+        var inboundDoc = DomainInboundEndpoints.parse(
+          '''
+companies_v2:
+  POST /v2/companies/{country}/search:
+''',
+          externalTypes: const {'CompanyEntity', 'CompanyGroup', 'PostalAddress'},
+        );
+        final ep = inboundDoc.endpoints.single;
+        inboundDoc = inboundDoc.withDetails(
+          ep.id,
+          inboundDoc.detailsFor(ep.id).copyWith(
+            responsesSource: '''
+200:
+  companies[]: CompanyEntity!
+  count: int!
+''',
+          ),
+        );
+
+        final catalog = DomainCatalog(
+          domains: [
+            FunctionalDomain(
+              id: 'dom_comp',
+              domainCode: 'companies',
+              name: 'Référentiel entreprises',
+              contracts: contracts,
+              valueObjects: [addressVo],
+              inboundEndpoints: inboundDoc,
+            ),
+          ],
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(catalog),
+        );
+        await controller.updateDomainCatalog(catalog);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InboundEndpointDetailView(
+                controller: controller,
+                domainId: 'dom_comp',
+                document: inboundDoc,
+                endpoint: ep,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Ouvrir l'onglet Responses
+        await tester.tap(
+          find.byKey(const ValueKey('inbound-subtab-responses')),
+        );
+        await tester.pumpAndSettle();
+
+        // Les champs de CompanyEntity sont dépliés dans l'arbre
+        expect(find.text('sirenNumber*'), findsOneWidget);
+        expect(find.text('Numéro SIREN 9 chiffres'), findsOneWidget);
+
+        // Le VO composite PostalAddress est déplié dans les DEUX branches du diamant (headquarters & billingAddress)
+        expect(find.text('headquarters'), findsOneWidget);
+        expect(find.text('billingAddress'), findsOneWidget);
+        expect(find.text('streetLine*'), findsNWidgets(2));
+
+        // Le cycle indirect passe par CompanyGroup (groupLabel visible) puis s'arrête sur memberCompanies
+        expect(find.text('holdingGroup'), findsOneWidget);
+        expect(find.text('groupLabel*'), findsOneWidget);
+        expect(find.text('memberCompanies'), findsOneWidget);
+
+        // Les 2 boucles récursives (parentCompany direct + memberCompanies indirect) affichent le badge "↻ récursif"
+        expect(find.text('parentCompany'), findsOneWidget);
+        expect(find.text('↻ récursif'), findsNWidgets(2));
+
+        // La recherche filtre aussi à l'intérieur des sous-objets dépliés
+        await tester.enterText(
+          find.byKey(const ValueKey('schema-tree-search-inbound_responses')),
+          'groupLabel',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('groupLabel*'), findsOneWidget);
+        expect(find.text('sirenNumber*'), findsNothing);
+
+        expect(tester.takeException(), isNull);
         controller.dispose();
       },
     );

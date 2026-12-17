@@ -480,4 +480,69 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'GitWorkspaceView virtualise en O(1) une liste de 6 000 fichiers modifiés lors d’un saut en fin de liste',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fakeRunner = _StatefulFakeGitRunner(tempDir.path)
+        ..initialized = true;
+      for (var i = 0; i < 6000; i++) {
+        fakeRunner.porcelainEntries.add(
+          '?? domains/architecture/enterprise_capabilities/cap_$i.json',
+        );
+      }
+      final controller = SpecForgeController(store: SpecProjectStore(tempDir));
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GitWorkspaceView(
+              controller: controller,
+              gitService: SpecGitService(runner: fakeRunner.call),
+            ),
+          ),
+        ),
+      );
+      await _flushIoAndSettle(tester);
+
+      expect(find.text('Tout commiter (6000)'), findsOneWidget);
+      expect(find.text('Modifications (6000)'), findsOneWidget);
+
+      final listFinder = find.byKey(const ValueKey('git-changes-list'));
+      expect(listFinder, findsOneWidget);
+      final listView = tester.widget<ListView>(listFinder);
+      expect(listView.itemExtent, isNotNull);
+
+      final scrollController = listView.controller!;
+      expect(scrollController.hasClients, isTrue);
+
+      // Saut direct à la toute fin des 6 000 fichiers (comme un glisser de scrollbar).
+      scrollController.jumpTo(scrollController.position.maxScrollExtent);
+      await tester.pump();
+
+      expect(
+        find.byKey(
+          const ValueKey(
+            'git-change-item-domains/architecture/enterprise_capabilities/cap_5999.json',
+          ),
+        ),
+        findsOneWidget,
+      );
+      // Vérifie que seuls les items visibles ont été montés (pas les 6 000).
+      expect(
+        find.byKey(
+          const ValueKey(
+            'git-change-item-domains/architecture/enterprise_capabilities/cap_0.json',
+          ),
+        ),
+        findsNothing,
+      );
+    },
+  );
 }

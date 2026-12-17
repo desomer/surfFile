@@ -313,18 +313,14 @@ void main() {
         );
 
         // En mode Light sur SpecLinksView, la bannière citation est masquée et
-        // les vues hors rôle Product (ex. Dictionnaire technique, section
-        // Promouvoir vers Design) sont regroupées dans la section repliée
-        // « Autres vues », tandis que Gherkin (qa_wizard) et Estimation de coût
-        // IT (cost_wizard, en Product Expert) restent visibles.
+        // les vues hors rôle Product (ex. Promouvoir les objets métier, Reverse
+        // spec) sont regroupées dans la section repliée « Autres vues », tandis
+        // que Gherkin (qa_wizard) et Estimation de coût IT (cost_wizard, en
+        // Product Expert) restent visibles.
         expect(find.byKey(const ValueKey('spec-quote-banner')), findsNothing);
         expect(
           find.byKey(const ValueKey('spec-prism-other-roles-section')),
           findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-modeling_dictionary')),
-          findsNothing,
         );
         expect(
           find.byKey(const ValueKey('spec-link-qa_wizard')),
@@ -386,10 +382,6 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('spec-link-cost_wizard')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('spec-link-modeling_dictionary')),
           findsOneWidget,
         );
         expect(
@@ -2289,4 +2281,651 @@ void main() {
       },
     );
   });
+
+  group('Prisme & Configuration Page en cours — Wizard BDD / Gherkin & TDD', () {
+    SpecForgeProject buildSampleQaProject() {
+      final now = DateTime(2026, 1, 1);
+      return SpecForgeProject(
+        id: 'proj_qa_prism',
+        name: 'Projet QA Prisme',
+        initialIdea: 'Application de commande en ligne avec QA BDD/TDD',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: <BusinessObjectSpec>[
+          BusinessObjectSpec(
+            id: 'obj_order',
+            name: 'Commande',
+            technicalName: 'OrderRecord',
+            description: 'Commande client',
+            attributes: <BusinessAttribute>[
+              BusinessAttribute(
+                id: 'attr_amount',
+                name: 'montant',
+                type: BusinessAttributeType.number,
+              ),
+            ],
+          ),
+        ],
+        businessRules: <BusinessRuleSpec>[
+          BusinessRuleSpec(
+            id: 'rule_1',
+            code: 'RG-001',
+            title: 'Montant strictement positif',
+            description: 'Le montant d’une commande doit être > 0',
+            targetObjectIds: const <String>['obj_order'],
+          ),
+        ],
+        qaSpec: QaForgeSpec(
+          fixtures: <QaFixtureSpec>[
+            QaFixtureSpec(
+              id: 'fix_1',
+              code: 'FIX-001',
+              name: 'Commande nominale valide',
+              kind: QaFixtureKind.nominal,
+              businessObjectId: 'obj_order',
+              description: 'Jeu de données standard',
+              payload: const <String, Object?>{'montant': 120.5},
+              expectedValid: true,
+              businessRuleIds: const <String>['rule_1'],
+            ),
+          ],
+          stepCatalog: <BddStepCatalogEntry>[
+            BddStepCatalogEntry(
+              id: 'step_given_order',
+              keyword: GherkinStepKeyword.given,
+              pattern: 'une commande de montant {montant}',
+            ),
+          ],
+          features: <GherkinFeatureSpec>[
+            GherkinFeatureSpec(
+              id: 'feat_1',
+              code: 'BDD-001',
+              title: 'Validation d’une commande',
+              tags: const <String>['@smoke'],
+              scenarios: <GherkinScenarioSpec>[
+                GherkinScenarioSpec(
+                  id: 'scn_1',
+                  code: 'SCN-001',
+                  title: 'Création nominale acceptée',
+                  tags: const <String>['@nominal'],
+                  businessRuleIds: const <String>['rule_1'],
+                  steps: <GherkinStep>[
+                    GherkinStep(
+                      id: 'st_1',
+                      keyword: GherkinStepKeyword.given,
+                      text: 'une commande de montant 120.5',
+                      stepCatalogId: 'step_given_order',
+                    ),
+                    GherkinStep(
+                      id: 'st_2',
+                      keyword: GherkinStepKeyword.then,
+                      text: 'la commande est validée',
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+          tddSuites: <TddTestSuiteSpec>[
+            TddTestSuiteSpec(
+              id: 'tdd_1',
+              code: 'TDD-001',
+              name: 'Validation Commande',
+              layer: TddTargetLayer.domainValidation,
+              targetObjectId: 'obj_order',
+              cases: <TddTestCaseSpec>[
+                TddTestCaseSpec(
+                  id: 'tc_1',
+                  code: 'TC-001',
+                  order: 1,
+                  title: 'Accepte un montant positif',
+                  arrange: 'Fixture FIX-001 avec montant 120.5',
+                  act: 'Appeler validateOrder(order)',
+                  assertExpected: 'Retourne un résultat valide sans erreur',
+                  fixtureId: 'fix_1',
+                  businessRuleIds: const <String>['rule_1'],
+                ),
+              ],
+            ),
+          ],
+          coherenceIssues: const <QaCoherenceIssue>[
+            QaCoherenceIssue(
+              id: 'qa_iss_tdd_warn',
+              code: 'QA-TDD-001',
+              stage: QaForgeStage.tddSuites,
+              severity: CoherenceSeverity.warning,
+              title: 'Cas limite manquant sur suite TDD',
+              description: 'Ajouter un cas avec montant 0',
+              suggestion: 'Créer un cas TDD rejeté',
+              source: 'ai',
+            ),
+            QaCoherenceIssue(
+              id: 'qa_iss_bdd_info',
+              code: 'QA-BDD-002',
+              stage: QaForgeStage.gherkinFeatures,
+              severity: CoherenceSeverity.info,
+              title: 'Suggestion de scénario de refus',
+              description: 'Compléter la couverture @refusal',
+              suggestion: 'Ajouter un scénario @refusal',
+              source: 'ai',
+            ),
+          ],
+        ),
+      );
+    }
+
+    test('QaWizardNotions default visibility per profile and catalog lookup', () {
+      const descriptor = SpecForgePageVisibilityCatalog.qaWizard;
+      expect(
+        SpecForgePageVisibilityCatalog.descriptorFor(QaWizardNotions.pageId),
+        same(descriptor),
+      );
+
+      const productInter = SpecForgeProfileKey(
+        role: SpecForgeRole.product,
+        roleLevel: SpecForgeRoleLevel.intermediate,
+      );
+      const productExpert = SpecForgeProfileKey(
+        role: SpecForgeRole.product,
+        roleLevel: SpecForgeRoleLevel.expert,
+      );
+      const archiInter = SpecForgeProfileKey(
+        role: SpecForgeRole.architect,
+        roleLevel: SpecForgeRoleLevel.intermediate,
+      );
+      const devInter = SpecForgeProfileKey(
+        role: SpecForgeRole.dev,
+        roleLevel: SpecForgeRoleLevel.intermediate,
+      );
+
+      final ctrl = SpecForgePageVisibilityController(persist: false);
+      addTearDown(ctrl.dispose);
+
+      // Suites TDD masquée par défaut pour Product (Interm. & Expert), visible pour Architect & Dev.
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.stageTddSuites,
+          productInter,
+        ),
+        isFalse,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.stageTddSuites,
+          productExpert,
+        ),
+        isFalse,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.stageTddSuites,
+          archiInter,
+        ),
+        isTrue,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.stageTddSuites,
+          devInter,
+        ),
+        isTrue,
+      );
+
+      // Payload JSON & Aperçu .feature masqués en Product Intermédiaire, visibles en Product Expert.
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.fixturesJsonPayload,
+          productInter,
+        ),
+        isFalse,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.fixturesJsonPayload,
+          productExpert,
+        ),
+        isTrue,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.gherkinCodePreviewTab,
+          productInter,
+        ),
+        isFalse,
+      );
+      expect(
+        ctrl.isVisibleForProfile(
+          descriptor,
+          QaWizardNotions.gherkinCodePreviewTab,
+          productExpert,
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets(
+      'AppBar gear exposes Configuration Page en cours on BDD/TDD Wizard, filters stepper/chat and handles hidden active stage',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1600, 960);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = _InMemoryPrismProjectStore(tempDir);
+        final project = buildSampleQaProject();
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(project);
+          await controller.openProject(project.id);
+        });
+
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(
+            controller: controller,
+            prismController: prismController,
+            restoreLastProject: false,
+            persistPrism: false,
+            persistPageVisibility: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Entrée dans le Wizard BDD/TDD.
+        await tester.tap(find.byKey(const ValueKey('spec-link-qa_wizard')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('qa-chat-pane')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('qa-step-tile-tddSuites')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('spec-appbar-project-lexicon-btn')),
+          findsOneWidget,
+        );
+
+        // Ouvre la molette Paramètres -> l'onglet Configuration Page en cours cible qa_wizard.
+        await tester.tap(find.byKey(const ValueKey('spec-forge-settings-btn')));
+        await tester.pumpAndSettle();
+        final pageConfigTab = find.byKey(
+          const ValueKey('spec-forge-settings-tab-page-config'),
+        );
+        expect(pageConfigTab, findsOneWidget);
+        await tester.tap(pageConfigTab);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-config-content-qa_wizard')),
+          findsOneWidget,
+        );
+
+        // Désactive le panneau Chat IA et le raccourci Lexique pour le profil actif.
+        final chatSwitch = find.byKey(
+          const ValueKey('page-config-notion-qa.ai_chat_pane'),
+        );
+        await tester.ensureVisible(chatSwitch);
+        await tester.tap(chatSwitch);
+        await tester.pumpAndSettle();
+
+        final lexiconSwitch = find.byKey(
+          const ValueKey('page-config-notion-qa.appbar_lexicon'),
+        );
+        await tester.ensureVisible(lexiconSwitch);
+        await tester.tap(lexiconSwitch);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('theme-settings-close-btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('qa-chat-pane')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('spec-appbar-project-lexicon-btn')),
+          findsNothing,
+        );
+
+        // Navigue vers Suites TDD puis passe en rôle Product : l'étape disparaît du stepper
+        // et le bandeau d'étape masquée permet de revenir vers une étape visible.
+        await tester.tap(find.byKey(const ValueKey('qa-step-tile-tddSuites')));
+        await tester.pumpAndSettle();
+        prismController.setRole(SpecForgeRole.product);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('qa-step-tile-tddSuites')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-wizard-hidden-stage-banner')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('qa-wizard-jump-visible-stage-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-wizard-hidden-stage-banner')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-fixtures-editor-view')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'QaFixturesEditorView, QaGherkinEditorView, QaTddEditorView and QaReviewExportView adapt to InfoLevel, Reader mode and local Expert toggle',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1440, 1000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final store = SpecProjectStore(tempDir);
+        final project = buildSampleQaProject();
+        final controller = SpecForgeController(store: store);
+        addTearDown(controller.dispose);
+        await tester.runAsync(() async {
+          await store.saveProject(project);
+          await controller.openProject(project.id);
+        });
+
+        final prismController = SpecForgePrismController(persist: false);
+        addTearDown(prismController.dispose);
+        final visibilityController = SpecForgePageVisibilityController(
+          persist: false,
+        );
+        addTearDown(visibilityController.dispose);
+
+        Widget wrap(Widget child) => MaterialApp(
+          home: SpecForgePrismScope(
+            controller: prismController,
+            child: SpecForgePageVisibilityScope(
+              controller: visibilityController,
+              child: Scaffold(body: child),
+            ),
+          ),
+        );
+
+        // --- 1. QaFixturesEditorView ---
+        await tester.pumpWidget(
+          wrap(QaFixturesEditorView(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        // Architect · Normal · Éditeur : boutons d'édition + payload JSON visibles, pas de méta Expert.
+        expect(find.byKey(const ValueKey('qa-add-fixture-btn')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('qa-fixture-payload-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-fixture-expert-meta-fix_1')),
+          findsNothing,
+        );
+
+        // Light : payload masqué par le prisme, mais révélé localement par le bouton Expert de la fiche.
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-fixture-payload-card')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-fixture-payload-hidden-card')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('prism-card-expert-fixture-fix_1')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-fixture-payload-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-fixture-expert-meta-fix_1')),
+          findsOneWidget,
+        );
+
+        // Mode Lecteur : masque toutes les actions de création/édition/suppression.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            infoLevel: SpecForgeInfoLevel.normal,
+            interactionMode: SpecForgeInteractionMode.reader,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('qa-add-fixture-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('qa-seed-fixtures-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('qa-edit-fixture-btn')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('qa-delete-fixture-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-edit-fixture-json-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-copy-fixture-json-btn')),
+          findsOneWidget,
+        );
+
+        // --- 2. QaGherkinEditorView ---
+        prismController.reset();
+        await tester.pumpWidget(
+          wrap(QaGherkinEditorView(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('qa-feature-code-preview-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-feature-step-catalog-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-bdd-coverage-bar-feat_1')),
+          findsOneWidget,
+        );
+
+        // Light : masque les onglets techniques & la barre de couverture.
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-feature-code-preview-tab')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-feature-step-catalog-tab')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-bdd-coverage-bar-feat_1')),
+          findsNothing,
+        );
+
+        // Mode Lecteur : masque tous les boutons d'édition Gherkin.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            infoLevel: SpecForgeInfoLevel.normal,
+            interactionMode: SpecForgeInteractionMode.reader,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('qa-add-feature-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('qa-edit-feature-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('qa-add-scenario-btn')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('qa-add-step-btn-scn_1')),
+          findsNothing,
+        );
+
+        // --- 3. QaTddEditorView ---
+        prismController.reset();
+        await tester.pumpWidget(
+          wrap(QaTddEditorView(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-add-tdd-suite-btn')),
+          findsOneWidget,
+        );
+        expect(find.text('ARRANGE'), findsOneWidget);
+
+        // Light : simplifie les cartes TDD (masque Arrange/Act détaillés).
+        prismController.setInfoLevel(SpecForgeInfoLevel.light);
+        await tester.pumpAndSettle();
+        expect(find.text('ARRANGE'), findsNothing);
+
+        // Expert : affiche les méta techniques.
+        prismController.setInfoLevel(SpecForgeInfoLevel.expert);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-tdd-suite-expert-meta-tdd_1')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-tdd-case-expert-meta-tc_1')),
+          findsOneWidget,
+        );
+
+        // Mode Lecteur : masque les boutons d'édition TDD.
+        prismController.setInteractionMode(SpecForgeInteractionMode.reader);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('qa-add-tdd-suite-btn')), findsNothing);
+        expect(find.byKey(const ValueKey('qa-add-tdd-case-btn')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('qa-edit-tdd-case-tc_1')),
+          findsNothing,
+        );
+
+        // --- 4. QaReviewExportView ---
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.product,
+            roleLevel: SpecForgeRoleLevel.intermediate,
+            infoLevel: SpecForgeInfoLevel.normal,
+          ),
+        );
+        await tester.pumpWidget(
+          wrap(
+            QaReviewExportView(
+              controller: controller,
+              onContinueToCostWizard: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Product Intermédiaire : onglets techniques masqués, diagnostic TDD masqué sous bandeau.
+        expect(
+          find.byKey(const ValueKey('qa-review-tdd-prompt-tab')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-features-tab')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-fixtures-tab')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-md-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-hidden-issues-banner')),
+          findsOneWidget,
+        );
+
+        // Passage en Architect · Expert : les 5 onglets et la barre Expert sont visibles.
+        prismController.setPrism(
+          const SpecForgePrism(
+            role: SpecForgeRole.architect,
+            roleLevel: SpecForgeRoleLevel.expert,
+            infoLevel: SpecForgeInfoLevel.expert,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('qa-review-tdd-prompt-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-features-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-fixtures-tab')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('qa-review-expert-meta-bar')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+}
+
+class _InMemoryPrismProjectStore extends SpecProjectStore {
+  _InMemoryPrismProjectStore(super.rootDirectory);
+
+  final Map<String, SpecForgeProject> _projects = <String, SpecForgeProject>{};
+  String? _lastActiveId;
+
+  @override
+  Future<void> saveProject(SpecForgeProject project) async {
+    _projects[project.id] = project;
+    _lastActiveId = project.id;
+  }
+
+  @override
+  Future<SpecForgeProject?> loadProject(String projectId) async =>
+      _projects[projectId];
+
+  @override
+  Future<void> deleteProject(String projectId) async {
+    _projects.remove(projectId);
+    if (_lastActiveId == projectId) _lastActiveId = null;
+  }
+
+  @override
+  Future<List<SpecProjectSummary>> listProjects() async => [
+    for (final p in _projects.values)
+      SpecProjectSummary(
+        id: p.id,
+        name: p.name,
+        initialIdea: p.initialIdea,
+        currentStage: p.currentStage,
+        updatedAt: p.updatedAt,
+        objectCount: p.businessObjects.length,
+        ruleCount: p.businessRules.length,
+      ),
+  ];
+
+  @override
+  Future<String?> getLastActiveProjectId() async => _lastActiveId;
+
+  @override
+  Future<void> setLastActiveProjectId(String? projectId) async {
+    _lastActiveId = projectId;
+  }
 }

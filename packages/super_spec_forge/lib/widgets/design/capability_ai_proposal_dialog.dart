@@ -111,8 +111,8 @@ class _CapabilityAiProposalDialogState
       _loading = true;
       _error = null;
       _statusText = widget.parentCapability == null
-          ? 'Découverte IA des capabilities pour « ${widget.service.name} »…'
-          : 'Découverte IA des sous-capabilities pour « ${widget.parentCapability!.name} »…';
+          ? 'Découverte IA des fonctions applicatives pour « ${widget.service.name} »…'
+          : 'Découverte IA des sous-fonctions applicatives pour « ${widget.parentCapability!.name} »…';
     });
 
     try {
@@ -284,8 +284,8 @@ class _CapabilityAiProposalDialogState
               children: [
                 Text(
                   widget.parentCapability == null
-                      ? 'Propositions IA · Capabilities de « ${widget.service.name} »'
-                      : 'Propositions IA · Sous-capabilities de « ${widget.parentCapability!.name} »',
+                      ? 'Propositions IA · Fonctions applicatives de « ${widget.service.name} »'
+                      : 'Propositions IA · Sous-fonctions de « ${widget.parentCapability!.name} »',
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),

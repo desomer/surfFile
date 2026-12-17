@@ -206,16 +206,8 @@ class CostForgeSpec {
   }
 
   /// Retourne le calibre PERT correspondant à [size] (repli sur [TShirtEffortPreset.defaults] puis `M`).
-  TShirtEffortPreset presetFor(CostTShirtSize size) {
-    final target = size == CostTShirtSize.custom ? CostTShirtSize.m : size;
-    for (final preset in tshirtPresets) {
-      if (preset.size == target) return preset;
-    }
-    for (final preset in TShirtEffortPreset.defaults) {
-      if (preset.size == target) return preset;
-    }
-    return TShirtEffortPreset.defaults[2];
-  }
+  TShirtEffortPreset presetFor(CostTShirtSize size) =>
+      TShirtEffortPreset.resolveFor(tshirtPresets, size);
 
   /// Recherche un lot WBS par identifiant, code `WBS-xxx` ou titre (insensible à la casse).
   CostWbsItemSpec? findWbsItem(String idOrCodeOrTitle) {
@@ -510,7 +502,9 @@ class CostForgeSpec {
           list.add(preset);
         }
       }
-      parsedPresets = list;
+      parsedPresets = list.isEmpty
+          ? list
+          : TShirtEffortPreset.completeMissing(list);
     }
 
     final parsedWbs = <CostWbsItemSpec>[];

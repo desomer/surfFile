@@ -8,11 +8,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../../models/collab/workshop_collab_target.dart';
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../collab/workshop_collab_target_factory.dart';
 import '../../spec_ai_context_dialog.dart';
 import '../../spec_chat_widgets.dart';
+import '../../spec_forge_prism_scope.dart';
 import '../../spec_stage_quick_actions.dart';
 import 'context_map_wizard_stepper.dart';
 
@@ -25,6 +29,8 @@ class ArchitectureContextMapChatPane extends StatefulWidget {
     required this.controller,
     required this.stage,
     required this.onCollapse,
+    this.stepNumber,
+    this.totalSteps,
     this.onAdvanceStage,
     this.focusedDomain,
     this.selectedBoundedContext,
@@ -40,6 +46,12 @@ class ArchitectureContextMapChatPane extends StatefulWidget {
 
   /// Étape courante du wizard Context Map (pilote le titre et les actions rapides).
   final ContextMapWizardStage stage;
+
+  /// Numéro d'étape affiché (prend en compte les étapes masquées par le prisme).
+  final int? stepNumber;
+
+  /// Nombre total d'étapes visibles dans le stepper.
+  final int? totalSteps;
 
   /// Callback optionnel passant à l'étape suivante du stepper.
   final VoidCallback? onAdvanceStage;
@@ -117,9 +129,22 @@ class _ArchitectureContextMapChatPaneState
     }
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    final showContextInspector =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.aiContextInspector,
+        );
     final busy = _controller.isSending;
     final sendingThis = _controller.isSendingArchitectureChat;
     final stage = widget.stage;
+    final effectiveStepNumber = widget.stepNumber ?? stage.stepNumber;
+    final effectiveTotalSteps =
+        widget.totalSteps ?? ContextMapWizardStage.values.length;
     final quickActions = buildContextMapStageQuickActions(
       stage: stage,
       catalog: _controller.domainCatalog,
@@ -160,7 +185,7 @@ class _ArchitectureContextMapChatPaneState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${stage.agentTitle} · Étape ${stage.stepNumber}/${ContextMapWizardStage.values.length}',
+                          '${stage.agentTitle} · Étape $effectiveStepNumber/$effectiveTotalSteps',
                           key: const ValueKey('$_keyPrefix-stage-title'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -168,19 +193,20 @@ class _ArchitectureContextMapChatPaneState
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Text(
-                          '${stage.subtitle}$scopeSuffix',
-                          key: const ValueKey('$_keyPrefix-scope-subtitle'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                        if (!isLight)
+                          Text(
+                            '${stage.subtitle}$scopeSuffix',
+                            key: const ValueKey('$_keyPrefix-scope-subtitle'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
-                  if (messages.isNotEmpty)
+                  if (messages.isNotEmpty && canEdit)
                     IconButton(
                       key: const ValueKey('$_keyPrefix-clear'),
                       tooltip: 'Effacer la conversation',
@@ -195,49 +221,58 @@ class _ArchitectureContextMapChatPaneState
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                alignment: WrapAlignment.end,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SpecChatContextButton(
-                    keyPrefix: _keyPrefix,
-                    onPressed: () {
-                      final inspection = _controller
-                          .inspectArchitectureAiContext(
-                            activeTabLabel: stage.shortLabel,
-                            focusedDomainId: widget.focusedDomain?.id,
-                            focusedBoundedContextId:
-                                widget.selectedBoundedContext?.id,
+              if (showContextInspector ||
+                  canEdit ||
+                  widget.onAdvanceStage != null) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (showContextInspector)
+                      SpecChatContextButton(
+                        keyPrefix: _keyPrefix,
+                        onPressed: () {
+                          final inspection = _controller
+                              .inspectArchitectureAiContext(
+                                activeTabLabel: stage.shortLabel,
+                                focusedDomainId: widget.focusedDomain?.id,
+                                focusedBoundedContextId:
+                                    widget.selectedBoundedContext?.id,
+                              );
+                          showSpecAiContextDialog(
+                            context,
+                            inspection: inspection,
                           );
-                      showSpecAiContextDialog(context, inspection: inspection);
-                    },
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('$_keyPrefix-ask-more'),
-                    onPressed: busy
-                        ? null
-                        : () => _send('', requestsMoreQuestions: true),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.quiz_outlined, size: 15),
-                    label: const Text('+ Questions'),
-                  ),
-                  if (widget.onAdvanceStage != null)
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('$_keyPrefix-next-stage'),
-                      onPressed: busy ? null : widget.onAdvanceStage,
-                      style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                        },
                       ),
-                      icon: const Icon(Icons.navigate_next_rounded, size: 17),
-                      label: const Text('Étape suivante'),
-                    ),
-                ],
-              ),
+                    if (canEdit)
+                      OutlinedButton.icon(
+                        key: const ValueKey('$_keyPrefix-ask-more'),
+                        onPressed: busy
+                            ? null
+                            : () => _send('', requestsMoreQuestions: true),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.quiz_outlined, size: 15),
+                        label: const Text('+ Questions'),
+                      ),
+                    if (widget.onAdvanceStage != null)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('$_keyPrefix-next-stage'),
+                        onPressed: busy ? null : widget.onAdvanceStage,
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        icon: const Icon(Icons.navigate_next_rounded, size: 17),
+                        label: const Text('Étape suivante'),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -321,23 +356,69 @@ class _ArchitectureContextMapChatPaneState
                   },
                 ),
         ),
-        SpecChatQuickActionsBar(
-          barKey: ValueKey('$_keyPrefix-${stage.name}-quick-actions'),
-          sending: busy,
-          actions: quickActions,
-        ),
-        SpecChatComposer(
-          conversationUsages: messages.map((m) => m.usage),
-          keyPrefix: _keyPrefix,
-          sending: busy,
-          hintText: 'Échanger avec ${stage.agentTitle} (${stage.shortLabel})…',
-          onSend: (text, attachments) => _send(text, attachments: attachments),
-          onStop: _controller.stopAiGeneration,
-          pickAttachments: widget.pickAttachments,
-          pasteAttachments: widget.pasteAttachments,
-          hasClipboardMedia: widget.hasClipboardMedia,
-          pasteClipboardMedia: widget.pasteClipboardMedia,
-        ),
+        if (canEdit)
+          SpecChatQuickActionsBar(
+            barKey: ValueKey('$_keyPrefix-${stage.name}-quick-actions'),
+            sending: busy,
+            actions: quickActions,
+          ),
+        if (canEdit)
+          SpecChatComposer(
+            conversationUsages: messages.map((m) => m.usage),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: _controller,
+              scopeKey:
+                  'context_map:${widget.focusedDomain?.id ?? 'workspace'}:${stage.name}',
+              workshopKind: SpecWorkshopKind.contextMap,
+              title: 'Urbanisme SI · ${stage.shortLabel}',
+              subtitle: widget.focusedDomain?.name ?? 'Workspace complet',
+              contextInspectionBuilder: () =>
+                  _controller.inspectArchitectureAiContext(
+                    activeTabLabel: stage.shortLabel,
+                    focusedDomainId: widget.focusedDomain?.id,
+                    focusedBoundedContextId: widget.selectedBoundedContext?.id,
+                  ),
+              onApplyToNativeAgent: (prompt) async => _send(prompt),
+            ),
+            keyPrefix: _keyPrefix,
+            sending: busy,
+            hintText:
+                'Échanger avec ${stage.agentTitle} (${stage.shortLabel})…',
+            onSend: (text, attachments) =>
+                _send(text, attachments: attachments),
+            onStop: _controller.stopAiGeneration,
+            pickAttachments: widget.pickAttachments,
+            pasteAttachments: widget.pasteAttachments,
+            hasClipboardMedia: widget.hasClipboardMedia,
+            pasteClipboardMedia: widget.pasteClipboardMedia,
+          )
+        else
+          Container(
+            key: const ValueKey('$_keyPrefix-readonly-banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              border: Border(top: BorderSide(color: colors.outlineVariant)),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(
+                  Icons.visibility_outlined,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+                Expanded(
+                  child: Text(
+                    'Mode Lecteur actif — passez en mode Éditeur dans le Prisme d’affichage pour solliciter l’architecte IA.',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

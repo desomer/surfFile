@@ -12,6 +12,7 @@
 /// - `ux/screens/<slug>.json` : 1 fichier par écran UX (+ `_order.json`) ;
 /// - `qa/meta.json` : étape QA courante et langue des mots-clés Gherkin ;
 /// - `qa/coherence_issues.json` : diagnostics de couverture 360° et cohérence Métier+UX↔QA ;
+/// - `qa/step_catalog.json` : catalogue des étapes BDD réutilisables ;
 /// - `qa/fixtures/<slug>.json` : 1 fichier par jeu d'essai QA (+ `_order.json`) ;
 /// - `qa/features/<slug>.json` : 1 fichier par fonctionnalité Gherkin BDD (+ `_order.json`) ;
 /// - `qa/tdd_suites/<slug>.json` : 1 fichier par suite de tests TDD (+ `_order.json`) ;
@@ -28,6 +29,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -48,6 +50,7 @@ import '../models/event_storming_spec.dart';
 import '../models/example_mapping_spec.dart';
 import '../models/feature_object_sync_baseline.dart';
 import '../models/impact_analysis_spec.dart';
+import '../models/qa/bdd_step_catalog_entry.dart';
 import '../models/qa/gherkin_feature_spec.dart';
 import '../models/qa/qa_coherence_issue.dart';
 import '../models/qa/qa_fixture_spec.dart';
@@ -55,6 +58,7 @@ import '../models/qa/qa_forge_spec.dart';
 import '../models/qa/qa_forge_stage.dart';
 import '../models/qa/tdd_suite_spec.dart';
 import '../models/reverse_spec_moderation.dart';
+import '../models/spec_brief_index.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
 import '../models/spec_forge_project.dart';
@@ -70,6 +74,7 @@ import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_journey_spec.dart';
 import '../models/ux/ux_navigation_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
+import 'brief_document_structure_extractor.dart';
 import 'exporters/event_storming_dsl_codec.dart';
 import 'spec_storage_slug.dart';
 import 'spec_workspace_store.dart';
@@ -222,6 +227,9 @@ class SpecProjectStore {
   static const String qaCoherenceIssuesFormat =
       'super_spec_forge.qa_coherence_issues';
 
+  /// Identifiant de format du catalogue d'étapes BDD (`qa/step_catalog.json`).
+  static const String qaStepCatalogFormat = 'super_spec_forge.qa_step_catalog';
+
   /// Identifiant de format d'un fichier jeu d'essai QA unitaire (`qa/fixtures/*.json`).
   static const String qaFixtureFormat = 'super_spec_forge.qa_fixture';
 
@@ -267,6 +275,9 @@ class SpecProjectStore {
   /// Identifiant de format du chat IA de découpage produit (`chats/portfolio_chat.json`).
   static const String portfolioChatFormat = 'super_spec_forge.portfolio_chat';
 
+  /// Identifiant de format du manifeste des documents de brief et de leur index (`spec/brief_documents.json`).
+  static const String briefDocumentsFormat = 'super_spec_forge.brief_documents';
+
   /// Identifiant de format d'un fichier d'ordre `_order.json`.
   static const String orderFormat = 'super_spec_forge.order';
 
@@ -284,6 +295,14 @@ class SpecProjectStore {
   final Map<String, Future<void>> _writeQueues = <String, Future<void>>{};
   String? _cachedLastActiveProjectId;
   int _tmpCounter = 0;
+  _SaveExecutionOptions? _activeSaveOptions;
+
+  /// Seuil minimal de features au-delà duquel [saveProject] déporte
+  /// l'encodage JSON et les écritures disque dans un [Isolate] dédié.
+  static const int _isolateSaveFeatureThreshold = 3;
+
+  /// Nombre maximal d'écritures de fichiers simultanées pendant une sauvegarde.
+  static const int _fileWriteConcurrency = 16;
 
   /// Dossier par défaut sous le répertoire utilisateur (`~/.super_spec_forge`).
   static Directory defaultRootDirectory() =>
@@ -350,6 +369,10 @@ class SpecProjectStore {
     '${_qaDir(projectDir).path}${Platform.pathSeparator}coherence_issues.json',
   );
 
+  File _qaStepCatalogFile(Directory projectDir) => File(
+    '${_qaDir(projectDir).path}${Platform.pathSeparator}step_catalog.json',
+  );
+
   Directory _qaFixturesDir(Directory projectDir) =>
       Directory('${_qaDir(projectDir).path}${Platform.pathSeparator}fixtures');
 
@@ -380,6 +403,29 @@ class SpecProjectStore {
   Directory _costRisksDir(Directory projectDir) =>
       Directory('${_costDir(projectDir).path}${Platform.pathSeparator}risks');
 
+  Directory _projectCostDir(Directory projectDir) =>
+      Directory('${projectDir.path}${Platform.pathSeparator}project_cost');
+
+  File _projectCostAssumptionsFile(Directory projectDir) => File(
+    '${_projectCostDir(projectDir).path}${Platform.pathSeparator}assumptions.json',
+  );
+
+  File _projectCostCoherenceIssuesFile(Directory projectDir) => File(
+    '${_projectCostDir(projectDir).path}${Platform.pathSeparator}coherence_issues.json',
+  );
+
+  Directory _projectCostWbsDir(Directory projectDir) => Directory(
+    '${_projectCostDir(projectDir).path}${Platform.pathSeparator}wbs',
+  );
+
+  Directory _projectCostRunDir(Directory projectDir) => Directory(
+    '${_projectCostDir(projectDir).path}${Platform.pathSeparator}run',
+  );
+
+  Directory _projectCostRisksDir(Directory projectDir) => Directory(
+    '${_projectCostDir(projectDir).path}${Platform.pathSeparator}risks',
+  );
+
   Directory _chatsDir(Directory projectDir) =>
       Directory('${projectDir.path}${Platform.pathSeparator}chats');
 
@@ -388,6 +434,10 @@ class SpecProjectStore {
 
   File _lexiconFile(Directory projectDir) =>
       File('${_specDir(projectDir).path}${Platform.pathSeparator}lexicon.json');
+
+  File _briefDocumentsFile(Directory projectDir) => File(
+    '${_specDir(projectDir).path}${Platform.pathSeparator}brief_documents.json',
+  );
 
   File _visionFile(Directory projectDir) =>
       File('${_specDir(projectDir).path}${Platform.pathSeparator}vision.json');
@@ -427,6 +477,11 @@ class SpecProjectStore {
   File _costStageChatFile(Directory projectDir, CostForgeStage stage) => File(
     '${_chatsDir(projectDir).path}${Platform.pathSeparator}cost_${stage.name}.json',
   );
+
+  File _projectCostStageChatFile(Directory projectDir, CostForgeStage stage) =>
+      File(
+        '${_chatsDir(projectDir).path}${Platform.pathSeparator}project_cost_${stage.name}.json',
+      );
 
   File _globalChatFile(Directory projectDir) => File(
     '${_chatsDir(projectDir).path}${Platform.pathSeparator}global_chat.json',
@@ -633,7 +688,8 @@ class SpecProjectStore {
           prevSnapshot.businessObjectModelPreferences,
           project.businessObjectModelPreferences,
         ) &&
-        identical(prevSnapshot.projectAudit, project.projectAudit);
+        identical(prevSnapshot.projectAudit, project.projectAudit) &&
+        identical(prevSnapshot.projectCostSpec, project.projectCostSpec);
     if (canSkipDeepValidation) {
       if (project.id.trim().isEmpty ||
           project.name.trim().isEmpty ||
@@ -648,6 +704,88 @@ class SpecProjectStore {
       final projectDir = await _resolveOrAllocateProjectDir(project);
       final prev = _persistedSnapshots[project.id];
 
+      final changedFeatures = _countChangedFeatures(prev, project);
+      final useIsolate =
+          project.totalFeatureCount >= _isolateSaveFeatureThreshold &&
+          changedFeatures >= _isolateSaveFeatureThreshold;
+
+      if (useIsolate) {
+        await _saveProjectInIsolate(
+          rootPath: rootDirectory.path,
+          projectDirPath: projectDir.path,
+          project: project,
+          prev: prev,
+          bulkMode: true,
+        );
+      } else {
+        await _saveProjectToDir(
+          projectDir: projectDir,
+          project: project,
+          prev: prev,
+          bulkMode: changedFeatures >= _isolateSaveFeatureThreshold,
+        );
+      }
+
+      if (prev == null) {
+        final legacyFile = await _findLegacyProjectFile(project.id);
+        if (legacyFile != null && await legacyFile.exists()) {
+          try {
+            await legacyFile.delete();
+          } catch (_) {}
+        }
+      }
+      _persistedSnapshots[project.id] = project;
+      await setLastActiveProjectId(project.id);
+    });
+  }
+
+  static int _countChangedFeatures(
+    SpecForgeProject? prev,
+    SpecForgeProject project,
+  ) {
+    if (prev == null) return project.totalFeatureCount;
+    var count = 0;
+    for (final init in project.initiatives) {
+      for (final feat in init.features) {
+        final prevFeat = prev.featureById(feat.id);
+        if (prevFeat == null || !identical(prevFeat, feat)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  static Future<void> _saveProjectInIsolate({
+    required String rootPath,
+    required String projectDirPath,
+    required SpecForgeProject project,
+    required SpecForgeProject? prev,
+    required bool bulkMode,
+  }) => Isolate.run(
+    () => SpecProjectStore(Directory(rootPath))._saveProjectToDir(
+      projectDir: Directory(projectDirPath),
+      project: project,
+      prev: prev,
+      bulkMode: bulkMode,
+    ),
+  );
+
+  Future<void> _saveProjectToDir({
+    required Directory projectDir,
+    required SpecForgeProject project,
+    required SpecForgeProject? prev,
+    required bool bulkMode,
+  }) async {
+    final projectDirExisted =
+        prev != null || await _projectManifestFile(projectDir).exists();
+    final saveCtx = _SaveExecutionOptions(
+      flush: !bulkMode,
+      assumeNewProjectDir: !projectDirExisted,
+      maxConcurrentWrites: _fileWriteConcurrency,
+    );
+    _activeSaveOptions = saveCtx;
+    try {
       final writes = <Future<void>>[];
       final attachmentsToWrite = <String, _PendingAttachmentWrite>{};
       var anyChatOrAttachmentDirty = false;
@@ -679,8 +817,16 @@ class SpecProjectStore {
           prev.costSpec.currentStage != project.costSpec.currentStage ||
           prev.costSpec.wbsItems.length != project.costSpec.wbsItems.length ||
           prev.costSpec.runItems.length != project.costSpec.runItems.length ||
-          prev.reverseSpecModeration != project.reverseSpecModeration;
-      if (manifestChanged) {
+          prev.projectCostSpec.currentStage !=
+              project.projectCostSpec.currentStage ||
+          prev.projectCostSpec.wbsItems.length !=
+              project.projectCostSpec.wbsItems.length ||
+          prev.projectCostSpec.runItems.length !=
+              project.projectCostSpec.runItems.length ||
+          prev.reverseSpecModeration != project.reverseSpecModeration ||
+          prev.reverseSpecAuditReport != project.reverseSpecAuditReport;
+      final deferAtomicManifest = !projectDirExisted && bulkMode;
+      if (manifestChanged && !deferAtomicManifest) {
         writes.add(
           _writeJson(
             _projectManifestFile(projectDir),
@@ -736,6 +882,38 @@ class SpecProjectStore {
         );
       }
 
+      final briefDocsChanged =
+          prev == null ||
+          !listEquals(prev.briefDocuments, project.briefDocuments) ||
+          prev.briefIndex != project.briefIndex;
+      if (briefDocsChanged) {
+        final briefDocsFile = _briefDocumentsFile(projectDir);
+        if (project.briefDocuments.isNotEmpty || project.briefIndex.isNotEmpty) {
+          anyChatOrAttachmentDirty = true;
+          final serializedDocs = _serializeAttachments(
+            project.briefDocuments,
+            attachmentsToWrite,
+            includeStructure: true,
+          );
+          writes.add(
+            _writeJson(briefDocsFile, <String, Object?>{
+              'format': briefDocumentsFormat,
+              'version': storageVersion,
+              'items': serializedDocs,
+              if (project.briefIndex.isNotEmpty)
+                'briefIndex': project.briefIndex.toJson(),
+            }),
+          );
+        } else if (await briefDocsFile.exists()) {
+          anyChatOrAttachmentDirty = true;
+          writes.add(() async {
+            try {
+              await briefDocsFile.delete();
+            } catch (_) {}
+          }());
+        }
+      }
+
       final portfolioChatChanged =
           prev == null ||
           !listEquals(
@@ -785,6 +963,16 @@ class SpecProjectStore {
         );
       }
 
+      final projectCostTouchedChats = await _planProjectCostWrites(
+        projectDir: projectDir,
+        costSpec: project.projectCostSpec,
+        prev: prev?.projectCostSpec,
+        assumeNew: !projectDirExisted,
+        attachmentsToWrite: attachmentsToWrite,
+        writes: writes,
+      );
+      if (projectCostTouchedChats) anyChatOrAttachmentDirty = true;
+
       final initiativesUnchanged =
           prev != null &&
           _sameInitiativeRefs(prev.initiatives, project.initiatives);
@@ -829,8 +1017,9 @@ class SpecProjectStore {
               );
               if (rootTouchedChats) anyChatOrAttachmentDirty = true;
             }
-          } else if (prev == null ||
-              prev.featureById(SpecFeatureSpec.defaultFeatureId) != null) {
+          } else if (projectDirExisted &&
+              (prev == null ||
+                  prev.featureById(SpecFeatureSpec.defaultFeatureId) != null)) {
             anyChatOrAttachmentDirty = true;
             writes.add(_pruneRootFeatureOnlyArtifacts(projectDir));
           }
@@ -855,28 +1044,33 @@ class SpecProjectStore {
           writes.add(_writeAttachmentIfMissing(targetFile, entry.value));
         }
 
-        writes.add(
-          _pruneOrphanAttachments(
-            attachmentsDir,
-            _collectAllAttachmentFileNames(project),
-          ),
-        );
+        if (projectDirExisted || attachmentsToWrite.isNotEmpty) {
+          writes.add(
+            _pruneOrphanAttachments(
+              attachmentsDir,
+              _collectAllAttachmentFileNames(project),
+            ),
+          );
+        }
       }
 
       if (writes.isNotEmpty) {
         await Future.wait(writes);
       }
-      if (prev == null) {
-        final legacyFile = await _findLegacyProjectFile(project.id);
-        if (legacyFile != null && await legacyFile.exists()) {
-          try {
-            await legacyFile.delete();
-          } catch (_) {}
-        }
+      if (manifestChanged && deferAtomicManifest) {
+        await saveCtx.ensureDir(projectDir);
+        await SpecStorageIo.writeJsonAtomicallyIfChanged(
+          _projectManifestFile(projectDir),
+          _manifestToJson(project),
+          nextTmpId: () => _tmpCounter++,
+          flush: true,
+          skipExistsCheck: true,
+          createParentDir: false,
+        );
       }
-      _persistedSnapshots[project.id] = project;
-      await setLastActiveProjectId(project.id);
-    });
+    } finally {
+      _activeSaveOptions = null;
+    }
   }
 
   static Map<String, T> _assignUniqueSubdirs<T>(
@@ -976,10 +1170,15 @@ class SpecProjectStore {
     required List<Future<void>> writes,
   }) async {
     var touchedChats = false;
+    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
     final sep = Platform.pathSeparator;
     final initiativesDir = _initiativesDir(projectDir);
     if (prev == null || prev.hasSingleDefaultFeature) {
-      await initiativesDir.create(recursive: true);
+      if (_activeSaveOptions != null) {
+        await _activeSaveOptions!.ensureDir(initiativesDir);
+      } else {
+        await initiativesDir.create(recursive: true);
+      }
     }
 
     final initDirMap = _assignUniqueSubdirs<SpecInitiative>(
@@ -1046,7 +1245,8 @@ class SpecProjectStore {
       final initDir = Directory('${initiativesDir.path}$sep${initEntry.key}');
       final initDirSameAsPrev = prevInitDirById[init.id] == initEntry.key;
       final initExisted =
-          initDirSameAsPrev || await _initiativeMetaFile(initDir).exists();
+          initDirSameAsPrev ||
+          (!assumeNew && await _initiativeMetaFile(initDir).exists());
 
       if (!initExisted || prevInit == null || !prevInit.hasSameMetadata(init)) {
         writes.add(
@@ -1125,7 +1325,8 @@ class SpecProjectStore {
 
         final featDir = Directory('${featuresDir.path}$sep${featEntry.key}');
         final featMetaExisted =
-            featDirSameAsPrev || await _featureMetaFile(featDir).exists();
+            featDirSameAsPrev ||
+            (!assumeNew && await _featureMetaFile(featDir).exists());
 
         if (!featMetaExisted ||
             prevFeat == null ||
@@ -1141,7 +1342,8 @@ class SpecProjectStore {
 
         if (!feat.usesProjectRootStorage) {
           final specAlreadyInDir =
-              featDirSameAsPrev || await _specDir(featDir).exists();
+              featDirSameAsPrev ||
+              (!assumeNew && await _specDir(featDir).exists());
           final featTouched = await _planFeatureArtifactWrites(
             baseDir: featDir,
             feature: feat,
@@ -1153,12 +1355,12 @@ class SpecProjectStore {
         }
       }
 
-      if (featOrderOrDirsChanged) {
+      if (featOrderOrDirsChanged && !assumeNew) {
         writes.add(_pruneUnexpectedSubdirs(featuresDir, keepFeatDirsLower));
       }
     }
 
-    if (initOrderOrDirsChanged) {
+    if (initOrderOrDirsChanged && !assumeNew) {
       writes.add(_pruneUnexpectedSubdirs(initiativesDir, keepInitDirsLower));
     }
     if (prev != null && prev.totalFeatureCount != project.totalFeatureCount) {
@@ -1175,6 +1377,7 @@ class SpecProjectStore {
     required List<Future<void>> writes,
   }) async {
     var touchedChats = false;
+    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
 
     if (prev == null || prev.vision != feature.vision) {
       writes.add(
@@ -1210,7 +1413,7 @@ class SpecProjectStore {
             'data': feature.impactAnalysis.toJson(),
           }),
         );
-      } else if (await impactFile.exists()) {
+      } else if (!assumeNew && await impactFile.exists()) {
         writes.add(() async {
           try {
             await impactFile.delete();
@@ -1259,7 +1462,7 @@ class SpecProjectStore {
             },
           }),
         );
-      } else if (await syncBaselinesFile.exists()) {
+      } else if (!assumeNew && await syncBaselinesFile.exists()) {
         writes.add(() async {
           try {
             await syncBaselinesFile.delete();
@@ -1273,8 +1476,9 @@ class SpecProjectStore {
     final prevHadUxState =
         prev != null &&
         (prev.uxSpec.hasContent || prev.uxSpec != UxForgeSpec.empty);
-    final uxDirExisted = prevHadUxState || await _uxDir(baseDir).exists();
-    final existingUxChatStages = (!uxHasState && !uxDirExisted)
+    final uxDirExisted =
+        prevHadUxState || (!assumeNew && await _uxDir(baseDir).exists());
+    final existingUxChatStages = (!uxHasState && !uxDirExisted && !assumeNew)
         ? await _findExistingUxChatStages(baseDir)
         : const <UxForgeStage>{};
     final shouldPersistUx =
@@ -1340,8 +1544,9 @@ class SpecProjectStore {
     final prevHadQaState =
         prev != null &&
         (prev.qaSpec.hasContent || prev.qaSpec != QaForgeSpec.empty);
-    final qaDirExisted = prevHadQaState || await _qaDir(baseDir).exists();
-    final existingQaChatStages = (!qaHasState && !qaDirExisted)
+    final qaDirExisted =
+        prevHadQaState || (!assumeNew && await _qaDir(baseDir).exists());
+    final existingQaChatStages = (!qaHasState && !qaDirExisted && !assumeNew)
         ? await _findExistingQaChatStages(baseDir)
         : const <QaForgeStage>{};
     final shouldPersistQa =
@@ -1384,6 +1589,24 @@ class SpecProjectStore {
         );
       }
 
+      if ((forceInitQa && feature.qaSpec.stepCatalog.isNotEmpty) ||
+          (prev == null && feature.qaSpec.stepCatalog.isNotEmpty) ||
+          (prev != null &&
+              !listEquals(
+                prev.qaSpec.stepCatalog,
+                feature.qaSpec.stepCatalog,
+              ))) {
+        writes.add(
+          _writeJson(_qaStepCatalogFile(baseDir), <String, Object?>{
+            'format': qaStepCatalogFormat,
+            'version': storageVersion,
+            'items': [
+              for (final entry in feature.qaSpec.stepCatalog) entry.toJson(),
+            ],
+          }),
+        );
+      }
+
       if ((forceInitQa && feature.qaSpec.fixtures.isNotEmpty) ||
           prev == null ||
           !listEquals(prev.qaSpec.fixtures, feature.qaSpec.fixtures)) {
@@ -1406,9 +1629,9 @@ class SpecProjectStore {
     final costHasState = feature.costSpec.hasContent;
     final prevHadCostState = prev != null && prev.costSpec.hasContent;
     final costDirExisted =
-        prevHadCostState || await _costDir(baseDir).exists();
+        prevHadCostState || (!assumeNew && await _costDir(baseDir).exists());
     final existingCostChatStages =
-        (!costHasState && !costDirExisted && prev == null)
+        (!costHasState && !costDirExisted && prev == null && !assumeNew)
         ? await _findExistingCostChatStages(baseDir)
         : const <CostForgeStage>{};
     final forceInitCost =
@@ -1471,8 +1694,10 @@ class SpecProjectStore {
 
     final changedStages = <SpecForgeStage>[
       for (final stage in SpecFeatureSpec.featureScopedStages)
-        if (prev == null ||
-            prev.stageStateFor(stage) != feature.stageStateFor(stage))
+        if (prev != null
+            ? prev.stageStateFor(stage) != feature.stageStateFor(stage)
+            : (feature.usesProjectRootStorage ||
+                  !_isUntouchedStageState(feature.stageStateFor(stage))))
           stage,
     ];
     final changedUxStages = !shouldPersistUx
@@ -1623,9 +1848,10 @@ class SpecProjectStore {
     final schemaFile = File(
       '${dir.path}$sep${EventStormingDslCodec.schemaFileName}',
     );
+    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
 
     if (spec.documents.isEmpty) {
-      if (await dir.exists()) {
+      if (!assumeNew && await dir.exists()) {
         await SpecStorageIo.pruneUnexpectedFiles(
           dir,
           const <String>{},
@@ -1644,8 +1870,6 @@ class SpecProjectStore {
       }
       return;
     }
-
-    await dir.create(recursive: true);
 
     final fileMap = <String, EventStormDocument>{};
     final usedLower = <String>{};
@@ -1666,17 +1890,18 @@ class SpecProjectStore {
       fileMap[candidate] = doc;
     }
 
-    await SpecStorageIo.pruneUnexpectedFiles(
-      dir,
-      fileMap.keys.toSet(),
-      extension: '.es.yaml',
-    );
+    if (!assumeNew) {
+      await SpecStorageIo.pruneUnexpectedFiles(
+        dir,
+        fileMap.keys.toSet(),
+        extension: '.es.yaml',
+      );
+    }
 
     final writes = <Future<bool>>[
-      SpecStorageIo.writeTextAtomicallyIfChanged(
+      _writeText(
         schemaFile,
         SpecStorageIo.normalizeLf(EventStormingDslCodec.esDslSchemaJson),
-        nextTmpId: () => _tmpCounter++,
       ),
       _writeJson(orderFile, <String, Object?>{
         'format': orderFormat,
@@ -1684,10 +1909,9 @@ class SpecProjectStore {
         'ids': [for (final doc in spec.documents) doc.id],
       }),
       for (final entry in fileMap.entries)
-        SpecStorageIo.writeTextAtomicallyIfChanged(
+        _writeText(
           File('${dir.path}$sep${entry.key}'),
           SpecStorageIo.normalizeLf(EventStormingDslCodec.toYaml(entry.value)),
-          nextTmpId: () => _tmpCounter++,
         ),
     ];
     await Future.wait(writes);
@@ -1954,6 +2178,269 @@ class SpecProjectStore {
     }
   }
 
+  Future<bool> _planProjectCostWrites({
+    required Directory projectDir,
+    required CostForgeSpec costSpec,
+    required CostForgeSpec? prev,
+    required bool assumeNew,
+    required Map<String, _PendingAttachmentWrite> attachmentsToWrite,
+    required List<Future<void>> writes,
+  }) async {
+    if (prev != null && identical(prev, costSpec)) return false;
+
+    var touchedChats = false;
+    final hasState = costSpec.hasContent;
+    final prevHadState = prev != null && prev.hasContent;
+    final costDirExisted =
+        prevHadState || (!assumeNew && await _projectCostDir(projectDir).exists());
+    final forceInit = hasState && (prev == null || !prevHadState || !costDirExisted);
+
+    if (hasState) {
+      if (forceInit ||
+          prev == null ||
+          !_hasSameCostAssumptions(prev, costSpec)) {
+        writes.add(
+          _writeJson(
+            _projectCostAssumptionsFile(projectDir),
+            _costAssumptionsToJson(costSpec),
+          ),
+        );
+      }
+
+      if (forceInit ||
+          prev == null ||
+          !listEquals(prev.coherenceIssues, costSpec.coherenceIssues)) {
+        writes.add(
+          _writeJson(_projectCostCoherenceIssuesFile(projectDir), <String, Object?>{
+            'format': costCoherenceIssuesFormat,
+            'version': storageVersion,
+            'items': [for (final i in costSpec.coherenceIssues) i.toJson()],
+          }),
+        );
+      }
+
+      if ((forceInit && costSpec.wbsItems.isNotEmpty) ||
+          prev == null ||
+          !listEquals(prev.wbsItems, costSpec.wbsItems)) {
+        writes.add(
+          _syncSplitEntities<CostWbsItemSpec>(
+            _projectCostWbsDir(projectDir),
+            costSpec.wbsItems,
+            format: costWbsItemFormat,
+            labelFor: (w) =>
+                w.code.trim().isNotEmpty ? '${w.code} ${w.title}' : w.title,
+            idFor: (w) => w.id,
+            toJson: (w) => w.toJson(),
+            fallback: 'wbs',
+            separator: '-',
+          ),
+        );
+      }
+
+      if ((forceInit && costSpec.runItems.isNotEmpty) ||
+          prev == null ||
+          !listEquals(prev.runItems, costSpec.runItems)) {
+        writes.add(
+          _syncSplitEntities<CostRunItemSpec>(
+            _projectCostRunDir(projectDir),
+            costSpec.runItems,
+            format: costRunItemFormat,
+            labelFor: (r) =>
+                r.code.trim().isNotEmpty ? '${r.code} ${r.name}' : r.name,
+            idFor: (r) => r.id,
+            toJson: (r) => r.toJson(),
+            fallback: 'run',
+            separator: '-',
+          ),
+        );
+      }
+
+      if ((forceInit && costSpec.riskItems.isNotEmpty) ||
+          prev == null ||
+          !listEquals(prev.riskItems, costSpec.riskItems)) {
+        writes.add(
+          _syncSplitEntities<CostRiskItemSpec>(
+            _projectCostRisksDir(projectDir),
+            costSpec.riskItems,
+            format: costRiskItemFormat,
+            labelFor: (r) =>
+                r.code.trim().isNotEmpty ? '${r.code} ${r.title}' : r.title,
+            idFor: (r) => r.id,
+            toJson: (r) => r.toJson(),
+            fallback: 'risk',
+            separator: '-',
+          ),
+        );
+      }
+
+      final changedStages = <CostForgeStage>[
+        for (final stage in CostForgeStage.values)
+          if (forceInit ||
+              prev == null ||
+              prev.stageStateFor(stage) != costSpec.stageStateFor(stage))
+            stage,
+      ];
+      if (changedStages.isNotEmpty) {
+        touchedChats = true;
+        for (final stage in changedStages) {
+          final state = costSpec.stageStateFor(stage);
+          final serializedMessages = <Map<String, Object?>>[
+            for (final msg in state.messages)
+              _serializeChatMessage(msg, attachmentsToWrite),
+          ];
+          writes.add(
+            _writeJson(_projectCostStageChatFile(projectDir, stage), <String, Object?>{
+              'format': costStageChatFormat,
+              'version': storageVersion,
+              'data': <String, Object?>{
+                'stage': state.stage.name,
+                'status': state.status.name,
+                'messages': serializedMessages,
+                'stageSummary': state.stageSummary,
+                'readyToAdvance': state.readyToAdvance,
+              },
+            }),
+          );
+        }
+      }
+    } else if (costDirExisted || prevHadState) {
+      touchedChats = true;
+      writes.add(_pruneEmptyProjectCostArtifacts(projectDir));
+    }
+
+    return touchedChats;
+  }
+
+  Future<void> _pruneEmptyProjectCostArtifacts(Directory projectDir) async {
+    final costDir = _projectCostDir(projectDir);
+    if (await costDir.exists()) {
+      try {
+        await costDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    final chatsDir = _chatsDir(projectDir);
+    if (await chatsDir.exists()) {
+      await Future.wait<void>([
+        for (final stage in CostForgeStage.values)
+          () async {
+            final chatFile = _projectCostStageChatFile(projectDir, stage);
+            if (await chatFile.exists()) {
+              try {
+                await chatFile.delete();
+              } catch (_) {}
+            }
+          }(),
+      ]);
+    }
+  }
+
+  Future<CostForgeSpec> _loadProjectCostSpec({
+    required Directory projectDir,
+    required Directory attachmentsDir,
+    required Map<dynamic, dynamic> manifestFallback,
+  }) async {
+    final dirExists = await _projectCostDir(projectDir).exists();
+    final assumptionsFuture = _readOptionalJsonMap(
+      _projectCostAssumptionsFile(projectDir),
+    );
+    final issuesFuture = _readOptionalJsonValue(
+      _projectCostCoherenceIssuesFile(projectDir),
+    );
+    final wbsFuture = _loadSplitEntities<CostWbsItemSpec>(
+      _projectCostWbsDir(projectDir),
+      parseItem: CostWbsItemSpec.fromJson,
+      idOf: (w) => w.id,
+    );
+    final runFuture = _loadSplitEntities<CostRunItemSpec>(
+      _projectCostRunDir(projectDir),
+      parseItem: CostRunItemSpec.fromJson,
+      idOf: (r) => r.id,
+    );
+    final risksFuture = _loadSplitEntities<CostRiskItemSpec>(
+      _projectCostRisksDir(projectDir),
+      parseItem: CostRiskItemSpec.fromJson,
+      idOf: (r) => r.id,
+    );
+    final stageFutures = <CostForgeStage, Future<Map<dynamic, dynamic>?>>{
+      for (final stage in CostForgeStage.values)
+        stage: _readOptionalJsonMap(_projectCostStageChatFile(projectDir, stage)),
+    };
+
+    await Future.wait<Object?>([
+      assumptionsFuture,
+      issuesFuture,
+      wbsFuture,
+      runFuture,
+      risksFuture,
+      for (final stage in CostForgeStage.values) stageFutures[stage]!,
+    ]);
+
+    final assumptionsMap = await assumptionsFuture;
+    final issuesRaw = await issuesFuture;
+    final wbsItems = await wbsFuture;
+    final runItems = await runFuture;
+    final riskItems = await risksFuture;
+
+    final stageStates = <CostForgeStage, CostStageState>{};
+    final hydrationFutures = <Future<void>>[];
+    for (final stage in CostForgeStage.values) {
+      final rawWrapper = await stageFutures[stage]!;
+      if (rawWrapper != null) {
+        final rawData = rawWrapper['data'] is Map
+            ? rawWrapper['data']
+            : rawWrapper;
+        hydrationFutures.add(
+          _deserializeCostStageState(
+            rawData,
+            fallbackStage: stage,
+            attachmentsDir: attachmentsDir,
+          ).then((state) => stageStates[stage] = state),
+        );
+      }
+    }
+    if (hydrationFutures.isNotEmpty) {
+      await Future.wait<void>(hydrationFutures);
+    }
+
+    final hasModular =
+        dirExists ||
+        assumptionsMap != null ||
+        issuesRaw != null ||
+        wbsItems.isNotEmpty ||
+        runItems.isNotEmpty ||
+        riskItems.isNotEmpty ||
+        stageStates.isNotEmpty;
+
+    if (hasModular) {
+      final base = CostForgeSpec.fromJson(
+        _extractCostAssumptionsPayload(assumptionsMap),
+      );
+      return base.copyWith(
+        wbsItems: _deduplicateById(
+          wbsItems,
+          idOf: (w) => w.id,
+          withId: (w, id) => w.copyWith(id: id),
+        ),
+        runItems: _deduplicateById(
+          runItems,
+          idOf: (r) => r.id,
+          withId: (r, id) => r.copyWith(id: id),
+        ),
+        riskItems: _deduplicateById(
+          riskItems,
+          idOf: (r) => r.id,
+          withId: (r, id) => r.copyWith(id: id),
+        ),
+        stageStates: stageStates,
+        coherenceIssues: _parseCostCoherenceIssues(issuesRaw),
+      );
+    }
+    if (manifestFallback['projectCostSpec'] != null) {
+      return CostForgeSpec.fromJson(manifestFallback['projectCostSpec']);
+    }
+    return CostForgeSpec.empty;
+  }
+
   Future<void> _syncSplitEntities<T>(
     Directory dir,
     List<T> items, {
@@ -1964,6 +2451,14 @@ class SpecProjectStore {
     required String fallback,
     String separator = '-',
   }) async {
+    final assumeNew = _activeSaveOptions?.assumeNewProjectDir ?? false;
+    if (items.isEmpty) {
+      if (!assumeNew) {
+        await SpecStorageIo.pruneUnexpectedFiles(dir, const <String>{});
+      }
+      return;
+    }
+
     final fileMap = SpecStorageSlug.assignUniqueJsonFiles<T>(
       items,
       labelFor: labelFor,
@@ -1973,18 +2468,15 @@ class SpecProjectStore {
     );
 
     final writes = <Future<void>>[];
-    final keepFiles = <String>{...fileMap.keys};
+    final keepFiles = <String>{...fileMap.keys, '_order.json'};
     final orderFile = File('${dir.path}${Platform.pathSeparator}_order.json');
-    if (items.isNotEmpty) {
-      keepFiles.add('_order.json');
-      writes.add(
-        _writeJson(orderFile, <String, Object?>{
-          'format': orderFormat,
-          'version': storageVersion,
-          'ids': [for (final item in items) idFor(item)],
-        }),
-      );
-    }
+    writes.add(
+      _writeJson(orderFile, <String, Object?>{
+        'format': orderFormat,
+        'version': storageVersion,
+        'ids': [for (final item in items) idFor(item)],
+      }),
+    );
 
     for (final entry in fileMap.entries) {
       writes.add(
@@ -1999,10 +2491,10 @@ class SpecProjectStore {
       );
     }
 
-    if (writes.isNotEmpty) {
-      await Future.wait(writes);
+    await Future.wait(writes);
+    if (!assumeNew) {
+      await SpecStorageIo.pruneUnexpectedFiles(dir, keepFiles);
     }
-    await SpecStorageIo.pruneUnexpectedFiles(dir, keepFiles);
   }
 
   /// Seuil minimal de features au-delà duquel [loadProject] déporte les lectures
@@ -2138,6 +2630,9 @@ class SpecProjectStore {
     final attachmentsDir = _attachmentsDir(projectDir);
 
     final lexiconFuture = _readOptionalJsonMap(_lexiconFile(projectDir));
+    final briefDocsFuture = _readOptionalJsonMap(
+      _briefDocumentsFile(projectDir),
+    );
     final prefsFuture = _readOptionalJsonMap(
       _modelPreferencesFile(projectDir),
     );
@@ -2155,26 +2650,36 @@ class SpecProjectStore {
       attachmentsDir: attachmentsDir,
       manifestFallback: manifestRaw,
     );
+    final projectCostFuture = _loadProjectCostSpec(
+      projectDir: projectDir,
+      attachmentsDir: attachmentsDir,
+      manifestFallback: manifestRaw,
+    );
 
     await Future.wait<Object?>([
       lexiconFuture,
+      briefDocsFuture,
       prefsFuture,
       lexiconChatFuture,
       portfolioChatFuture,
       globalChatFuture,
       portfolioFuture,
+      projectCostFuture,
     ]);
 
     final lexiconMap = await lexiconFuture;
+    final briefDocsMap = await briefDocsFuture;
     final prefsMap = await prefsFuture;
     final lexiconChatWrapper = await lexiconChatFuture;
     final portfolioChatMap = await portfolioChatFuture;
     final globalChatMap = await globalChatFuture;
     final loadedPortfolio = await portfolioFuture;
+    final loadedProjectCostSpec = await projectCostFuture;
 
     late final SpecStageState lexiconStageState;
     late final List<SpecChatMessage> portfolioChatMessages;
     late final List<SpecChatMessage> globalChatMessages;
+    late final List<VibeChatAttachment> briefDocuments;
 
     await Future.wait<void>([
       (() async {
@@ -2197,7 +2702,14 @@ class SpecProjectStore {
         globalChatMap?['items'],
         attachmentsDir: attachmentsDir,
       ).then((msgs) => globalChatMessages = msgs),
+      _deserializeAttachments(
+        briefDocsMap?['items'] ?? manifestRaw['briefDocuments'],
+        attachmentsDir: attachmentsDir,
+      ).then((docs) => briefDocuments = docs),
     ]);
+    final briefIndex = SpecBriefIndex.fromJson(
+      briefDocsMap?['briefIndex'] ?? manifestRaw['briefIndex'],
+    );
 
     final List<SpecInitiative> initiatives;
     final bool loadedFromLegacyInline;
@@ -2236,8 +2748,14 @@ class SpecProjectStore {
       ),
       globalChatMessages: globalChatMessages,
       portfolioChatMessages: portfolioChatMessages,
+      briefDocuments: briefDocuments,
+      briefIndex: briefIndex,
+      projectCostSpec: loadedProjectCostSpec,
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         manifestRaw['reverseSpecModeration'],
+      ),
+      reverseSpecAuditReport: ReverseSpecAuditReport.fromJsonOrNull(
+        manifestRaw['reverseSpecAuditReport'],
       ),
       initiatives: initiatives,
       activeFeatureId: (manifestRaw['activeFeatureId'] as String?)?.trim(),
@@ -2504,6 +3022,9 @@ class SpecProjectStore {
     final qaIssuesFuture = _readOptionalJsonValue(
       _qaCoherenceIssuesFile(baseDir),
     );
+    final qaStepCatalogFuture = _readOptionalJsonValue(
+      _qaStepCatalogFile(baseDir),
+    );
     final qaFixturesFuture = _loadSplitEntities<QaFixtureSpec>(
       _qaFixturesDir(baseDir),
       parseItem: QaFixtureSpec.fromJson,
@@ -2567,6 +3088,7 @@ class SpecProjectStore {
       uxDocumentsFuture,
       qaMetaFuture,
       qaIssuesFuture,
+      qaStepCatalogFuture,
       qaFixturesFuture,
       qaFeaturesFuture,
       qaTddSuitesFuture,
@@ -2598,6 +3120,7 @@ class SpecProjectStore {
     final uxDocuments = await uxDocumentsFuture;
     final qaMetaMap = await qaMetaFuture;
     final qaIssuesRaw = await qaIssuesFuture;
+    final qaStepCatalogRaw = await qaStepCatalogFuture;
     final qaFixtures = await qaFixturesFuture;
     final qaFeatures = await qaFeaturesFuture;
     final qaTddSuites = await qaTddSuitesFuture;
@@ -2724,6 +3247,7 @@ class SpecProjectStore {
         qaDirExists ||
         qaMetaMap != null ||
         qaIssuesRaw != null ||
+        qaStepCatalogRaw != null ||
         qaFixtures.isNotEmpty ||
         qaFeatures.isNotEmpty ||
         qaTddSuites.isNotEmpty ||
@@ -2761,6 +3285,7 @@ class SpecProjectStore {
           idOf: (s) => s.id,
           withId: (s, id) => s.copyWith(id: id),
         ),
+        stepCatalog: _parseQaStepCatalog(qaStepCatalogRaw),
         stageStates: qaStageStates,
         coherenceIssues: _parseQaCoherenceIssues(qaIssuesRaw),
       );
@@ -3271,21 +3796,25 @@ class SpecProjectStore {
     Directory projectDir,
     Map<dynamic, dynamic> manifest,
   ) async {
-    final assumptionsFile = _costAssumptionsFile(projectDir);
-    if (await assumptionsFile.exists()) {
-      try {
-        final assumptionsRaw = jsonDecode(await assumptionsFile.readAsString());
-        if (assumptionsRaw is Map) {
-          final rawStage =
-              assumptionsRaw['currentStage'] ??
-              (assumptionsRaw['data'] is Map
-                  ? (assumptionsRaw['data'] as Map)['currentStage']
-                  : null);
-          if (rawStage != null) {
-            return CostForgeStage.fromJson(rawStage);
+    for (final assumptionsFile in <File>[
+      _projectCostAssumptionsFile(projectDir),
+      _costAssumptionsFile(projectDir),
+    ]) {
+      if (await assumptionsFile.exists()) {
+        try {
+          final assumptionsRaw = jsonDecode(await assumptionsFile.readAsString());
+          if (assumptionsRaw is Map) {
+            final rawStage =
+                assumptionsRaw['currentStage'] ??
+                (assumptionsRaw['data'] is Map
+                    ? (assumptionsRaw['data'] as Map)['currentStage']
+                    : null);
+            if (rawStage != null) {
+              return CostForgeStage.fromJson(rawStage);
+            }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
     final rawCostSpec = manifest['costSpec'] is Map
         ? manifest['costSpec'] as Map
@@ -3452,9 +3981,15 @@ class SpecProjectStore {
       featureCount: project.qaSpec.features.length,
       tddCaseCount: project.qaSpec.totalTddCaseCount,
       currentQaStage: project.qaSpec.currentStage,
-      wbsItemCount: project.costSpec.wbsItems.length,
-      runItemCount: project.costSpec.runItems.length,
-      currentCostStage: project.costSpec.currentStage,
+      wbsItemCount: project.hasProjectCostContent
+          ? project.projectCostSpec.wbsItems.length
+          : project.costSpec.wbsItems.length,
+      runItemCount: project.hasProjectCostContent
+          ? project.projectCostSpec.runItems.length
+          : project.costSpec.runItems.length,
+      currentCostStage: project.hasProjectCostContent
+          ? project.projectCostSpec.currentStage
+          : project.costSpec.currentStage,
       initiativeCount: project.hasSingleDefaultFeature
           ? 1
           : project.initiatives.length,
@@ -3504,6 +4039,9 @@ class SpecProjectStore {
       'currentStage': project.currentStage.name,
       if (project.reverseSpecModeration.isNotEmpty)
         'reverseSpecModeration': project.reverseSpecModeration.toJson(),
+      if (project.reverseSpecAuditReport != null &&
+          project.reverseSpecAuditReport!.hasContent)
+        'reverseSpecAuditReport': project.reverseSpecAuditReport!.toJson(),
       if (impactedDomains.isNotEmpty) 'impactedDomainIds': impactedDomains,
       if (project.hasSingleDefaultFeature &&
           project.activeFeature.disabledSpecStages.isNotEmpty)
@@ -3525,9 +4063,15 @@ class SpecProjectStore {
       'currentQaStage': project.qaSpec.currentStage.name,
       'featureCount': project.qaSpec.features.length,
       'tddCaseCount': project.qaSpec.totalTddCaseCount,
-      'currentCostStage': project.costSpec.currentStage.name,
-      'wbsItemCount': project.costSpec.wbsItems.length,
-      'runItemCount': project.costSpec.runItems.length,
+      'currentCostStage': project.hasProjectCostContent
+          ? project.projectCostSpec.currentStage.name
+          : project.costSpec.currentStage.name,
+      'wbsItemCount': project.hasProjectCostContent
+          ? project.projectCostSpec.wbsItems.length
+          : project.costSpec.wbsItems.length,
+      'runItemCount': project.hasProjectCostContent
+          ? project.projectCostSpec.runItems.length
+          : project.costSpec.runItems.length,
     };
   }
 
@@ -3656,6 +4200,27 @@ class SpecProjectStore {
     return parsed;
   }
 
+  static List<BddStepCatalogEntry> _parseQaStepCatalog(Object? raw) {
+    final Object? items = switch (raw) {
+      final List<dynamic> list => list,
+      final Map<dynamic, dynamic> map =>
+        map['items'] ?? map['stepCatalog'] ?? map['steps'] ?? map['data'],
+      _ => null,
+    };
+    if (items is! List || items.isEmpty) {
+      return const <BddStepCatalogEntry>[];
+    }
+    final parsed = <BddStepCatalogEntry>[];
+    final seenIds = <String>{};
+    for (final item in items) {
+      final entry = BddStepCatalogEntry.fromJson(item);
+      if (seenIds.add(entry.id)) {
+        parsed.add(entry);
+      }
+    }
+    return parsed;
+  }
+
   static List<CostCoherenceIssue> _parseCostCoherenceIssues(Object? raw) {
     final Object? items = switch (raw) {
       final List<dynamic> list => list,
@@ -3714,14 +4279,13 @@ class SpecProjectStore {
     return deduplicated;
   }
 
-  Map<String, Object?> _serializeChatMessage(
-    SpecChatMessage message,
-    Map<String, _PendingAttachmentWrite> attachmentsToWrite,
-  ) {
-    final json = message.toJson();
-    if (message.attachments.isEmpty) return json;
+  List<Map<String, Object?>> _serializeAttachments(
+    Iterable<VibeChatAttachment> attachments,
+    Map<String, _PendingAttachmentWrite> attachmentsToWrite, {
+    bool includeStructure = false,
+  }) {
     final externalized = <Map<String, Object?>>[];
-    for (final attachment in message.attachments) {
+    for (final attachment in attachments) {
       final descriptor = _describeAttachment(attachment);
       if (descriptor.bytes.isNotEmpty || descriptor.isText) {
         attachmentsToWrite[descriptor.fileName] = descriptor;
@@ -3735,9 +4299,25 @@ class SpecProjectStore {
           'textContent': attachment.textContent,
         if (descriptor.bytes.isNotEmpty || descriptor.isText)
           'storageFile': descriptor.fileName,
+        if (includeStructure)
+          'structure': BriefDocumentStructureExtractor.extract(
+            attachment,
+          ).toJson(),
       });
     }
-    json['attachments'] = externalized;
+    return externalized;
+  }
+
+  Map<String, Object?> _serializeChatMessage(
+    SpecChatMessage message,
+    Map<String, _PendingAttachmentWrite> attachmentsToWrite,
+  ) {
+    final json = message.toJson();
+    if (message.attachments.isEmpty) return json;
+    json['attachments'] = _serializeAttachments(
+      message.attachments,
+      attachmentsToWrite,
+    );
     return json;
   }
 
@@ -3869,6 +4449,20 @@ class SpecProjectStore {
         if (entry.key != 'attachments') entry.key: entry.value,
     };
     final baseMessage = SpecChatMessage.fromJson(strippedMap);
+    final hydratedAttachments = await _deserializeAttachments(
+      rawAttachments,
+      attachmentsDir: attachmentsDir,
+    );
+    return baseMessage.copyWith(attachments: hydratedAttachments);
+  }
+
+  Future<List<VibeChatAttachment>> _deserializeAttachments(
+    Object? rawAttachments, {
+    required Directory attachmentsDir,
+  }) async {
+    if (rawAttachments is! List || rawAttachments.isEmpty) {
+      return const <VibeChatAttachment>[];
+    }
     final hydratedAttachments = <VibeChatAttachment>[];
 
     for (final rawAtt in rawAttachments) {
@@ -3921,18 +4515,14 @@ class SpecProjectStore {
           );
         }
       } else {
-        // Repli si la pièce jointe est déjà inline (sans storageFile) ou vide.
-        final parsed = SpecChatMessage.fromJson(<String, Object?>{
-          'id': baseMessage.id,
-          'isUser': baseMessage.isUser,
-          'text': baseMessage.text,
-          'attachments': [rawAtt],
-        });
-        hydratedAttachments.addAll(parsed.attachments);
+        final parsed = SpecChatMessage.attachmentFromJson(rawAtt);
+        if (parsed != null) {
+          hydratedAttachments.add(parsed);
+        }
       }
     }
 
-    return baseMessage.copyWith(attachments: hydratedAttachments);
+    return hydratedAttachments;
   }
 
   _PendingAttachmentWrite _describeAttachment(VibeChatAttachment attachment) {
@@ -3954,20 +4544,28 @@ class SpecProjectStore {
 
   Set<String> _collectAllAttachmentFileNames(SpecForgeProject project) {
     final files = <String>{};
-    void collectFromMessages(Iterable<SpecChatMessage> messages) {
-      for (final msg in messages) {
-        for (final att in msg.attachments) {
-          final desc = _describeAttachment(att);
-          if (desc.bytes.isNotEmpty || desc.isText) {
-            files.add(desc.fileName);
-          }
+    void collectFromAttachments(Iterable<VibeChatAttachment> attachments) {
+      for (final att in attachments) {
+        final desc = _describeAttachment(att);
+        if (desc.bytes.isNotEmpty || desc.isText) {
+          files.add(desc.fileName);
         }
       }
     }
 
+    void collectFromMessages(Iterable<SpecChatMessage> messages) {
+      for (final msg in messages) {
+        collectFromAttachments(msg.attachments);
+      }
+    }
+
+    collectFromAttachments(project.briefDocuments);
     collectFromMessages(project.lexiconStageState.messages);
     collectFromMessages(project.portfolioChatMessages);
     collectFromMessages(project.globalChatMessages);
+    for (final costStageState in project.projectCostSpec.stageStates.values) {
+      collectFromMessages(costStageState.messages);
+    }
     for (final feature in project.allFeatures) {
       for (final stageState in feature.stageStates.values) {
         collectFromMessages(stageState.messages);
@@ -4045,16 +4643,106 @@ class SpecProjectStore {
     return 'att_${bytes.length}_${hex32(h0)}${hex32(h1)}${hex32(h2)}${hex32(h3)}.$ext';
   }
 
-  Future<bool> _writeJson(File target, Object? payload) =>
-      SpecStorageIo.writeJsonAtomicallyIfChanged(
+  static bool _isUntouchedStageState(SpecStageState state) =>
+      state.status == SpecStageStatus.notStarted &&
+      state.messages.isEmpty &&
+      state.stageSummary.isEmpty &&
+      !state.readyToAdvance;
+
+  Future<bool> _writeText(File target, String content) {
+    final ctx = _activeSaveOptions;
+    if (ctx == null) {
+      return SpecStorageIo.writeTextAtomicallyIfChanged(
+        target,
+        content,
+        nextTmpId: () => _tmpCounter++,
+      );
+    }
+    return ctx.semaphore.run(() async {
+      await ctx.ensureDir(target.parent);
+      return SpecStorageIo.writeTextAtomicallyIfChanged(
+        target,
+        content,
+        nextTmpId: () => _tmpCounter++,
+        flush: ctx.flush,
+        skipExistsCheck: ctx.assumeNewProjectDir,
+        createParentDir: false,
+        directWrite: ctx.directWrite,
+      );
+    });
+  }
+
+  Future<bool> _writeJson(File target, Object? payload) {
+    final ctx = _activeSaveOptions;
+    if (ctx == null) {
+      return SpecStorageIo.writeJsonAtomicallyIfChanged(
         target,
         payload,
         nextTmpId: () => _tmpCounter++,
       );
+    }
+    return ctx.semaphore.run(() async {
+      await ctx.ensureDir(target.parent);
+      return SpecStorageIo.writeJsonAtomicallyIfChanged(
+        target,
+        payload,
+        nextTmpId: () => _tmpCounter++,
+        flush: ctx.flush,
+        skipExistsCheck: ctx.assumeNewProjectDir,
+        createParentDir: false,
+        directWrite: ctx.directWrite,
+      );
+    });
+  }
 
   static DateTime? _parseDateTime(Object? raw) {
     if (raw is! String || raw.trim().isEmpty) return null;
     return DateTime.tryParse(raw)?.toUtc();
+  }
+}
+
+class _SaveExecutionOptions {
+  _SaveExecutionOptions({
+    required this.flush,
+    required this.assumeNewProjectDir,
+    required int maxConcurrentWrites,
+  }) : directWrite = assumeNewProjectDir && !flush,
+       semaphore = _AsyncSemaphore(maxConcurrentWrites);
+
+  final bool flush;
+  final bool assumeNewProjectDir;
+  final bool directWrite;
+  final _AsyncSemaphore semaphore;
+  final Map<String, Future<void>> _ensuredDirs = <String, Future<void>>{};
+
+  Future<void> ensureDir(Directory dir) {
+    final key = dir.path.toLowerCase();
+    return _ensuredDirs.putIfAbsent(key, () => dir.create(recursive: true));
+  }
+}
+
+class _AsyncSemaphore {
+  _AsyncSemaphore(this.maxConcurrent);
+
+  final int maxConcurrent;
+  int _inFlight = 0;
+  final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    if (_inFlight >= maxConcurrent) {
+      final completer = Completer<void>();
+      _waiters.addLast(completer);
+      await completer.future;
+    }
+    _inFlight++;
+    try {
+      return await action();
+    } finally {
+      _inFlight--;
+      if (_waiters.isNotEmpty) {
+        _waiters.removeFirst().complete();
+      }
+    }
   }
 }
 

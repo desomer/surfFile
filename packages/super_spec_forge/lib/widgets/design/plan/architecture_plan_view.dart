@@ -45,10 +45,12 @@ class ArchitecturePlanView extends StatefulWidget {
 }
 
 class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
+  final GlobalKey<PlanNestedCanvasState> _canvasKey =
+      GlobalKey<PlanNestedCanvasState>();
   final TransformationController _transformCtrl = TransformationController();
   final TextEditingController _searchCtrl = TextEditingController();
 
-  PlanGroupingMode _groupingMode = PlanGroupingMode.byDomain;
+  PlanGroupingMode _groupingMode = PlanGroupingMode.byCapability;
   PlanZoomDepth _zoomDepth = PlanZoomDepth.l3Applications;
   String? _focusNodeId;
   String? _selectedNodeId;
@@ -85,7 +87,19 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
     }
   }
 
-  void _stepZoom(double delta) {
+  void _setSemanticZoom(PlanZoomDepth nextDepth, {bool anchor = true}) {
+    if (nextDepth == _zoomDepth) return;
+    if (anchor) {
+      _canvasKey.currentState?.anchorTranslationForZoom(
+        nextDepth,
+        preferredNodeId: _selectedNodeId,
+        viewportSize: _canvasViewportSize,
+      );
+    }
+    setState(() => _zoomDepth = nextDepth);
+  }
+
+  void _stepVisualZoom(double delta) {
     final matrix = _transformCtrl.value;
     final currentScale = matrix.getMaxScaleOnAxis();
     final nextScale = (currentScale + delta).clamp(0.25, 2.80);
@@ -114,11 +128,11 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
       _selectedNodeId = node.id;
       _selectedEdgeId = null;
       _inspectorVisible = true;
-      final desiredDepth = math.min(5, math.max(_zoomDepth.depth, node.depth + 2));
-      _zoomDepth = PlanZoomDepth.values.firstWhere(
-        (d) => d.depth >= desiredDepth,
-        orElse: () => PlanZoomDepth.l5ComponentsAggregates,
+      final desiredDepth = math.min(
+        PlanZoomDepth.values.length,
+        math.max(_zoomDepth.depth, node.depth + 2),
       );
+      _zoomDepth = PlanZoomDepth.fromDepth(desiredDepth);
     });
     _resetZoom();
   }
@@ -146,7 +160,6 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
 
         final graph = ArchitecturePlanBuilder.build(
           catalog,
-          project: widget.controller.project,
           groupingMode: _groupingMode,
           filterDomainId: _filterDomainId,
           filterStrategicType: _filterStrategicType,
@@ -164,9 +177,12 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
             ? null
             : graph.flows.where((f) => f.id == _activeFlowId).firstOrNull;
 
-        final effectiveMaxDepth = math.max(
-          _zoomDepth.depth,
+        final minZoomDepth = math.min(
+          PlanZoomDepth.values.length,
           focusNode.depth + 1,
+        );
+        final effectiveZoomDepth = PlanZoomDepth.fromDepth(
+          math.max(_zoomDepth.depth, minZoomDepth),
         );
 
         return Column(
@@ -213,32 +229,37 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                           _selectedEdgeId = null;
                         }),
                       ),
-                      DropdownButtonHideUnderline(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          decoration: BoxDecoration(
-                            color: colors.surface,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: colors.outlineVariant),
-                          ),
-                          child: DropdownButton<PlanZoomDepth>(
-                            key: const ValueKey('plan-depth-dropdown'),
-                            value: _zoomDepth,
-                            isDense: true,
-                            items: [
-                              for (final d in PlanZoomDepth.values)
-                                DropdownMenuItem<PlanZoomDepth>(
-                                  value: d,
-                                  child: Text(
-                                    d.label,
-                                    style: theme.textTheme.labelMedium,
-                                  ),
-                                ),
-                            ],
-                            onChanged: (d) {
-                              if (d == null) return;
-                              setState(() => _zoomDepth = d);
-                            },
+                      Tooltip(
+                        message:
+                            'Niveau de détail sémantique (raccourci : Ctrl + molette)',
+                        child: DropdownButtonHideUnderline(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            decoration: BoxDecoration(
+                              color: colors.surface,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: colors.outlineVariant),
+                            ),
+                            child: DropdownButton<PlanZoomDepth>(
+                              key: const ValueKey('plan-depth-dropdown'),
+                              value: effectiveZoomDepth,
+                              isDense: true,
+                              items: [
+                                for (final d in PlanZoomDepth.values)
+                                  if (d.depth >= minZoomDepth)
+                                    DropdownMenuItem<PlanZoomDepth>(
+                                      value: d,
+                                      child: Text(
+                                        d.label,
+                                        style: theme.textTheme.labelMedium,
+                                      ),
+                                    ),
+                              ],
+                              onChanged: (d) {
+                                if (d == null) return;
+                                _setSemanticZoom(d);
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -324,11 +345,12 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                         tooltip: 'Dézoomer (-10 %)',
                         visualDensity: VisualDensity.compact,
                         iconSize: 18,
-                        onPressed: () => _stepZoom(-0.10),
+                        onPressed: () => _stepVisualZoom(-0.10),
                         icon: const Icon(Icons.remove_rounded),
                       ),
                       Text(
                         '${(_zoomScale * 100).round()}%',
+                        key: const ValueKey('plan-zoom-scale-label'),
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontFamily: 'monospace',
                         ),
@@ -338,7 +360,7 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                         tooltip: 'Zoomer (+10 %)',
                         visualDensity: VisualDensity.compact,
                         iconSize: 18,
-                        onPressed: () => _stepZoom(0.10),
+                        onPressed: () => _stepVisualZoom(0.10),
                         icon: const Icon(Icons.add_rounded),
                       ),
                       IconButton(
@@ -570,15 +592,19 @@ class _ArchitecturePlanViewState extends State<ArchitecturePlanView> {
                       builder: (context, constraints) {
                         _canvasViewportSize = constraints.biggest;
                         return PlanNestedCanvas(
+                          key: _canvasKey,
                           graph: graph,
                           focusNode: focusNode,
-                          maxDisplayDepth: effectiveMaxDepth,
+                          zoomDepth: effectiveZoomDepth,
+                          minZoomDepth: minZoomDepth,
                           transformationController: _transformCtrl,
                           selectedNodeId: selectedNode?.id,
                           selectedEdgeId: selectedEdge?.id,
                           activeFlow: activeFlow,
                           showEdges: _showEdges,
                           zoomScale: _zoomScale,
+                          onZoomDepthChanged: (nextDepth) =>
+                              setState(() => _zoomDepth = nextDepth),
                           onSelectNode: (node) => setState(() {
                             _selectedNodeId = node.id;
                             _selectedEdgeId = null;

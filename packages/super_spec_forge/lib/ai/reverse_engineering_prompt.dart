@@ -103,14 +103,71 @@ signale-le explicitement : ne prétends jamais l'avoir inspecté.
    émis explicitement est une proposition inférée, jamais un fait observé.
 3. Lis les tests, configurations non sensibles et documents pertinents pour
    confronter les intentions aux implémentations ; relève les contradictions.
-4. Regroupe les parcours en features puis en initiatives orientées valeur métier.
-   Une initiative est un objectif produit, une feature un résultat utilisateur,
-   une capacité macro un savoir-faire stable : ce ne sont pas des dossiers techniques.
+4. Regroupe les parcours en **features produit cohérentes** puis en **initiatives**
+   orientées valeur métier, en respectant strictement la hiérarchie de granularité
+   de SuperSpecForge :
+   - **Initiative** = grand objectif produit / axe métier macro (souvent transverse
+     à plusieurs Bounded Contexts ; ordre de grandeur : **2 à 6 initiatives** pour
+     le dépôt entier, jamais 1 initiative par sous-module ou par sous-agent).
+   - **Feature** = **lot fonctionnel livrable complet** destiné à alimenter un
+     cycle complet de spécification (Vision, Cahier des charges, Event Storming,
+     Objets métier, RG, BDD). **Ordre de grandeur cible : 2 à 6 features par
+     Bounded Context** (justifie explicitement dans `audit.summary` tout
+     dépassement au-delà de 8).
+   - **Business Capability (ArchiMate *Strategy*, `index.json -> capabilities[]`)** =
+     savoir-faire métier durable que l'entreprise possède, **indépendant des
+     applications, de l'organigramme et de la technologie**. Formulée
+     exclusivement en **groupe nominal** (ex. *« Gestion des identités et accès »*,
+     *« Gestion des commandes »*), décomposable sur 2 niveaux L1 / L2 via
+     `parentCapabilityId` (`null` pour L1, `cap-...` pour L2), qualifiée avec
+     `strategicType` (`core`, `supporting`, `generic`) et `ownerTeam` (si
+     prouvée). **Budget cible : 1 à 3 Business Capabilities par Bounded Context
+     (8 à 25 au global max)**.
+     - **INTERDICTION absolue** d'y placer des verbes d'action / use cases /
+       écrans / noms d'applications (ex. *« Authentifier un salarié sur le
+       portail CSE »* n'est PAS une Business Capability mais une
+       `applicationFunction`).
+   - **Application Function (ArchiMate *Application*, `bounded-contexts/<slug-bc>.json -> applicationFunctions[]`)** =
+     fonctionnalité ou sous-fonctionnalité interne **portée par un applicatif /
+     microservice** (`systemId`, préfixe d'id `appfn-`), décomposable en
+     `subFunctions[]`, qui **réalise** une ou plusieurs Business Capabilities
+     (`realizedCapabilityIds[]`).
+   - **Use case / Commande / Flux Event Storming / Exigence BDD** = opérations
+     unitaires qui vivent **à l'intérieur** d'une feature (une feature regroupe
+     normalement plusieurs endpoints, plusieurs flux et plusieurs exigences).
+   - **Règles impératives de regroupement (anti-patterns interdits)** :
+     - **INTERDICTION du mapping 1:1** « 1 endpoint REST / 1 controller / 1 use
+       case = 1 feature ».
+     - **Regroupe le CRUD et les consultations/recherches** d'un même agrégat ou
+       concept dans une seule feature (ex. créer + consulter + rechercher +
+       modifier un profil → 1 feature « Gestion du cycle de vie des profils
+       clients »).
+     - **Regroupe les opérations symétriques ou inverses** dans la même feature
+       (`Suspendre / Réactiver`, `Activer / Désactiver`, `Affilier / Désaffilier`,
+       `Consulter / Remplacer`).
+     - **Ne crée JAMAIS de feature pour un simple endpoint de lecture /
+       consultation** (`GET`, statut, recherche, annuaire) sans logique métier
+       autonome : rattache-le à la feature métier parente (ou regroupe plusieurs
+       requêtes d'annuaire cohérentes en 1 seule feature de consultation si c'est
+       un parcours utilisateur distinct).
+     - **Ne promeus pas les opérations techniques / ops / batch de rattrapage**
+       (`resendEvent`, `forceSync`, `reconcile`, expiration technique) en features
+       produit distinctes : rattache-les à la feature métier qu'elles supportent,
+       ou regroupe-les en 1 seule feature transverse d'exploitation/résilience si
+       un outillage ops dédié existe.
+     - **Seuil de consistance minimale** : avant de créer une feature, vérifie
+       qu'elle porte une valeur métier autonome (plusieurs règles métier ou un
+       parcours multi-étapes). Une candidate n'ayant que 1 à 2 RG, 0 événement et
+       1 seule exigence BDD doit être fusionnée dans une feature parente.
 5. Distingue personas (objectifs, responsabilités, difficultés prouvées) et rôles
    d'habilitation (permissions réelles, périmètres, restrictions).
-6. Extrais les capacités macro et les objets métier nommés, avec leurs alias
-   techniques. Les DTO, tables et entités techniques ne sont pas automatiquement
-   des objets métier distincts ; explique les regroupements.
+6. Extrais les **Business Capabilities** (couche *Strategy*, L1/L2 nominales
+   dans `index.json`), les **Application Functions** (couche *Application*,
+   portées par un `systemId` dans `bounded-contexts/<slug-bc>.json` et reliées
+   aux Business Capabilities qu'elles réalisent via `realizedCapabilityIds`) et
+   les objets métier nommés, avec leurs alias techniques. Les DTO, tables et
+   entités techniques ne sont pas automatiquement des objets métier distincts ;
+   explique les regroupements.
 7. Recense les RG macro (politiques/invariants transverses) ET micro (validations,
    calculs, arrondis, seuils et bornes inclusives/exclusives, transitions d'état,
    habilitations, déclencheurs, exceptions, erreurs et effets de bord).
@@ -207,19 +264,26 @@ environnement le permet.
    prépare l'arborescence `$normalizedOutputDir/`, puis arrête AVANT toute
    délégation la liste des domaines, systèmes et Bounded Contexts, leurs ids
    définitifs, leurs slugs (`<slug-bc>`), le périmètre de chemins de chaque
-   contexte et un premier noyau de glossaire. Transmets à chaque sous-agent ce
-   mandat complet : garde-fous, paramètres de l'audit, ids réservés, préfixes
-   d'id, chemin `$normalizedOutputDir/` et extrait utile des contrats de sortie.
+   contexte, **le squelette des initiatives produit transverses (2 à 6 max,
+   `init-*`)**, un budget cible de **2 à 6 features par Bounded Context** et un
+   premier noyau de glossaire. Transmets à chaque sous-agent ce mandat complet :
+   garde-fous, paramètres de l'audit, ids réservés, préfixes d'id, initiatives
+   cadrées, chemin `$normalizedOutputDir/` et extrait utile des contrats de sortie.
 2. **Un sous-agent par Bounded Context** : il n'audite que le périmètre de son
    contexte et applique les étapes 2 à 8 de la méthode (parcours, objets métier,
-   RG macro et micro, événements, flux Event Storming, preuves). Il écrit
+   RG macro et micro, événements, flux Event Storming, preuves). Il rattache ses
+   **2 à 6 macro-features** aux initiatives cadrées (sans créer 1 feature par
+   endpoint/use case/lecture simple ni scinder les couples symétriques), écrit
    directement `$normalizedOutputDir/bounded-contexts/<slug-bc>.json`, produit
    ses `crossContextReferences` candidates et transmet au sous-agent BDD ses
    termes métier, exigences et scénarios candidats sourcés. Ses nouveaux ids
    intègrent le slug du contexte pour éviter toute collision entre sous-agents.
 3. **Sous-agents spécialisés par tâche (transverses)** :
    - personas et rôles d'habilitation (permissions réelles, périmètres) ;
-   - initiatives, features et capacités macro orientées valeur métier ;
+   - initiatives, features et capacités macro orientées valeur métier (**avec
+     autorité pour fusionner les micro-features locales** : CRUD éclatés,
+     lectures simples, paires symétriques, tâches ops, et réaligner tous les
+     `featureIds` correspondants) ;
    - RG macro transverses et rattachement justifié des RG micro ;
    - Event Storming inter-contextes (`crossContextFlows` : événements d'un
      contexte déclenchant une commande ou une politique d'un autre) et Context
@@ -235,16 +299,26 @@ environnement le permet.
    - **Vérificateur** : contrôle la présence et la validité JSON de tous les
      fichiers sous `$normalizedOutputDir/`, toutes les références `*Id` / `*Ids`,
      `stepCatalogId`, `glossaryTermIds`, l'unicité des identifiants, la
-     cohérence du `manifest` de `index.json`, **le respect strict des types et
+     cohérence du `manifest` de `index.json`, **la séparation ArchiMate stricte**
+     entre `index.json -> capabilities[]` (Business Capabilities L1/L2 nominales,
+     1 à 3 par BC, zéro verbe d'action ni détail technique) et
+     `bounded-contexts/*.json -> applicationFunctions[]` (Application Functions
+     rattachées à un `systemId` et réalisant `realizedCapabilityIds`), **la
+     granularité des initiatives et features** (aucun mapping 1:1 endpoint =
+     feature, pas de paires symétriques scindées, pas de features squelettiques
+     ≤ 2 RG et 0 événement sans justification), **le respect strict des types et
      l'absence des clés interdites listées ci-dessous**, l'absence de détails UI
      dans le BDD, les preuves et la couverture.
 4. **Consolidation par le coordinateur** : fusionne et déduplique les résultats
    transverses, conserve les ids réservés, résout les références inter-contextes,
-   transforme chaque contradiction entre sous-agents en `openQuestion` avec
-   `evidenceIds`, écrit `$normalizedOutputDir/index.json` final et vérifie les
-   compteurs du `manifest`. Dans sa réponse finale, le coordinateur rend un
-   **compte-rendu synthétique** (fichiers créés, statuts, compteurs, limites et
-   `nextSteps`) sans recopier le contenu intégral des JSON dans le chat.
+   vérifie le budget d'initiatives et de features par contexte (en fusionnant
+   toute micro-feature résiduelle et en mettant à jour les `featureIds` dans
+   `bounded-contexts/*.json` et `bdd/*.bdd.json`), transforme chaque
+   contradiction entre sous-agents en `openQuestion` avec `evidenceIds`, écrit
+   `$normalizedOutputDir/index.json` final et vérifie les compteurs du
+   `manifest`. Dans sa réponse finale, le coordinateur rend un **compte-rendu
+   synthétique** (fichiers créés, statuts, compteurs, limites et `nextSteps`)
+   sans recopier le contenu intégral des JSON dans le chat.
 - **Règles de typage strictes & clés interdites (impératives pour TOUS les sous-agents)** :
   - `eventStormings[].flows[].steps[]` : **INTERDICTION absolue** du format « 1 post-it par étape » (`kind`, `type`, `label`, `order`, `refId`, `roleId`, `aggregateId`, `eventIds`, `ruleIds`, `domainEventId`). Chaque step est TOUJOURS un objet complet `{step (entier >= 1), command: {name, inputFields}, actor: {type, id} | null, aggregateObjectId, externalSystemId, triggeredByEventIds, emittedEventIds, businessRuleIds, noEventReason, openQuestionIds, assessment, evidenceIds}`. Ne mets jamais `command` ni `actor` sous forme de chaîne simple.
   - `domainEvents[].data` : **TOUJOURS un tableau `string[]`** de noms d'attributs métier (JAMAIS une phrase `string` ; place le texte explicatif dans `description`).
@@ -286,9 +360,9 @@ français ; conserve les noms techniques exacts du code.
   seuls résultats de ton inspection.
 - Les `id` sont des chaînes uniques, stables et déterministes en kebab-case :
   préfixes `dom-`, `bc-`, `sys-`, `init-`, `feat-`, `persona-`, `role-`, `cap-`,
-  `obj-`, `rg-`, `evt-`, `es-`, `flow-`, `ev-`, `q-`, `api-`, `rel-`, `dep-`,
-  `c4-`, `c4rel-`, `ccflow-`, `term-`, `step-`, `req-`, `scn-`. Conserve les
-  mêmes `id` d'un fichier à l'autre et lors d'une reprise.
+  `appfn-`, `obj-`, `rg-`, `evt-`, `es-`, `flow-`, `ev-`, `q-`, `api-`, `rel-`,
+  `dep-`, `c4-`, `c4rel-`, `ccflow-`, `term-`, `step-`, `req-`, `scn-`. Conserve
+  les mêmes `id` d'un fichier à l'autre et lors d'une reprise.
 - Toutes les références `*Id` / `*Ids` doivent résoudre un `id` existant du bon
   tableau (notamment `boundedContextId`, `emittedEventIds`, `triggeredByEventIds`,
   `aggregateObjectId`, `externalSystemId`, `businessRuleIds`, `featureIds`,
@@ -356,7 +430,13 @@ Format : `super_spec_forge.reverse_engineering.context`, `schemaVersion: 2`.
   `index.json` (`audit.indexPath` = `"../index.json"`, `audit.bddPath` =
   `"../bdd/<slug-bc>.bdd.json"`).
 - Contient les tableaux complets pour ce contexte : `domains`, `boundedContexts`,
-  `systems`, `initiatives`, `features`, `personas`, `roles`, `capabilities`,
+  `systems`, `initiatives`, `features`, `personas`, `roles`,
+  `applicationFunctions` (**ArchiMate Application Functions** portées par les
+  `systems` du contexte : `id` `appfn-...`, `code`, `name`, `description`,
+  `systemId`, `realizedCapabilityIds` pointant vers les Business Capabilities de
+  `index.json`, `subFunctions` optionnelles `[{id, code, name, description, assessment, evidenceIds}]`,
+  `assessment`, `evidenceIds` — **ne duplique PAS les Business Capabilities
+  `capabilities[]` dans ce fichier**, elles vivent uniquement dans `index.json`),
   `businessObjects` (`id`, `name`, `technicalNames`, `kind` parmi
   `"aggregateRoot"`, `"entity"`, `"valueObject"`, `description`, `domainIds`,
   `attributes` (`string[]`), `lifecycleStates` (`string[]`), `relations`
@@ -452,10 +532,15 @@ $_bddContextExample
    (bouton, menu, écran, couleur), aucun jugement vague (« correctement »), une
    seule action/fait par étape, des données explicites et une réutilisation
    effective du catalogue d'étapes.
-5. Vérifie que chaque affirmation dispose de preuves vérifiables, que tous les
+5. Vérifie la **granularité des initiatives et features** (2 à 6 initiatives
+   globales, 2 à 6 features par Bounded Context sauf justification explicite dans
+   `audit.summary`, aucun mapping 1:1 endpoint = feature, regroupement des CRUD,
+   lectures simples, couples symétriques et opérations ops, `featureIds`
+   cohérents après fusion).
+6. Vérifie que chaque affirmation dispose de preuves vérifiables, que tous les
    sous-agents ont été consolidés sans doublon et qu'aucun fichier du code
    source n'a été modifié.
-6. Dans ta réponse finale, liste les chemins des fichiers créés, leur statut,
+7. Dans ta réponse finale, liste les chemins des fichiers créés, leur statut,
    les principales zones non inspectées et les `nextSteps`.
 ''';
 }
@@ -489,7 +574,8 @@ const _indexOutputExample = r'''{
           "businessRules": 2,
           "domainEvents": 1,
           "eventStormingFlows": 1,
-          "capabilities": 1,
+          "applicationFunctions": 1,
+          "capabilities": 2,
           "requirements": 1,
           "scenarios": 2,
           "openQuestions": 1
@@ -537,7 +623,8 @@ const _indexOutputExample = r'''{
     {"id":"init-ordering","name":"Prise de commande","description":"Objectif produit reconstruit à partir des parcours","domainIds":["dom-orders"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
   "capabilities": [
-    {"id":"cap-ordering","name":"Gestion des commandes","description":"Capacité macro","domainIds":["dom-orders"],"boundedContextIds":["bc-ordering"],"systemIds":["sys-order-api"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+    {"id":"cap-ordering","code":"order-management","name":"Gestion des commandes","description":"Savoir-faire métier de prise, validation et suivi des commandes","parentCapabilityId":null,"strategicType":"core","ownerTeam":null,"domainIds":["dom-orders"],"boundedContextIds":["bc-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]},
+    {"id":"cap-order-submission","code":"order-submission","name":"Soumission des commandes","description":"Validation et engagement d'une commande client","parentCapabilityId":"cap-ordering","strategicType":"core","ownerTeam":null,"domainIds":["dom-orders"],"boundedContextIds":["bc-ordering"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
   "personas": [
     {"id":"persona-buyer","name":"Acheteur","description":"Responsabilités constatées","roleIds":["role-buyer"],"goals":["Soumettre sa commande"],"painPoints":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
@@ -587,7 +674,7 @@ const _contextOutputExample = r'''{
     {"id":"init-ordering","name":"Prise de commande","description":"Objectif produit","domainIds":["dom-orders"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
   ],
   "features": [
-    {"id":"feat-submit-order","initiativeId":"init-ordering","name":"Soumettre une commande","description":"Résultat utilisateur vérifié","domainIds":["dom-orders"],"systemIds":["sys-order-api"],"personaIds":["persona-buyer"],"capabilityIds":["cap-ordering"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"feat-order-lifecycle","initiativeId":"init-ordering","name":"Gestion du cycle de vie des commandes","description":"Lot fonctionnel regroupant la création, la consultation, la modification et la soumission d'une commande par son acheteur (plusieurs endpoints et flux réunis dans une seule feature produit)","domainIds":["dom-orders"],"systemIds":["sys-order-api"],"personaIds":["persona-buyer"],"capabilityIds":["cap-ordering"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "personas": [
     {"id":"persona-buyer","name":"Acheteur","description":"Responsabilités constatées","roleIds":["role-buyer"],"goals":["Soumettre sa commande"],"painPoints":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
@@ -595,22 +682,34 @@ const _contextOutputExample = r'''{
   "roles": [
     {"id":"role-buyer","name":"Acheteur authentifié","description":"Périmètre d'habilitation","permissions":["Soumettre sa propre commande"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
-  "capabilities": [
-    {"id":"cap-ordering","name":"Gestion des commandes","description":"Capacité macro","domainIds":["dom-orders"],"systemIds":["sys-order-api"],"assessment":"inferred","evidenceIds":["ev-order-submit"]}
+  "applicationFunctions": [
+    {
+      "id": "appfn-order-submission",
+      "code": "order-submission-service",
+      "name": "Soumettre et contrôler une commande",
+      "description": "Vérifie la propriété de la commande et enregistre sa soumission dans API Commandes",
+      "systemId": "sys-order-api",
+      "realizedCapabilityIds": ["cap-order-submission"],
+      "subFunctions": [
+        {"id": "appfn-order-ownership-check", "code": "order-ownership-check", "name": "Contrôler la propriété d'une commande", "description": "Vérifie que l'acheteur authentifié est propriétaire de la commande", "assessment": "observed", "evidenceIds": ["ev-order-submit"]}
+      ],
+      "assessment": "observed",
+      "evidenceIds": ["ev-order-submit"]
+    }
   ],
   "businessObjects": [
     {"id":"obj-order","name":"Commande","technicalNames":["Order"],"kind":"aggregateRoot","description":"Objet métier et regroupements justifiés","domainIds":["dom-orders"],"attributes":["orderId","ownerId","status","submittedAt"],"lifecycleStates":["brouillon","soumise"],"relations":[],"invariants":["Une commande soumise ne peut plus être modifiée."],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "businessRules": [
-    {"id":"rg-order-ownership","code":"RG-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","parentRuleId":null,"category":"permission","description":"Politique reconstruite à confirmer sur les autres parcours","trigger":"Action sur une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser l'action","errorMessage":null,"targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-submit-order"],"roleIds":["role-buyer"],"examples":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]},
-    {"id":"rg-submit-order","code":"RG-002","title":"Autoriser la soumission","level":"micro","parentRuleId":"rg-order-ownership","category":"permission","description":"Restriction métier constatée","trigger":"Soumission d'une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser la soumission","errorMessage":"Seul le propriétaire peut soumettre la commande","targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-submit-order"],"roleIds":["role-buyer"],"examples":[{"given":"Une commande appartenant à un autre acheteur","when":"L'acteur tente de la soumettre","then":"La soumission est refusée"}],"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"rg-order-ownership","code":"RG-001","title":"Réserver les actions de commande à leur propriétaire","level":"macro","parentRuleId":null,"category":"permission","description":"Politique reconstruite à confirmer sur les autres parcours","trigger":"Action sur une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser l'action","errorMessage":null,"targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[],"assessment":"inferred","evidenceIds":["ev-order-submit"]},
+    {"id":"rg-submit-order","code":"RG-002","title":"Autoriser la soumission","level":"micro","parentRuleId":"rg-order-ownership","category":"permission","description":"Restriction métier constatée","trigger":"Soumission d'une commande","condition":"L'acteur est propriétaire de la commande","effect":"Autoriser la soumission","errorMessage":"Seul le propriétaire peut soumettre la commande","targetObjectIds":["obj-order"],"targetAttributes":["Order.ownerId"],"featureIds":["feat-order-lifecycle"],"roleIds":["role-buyer"],"examples":[{"given":"Une commande appartenant à un autre acheteur","when":"L'acteur tente de la soumettre","then":"La soumission est refusée"}],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "domainEvents": [
-    {"id":"evt-order-submitted","boundedContextId":"bc-ordering","name":"Commande soumise","description":"Émis lorsque le propriétaire soumet une commande brouillon valide.","data":["orderId","submittedAt"],"businessObjectIds":["obj-order"],"featureIds":["feat-submit-order"],"systemIds":["sys-order-api"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
+    {"id":"evt-order-submitted","boundedContextId":"bc-ordering","name":"Commande soumise","description":"Émis lorsque le propriétaire soumet une commande brouillon valide.","data":["orderId","submittedAt"],"businessObjectIds":["obj-order"],"featureIds":["feat-order-lifecycle"],"systemIds":["sys-order-api"],"assessment":"observed","evidenceIds":["ev-order-submit"]}
   ],
   "eventStormings": [
     {"id":"es-ordering","boundedContextId":"bc-ordering","flows":[
-      {"id":"flow-submit-order","name":"Soumettre une commande","featureIds":["feat-submit-order"],"assessment":"observed","evidenceIds":["ev-order-submit"],"steps":[
+      {"id":"flow-submit-order","name":"Soumettre une commande","featureIds":["feat-order-lifecycle"],"assessment":"observed","evidenceIds":["ev-order-submit"],"steps":[
         {"step":1,"command":{"name":"Soumettre la commande","inputFields":["orderId"]},"actor":{"type":"role","id":"role-buyer"},"aggregateObjectId":"obj-order","externalSystemId":null,"triggeredByEventIds":[],"emittedEventIds":["evt-order-submitted"],"businessRuleIds":["rg-submit-order"],"noEventReason":null,"openQuestionIds":[],"assessment":"observed","evidenceIds":["ev-order-submit"]}
       ]}
     ]}
@@ -771,7 +870,7 @@ const _bddContextExample = r'''{
           "id": "req-ordering-submit",
           "name": "Soumettre une commande",
           "statement": "Le système DOIT permettre au propriétaire d'une commande brouillon de la soumettre et refuser la soumission par un autre acheteur.",
-          "featureIds": ["feat-submit-order"],
+          "featureIds": ["feat-order-lifecycle"],
           "businessRuleIds": ["rg-order-ownership", "rg-submit-order"],
           "businessObjectIds": ["obj-order"],
           "assessment": "observed",

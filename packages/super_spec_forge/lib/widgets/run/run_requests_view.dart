@@ -18,9 +18,11 @@ import '../../models/run/run_request.dart';
 import '../../models/run/run_requests_ui_state.dart';
 import '../../models/run/user_story_wizard_models.dart';
 import '../../services/exporters/run_request_exporter.dart';
+import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
 import '../build/markdown_rules_preview.dart';
 import '../spec_split_handle.dart';
+import '../workspace/hybrid_similarity_widgets.dart';
 import 'backlog_breadcrumb_bar.dart';
 import 'run_request_detail_sections.dart';
 import 'run_request_editor_view.dart';
@@ -1872,6 +1874,20 @@ class _RunRequestsViewState extends State<RunRequestsView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 16,
         children: [
+          SimilarWorkspaceItemsBanner(
+            itemKey: 'run:${request.id}:${request.updatedAt.millisecondsSinceEpoch}',
+            title: 'Demandes Run similaires potentielles',
+            keyPrefix: 'run-similar',
+            loader: () => WorkspaceSimilarityAnalyzer.findSimilarRunRequests(
+              index: widget.controller.searchIndexService,
+              request: request,
+            ),
+            onSelectCandidate: (candidate) {
+              _setUiState(
+                _uiState.copyWith(selectedRequestId: candidate.entityId),
+              );
+            },
+          ),
           // En-tête fiche + actions
           Wrap(
             spacing: 12,

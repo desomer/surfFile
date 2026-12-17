@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -146,7 +148,7 @@ class _SystemCapabilitiesChatPaneState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Architecte Capacitaire · ${widget.service.name}',
+                          'Architecte Applicatif · ${widget.service.name}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
@@ -234,10 +236,10 @@ class _SystemCapabilitiesChatPaneState
                     spacing: 12,
                     children: [
                       Text(
-                        'Dialoguez avec l’Architecte Capacitaire pour créer, affiner ou restructurer '
-                        'les Capabilities et Sous-capabilities de « ${widget.service.name} » '
-                        '(classification Core / Supporting / Generic, maturité, équipes responsables '
-                        'et applicatifs liés du domaine applicatif).',
+                        'Dialoguez avec l’Architecte Applicatif pour créer, affiner ou restructurer '
+                        'les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
+                        'de « ${widget.service.name} » (classification Core / Supporting / Generic, '
+                        'maturité, équipes responsables et applicatifs collaborateurs).',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -266,7 +268,7 @@ class _SystemCapabilitiesChatPaneState
                       return SpecStreamingBubble(
                         keyPrefix: _keyPrefix,
                         agentTitle:
-                            'Architecte Capacitaire · ${widget.service.name}',
+                            'Architecte Applicatif · ${widget.service.name}',
                         status: _controller.streamingStatus,
                         partialText: _controller.streamingMessage,
                         toolTraces: _controller.streamingToolTraces,
@@ -314,6 +316,20 @@ class _SystemCapabilitiesChatPaneState
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey:
+                'system_capabilities:${widget.domain.id}:${widget.service.id}',
+            workshopKind: SpecWorkshopKind.systemCapabilities,
+            title: 'Capacités · ${widget.service.name}',
+            subtitle: widget.domain.name,
+            contextInspectionBuilder: () =>
+                _controller.inspectSystemCapabilitiesAiContext(
+                  widget.domain.id,
+                  widget.service.id,
+                ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:

@@ -254,13 +254,30 @@ enum CostTShirtSize {
   /// Très complexe (XL).
   xl('XL', 'Très complexe (XL)'),
 
+  /// Majeur (2XL).
+  xxl('2XL', 'Majeur (2XL)'),
+
+  /// Monumental (3XL).
+  xxxl('3XL', 'Monumental (3XL)'),
+
   /// Charge saisie librement en jours/homme directs ou PERT 3 points.
   custom('Sur mesure', 'Saisie libre (j/h / PERT)');
+
+  /// Liste ordonnée des tailles T-shirt standards calibrées (`XS` à `3XL`, hors [custom]).
+  static const List<CostTShirtSize> standardSizes = <CostTShirtSize>[
+    CostTShirtSize.xs,
+    CostTShirtSize.s,
+    CostTShirtSize.m,
+    CostTShirtSize.l,
+    CostTShirtSize.xl,
+    CostTShirtSize.xxl,
+    CostTShirtSize.xxxl,
+  ];
 
   /// Construit un calibre T-shirt.
   const CostTShirtSize(this.code, this.label);
 
-  /// Code court (`XS`, `S`, `M`, `L`, `XL`, `Sur mesure`).
+  /// Code court (`XS`, `S`, `M`, `L`, `XL`, `2XL`, `3XL`, `Sur mesure`).
   final String code;
 
   /// Libellé descriptif complet.
@@ -292,6 +309,26 @@ enum CostTShirtSize {
         case 'extra-large':
         case 'xlarge':
           return CostTShirtSize.xl;
+        case '2_xl':
+        case '2-xl':
+        case 'two_xl':
+        case 'two-xl':
+        case 'twoxl':
+        case 'double_xl':
+        case 'double-xl':
+        case 'extra_extra_large':
+        case 'extra-extra-large':
+        case 'xxlarge':
+          return CostTShirtSize.xxl;
+        case '3_xl':
+        case '3-xl':
+        case 'three_xl':
+        case 'three-xl':
+        case 'threexl':
+        case 'triple_xl':
+        case 'triple-xl':
+        case 'xxxlarge':
+          return CostTShirtSize.xxxl;
         case 'free':
         case 'direct':
         case 'manual':
@@ -316,7 +353,7 @@ class TShirtEffortPreset {
     required this.pessimisticDays,
   });
 
-  /// Barème standard par défaut pour les tailles `XS` à `XL`.
+  /// Barème standard par défaut pour les tailles `XS` à `3XL`.
   static const List<TShirtEffortPreset> defaults = <TShirtEffortPreset>[
     TShirtEffortPreset(
       size: CostTShirtSize.xs,
@@ -348,7 +385,71 @@ class TShirtEffortPreset {
       mostLikelyDays: 20.0,
       pessimisticDays: 32.0,
     ),
+    TShirtEffortPreset(
+      size: CostTShirtSize.xxl,
+      optimisticDays: 24.0,
+      mostLikelyDays: 40.0,
+      pessimisticDays: 64.0,
+    ),
+    TShirtEffortPreset(
+      size: CostTShirtSize.xxxl,
+      optimisticDays: 48.0,
+      mostLikelyDays: 80.0,
+      pessimisticDays: 128.0,
+    ),
   ];
+
+  /// Résout le calibre PERT de [size] dans [presets], en extrapolant `2XL` / `3XL`
+  /// par doublement depuis `XL` lorsque la liste provient d'un barème personnalisé antérieur.
+  static TShirtEffortPreset resolveFor(
+    List<TShirtEffortPreset> presets,
+    CostTShirtSize size,
+  ) {
+    final target = size == CostTShirtSize.custom ? CostTShirtSize.m : size;
+    for (final preset in presets) {
+      if (preset.size == target) return preset;
+    }
+    if (target == CostTShirtSize.xxl) {
+      for (final preset in presets) {
+        if (preset.size == CostTShirtSize.xl) {
+          return TShirtEffortPreset(
+            size: CostTShirtSize.xxl,
+            optimisticDays: preset.optimisticDays * 2.0,
+            mostLikelyDays: preset.mostLikelyDays * 2.0,
+            pessimisticDays: preset.pessimisticDays * 2.0,
+          );
+        }
+      }
+    } else if (target == CostTShirtSize.xxxl) {
+      final hasXxlOrXl = presets.any(
+        (p) => p.size == CostTShirtSize.xxl || p.size == CostTShirtSize.xl,
+      );
+      if (hasXxlOrXl) {
+        final xxlPreset = resolveFor(presets, CostTShirtSize.xxl);
+        return TShirtEffortPreset(
+          size: CostTShirtSize.xxxl,
+          optimisticDays: xxlPreset.optimisticDays * 2.0,
+          mostLikelyDays: xxlPreset.mostLikelyDays * 2.0,
+          pessimisticDays: xxlPreset.pessimisticDays * 2.0,
+        );
+      }
+    }
+    for (final preset in defaults) {
+      if (preset.size == target) return preset;
+    }
+    return defaults[2];
+  }
+
+  /// Complète une liste chargée depuis JSON avec les tailles manquantes de [CostTShirtSize.standardSizes].
+  static List<TShirtEffortPreset> completeMissing(
+    List<TShirtEffortPreset> presets,
+  ) {
+    if (presets.isEmpty) return defaults;
+    return <TShirtEffortPreset>[
+      for (final size in CostTShirtSize.standardSizes)
+        resolveFor(presets, size),
+    ];
+  }
 
   /// Taille T-shirt calibrée (ne doit pas être [CostTShirtSize.custom]).
   final CostTShirtSize size;
@@ -1033,7 +1134,7 @@ class EnterpriseRateCard {
   /// Catalogue des profils métiers/techniques et de leurs TJM.
   final List<CostProfileRate> profiles;
 
-  /// Calibrages PERT par taille T-shirt (`XS` à `XL`).
+  /// Calibrages PERT par taille T-shirt (`XS` à `3XL`).
   final List<TShirtEffortPreset> tshirtPresets;
 
   /// Ratios d'activités transverses et provision d'aléas standards.
@@ -1074,16 +1175,8 @@ class EnterpriseRateCard {
   }
 
   /// Retourne le calibre PERT correspondant à [size] (repli sur [TShirtEffortPreset.defaults] puis `M`).
-  TShirtEffortPreset presetFor(CostTShirtSize size) {
-    final target = size == CostTShirtSize.custom ? CostTShirtSize.m : size;
-    for (final preset in tshirtPresets) {
-      if (preset.size == target) return preset;
-    }
-    for (final preset in TShirtEffortPreset.defaults) {
-      if (preset.size == target) return preset;
-    }
-    return TShirtEffortPreset.defaults[2];
-  }
+  TShirtEffortPreset presetFor(CostTShirtSize size) =>
+      TShirtEffortPreset.resolveFor(tshirtPresets, size);
 
   /// Calcule le TJM moyen arithmétique de la grille pour [mode] (ou [defaultDeliveryMode] si omis).
   double averageDailyRate([CostDeliveryMode? mode]) {
@@ -1193,7 +1286,9 @@ class EnterpriseRateCard {
           list.add(preset);
         }
       }
-      parsedPresets = list;
+      parsedPresets = list.isEmpty
+          ? list
+          : TShirtEffortPreset.completeMissing(list);
     }
 
     final card = EnterpriseRateCard(

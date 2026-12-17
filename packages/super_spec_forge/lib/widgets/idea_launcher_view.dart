@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
+import 'rename_project_dialog.dart';
 
 /// Vue d'amorçage d'un nouveau cahier d'exigence à partir d'une idée brute.
 class IdeaLauncherView extends StatefulWidget {
@@ -122,6 +123,19 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
     if (mounted && widget.controller.project != null) {
       (widget.onOpenInitiatives ?? widget.onProjectActivated)?.call();
     }
+  }
+
+  Future<void> _confirmRenameProject(SpecProjectSummary summary) async {
+    final nextName = await showRenameProjectDialog(
+      context,
+      currentName: summary.name,
+      keyPrefix: 'idea-launcher-rename',
+    );
+    if (nextName == null || !mounted) return;
+    await widget.controller.renameProject(
+      projectId: summary.id,
+      name: nextName,
+    );
   }
 
   Future<void> _confirmDeleteProject(SpecProjectSummary summary) async {
@@ -362,6 +376,7 @@ class _IdeaLauncherViewState extends State<IdeaLauncherView> {
                       _RecentProjectTile(
                         summary: summary,
                         onOpen: () => _openProject(summary.id),
+                        onRename: () => _confirmRenameProject(summary),
                         onDelete: () => _confirmDeleteProject(summary),
                       ),
                   ],
@@ -379,11 +394,13 @@ class _RecentProjectTile extends StatelessWidget {
   const _RecentProjectTile({
     required this.summary,
     required this.onOpen,
+    required this.onRename,
     required this.onDelete,
   });
 
   final SpecProjectSummary summary;
   final VoidCallback onOpen;
+  final VoidCallback onRename;
   final VoidCallback onDelete;
 
   @override
@@ -423,6 +440,12 @@ class _RecentProjectTile extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            IconButton(
+              key: ValueKey('idea-launcher-rename-${summary.id}'),
+              tooltip: 'Renommer ce projet / évolution',
+              icon: const Icon(Icons.drive_file_rename_outline_rounded),
+              onPressed: onRename,
+            ),
             IconButton(
               key: ValueKey('idea-launcher-delete-${summary.id}'),
               tooltip: 'Supprimer ce projet / évolution',

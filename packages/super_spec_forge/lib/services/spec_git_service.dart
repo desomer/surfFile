@@ -6,8 +6,10 @@
 /// [GitCommandRunner] afin de faciliter les tests sans dépendance au réseau.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -368,28 +370,80 @@ class GitUserIdentity {
 @immutable
 class GitWorkspaceStatus {
   /// Construit un instantané immuable de l'état Git du workspace.
-  GitWorkspaceStatus({
-    required this.workspacePath,
-    required this.stateKind,
-    this.gitVersion,
-    this.repoTopLevelPath,
-    this.currentBranch = '',
-    this.isDetachedHead = false,
-    this.hasCommits = false,
-    this.upstreamBranch,
-    this.aheadCount = 0,
-    this.behindCount = 0,
+  factory GitWorkspaceStatus({
+    required String workspacePath,
+    required GitRepoStateKind stateKind,
+    String? gitVersion,
+    String? repoTopLevelPath,
+    String currentBranch = '',
+    bool isDetachedHead = false,
+    bool hasCommits = false,
+    String? upstreamBranch,
+    int aheadCount = 0,
+    int behindCount = 0,
     List<GitFileStatus> changes = const <GitFileStatus>[],
     List<GitRemoteInfo> remotes = const <GitRemoteInfo>[],
     List<GitBranchInfo> branches = const <GitBranchInfo>[],
     List<GitCommitInfo> recentCommits = const <GitCommitInfo>[],
-    this.identity = const GitUserIdentity(),
-    this.hasGitignore = false,
-    this.errorMessage,
-  }) : changes = List<GitFileStatus>.unmodifiable(changes),
-       remotes = List<GitRemoteInfo>.unmodifiable(remotes),
-       branches = List<GitBranchInfo>.unmodifiable(branches),
-       recentCommits = List<GitCommitInfo>.unmodifiable(recentCommits);
+    GitUserIdentity identity = const GitUserIdentity(),
+    bool hasGitignore = false,
+    String? errorMessage,
+  }) {
+    final immutableChanges = List<GitFileStatus>.unmodifiable(changes);
+    var conflicts = false;
+    var staged = 0;
+    var unstaged = 0;
+    for (final change in immutableChanges) {
+      if (change.isConflicted) conflicts = true;
+      if (change.isStaged) staged++;
+      if (change.hasUnstagedChanges || change.isUntracked) unstaged++;
+    }
+    return GitWorkspaceStatus._(
+      workspacePath: workspacePath,
+      stateKind: stateKind,
+      gitVersion: gitVersion,
+      repoTopLevelPath: repoTopLevelPath,
+      currentBranch: currentBranch,
+      isDetachedHead: isDetachedHead,
+      hasCommits: hasCommits,
+      upstreamBranch: upstreamBranch,
+      aheadCount: aheadCount,
+      behindCount: behindCount,
+      changes: immutableChanges,
+      remotes: List<GitRemoteInfo>.unmodifiable(remotes),
+      branches: List<GitBranchInfo>.unmodifiable(branches),
+      recentCommits: List<GitCommitInfo>.unmodifiable(recentCommits),
+      identity: identity,
+      hasGitignore: hasGitignore,
+      errorMessage: errorMessage,
+      hasConflicts: conflicts,
+      stagedCount: staged,
+      unstagedCount: unstaged,
+    );
+  }
+
+  const GitWorkspaceStatus._({
+    required this.workspacePath,
+    required this.stateKind,
+    required this.gitVersion,
+    required this.repoTopLevelPath,
+    required this.currentBranch,
+    required this.isDetachedHead,
+    required this.hasCommits,
+    required this.upstreamBranch,
+    required this.aheadCount,
+    required this.behindCount,
+    required this.changes,
+    required this.remotes,
+    required this.branches,
+    required this.recentCommits,
+    required this.identity,
+    required this.hasGitignore,
+    required this.errorMessage,
+    required this.hasConflicts,
+    required this.stagedCount,
+    required this.unstagedCount,
+  });
 
   /// Chemin absolu du dossier workspace inspecté.
   final String workspacePath;
@@ -449,14 +503,13 @@ class GitWorkspaceStatus {
   bool get hasChanges => changes.isNotEmpty;
 
   /// Vrai lorsqu'au moins un fichier est en conflit de fusion.
-  bool get hasConflicts => changes.any((c) => c.isConflicted);
+  final bool hasConflicts;
 
   /// Nombre de fichiers disposant de modifications indexées (`staged`).
-  int get stagedCount => changes.where((c) => c.isStaged).length;
+  final int stagedCount;
 
   /// Nombre de fichiers non suivis ou modifiés hors index.
-  int get unstagedCount =>
-      changes.where((c) => c.hasUnstagedChanges || c.isUntracked).length;
+  final int unstagedCount;
 
   /// Retourne le remote `origin` ou le premier remote configuré, sinon `null`.
   GitRemoteInfo? get originRemote =>
@@ -480,8 +533,57 @@ class SpecGitService {
   /// Taille maximale (en caractères) d'un extrait de fichier ou diff lu pour l'aperçu/IA.
   static const int maxPreviewChars = 48000;
 
+  /// Taille maximale (en octets) lue sur disque pour l'aperçu d'un fichier non suivi.
+  static const int maxPreviewBytes = maxPreviewChars * 4;
+
   /// Taille maximale (en caractères) de l'extrait de diff transmis à l'IA pour suggérer un commit.
   static const int maxAiDiffChars = 8000;
+
+  /// Nombre maximal de lignes de `git status --short` transmises à l'IA.
+  static const int maxAiStatusLines = 120;
+
+  /// Taille maximale (en caractères) du résumé de statut transmis à l'IA.
+  static const int maxAiStatusChars = 6000;
+
+  /// Nombre maximal de fichiers suivis inspectés pour construire l'extrait de diff IA.
+  static const int maxAiDiffFiles = 25;
+
+  /// Seuil de sortie (en caractères) au-delà duquel le parsing porcelain est déporté sur un isolate.
+  static const int _isolateParseThresholdChars = 64 * 1024;
+
+  /// Délai maximal d'une commande `git` avant interruption forcée.
+  static const Duration defaultCommandTimeout = Duration(minutes: 3);
+
+  /// Taille maximale (en octets) conservée en mémoire pour la sortie d'une commande `git`.
+  static const int maxCommandOutputBytes = 16 * 1024 * 1024;
+
+  static final RegExp _unbornHeaderRe = RegExp(
+    r'^(?:No commits yet on|Initial commit on)\s+(.+)$',
+  );
+  static final RegExp _aheadRe = RegExp(r'ahead (\d+)');
+  static final RegExp _behindRe = RegExp(r'behind (\d+)');
+  static final RegExp _remoteLineRe = RegExp(r'^(\S+)\s+(.+)\s+\((fetch|push)\)$');
+  static final RegExp _invalidBranchCharsRe = RegExp(r'[\s~^:?*\[\\]');
+
+  static Future<Uint8List> _collectBoundedStream(
+    Stream<List<int>> stream,
+    int maxBytes,
+  ) async {
+    final builder = BytesBuilder(copy: false);
+    var collected = 0;
+    await for (final chunk in stream) {
+      if (collected >= maxBytes) continue;
+      final remaining = maxBytes - collected;
+      if (chunk.length <= remaining) {
+        builder.add(chunk);
+        collected += chunk.length;
+      } else {
+        builder.add(chunk.sublist(0, remaining));
+        collected = maxBytes;
+      }
+    }
+    return builder.takeBytes();
+  }
 
   static Future<GitCommandResult> _defaultProcessRunner(
     List<String> args, {
@@ -493,19 +595,43 @@ class SpecGitService {
       'LC_ALL': 'C',
       ...?environment,
     };
-    final result = await Process.run(
+    final process = await Process.start(
       'git',
       args,
       workingDirectory: workingDirectory,
       environment: env,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
     );
-    return GitCommandResult(
-      exitCode: result.exitCode,
-      stdout: (result.stdout as String?) ?? '',
-      stderr: (result.stderr as String?) ?? '',
+    final stdoutFuture = _collectBoundedStream(
+      process.stdout,
+      maxCommandOutputBytes,
     );
+    final stderrFuture = _collectBoundedStream(
+      process.stderr,
+      maxCommandOutputBytes,
+    );
+    try {
+      final (stdoutBytes, stderrBytes, exitCode) = await (
+        stdoutFuture,
+        stderrFuture,
+        process.exitCode,
+      ).wait.timeout(defaultCommandTimeout);
+      return GitCommandResult(
+        exitCode: exitCode,
+        stdout: utf8.decode(stdoutBytes, allowMalformed: true),
+        stderr: utf8.decode(stderrBytes, allowMalformed: true),
+      );
+    } on TimeoutException {
+      process.kill();
+      unawaited(stdoutFuture.catchError((_) => Uint8List(0)));
+      unawaited(stderrFuture.catchError((_) => Uint8List(0)));
+      final cmdLabel = args.isEmpty ? 'git' : 'git ${args.first}';
+      return GitCommandResult(
+        exitCode: 124,
+        stdout: '',
+        stderr:
+            'La commande « $cmdLabel » a dépassé le délai maximal (${defaultCommandTimeout.inSeconds} s).',
+      );
+    }
   }
 
   Future<GitCommandResult> _run(
@@ -553,8 +679,11 @@ class SpecGitService {
     final hasGitignore = SpecWorkspaceStore.gitignoreFileFor(
       workspaceDir,
     ).existsSync();
+    final (versionRes, topRes) = await (
+      _run(workspaceDir, const <String>['--version']),
+      _run(workspaceDir, const <String>['rev-parse', '--show-toplevel']),
+    ).wait;
 
-    final versionRes = await _run(workspaceDir, const <String>['--version']);
     if (!versionRes.isSuccess) {
       return GitWorkspaceStatus(
         workspacePath: wsPath,
@@ -567,10 +696,6 @@ class SpecGitService {
     }
     final gitVersion = versionRes.stdout.trim();
 
-    final topRes = await _run(
-      workspaceDir,
-      const <String>['rev-parse', '--show-toplevel'],
-    );
     if (!topRes.isSuccess || topRes.stdout.trim().isEmpty) {
       return GitWorkspaceStatus(
         workspacePath: wsPath,
@@ -591,50 +716,53 @@ class SpecGitService {
       );
     }
 
-    final statusRes = await _run(
-      workspaceDir,
-      const <String>['status', '--porcelain=v1', '-b', '-uall'],
-    );
-    final parsedStatus = parsePorcelainStatus(statusRes.stdout);
+    final (
+      statusRes,
+      remotesRes,
+      branchesRes,
+      logRes,
+      nameRes,
+      emailRes,
+    ) = await (
+      _run(workspaceDir, const <String>['status', '--porcelain=v1', '-b', '-uall']),
+      _run(workspaceDir, const <String>['remote', '-v']),
+      _run(
+        workspaceDir,
+        const <String>[
+          'branch',
+          '--format=%(HEAD)%09%(refname:short)%09%(upstream:short)%09%(contents:subject)',
+        ],
+      ),
+      _run(
+        workspaceDir,
+        <String>[
+          'log',
+          '-n',
+          '$maxCommits',
+          '--date=iso-strict',
+          '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s',
+        ],
+      ),
+      _run(workspaceDir, const <String>['config', '--get', 'user.name']),
+      _run(workspaceDir, const <String>['config', '--get', 'user.email']),
+    ).wait;
 
-    final remotesRes = await _run(workspaceDir, const <String>['remote', '-v']);
+    final parsedStatus = statusRes.stdout.length >= _isolateParseThresholdChars
+        ? await compute(parsePorcelainStatus, statusRes.stdout)
+        : parsePorcelainStatus(statusRes.stdout);
+
     final remotes = remotesRes.isSuccess
         ? parseRemotes(remotesRes.stdout)
         : const <GitRemoteInfo>[];
 
-    final branchesRes = await _run(
-      workspaceDir,
-      const <String>[
-        'branch',
-        '--format=%(HEAD)%09%(refname:short)%09%(upstream:short)%09%(contents:subject)',
-      ],
-    );
     final branches = branchesRes.isSuccess
         ? parseBranches(branchesRes.stdout)
         : const <GitBranchInfo>[];
 
-    final logRes = await _run(
-      workspaceDir,
-      <String>[
-        'log',
-        '-n',
-        '$maxCommits',
-        '--date=iso-strict',
-        '--format=%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%s',
-      ],
-    );
     final commits = logRes.isSuccess
         ? parseCommits(logRes.stdout)
         : const <GitCommitInfo>[];
 
-    final nameRes = await _run(
-      workspaceDir,
-      const <String>['config', '--get', 'user.name'],
-    );
-    final emailRes = await _run(
-      workspaceDir,
-      const <String>['config', '--get', 'user.email'],
-    );
     final identity = GitUserIdentity(
       name: nameRes.isSuccess ? nameRes.stdout.trim() : '',
       email: emailRes.isSuccess ? emailRes.stdout.trim() : '',
@@ -925,16 +1053,37 @@ class SpecGitService {
         return '(Fichier non suivi introuvable sur le disque)';
       }
       try {
-        final bytes = await f.readAsBytes();
-        final decoded = utf8.decode(bytes, allowMalformed: true);
+        final stat = await f.stat();
+        final builder = BytesBuilder(copy: false);
+        var truncatedByBytes = false;
+        await for (final chunk in f.openRead(0, maxPreviewBytes + 1)) {
+          builder.add(chunk);
+          if (builder.length > maxPreviewBytes) {
+            truncatedByBytes = true;
+            break;
+          }
+        }
+        final bytes = builder.takeBytes();
+        final sampleLen = bytes.length < 8192 ? bytes.length : 8192;
+        for (var i = 0; i < sampleLen; i++) {
+          if (bytes[i] == 0) {
+            final sizeKb = (stat.size / 1024).toStringAsFixed(1);
+            return '(Fichier binaire — aperçu textuel non disponible, $sizeKb Ko)';
+          }
+        }
+        final decodedBytes = truncatedByBytes
+            ? Uint8List.sublistView(bytes, 0, maxPreviewBytes)
+            : bytes;
+        final decoded = utf8.decode(decodedBytes, allowMalformed: true);
         final clipped = decoded.length > maxPreviewChars
             ? '${decoded.substring(0, maxPreviewChars)}\n… (tronqué)'
+            : truncatedByBytes
+            ? '$decoded\n… (tronqué)'
             : decoded;
-        final lines = clipped.split(RegExp(r'\r?\n'));
         final buf = StringBuffer()
           ..writeln('--- /dev/null')
           ..writeln('+++ b/${file.path}');
-        for (final line in lines) {
+        for (final line in LineSplitter.split(clipped)) {
           buf.writeln('+$line');
         }
         return buf.toString();
@@ -983,44 +1132,81 @@ class SpecGitService {
   Future<({String statusSummary, String diffExcerpt})> getCommitContextForAi(
     Directory workspaceDir,
   ) async {
-    final statusRes = await _run(
-      workspaceDir,
-      const <String>['status', '--short', '-uall'],
-    );
-    final stagedStatRes = await _run(
-      workspaceDir,
-      const <String>['diff', '--cached', '--stat'],
-    );
-    final unstagedStatRes = await _run(
-      workspaceDir,
-      const <String>['diff', '--stat'],
-    );
-    final stagedDiffRes = await _run(
-      workspaceDir,
-      const <String>['diff', '--cached', '--unified=2'],
-    );
-    final unstagedDiffRes = await _run(
-      workspaceDir,
-      const <String>['diff', '--unified=2'],
-    );
+    final (statusRes, stagedStatRes, unstagedStatRes) = await (
+      _run(workspaceDir, const <String>['status', '--short', '-uall']),
+      _run(workspaceDir, const <String>['diff', '--cached', '--stat']),
+      _run(workspaceDir, const <String>['diff', '--stat']),
+    ).wait;
 
-    final statusSummary = statusRes.stdout.trim();
+    final statusLines = <String>[];
+    final trackedPaths = <String>[];
+    for (final rawLine in LineSplitter.split(statusRes.stdout)) {
+      if (rawLine.trim().isEmpty) continue;
+      statusLines.add(rawLine);
+      if (trackedPaths.length < maxAiDiffFiles + 1 &&
+          rawLine.length >= 4 &&
+          !rawLine.startsWith('?? ')) {
+        final rawPath = rawLine.substring(3);
+        final renameIdx = rawPath.indexOf(' -> ');
+        final extracted = renameIdx >= 0
+            ? _unquoteGitPath(rawPath.substring(renameIdx + 4))
+            : _unquoteGitPath(rawPath);
+        if (extracted.isNotEmpty) trackedPaths.add(extracted);
+      }
+    }
+
+    final statusBuf = StringBuffer();
+    var includedLines = 0;
+    for (final line in statusLines) {
+      if (includedLines >= maxAiStatusLines ||
+          statusBuf.length + line.length + 1 > maxAiStatusChars) {
+        break;
+      }
+      if (includedLines > 0) statusBuf.writeln();
+      statusBuf.write(line);
+      includedLines++;
+    }
+    final remainingFiles = statusLines.length - includedLines;
+    if (remainingFiles > 0) {
+      statusBuf.write('\n… (+$remainingFiles autres fichiers)');
+    }
+    final statusSummary = statusBuf.toString().trim();
+
+    final stagedStat = stagedStatRes.stdout.trim();
+    final unstagedStat = unstagedStatRes.stdout.trim();
+    final diffPathFilter = trackedPaths.length > maxAiDiffFiles
+        ? <String>['--', ...trackedPaths.take(maxAiDiffFiles)]
+        : const <String>[];
+
+    var rawDiff = '';
+    if (stagedStat.isNotEmpty) {
+      final stagedDiffRes = await _run(
+        workspaceDir,
+        <String>['diff', '--cached', '--unified=2', ...diffPathFilter],
+      );
+      rawDiff = stagedDiffRes.stdout.trim();
+    }
+    if (rawDiff.isEmpty && unstagedStat.isNotEmpty) {
+      final unstagedDiffRes = await _run(
+        workspaceDir,
+        <String>['diff', '--unified=2', ...diffPathFilter],
+      );
+      rawDiff = unstagedDiffRes.stdout.trim();
+    }
+
     final diffBuf = StringBuffer();
-    if (stagedStatRes.stdout.trim().isNotEmpty) {
+    if (stagedStat.isNotEmpty) {
       diffBuf
         ..writeln('Statistiques (indexées) :')
-        ..writeln(stagedStatRes.stdout.trim())
+        ..writeln(stagedStat)
         ..writeln();
     }
-    if (unstagedStatRes.stdout.trim().isNotEmpty) {
+    if (unstagedStat.isNotEmpty) {
       diffBuf
         ..writeln('Statistiques (non indexées) :')
-        ..writeln(unstagedStatRes.stdout.trim())
+        ..writeln(unstagedStat)
         ..writeln();
     }
-    final rawDiff = stagedDiffRes.stdout.trim().isNotEmpty
-        ? stagedDiffRes.stdout.trim()
-        : unstagedDiffRes.stdout.trim();
     if (rawDiff.isNotEmpty) {
       diffBuf
         ..writeln('Extrait du diff :')
@@ -1048,7 +1234,7 @@ class SpecGitService {
     }
     final res = await _run(
       workspaceDir,
-      <String>['commit', '-m', cleanMessage],
+      <String>['commit', '-q', '-m', cleanMessage],
     );
     if (!res.isSuccess) {
       final out = res.combinedOutput;
@@ -1185,7 +1371,7 @@ class SpecGitService {
         trimmed.contains('@{')) {
       return false;
     }
-    return !RegExp(r'[\s~^:?*\[\\]').hasMatch(trimmed);
+    return !_invalidBranchCharsRe.hasMatch(trimmed);
   }
 
   /// Parse la sortie de `git status --porcelain=v1 -b`.
@@ -1208,8 +1394,7 @@ class SpecGitService {
     var behind = 0;
     final changes = <GitFileStatus>[];
 
-    final lines = stdout.split(RegExp(r'\r?\n'));
-    for (final rawLine in lines) {
+    for (final rawLine in LineSplitter.split(stdout)) {
       if (rawLine.isEmpty) continue;
       if (rawLine.startsWith('## ')) {
         final header = rawLine.substring(3).trim();
@@ -1218,9 +1403,7 @@ class SpecGitService {
           isDetached = true;
           continue;
         }
-        final unbornMatch = RegExp(
-          r'^(?:No commits yet on|Initial commit on)\s+(.+)$',
-        ).firstMatch(header);
+        final unbornMatch = _unbornHeaderRe.firstMatch(header);
         if (unbornMatch != null) {
           branch = unbornMatch.group(1)!.trim();
           isUnborn = true;
@@ -1233,8 +1416,8 @@ class SpecGitService {
         if (bracketStart >= 0 && header.endsWith(']')) {
           refPart = header.substring(0, bracketStart).trim();
           final meta = header.substring(bracketStart + 2, header.length - 1);
-          final aheadMatch = RegExp(r'ahead (\d+)').firstMatch(meta);
-          final behindMatch = RegExp(r'behind (\d+)').firstMatch(meta);
+          final aheadMatch = _aheadRe.firstMatch(meta);
+          final behindMatch = _behindRe.firstMatch(meta);
           if (aheadMatch != null) {
             ahead = int.tryParse(aheadMatch.group(1)!) ?? 0;
           }
@@ -1294,10 +1477,10 @@ class SpecGitService {
     final pushByName = <String, String>{};
     final order = <String>[];
 
-    for (final rawLine in stdout.split(RegExp(r'\r?\n'))) {
+    for (final rawLine in LineSplitter.split(stdout)) {
       final line = rawLine.trim();
       if (line.isEmpty) continue;
-      final match = RegExp(r'^(\S+)\s+(.+)\s+\((fetch|push)\)$').firstMatch(line);
+      final match = _remoteLineRe.firstMatch(line);
       if (match == null) continue;
       final name = match.group(1)!;
       final url = match.group(2)!.trim();
@@ -1324,7 +1507,7 @@ class SpecGitService {
   @visibleForTesting
   static List<GitBranchInfo> parseBranches(String stdout) {
     final branches = <GitBranchInfo>[];
-    for (final rawLine in stdout.split(RegExp(r'\r?\n'))) {
+    for (final rawLine in LineSplitter.split(stdout)) {
       if (rawLine.trim().isEmpty) continue;
       final parts = rawLine.split('\t');
       if (parts.length < 2) continue;
@@ -1351,7 +1534,7 @@ class SpecGitService {
   @visibleForTesting
   static List<GitCommitInfo> parseCommits(String stdout) {
     final commits = <GitCommitInfo>[];
-    for (final rawLine in stdout.split(RegExp(r'\r?\n'))) {
+    for (final rawLine in LineSplitter.split(stdout)) {
       if (rawLine.trim().isEmpty) continue;
       final parts = rawLine.split('\x1f');
       if (parts.length < 6) continue;

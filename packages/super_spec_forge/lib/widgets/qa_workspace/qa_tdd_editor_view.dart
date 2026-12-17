@@ -16,6 +16,7 @@ import '../../models/spec_forge_project.dart';
 import '../../models/spec_forge_stage.dart';
 import '../../models/ux/ux_screen_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../spec_forge_prism_scope.dart';
 import 'qa_bdd_tdd_help_dialog.dart';
 
 /// Vue Maître / Détail permettant de concevoir, filtrer, amorcer depuis les
@@ -427,6 +428,9 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
@@ -484,28 +488,30 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                   const QaBddTddPhilosophyHelpButton(
                     initialFocus: QaBddTddHelpFocus.tdd,
                   ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('qa-seed-tdd-btn'),
-                    onPressed: () => _seedSuitesFromRules(context),
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                    label: const Text(
-                      'Générer depuis les règles RG-xxx',
-                      overflow: TextOverflow.ellipsis,
+                  if (canEdit) ...[
+                    OutlinedButton.icon(
+                      key: const ValueKey('qa-seed-tdd-btn'),
+                      onPressed: () => _seedSuitesFromRules(context),
+                      icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
+                      label: const Text(
+                        'Générer depuis les règles RG-xxx',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('qa-quick-add-rule-btn'),
-                    onPressed: () => _openQuickAddRuleDialog(
-                      context,
-                      project,
-                      selectedSuite,
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('qa-quick-add-rule-btn'),
+                      onPressed: () => _openQuickAddRuleDialog(
+                        context,
+                        project,
+                        selectedSuite,
+                      ),
+                      icon: const Icon(Icons.gavel_rounded, size: 16),
+                      label: const Text(
+                        '+ Règle RG',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    icon: const Icon(Icons.gavel_rounded, size: 16),
-                    label: const Text(
-                      '+ Règle RG',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  ],
                   if (widget.onJumpToSpecStage != null)
                     TextButton.icon(
                       key: const ValueKey('qa-jump-to-business-rules-btn'),
@@ -515,49 +521,52 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                       icon: const Icon(Icons.open_in_new_rounded, size: 15),
                       label: const Text('Règles RG ↗'),
                     ),
-                  FilledButton.icon(
-                    key: const ValueKey('qa-add-tdd-suite-btn'),
-                    onPressed: () => _openSuiteDialog(context, project),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text(
-                      '+ Nouvelle suite TDD',
-                      overflow: TextOverflow.ellipsis,
+                  if (canEdit)
+                    FilledButton.icon(
+                      key: const ValueKey('qa-add-tdd-suite-btn'),
+                      onPressed: () => _openSuiteDialog(context, project),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text(
+                        '+ Nouvelle suite TDD',
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Couche :',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              ChoiceChip(
-                label: const Text('Tous'),
-                selected: _layerFilter == null,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _layerFilter = null),
-              ),
-              for (final layer in TddTargetLayer.values)
-                ChoiceChip(
-                  label: Text(layer.label),
-                  selected: _layerFilter == layer,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(
-                    () => _layerFilter = _layerFilter == layer ? null : layer,
+          if (!isLight) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  'Couche :',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-            ],
-          ),
+                ChoiceChip(
+                  label: const Text('Tous'),
+                  selected: _layerFilter == null,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => setState(() => _layerFilter = null),
+                ),
+                for (final layer in TddTargetLayer.values)
+                  ChoiceChip(
+                    label: Text(layer.label),
+                    selected: _layerFilter == layer,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(
+                      () => _layerFilter = _layerFilter == layer ? null : layer,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -566,6 +575,7 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
   Widget _buildEmptyState(BuildContext context, SpecForgeProject project) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return Center(
       child: SingleChildScrollView(
@@ -613,33 +623,41 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => _openSuiteDialog(context, project),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('Créer une première suite'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () => _seedSuitesFromRules(context),
-                        icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                        label: const Text('Amorcer depuis les règles RG'),
-                      ),
-                      TextButton.icon(
-                        onPressed: widget.controller.isSending
-                            ? null
-                            : () => widget.controller.kickoffQaStageIfEmpty(
-                                QaForgeStage.tddSuites,
-                              ),
-                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text('Démarrer avec le chat IA'),
-                      ),
-                    ],
-                  ),
+                  if (canEdit) ...[
+                    const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => _openSuiteDialog(context, project),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Créer une première suite'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _seedSuitesFromRules(context),
+                          icon: const Icon(
+                            Icons.auto_fix_high_rounded,
+                            size: 18,
+                          ),
+                          label: const Text('Amorcer depuis les règles RG'),
+                        ),
+                        TextButton.icon(
+                          onPressed: widget.controller.isSending
+                              ? null
+                              : () => widget.controller.kickoffQaStageIfEmpty(
+                                  QaForgeStage.tddSuites,
+                                ),
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Démarrer avec le chat IA'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -836,117 +854,165 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
     final targetObj = _resolveObject(project, suite.targetObjectId);
     final targetModule = _resolveModule(project, suite.moduleId);
 
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    return PrismCardExpertScope(
+      key: ValueKey('qa-tdd-suite-scope-${suite.id}'),
+      toggleKey: ValueKey('prism-card-expert-tdd-suite-${suite.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+
+        return Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primaryContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        suite.code,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.primaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            suite.code,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
+                        _TddBadge(
+                          icon: _layerIcon(suite.layer),
+                          label: suite.layer.label,
+                          backgroundColor: colors.secondaryContainer,
+                          foregroundColor: colors.onSecondaryContainer,
+                        ),
+                        if (suite.targetObjectId.trim().isNotEmpty)
+                          _TddBadge(
+                            icon: Icons.category_outlined,
+                            label: targetObj != null
+                                ? targetObj.name
+                                : suite.targetObjectId,
+                            backgroundColor: colors.surfaceContainerHighest,
+                            foregroundColor: colors.onSurfaceVariant,
+                          ),
+                        if (suite.moduleId.trim().isNotEmpty)
+                          _TddBadge(
+                            icon: Icons.folder_outlined,
+                            label: targetModule != null
+                                ? targetModule.name
+                                : suite.moduleId,
+                            backgroundColor: colors.surfaceContainerHighest,
+                            foregroundColor: colors.onSurfaceVariant,
+                          ),
+                      ],
                     ),
-                    _TddBadge(
-                      icon: _layerIcon(suite.layer),
-                      label: suite.layer.label,
-                      backgroundColor: colors.secondaryContainer,
-                      foregroundColor: colors.onSecondaryContainer,
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        expertToggle,
+                        if (cardCanEdit) ...[
+                          IconButton(
+                            key: const ValueKey('qa-edit-tdd-suite-btn'),
+                            tooltip: 'Modifier la suite TDD',
+                            icon: const Icon(Icons.edit_outlined, size: 19),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _openSuiteDialog(
+                              cardCtx,
+                              project,
+                              existing: suite,
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('qa-delete-tdd-suite-btn'),
+                            tooltip: 'Supprimer la suite TDD',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                              color: colors.error,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _deleteSuite(project, suite),
+                          ),
+                        ],
+                      ],
                     ),
-                    if (suite.targetObjectId.trim().isNotEmpty)
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  suite.name,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (cardIsExpert) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    key: ValueKey('qa-tdd-suite-expert-meta-${suite.id}'),
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
                       _TddBadge(
-                        icon: Icons.category_outlined,
-                        label: targetObj != null
-                            ? targetObj.name
-                            : suite.targetObjectId,
+                        label: 'id: ${suite.id}',
                         backgroundColor: colors.surfaceContainerHighest,
                         foregroundColor: colors.onSurfaceVariant,
                       ),
-                    if (suite.moduleId.trim().isNotEmpty)
                       _TddBadge(
-                        icon: Icons.folder_outlined,
-                        label: targetModule != null
-                            ? targetModule.name
-                            : suite.moduleId,
+                        label: 'layer: ${suite.layer.name}',
                         backgroundColor: colors.surfaceContainerHighest,
                         foregroundColor: colors.onSurfaceVariant,
                       ),
-                  ],
-                ),
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    IconButton(
-                      key: const ValueKey('qa-edit-tdd-suite-btn'),
-                      tooltip: 'Modifier la suite TDD',
-                      icon: const Icon(Icons.edit_outlined, size: 19),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () =>
-                          _openSuiteDialog(context, project, existing: suite),
+                      if (suite.targetObjectId.trim().isNotEmpty)
+                        _TddBadge(
+                          label:
+                              'object: ${targetObj?.technicalName.isNotEmpty == true ? targetObj!.technicalName : suite.targetObjectId}',
+                          backgroundColor: colors.surfaceContainerHighest,
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
+                    ],
+                  ),
+                ],
+                if (suite.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    suite.description,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
                     ),
-                    IconButton(
-                      key: const ValueKey('qa-delete-tdd-suite-btn'),
-                      tooltip: 'Supprimer la suite TDD',
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 19,
-                        color: colors.error,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _deleteSuite(project, suite),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 10),
-            Text(
-              suite.name,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (suite.description.trim().isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                suite.description,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -958,6 +1024,7 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canEdit = SpecForgePrismScope.of(context).canEdit;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -991,12 +1058,13 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
                 ),
               ],
             ),
-            FilledButton.tonalIcon(
-              key: const ValueKey('qa-add-tdd-case-btn'),
-              onPressed: () => _openCaseDialog(context, project, suite),
-              icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text('+ Ajouter un cas TDD'),
-            ),
+            if (canEdit)
+              FilledButton.tonalIcon(
+                key: const ValueKey('qa-add-tdd-case-btn'),
+                onPressed: () => _openCaseDialog(context, project, suite),
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text('+ Ajouter un cas TDD'),
+              ),
           ],
         ),
         const SizedBox(height: 12),
@@ -1053,225 +1121,289 @@ class _QaTddEditorViewState extends State<QaTddEditorView> {
         testCase.outcomeKind == TddExpectedOutcomeKind.rejectsWithError ||
         testCase.outcomeKind == TddExpectedOutcomeKind.deniesAction;
 
-    return Card(
-      key: ValueKey('qa-tdd-case-card-${testCase.id}'),
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    return PrismCardExpertScope(
+      key: ValueKey('qa-tdd-case-scope-${testCase.id}'),
+      toggleKey: ValueKey('prism-card-expert-tdd-case-${testCase.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+
+        return Card(
+          key: ValueKey('qa-tdd-case-card-${testCase.id}'),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
+                  spacing: 8,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primary,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '#${testCase.order}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onPrimary,
-                          fontWeight: FontWeight.w700,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '#${testCase.order}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.secondaryContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        testCase.code,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSecondaryContainer,
-                          fontWeight: FontWeight.w700,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.secondaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            testCase.code,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSecondaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
+                        _TddBadge(
+                          icon: isRejection
+                              ? Icons.error_outline_rounded
+                              : Icons.check_circle_outline_rounded,
+                          label: testCase.outcomeKind.label,
+                          backgroundColor: isRejection
+                              ? colors.errorContainer
+                              : colors.tertiaryContainer,
+                          foregroundColor: isRejection
+                              ? colors.onErrorContainer
+                              : colors.onTertiaryContainer,
+                        ),
+                      ],
                     ),
-                    _TddBadge(
-                      icon: isRejection
-                          ? Icons.error_outline_rounded
-                          : Icons.check_circle_outline_rounded,
-                      label: testCase.outcomeKind.label,
-                      backgroundColor: isRejection
-                          ? colors.errorContainer
-                          : colors.tertiaryContainer,
-                      foregroundColor: isRejection
-                          ? colors.onErrorContainer
-                          : colors.onTertiaryContainer,
+                    Wrap(
+                      spacing: 2,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        expertToggle,
+                        if (cardCanEdit) ...[
+                          IconButton(
+                            key: ValueKey('qa-tdd-case-up-${testCase.id}'),
+                            tooltip: 'Monter dans l’ordre TDD',
+                            icon: const Icon(
+                              Icons.arrow_upward_rounded,
+                              size: 17,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: index > 0
+                                ? () => _moveCase(project, suite, index, -1)
+                                : null,
+                          ),
+                          IconButton(
+                            key: ValueKey('qa-tdd-case-down-${testCase.id}'),
+                            tooltip: 'Descendre dans l’ordre TDD',
+                            icon: const Icon(
+                              Icons.arrow_downward_rounded,
+                              size: 17,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: index < totalCount - 1
+                                ? () => _moveCase(project, suite, index, 1)
+                                : null,
+                          ),
+                          IconButton(
+                            key: ValueKey('qa-edit-tdd-case-${testCase.id}'),
+                            tooltip: 'Modifier le cas TDD',
+                            icon: const Icon(Icons.edit_outlined, size: 17),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _openCaseDialog(
+                              cardCtx,
+                              project,
+                              suite,
+                              existing: testCase,
+                            ),
+                          ),
+                          IconButton(
+                            key: ValueKey('qa-delete-tdd-case-${testCase.id}'),
+                            tooltip: 'Supprimer le cas TDD',
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 17,
+                              color: colors.error,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                _deleteCase(project, suite, testCase.id),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
-                Wrap(
-                  spacing: 2,
-                  runSpacing: 2,
-                  children: [
-                    IconButton(
-                      key: ValueKey('qa-tdd-case-up-${testCase.id}'),
-                      tooltip: 'Monter dans l’ordre TDD',
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 17),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: index > 0
-                          ? () => _moveCase(project, suite, index, -1)
-                          : null,
-                    ),
-                    IconButton(
-                      key: ValueKey('qa-tdd-case-down-${testCase.id}'),
-                      tooltip: 'Descendre dans l’ordre TDD',
-                      icon: const Icon(Icons.arrow_downward_rounded, size: 17),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: index < totalCount - 1
-                          ? () => _moveCase(project, suite, index, 1)
-                          : null,
-                    ),
-                    IconButton(
-                      key: ValueKey('qa-edit-tdd-case-${testCase.id}'),
-                      tooltip: 'Modifier le cas TDD',
-                      icon: const Icon(Icons.edit_outlined, size: 17),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _openCaseDialog(
-                        context,
-                        project,
-                        suite,
-                        existing: testCase,
+                const SizedBox(height: 8),
+                Text(
+                  testCase.title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (cardIsExpert) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    key: ValueKey('qa-tdd-case-expert-meta-${testCase.id}'),
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      _TddBadge(
+                        label: 'id: ${testCase.id}',
+                        backgroundColor: colors.surfaceContainerHighest,
+                        foregroundColor: colors.onSurfaceVariant,
                       ),
-                    ),
-                    IconButton(
-                      key: ValueKey('qa-delete-tdd-case-${testCase.id}'),
-                      tooltip: 'Supprimer le cas TDD',
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 17,
-                        color: colors.error,
+                      _TddBadge(
+                        label: 'outcome: ${testCase.outcomeKind.name}',
+                        backgroundColor: colors.surfaceContainerHighest,
+                        foregroundColor: colors.onSurfaceVariant,
                       ),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => _deleteCase(project, suite, testCase.id),
+                      if (testCase.fixtureId.trim().isNotEmpty)
+                        _TddBadge(
+                          label: 'fixture: ${testCase.fixtureId}',
+                          backgroundColor: colors.surfaceContainerHighest,
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
+                    ],
+                  ),
+                ],
+                if (cardIsLight) ...[
+                  if (testCase.assertExpected.trim().isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      testCase.assertExpected,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
                   ],
-                ),
+                ] else ...[
+                  const SizedBox(height: 10),
+                  _AaaBlock(
+                    tag: 'Arrange',
+                    accentColor: colors.primary,
+                    content: testCase.arrange.trim().isEmpty
+                        ? 'Non renseigné'
+                        : testCase.arrange,
+                    trailingChip: testCase.fixtureId.trim().isEmpty
+                        ? null
+                        : _TddBadge(
+                            icon: Icons.dataset_outlined,
+                            label: linkedFixture != null
+                                ? '${linkedFixture.code} · ${linkedFixture.name}'
+                                : testCase.fixtureId,
+                            backgroundColor: colors.primaryContainer,
+                            foregroundColor: colors.onPrimaryContainer,
+                          ),
+                  ),
+                  const SizedBox(height: 6),
+                  _AaaBlock(
+                    tag: 'Act',
+                    accentColor: colors.secondary,
+                    content: testCase.act.trim().isEmpty
+                        ? 'Non renseigné'
+                        : testCase.act,
+                  ),
+                  const SizedBox(height: 6),
+                  _AaaBlock(
+                    tag: 'Assert',
+                    accentColor: isRejection ? colors.error : colors.tertiary,
+                    content: testCase.assertExpected.trim().isEmpty
+                        ? 'Non renseigné'
+                        : testCase.assertExpected,
+                    errorDetail:
+                        (testCase.outcomeKind ==
+                                    TddExpectedOutcomeKind.rejectsWithError ||
+                                testCase.expectedErrorMessage
+                                    .trim()
+                                    .isNotEmpty) &&
+                            testCase.expectedErrorMessage.trim().isNotEmpty
+                        ? testCase.expectedErrorMessage
+                        : null,
+                  ),
+                  if (testCase.businessRuleIds.isNotEmpty ||
+                      testCase.requirementIds.isNotEmpty ||
+                      testCase.screenIds.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final ruleRef in testCase.businessRuleIds)
+                          Builder(
+                            builder: (context) {
+                              final rule = _resolveRule(project, ruleRef);
+                              return _TddBadge(
+                                icon: Icons.gavel_rounded,
+                                label: rule != null ? rule.code : ruleRef,
+                                backgroundColor: colors.surfaceContainerHighest,
+                                foregroundColor: colors.onSurface,
+                              );
+                            },
+                          ),
+                        for (final reqRef in testCase.requirementIds)
+                          _TddBadge(
+                            icon: Icons.checklist_rounded,
+                            label: _resolveRequirementLabel(project, reqRef),
+                            backgroundColor: colors.secondaryContainer
+                                .withValues(alpha: 0.7),
+                            foregroundColor: colors.onSecondaryContainer,
+                          ),
+                        for (final screenRef in testCase.screenIds)
+                          Builder(
+                            builder: (context) {
+                              final screen = _resolveScreen(project, screenRef);
+                              return _TddBadge(
+                                icon: Icons.desktop_windows_outlined,
+                                label: screen != null
+                                    ? '${screen.code} · ${screen.name}'
+                                    : screenRef,
+                                backgroundColor: colors.tertiaryContainer
+                                    .withValues(alpha: 0.7),
+                                foregroundColor: colors.onTertiaryContainer,
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              testCase.title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            _AaaBlock(
-              tag: 'Arrange',
-              accentColor: colors.primary,
-              content: testCase.arrange.trim().isEmpty
-                  ? 'Non renseigné'
-                  : testCase.arrange,
-              trailingChip: testCase.fixtureId.trim().isEmpty
-                  ? null
-                  : _TddBadge(
-                      icon: Icons.dataset_outlined,
-                      label: linkedFixture != null
-                          ? '${linkedFixture.code} · ${linkedFixture.name}'
-                          : testCase.fixtureId,
-                      backgroundColor: colors.primaryContainer,
-                      foregroundColor: colors.onPrimaryContainer,
-                    ),
-            ),
-            const SizedBox(height: 6),
-            _AaaBlock(
-              tag: 'Act',
-              accentColor: colors.secondary,
-              content: testCase.act.trim().isEmpty
-                  ? 'Non renseigné'
-                  : testCase.act,
-            ),
-            const SizedBox(height: 6),
-            _AaaBlock(
-              tag: 'Assert',
-              accentColor: isRejection ? colors.error : colors.tertiary,
-              content: testCase.assertExpected.trim().isEmpty
-                  ? 'Non renseigné'
-                  : testCase.assertExpected,
-              errorDetail:
-                  (testCase.outcomeKind ==
-                              TddExpectedOutcomeKind.rejectsWithError ||
-                          testCase.expectedErrorMessage.trim().isNotEmpty) &&
-                      testCase.expectedErrorMessage.trim().isNotEmpty
-                  ? testCase.expectedErrorMessage
-                  : null,
-            ),
-            if (testCase.businessRuleIds.isNotEmpty ||
-                testCase.requirementIds.isNotEmpty ||
-                testCase.screenIds.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final ruleRef in testCase.businessRuleIds)
-                    Builder(
-                      builder: (context) {
-                        final rule = _resolveRule(project, ruleRef);
-                        return _TddBadge(
-                          icon: Icons.gavel_rounded,
-                          label: rule != null ? rule.code : ruleRef,
-                          backgroundColor: colors.surfaceContainerHighest,
-                          foregroundColor: colors.onSurface,
-                        );
-                      },
-                    ),
-                  for (final reqRef in testCase.requirementIds)
-                    _TddBadge(
-                      icon: Icons.checklist_rounded,
-                      label: _resolveRequirementLabel(project, reqRef),
-                      backgroundColor: colors.secondaryContainer.withValues(
-                        alpha: 0.7,
-                      ),
-                      foregroundColor: colors.onSecondaryContainer,
-                    ),
-                  for (final screenRef in testCase.screenIds)
-                    Builder(
-                      builder: (context) {
-                        final screen = _resolveScreen(project, screenRef);
-                        return _TddBadge(
-                          icon: Icons.desktop_windows_outlined,
-                          label: screen != null
-                              ? '${screen.code} · ${screen.name}'
-                              : screenRef,
-                          backgroundColor: colors.tertiaryContainer.withValues(
-                            alpha: 0.7,
-                          ),
-                          foregroundColor: colors.onTertiaryContainer,
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 

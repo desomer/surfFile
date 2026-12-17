@@ -108,7 +108,7 @@ class Yaml2JsonSchemasParser {
   static final _whenPrefix = RegExp(r'^when(?:\s|$)');
   static final _whenPattern = RegExp(r'^when\s+([A-Za-z_][\w-]*)\s*==\s*(.+)$');
   static final _keyPattern = RegExp(
-    r'^([A-Za-z_][\w-]*|[1-5]\d{2})(\[\])?([!?]{1,2})?$',
+    r'^([A-Za-z_][\w-]*|[1-5](?:\d{2}|[xX]{2}))(\[\])?([!?]{1,2})?$',
   );
   static final _termPattern = RegExp(
     r'^([A-Za-z_]\w*)\s*(?:\((.*)\))?\s*(\[\])?\s*([!?]{1,2})?$',

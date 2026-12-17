@@ -12,7 +12,7 @@ import '../../models/qa/qa_coherence_issue.dart';
 import '../../models/qa/qa_forge_stage.dart';
 import '../../models/spec_cahier_des_charges.dart';
 import '../../models/spec_coherence_issue.dart';
-import '../../models/spec_forge_prism.dart';
+import '../../models/spec_forge_page_visibility.dart';
 import '../../models/spec_forge_project.dart';
 import '../../models/ux/ux_journey_spec.dart';
 import '../../models/ux/ux_screen_spec.dart';
@@ -25,7 +25,7 @@ import '../spec_forge_prism_scope.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 
 /// Vue d'audit de couverture 360° Métier+UX↔QA, de prévisualisation des livrables Gherkin/TDD et d'export sur disque.
-class QaReviewExportView extends StatelessWidget {
+class QaReviewExportView extends StatefulWidget {
   /// Crée la vue d'audit et d'export QA connectée au [controller].
   const QaReviewExportView({
     required this.controller,
@@ -52,19 +52,74 @@ class QaReviewExportView extends StatelessWidget {
   final SpecMarkdownBrowserLauncher? markdownBrowserLauncher;
 
   @override
+  State<QaReviewExportView> createState() => _QaReviewExportViewState();
+}
+
+class _QaReviewExportViewState extends State<QaReviewExportView> {
+  bool _showHiddenIssues = false;
+
+  static bool _isStageVisibleInProfile(
+    BuildContext context,
+    QaForgeStage stage,
+  ) => SpecForgePageVisibilityScope.isNotionVisible(
+    context,
+    descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+    notionId: QaWizardNotions.forStage(stage),
+  );
+
+  @override
   Widget build(BuildContext context) {
-    final project = controller.project;
+    final project = widget.controller.project;
     if (project == null) return const SizedBox.shrink();
 
     final localIssues = QaCoherenceAnalyzer.analyze(
       project,
-      companyGlossary: controller.companyGlossary,
+      companyGlossary: widget.controller.companyGlossary,
     );
     final localIds = <String>{for (final issue in localIssues) issue.id};
     final aiIssues = project.qaSpec.coherenceIssues
         .where((i) => i.source == 'ai' && !localIds.contains(i.id))
         .toList();
     final allIssues = <QaCoherenceIssue>[...localIssues, ...aiIssues];
+
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final showTechnicalExports =
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.reviewTechnicalExports,
+        );
+    final showTddStage = _isStageVisibleInProfile(
+      context,
+      QaForgeStage.tddSuites,
+    );
+    final showTddPromptTab = showTechnicalExports && showTddStage;
+    final showCostHandoff =
+        widget.onContinueToCostWizard != null &&
+        !isLight &&
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+          notionId: QaWizardNotions.reviewCostHandoff,
+        );
+
+    final primaryIssues = <QaCoherenceIssue>[];
+    final hiddenByPrismIssues = <QaCoherenceIssue>[];
+    for (final issue in allIssues) {
+      final stageVisible = _isStageVisibleInProfile(context, issue.stage);
+      final isFilteredHiddenStage =
+          !stageVisible && issue.severity != CoherenceSeverity.error;
+      final isFilteredLightInfo =
+          isLight && issue.severity == CoherenceSeverity.info;
+      if (isFilteredHiddenStage || isFilteredLightInfo) {
+        hiddenByPrismIssues.add(issue);
+      } else {
+        primaryIssues.add(issue);
+      }
+    }
+    final displayedIssues = _showHiddenIssues ? allIssues : primaryIssues;
 
     final tddPrompt = QaTddPromptExporter.export(project);
     final featuresPreview = GherkinFeatureExporter.exportCombinedPreview(
@@ -78,165 +133,197 @@ class QaReviewExportView extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final prism = SpecForgePrismScope.of(context);
-    final showCostHandoff =
-        onContinueToCostWizard != null &&
-        !(prism.role == SpecForgeRole.product && prism.roleLevel.isIntermediate);
     final sep = Platform.pathSeparator;
     final exportDirPath =
-        '${controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}${sep}qa';
+        '${widget.controller.store.rootDirectory.path}${sep}exports$sep${_safeName(project.id)}${sep}qa';
+    final tabCount =
+        2 + (showTddPromptTab ? 1 : 0) + (showTechnicalExports ? 2 : 0);
 
-    return DefaultTabController(
+    return KeyedSubtree(
       key: const ValueKey('qa-review-export-view'),
-      length: 5,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Couverture 360° & Export BDD / TDD',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+      child: DefaultTabController(
+        key: ValueKey('qa-review-export-tabs-$tabCount'),
+        length: tabCount,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Couverture 360° & Export BDD / TDD',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (onContinueToProjectAudit != null)
-                      FilledButton.tonalIcon(
-                        key: const ValueKey(
-                          'qa-continue-to-project-audit-btn',
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (widget.onContinueToProjectAudit != null)
+                        FilledButton.tonalIcon(
+                          key: const ValueKey(
+                            'qa-continue-to-project-audit-btn',
+                          ),
+                          onPressed: widget.onContinueToProjectAudit,
+                          icon: const Icon(Icons.fact_check_rounded, size: 16),
+                          label: const Text('Revue & Audit projet / évolution'),
                         ),
-                        onPressed: onContinueToProjectAudit,
-                        icon: const Icon(Icons.fact_check_rounded, size: 16),
-                        label: const Text('Revue & Audit projet / évolution'),
+                      if (showCostHandoff)
+                        OutlinedButton.icon(
+                          key: const ValueKey('qa-continue-to-cost-wizard-btn'),
+                          onPressed: widget.onContinueToCostWizard,
+                          icon: const Icon(Icons.calculate_outlined, size: 16),
+                          label: const Text('Estimation de coût IT'),
+                        ),
+                      FilledButton.icon(
+                        key: const ValueKey('qa-export-all-btn'),
+                        onPressed: () => _exportAllDialog(
+                          context,
+                          project: project,
+                          defaultExportDir: exportDirPath,
+                        ),
+                        icon: const Icon(Icons.save_alt_rounded, size: 16),
+                        label: const Text(
+                          'Exporter BDD / Gherkin & TDD',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    if (showCostHandoff)
-                      OutlinedButton.icon(
-                        key: const ValueKey('qa-continue-to-cost-wizard-btn'),
-                        onPressed: onContinueToCostWizard,
-                        icon: const Icon(Icons.calculate_outlined, size: 16),
-                        label: const Text('Estimation de coût IT'),
-                      ),
-                    FilledButton.icon(
-                      key: const ValueKey('qa-export-all-btn'),
-                      onPressed: () => _exportAllDialog(
-                        context,
-                        project: project,
-                        defaultExportDir: exportDirPath,
-                      ),
-                      icon: const Icon(Icons.save_alt_rounded, size: 16),
-                      label: const Text(
-                        'Exporter BDD / Gherkin & TDD',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [
-              Tab(text: 'Couverture & Audit (${allIssues.length})'),
-              const Tab(text: 'Prompt Agent TDD'),
-              Tab(
-                text: 'Features .feature (${project.qaSpec.features.length})',
+                    ],
+                  ),
+                ],
               ),
-              Tab(text: 'Fixtures JSON (${project.qaSpec.fixtures.length})'),
-              const Tab(text: 'Cahier BDD/TDD (.md)'),
-            ],
-          ),
-          Expanded(
-            child: TabBarView(
-              children: [
-                _QaCoverageAndAuditTab(
-                  project: project,
-                  issues: allIssues,
-                  onJumpToStage: (stage) => controller.goToQaStage(stage),
+            ),
+            TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [
+                Tab(
+                  key: const ValueKey('qa-review-coverage-tab'),
+                  text: 'Couverture & Audit (${displayedIssues.length})',
                 ),
-                _QaExportCodeTab(
-                  content: tddPrompt,
-                  filename: 'prompt_tdd_agent.md',
-                  copyButtonKey: const ValueKey('qa-review-copy-tdd-prompt'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('qa-review-open-tdd-prompt-viewer'),
-                      onPressed: () => showSpecMarkdownViewerDialog(
-                        context,
-                        markdown: tddPrompt,
-                        title: 'Prompt Agent TDD — ${project.name}',
-                        filenameStem:
-                            '${_safeName(project.name)}_prompt_tdd_agent',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        surfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.preview_rounded, size: 16),
-                      label: const Text(
-                        'Ouvrir le visualisateur',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                _QaExportCodeTab(
-                  content: featuresPreview,
-                  filename: 'features/*.feature',
-                  copyButtonKey: const ValueKey('qa-review-copy-features'),
-                  colors: colors,
-                ),
-                _QaExportCodeTab(
-                  content: fixturesBundlePreview,
-                  filename: 'fixtures_bundle.json',
-                  copyButtonKey: const ValueKey('qa-review-copy-fixtures'),
-                  colors: colors,
-                ),
-                _QaExportCodeTab(
-                  content: qaMarkdown,
-                  filename: 'specification_bdd_tdd.md',
-                  copyButtonKey: const ValueKey('qa-review-copy-qa-md'),
-                  colors: colors,
-                  extraActions: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('qa-review-open-qa-md-viewer'),
-                      onPressed: () => showSpecMarkdownViewerDialog(
-                        context,
-                        markdown: qaMarkdown,
-                        title: 'Cahier BDD / TDD — ${project.name}',
-                        filenameStem:
-                            '${_safeName(project.name)}_specification_bdd_tdd',
-                        exportDirectory: Directory(exportDirPath),
-                        openInBrowser: markdownBrowserLauncher,
-                        surfaceBuilder: markdownViewerSurfaceBuilder,
-                      ),
-                      icon: const Icon(Icons.preview_rounded, size: 16),
-                      label: const Text(
-                        'Ouvrir le visualisateur',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                if (showTddPromptTab)
+                  const Tab(
+                    key: ValueKey('qa-review-tdd-prompt-tab'),
+                    text: 'Prompt Agent TDD',
+                  ),
+                if (showTechnicalExports)
+                  Tab(
+                    key: const ValueKey('qa-review-features-tab'),
+                    text:
+                        'Features .feature (${project.qaSpec.features.length})',
+                  ),
+                if (showTechnicalExports)
+                  Tab(
+                    key: const ValueKey('qa-review-fixtures-tab'),
+                    text:
+                        'Fixtures JSON (${project.qaSpec.fixtures.length})',
+                  ),
+                const Tab(
+                  key: ValueKey('qa-review-md-tab'),
+                  text: 'Cahier BDD/TDD (.md)',
                 ),
               ],
             ),
-          ),
-        ],
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _QaCoverageAndAuditTab(
+                    project: project,
+                    issues: displayedIssues,
+                    hiddenCount: hiddenByPrismIssues.length,
+                    showingAll: _showHiddenIssues,
+                    onToggleShowAll: () => setState(
+                      () => _showHiddenIssues = !_showHiddenIssues,
+                    ),
+                    isStageVisible: (stage) =>
+                        _isStageVisibleInProfile(context, stage),
+                    onJumpToStage: (stage) =>
+                        widget.controller.goToQaStage(stage),
+                  ),
+                  if (showTddPromptTab)
+                    _QaExportCodeTab(
+                      content: tddPrompt,
+                      filename: 'prompt_tdd_agent.md',
+                      copyButtonKey: const ValueKey('qa-review-copy-tdd-prompt'),
+                      colors: colors,
+                      extraActions: [
+                        FilledButton.tonalIcon(
+                          key: const ValueKey(
+                            'qa-review-open-tdd-prompt-viewer',
+                          ),
+                          onPressed: () => showSpecMarkdownViewerDialog(
+                            context,
+                            markdown: tddPrompt,
+                            title: 'Prompt Agent TDD — ${project.name}',
+                            filenameStem:
+                                '${_safeName(project.name)}_prompt_tdd_agent',
+                            exportDirectory: Directory(exportDirPath),
+                            openInBrowser: widget.markdownBrowserLauncher,
+                            surfaceBuilder: widget.markdownViewerSurfaceBuilder,
+                          ),
+                          icon: const Icon(Icons.preview_rounded, size: 16),
+                          label: const Text(
+                            'Ouvrir le visualisateur',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (showTechnicalExports)
+                    _QaExportCodeTab(
+                      content: featuresPreview,
+                      filename: 'features/*.feature',
+                      copyButtonKey: const ValueKey('qa-review-copy-features'),
+                      colors: colors,
+                    ),
+                  if (showTechnicalExports)
+                    _QaExportCodeTab(
+                      content: fixturesBundlePreview,
+                      filename: 'fixtures_bundle.json',
+                      copyButtonKey: const ValueKey('qa-review-copy-fixtures'),
+                      colors: colors,
+                    ),
+                  _QaExportCodeTab(
+                    content: qaMarkdown,
+                    filename: 'specification_bdd_tdd.md',
+                    copyButtonKey: const ValueKey('qa-review-copy-qa-md'),
+                    colors: colors,
+                    extraActions: [
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('qa-review-open-qa-md-viewer'),
+                        onPressed: () => showSpecMarkdownViewerDialog(
+                          context,
+                          markdown: qaMarkdown,
+                          title: 'Cahier BDD / TDD — ${project.name}',
+                          filenameStem:
+                              '${_safeName(project.name)}_specification_bdd_tdd',
+                          exportDirectory: Directory(exportDirPath),
+                          openInBrowser: widget.markdownBrowserLauncher,
+                          surfaceBuilder: widget.markdownViewerSurfaceBuilder,
+                        ),
+                        icon: const Icon(Icons.preview_rounded, size: 16),
+                        label: const Text(
+                          'Ouvrir le visualisateur',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -348,17 +435,29 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
   const _QaCoverageAndAuditTab({
     required this.project,
     required this.issues,
+    required this.hiddenCount,
+    required this.showingAll,
+    required this.onToggleShowAll,
+    required this.isStageVisible,
     required this.onJumpToStage,
   });
 
   final SpecForgeProject project;
   final List<QaCoherenceIssue> issues;
+  final int hiddenCount;
+  final bool showingAll;
+  final VoidCallback onToggleShowAll;
+  final bool Function(QaForgeStage stage) isStageVisible;
   final ValueChanged<QaForgeStage> onJumpToStage;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final showTddMetrics = isExpert || isStageVisible(QaForgeStage.tddSuites);
     final qa = project.qaSpec;
     final ux = project.uxSpec;
 
@@ -381,6 +480,47 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
     final screensCovered = showUxMetrics
         ? ux.screens.where((s) => _isScreenCovered(project, s)).length
         : 0;
+
+    final hiddenBanner = hiddenCount > 0
+        ? Container(
+            key: const ValueKey('qa-review-hidden-issues-banner'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.filter_alt_outlined,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    showingAll
+                        ? '$hiddenCount diagnostic(s) technique(s) ou suggestion(s) affiché(s) en complément'
+                        : '$hiddenCount diagnostic(s) technique(s) ou suggestion(s) masqué(s) par le prisme actif',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('qa-review-toggle-hidden-issues-btn'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: onToggleShowAll,
+                  child: Text(showingAll ? 'Masquer' : 'Afficher tout'),
+                ),
+              ],
+            ),
+          )
+        : null;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -409,28 +549,53 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.secondaryContainer,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        qa.gherkinLanguage.gherkinHeader,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSecondaryContainer,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'monospace',
+                    if (!isLight)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.secondaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          qa.gherkinLanguage.gherkinHeader,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSecondaryContainer,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: 'monospace',
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
+                if (isExpert) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    key: const ValueKey('qa-review-expert-meta-bar'),
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text('Projet: ${project.id}'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text('Feature: ${project.activeFeatureId}'),
+                      ),
+                      Chip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          'Catalogue étapes: ${qa.stepCatalog.length}',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Wrap(
                   spacing: 10,
@@ -448,12 +613,13 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
                       value: '${qa.features.length} / ${qa.totalScenarioCount}',
                       colors: colors,
                     ),
-                    _QaCoverageMetricBadge(
-                      icon: Icons.science_outlined,
-                      label: 'Suites / Cas TDD',
-                      value: '${qa.tddSuites.length} / ${qa.totalTddCaseCount}',
-                      colors: colors,
-                    ),
+                    if (showTddMetrics)
+                      _QaCoverageMetricBadge(
+                        icon: Icons.science_outlined,
+                        label: 'Suites / Cas TDD',
+                        value: '${qa.tddSuites.length} / ${qa.totalTddCaseCount}',
+                        colors: colors,
+                      ),
                     _QaCoverageMetricBadge(
                       icon: Icons.checklist_rtl_rounded,
                       label: 'EXF Must couvertes',
@@ -487,6 +653,7 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 16),
+        ?hiddenBanner,
         if (issues.isEmpty)
           Card(
             elevation: 0,
@@ -522,7 +689,11 @@ class _QaCoverageAndAuditTab extends StatelessWidget {
           )
         else
           for (final issue in issues)
-            _QaCoherenceIssueCard(issue: issue, onJumpToStage: onJumpToStage),
+            _QaCoherenceIssueCard(
+              issue: issue,
+              canJumpToStage: isExpert || isStageVisible(issue.stage),
+              onJumpToStage: onJumpToStage,
+            ),
       ],
     );
   }
@@ -682,9 +853,11 @@ class _QaCoherenceIssueCard extends StatelessWidget {
   const _QaCoherenceIssueCard({
     required this.issue,
     required this.onJumpToStage,
+    this.canJumpToStage = true,
   });
 
   final QaCoherenceIssue issue;
+  final bool canJumpToStage;
   final ValueChanged<QaForgeStage> onJumpToStage;
 
   @override
@@ -700,70 +873,103 @@ class _QaCoherenceIssueCard extends StatelessWidget {
       CoherenceSeverity.info => (Icons.info_outline_rounded, colors.primary),
     };
 
-    return Card(
-      key: ValueKey('qa-coherence-issue-${issue.id}'),
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    return PrismCardExpertScope(
+      key: ValueKey('qa-coherence-issue-scope-${issue.id}'),
+      toggleKey: ValueKey('prism-card-expert-qa-issue-${issue.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+
+        return Card(
+          key: ValueKey('qa-coherence-issue-${issue.id}'),
+          elevation: 0,
+          margin: const EdgeInsets.only(bottom: 10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: isLocalExpert
+                  ? colors.primary.withValues(alpha: 0.65)
+                  : colors.outlineVariant,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Icon(icon, color: tint, size: 20),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '${issue.code} · ${issue.title}',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w600,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, color: tint, size: 20),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            '${issue.code} · ${issue.title}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        expertToggle,
+                        if (canJumpToStage || cardIsExpert)
+                          TextButton(
+                            key: ValueKey('qa-coherence-jump-${issue.id}'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => onJumpToStage(issue.stage),
+                            child: Text(
+                              'Voir ${issue.stage.shortLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
-                TextButton(
-                  key: ValueKey('qa-coherence-jump-${issue.id}'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                if (cardIsExpert) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'id: ${issue.id} · source: ${issue.source} · stage: ${issue.stage.name}',
+                    key: ValueKey('qa-coherence-expert-meta-${issue.id}'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontFamily: 'monospace',
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                  onPressed: () => onJumpToStage(issue.stage),
-                  child: Text(
-                    'Voir ${issue.stage.shortLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ],
+                if (issue.description.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(issue.description, style: theme.textTheme.bodyMedium),
+                ],
+                if (!cardIsLight && issue.suggestion.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Suggestion : ${issue.suggestion}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.primary,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
-            if (issue.description.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(issue.description, style: theme.textTheme.bodyMedium),
-            ],
-            if (issue.suggestion.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                'Suggestion : ${issue.suggestion}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.primary,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

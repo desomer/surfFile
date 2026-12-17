@@ -7,9 +7,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/value_object_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -318,6 +320,18 @@ class _ValueObjectsChatPaneState extends State<ValueObjectsChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'value_objects:${widget.scope.name}:${_domainId ?? 'shared'}',
+            workshopKind: SpecWorkshopKind.valueObjects,
+            title: 'Value Objects · $scopeTitle',
+            contextInspectionBuilder: () =>
+                _controller.inspectValueObjectsAiContext(
+                  scope: widget.scope,
+                  domainId: _domainId,
+                ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Concevoir ou enrichir les Value Objects ($scopeTitle)…',

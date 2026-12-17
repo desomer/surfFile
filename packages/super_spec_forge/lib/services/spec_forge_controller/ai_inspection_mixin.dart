@@ -150,7 +150,15 @@ mixin _SpecForgeAiInspectionMixin
   SpecAiContextInspection? inspectCostStageAiContext([CostForgeStage? stage]) {
     final current = _project;
     if (current == null) return null;
-    final targetStage = stage ?? current.costSpec.currentStage;
+    final effMode = CostProjectAggregator.effectiveScopeMode(
+      current,
+      _costScopeMode,
+    );
+    final activeCost = CostProjectAggregator.resolveEffectiveCostSpec(
+      current,
+      effMode,
+    );
+    final targetStage = stage ?? activeCost.currentStage;
     final costAgent = CostStageAgent.forStage(targetStage);
     final staticGuide = CostPromptBuilder.buildStaticGuide(targetStage);
     final prompt = CostPromptBuilder.buildTurnPrompt(
@@ -163,6 +171,7 @@ mixin _SpecForgeAiInspectionMixin
       enterpriseRateCard: _enterpriseRateCard,
       companyGlossary: _companyGlossary,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: effMode,
       focusedProfileId: _focusedCostProfileId,
       focusedWbsItemId: _focusedWbsItemId,
       focusedRunItemId: _focusedRunItemId,
@@ -175,7 +184,9 @@ mixin _SpecForgeAiInspectionMixin
     );
     return _buildInspection(
       scopeKey: _costStageContextKey(targetStage),
-      title: '${targetStage.agentTitle} · Étape Chiffrage',
+      title: effMode == CostWorkspaceScopeMode.wholeProject
+          ? '${targetStage.agentTitle} · Chiffrage Projet'
+          : '${targetStage.agentTitle} · Étape Chiffrage',
       systemInstruction: costAgent.systemInstruction,
       staticGuide: staticGuide,
       prompt: prompt,
@@ -564,6 +575,88 @@ mixin _SpecForgeAiInspectionMixin
       title: 'Architecte Outbound & ACL · ${domain.name}',
       systemInstruction: OutboundMappingsAiAgent.systemInstruction,
       staticGuide: OutboundMappingsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat catalogue « Modèles & Contrats » d'un domaine.
+  SpecAiContextInspection? inspectDomainContractsAiContext(
+    String domainId, {
+    String? selectedServiceId,
+  }) {
+    final domain = _domainCatalog.domains
+        .where((d) => d.id == domainId)
+        .firstOrNull;
+    if (domain == null) return null;
+    final driftReport = _project == null
+        ? null
+        : SpecDesignDriftAnalyzer.analyzeDomain(
+            project: _project!,
+            domain: domain,
+            catalog: _domainCatalog,
+          );
+    final prompt = DomainContractsAiAgent.buildTurnPrompt(
+      domain: domain,
+      catalog: _domainCatalog,
+      history: domainContractsChat(domainId),
+      userInput: _previewPlaceholderUserInput,
+      modelPreferences: _modelPreferences,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      selectedServiceId: selectedServiceId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      glossaryGovernance: _glossaryGovernance,
+      adrCatalog: _adrCatalog,
+      specDriftReport: driftReport,
+    );
+    final activeTools = _project != null
+        ? DomainContractsAiAgent.toolNames
+        : DomainContractsAiAgent.workspaceToolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
+    );
+    return _buildInspection(
+      scopeKey: _domainContractsContextKey(domainId),
+      title: 'Architecte Modèles & Contrats · ${domain.name}',
+      systemInstruction: DomainContractsAiAgent.systemInstruction,
+      staticGuide: DomainContractsAiAgent.staticGuide,
+      prompt: prompt,
+      tools: tools,
+    );
+  }
+
+  /// Inspecte le contexte IA complet du chat « Gestion des domaines applicatifs ».
+  SpecAiContextInspection inspectDomainManagementAiContext({
+    String? selectedDomainId,
+  }) {
+    final prompt = DomainManagementAiAgent.buildTurnPrompt(
+      catalog: _domainCatalog,
+      history: _domainCatalog.domainsChat,
+      userInput: _previewPlaceholderUserInput,
+      questioningLevel: _questioningLevel,
+      afterAskUserReply: false,
+      selectedDomainId: selectedDomainId,
+      forceFollowUpQuestions: false,
+      activeProject: _project,
+      companyGlossary: _companyGlossary,
+      adrCatalog: _adrCatalog,
+    );
+    final activeTools = _project != null
+        ? DomainManagementAiAgent.toolNames
+        : DomainManagementAiAgent.workspaceToolNames;
+    final tools = _previewToolDeclarations(
+      toolNames: activeTools,
+      allowedToolNames: activeTools,
+    );
+    return _buildInspection(
+      scopeKey: _domainManagementContextKey,
+      title: 'Architecte Domaines Applicatifs',
+      systemInstruction: DomainManagementAiAgent.systemInstruction,
+      staticGuide: DomainManagementAiAgent.staticGuide,
       prompt: prompt,
       tools: tools,
     );

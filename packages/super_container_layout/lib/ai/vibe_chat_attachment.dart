@@ -16,6 +16,34 @@ import 'package:flutter/services.dart';
 
 import 'office_document_text.dart';
 
+/// Résultat détaillé de l'import d'un dossier en pièces jointes IA
+/// ([VibeChatAttachment.fromDirectory]).
+@immutable
+class VibeChatDirectoryImportResult {
+  /// Crée un résultat d'import de dossier immuable.
+  VibeChatDirectoryImportResult({
+    required this.directoryPath,
+    required List<VibeChatAttachment> attachments,
+    List<String> skippedPaths = const <String>[],
+    this.truncated = false,
+  }) : attachments = List<VibeChatAttachment>.unmodifiable(attachments),
+       skippedPaths = List<String>.unmodifiable(skippedPaths);
+
+  /// Chemin disque du dossier importé.
+  final String directoryPath;
+
+  /// Pièces jointes chargées avec succès (triées par chemin relatif).
+  final List<VibeChatAttachment> attachments;
+
+  /// Chemins relatifs des fichiers ignorés (format binaire non pris en charge,
+  /// dépassement de taille ou erreur de lecture).
+  final List<String> skippedPaths;
+
+  /// Indique si le parcours a été interrompu après atteinte d'un plafond
+  /// (nombre maximal de fichiers ou volume total).
+  final bool truncated;
+}
+
 /// Fichier (image ou texte) joint à un message du chat IA Vibe.
 @immutable
 class VibeChatAttachment {
@@ -97,6 +125,37 @@ class VibeChatAttachment {
 
   /// Taille maximale autorisée par pièce jointe encodée (20 Mo).
   static const int maxFileSizeBytes = 20 * 1024 * 1024;
+
+  /// Nombre maximal par défaut de fichiers importés depuis un dossier.
+  static const int defaultMaxDirectoryFiles = 200;
+
+  /// Volume cumulé maximal par défaut (50 Mo) lors de l'import d'un dossier.
+  static const int defaultMaxDirectoryTotalBytes = 50 * 1024 * 1024;
+
+  /// Dossiers techniques ignorés par défaut lors de l'import d'un dossier.
+  static const Set<String> ignoredDirectoryNames = <String>{
+    '.git',
+    '.hg',
+    '.svn',
+    'node_modules',
+    '.dart_tool',
+    'build',
+    'dist',
+    'target',
+    '__pycache__',
+    'venv',
+    '.venv',
+    'coverage',
+    'vendor',
+    'pods',
+    'obj',
+  };
+
+  static const Set<String> _ignoredSystemFileNames = <String>{
+    '.ds_store',
+    'thumbs.db',
+    'desktop.ini',
+  };
 
   static const _imageMimeByExtension = <String, String>{
     '.png': 'image/png',
@@ -223,6 +282,131 @@ class VibeChatAttachment {
   /// Charge un fichier image ou texte depuis [path].
   static Future<VibeChatAttachment> fromPath(String path) =>
       fromFile(File(path));
+
+  /// Importe tous les fichiers compatibles contenus dans [directory].
+  ///
+  /// Parcourt les sous-dossiers par défaut ([recursive]), ignore les dossiers
+  /// cachés/techniques ([ignoredDirectoryNames]) ainsi que les fichiers système
+  /// usuels (`.DS_Store`, `Thumbs.db`, verrous Office `~$…`), et consigne les
+  /// fichiers non pris en charge dans [VibeChatDirectoryImportResult.skippedPaths]
+  /// sans interrompre l'import.
+  static Future<VibeChatDirectoryImportResult> fromDirectory(
+    Directory directory, {
+    bool recursive = true,
+    int maxFiles = defaultMaxDirectoryFiles,
+    int maxTotalBytes = defaultMaxDirectoryTotalBytes,
+    bool includeRootFolderName = true,
+  }) async {
+    if (!await directory.exists()) {
+      throw FormatException('Dossier introuvable : "${directory.path}".');
+    }
+
+    final rootBaseName = _directoryDisplayName(directory.path);
+    final discovered = <({File file, String relativePath})>[];
+    final queue = <({Directory dir, String prefix})>[
+      (dir: directory, prefix: ''),
+    ];
+
+    while (queue.isNotEmpty) {
+      final current = queue.removeAt(0);
+      List<FileSystemEntity> entries;
+      try {
+        entries = await current.dir.list(followLinks: false).toList();
+      } on FileSystemException {
+        continue;
+      }
+
+      for (final entity in entries) {
+        final name = _fileName(entity.path);
+        if (name.isEmpty) continue;
+        final lower = name.toLowerCase();
+        final relativePath = current.prefix.isEmpty
+            ? name
+            : '${current.prefix}/$name';
+
+        if (entity is Directory) {
+          if (!recursive) continue;
+          if (name.startsWith('.') || ignoredDirectoryNames.contains(lower)) {
+            continue;
+          }
+          queue.add((dir: entity, prefix: relativePath));
+        } else if (entity is File) {
+          if (_ignoredSystemFileNames.contains(lower) ||
+              name.startsWith(r'~$')) {
+            continue;
+          }
+          discovered.add((file: entity, relativePath: relativePath));
+        }
+      }
+    }
+
+    discovered.sort((a, b) {
+      final cmp = a.relativePath.toLowerCase().compareTo(
+        b.relativePath.toLowerCase(),
+      );
+      return cmp != 0 ? cmp : a.relativePath.compareTo(b.relativePath);
+    });
+
+    final attachments = <VibeChatAttachment>[];
+    final skippedPaths = <String>[];
+    var totalBytes = 0;
+    var truncated = false;
+
+    for (final entry in discovered) {
+      if (attachments.length >= maxFiles) {
+        truncated = true;
+        break;
+      }
+      final int length;
+      try {
+        length = await entry.file.length();
+      } on FileSystemException {
+        skippedPaths.add(entry.relativePath);
+        continue;
+      }
+      if (length > maxFileSizeBytes) {
+        skippedPaths.add(entry.relativePath);
+        continue;
+      }
+      if (totalBytes + length > maxTotalBytes) {
+        truncated = true;
+        break;
+      }
+      try {
+        final loaded = await fromFile(entry.file);
+        final displayName =
+            includeRootFolderName && rootBaseName.isNotEmpty
+            ? '$rootBaseName/${entry.relativePath}'
+            : entry.relativePath;
+        attachments.add(loaded.withName(displayName));
+        totalBytes += length;
+      } on FormatException {
+        skippedPaths.add(entry.relativePath);
+      } on FileSystemException {
+        skippedPaths.add(entry.relativePath);
+      }
+    }
+
+    return VibeChatDirectoryImportResult(
+      directoryPath: directory.path,
+      attachments: attachments,
+      skippedPaths: skippedPaths,
+      truncated: truncated,
+    );
+  }
+
+  static String _directoryDisplayName(String path) {
+    final normalized = path.replaceAll('\\', '/').trim();
+    final segments = normalized
+        .split('/')
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (segments.isEmpty) return '';
+    final last = segments.last;
+    // Ignore les racines de lecteur Windows (ex. "C:").
+    if (RegExp(r'^[a-zA-Z]:$').hasMatch(last)) return '';
+    return last;
+  }
 
   /// Charge un fichier image ou texte depuis [file].
   static Future<VibeChatAttachment> fromFile(File file) async {

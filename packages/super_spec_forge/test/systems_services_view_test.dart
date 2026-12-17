@@ -829,7 +829,7 @@ void main() {
             .height,
         tester
             .getSize(
-              find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+              find.byKey(const ValueKey('spec-link-enterprise_rates')),
             )
             .height,
         tester

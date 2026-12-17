@@ -97,6 +97,13 @@ Future<void> showSpecMarkdownViewerDialog(
   SpecForgePrism? initialPrism,
   bool initialShowToc = true,
   bool initialFullscreen = false,
+  MarkdownSummaryOptions? autoStartSummaryOptions,
+  VibeAiSpeedMode summarySpeedMode = VibeAiSpeedMode.fast,
+  String? summarySystemInstructionOverride,
+  String summaryDialogTitle = 'Résumer le document',
+  String summaryGenerateButtonLabel = 'Générer le résumé',
+  String summaryProgressTitle = 'Génération du résumé en cours…',
+  String summaryProgressSubtitle = 'Analyse du document et rédaction du résumé…',
 }) {
   // Résoudre les scopes sur le contexte appelant avant l'ouverture dans
   // l'Overlay racine afin d'hériter du fournisseur IA et du prisme actifs.
@@ -115,6 +122,13 @@ Future<void> showSpecMarkdownViewerDialog(
       initialPrism: resolvedPrism,
       initialShowToc: initialShowToc,
       initialFullscreen: initialFullscreen,
+      autoStartSummaryOptions: autoStartSummaryOptions,
+      summarySpeedMode: summarySpeedMode,
+      summarySystemInstructionOverride: summarySystemInstructionOverride,
+      summaryDialogTitle: summaryDialogTitle,
+      summaryGenerateButtonLabel: summaryGenerateButtonLabel,
+      summaryProgressTitle: summaryProgressTitle,
+      summaryProgressSubtitle: summaryProgressSubtitle,
     ),
   );
 }
@@ -131,6 +145,14 @@ class _SpecMarkdownViewerDialog extends StatefulWidget {
     this.initialPrism,
     this.initialShowToc = true,
     this.initialFullscreen = false,
+    this.autoStartSummaryOptions,
+    this.summarySpeedMode = VibeAiSpeedMode.fast,
+    this.summarySystemInstructionOverride,
+    this.summaryDialogTitle = 'Résumer le document',
+    this.summaryGenerateButtonLabel = 'Générer le résumé',
+    this.summaryProgressTitle = 'Génération du résumé en cours…',
+    this.summaryProgressSubtitle =
+        'Analyse du document et rédaction du résumé…',
   });
 
   final String markdown;
@@ -143,6 +165,13 @@ class _SpecMarkdownViewerDialog extends StatefulWidget {
   final SpecForgePrism? initialPrism;
   final bool initialShowToc;
   final bool initialFullscreen;
+  final MarkdownSummaryOptions? autoStartSummaryOptions;
+  final VibeAiSpeedMode summarySpeedMode;
+  final String? summarySystemInstructionOverride;
+  final String summaryDialogTitle;
+  final String summaryGenerateButtonLabel;
+  final String summaryProgressTitle;
+  final String summaryProgressSubtitle;
 
   @override
   State<_SpecMarkdownViewerDialog> createState() =>
@@ -204,18 +233,23 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
     if (!_initializedTheme) {
       _initializedTheme = true;
       _darkMode = Theme.of(context).brightness == Brightness.dark;
+      final autoOptions = widget.autoStartSummaryOptions;
+      if (autoOptions != null) {
+        _startSummarize(autoOptions);
+      }
       unawaited(_prepareViewer());
     }
   }
 
   Future<void> _prepareViewer() async {
+    final preparedMarkdown = _activeMarkdown;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final file = await writeStandaloneMarkdownHtmlFile(
-        markdown: _activeMarkdown,
+        markdown: preparedMarkdown,
         title: _activeTitle,
         filenameStem: _activeFilenameStem,
         darkMode: _darkMode,
@@ -275,6 +309,9 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
         _htmlFile = file;
         _loading = false;
       });
+      if (_activeMarkdown != preparedMarkdown) {
+        unawaited(_syncWebViewMarkdown());
+      }
     } catch (err) {
       if (!mounted) return;
       setState(() {
@@ -432,6 +469,9 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
       title: widget.title,
       markdown: widget.markdown,
       initialOptions: _summaryOptions,
+      dialogTitle: widget.summaryDialogTitle,
+      generateButtonLabel: widget.summaryGenerateButtonLabel,
+      systemInstructionOverride: widget.summarySystemInstructionOverride,
     );
     if (chosen == null || !mounted) return;
     _startSummarize(chosen);
@@ -456,9 +496,11 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
     final stream = service.streamTurn(
       stage: SpecForgeStage.reviewExport,
       prompt: prompt,
-      speedMode: VibeAiSpeedMode.fast,
+      speedMode: widget.summarySpeedMode,
       enforceJsonResponse: false,
-      systemInstructionOverride: MarkdownSummaryAi.systemInstruction,
+      systemInstructionOverride:
+          widget.summarySystemInstructionOverride ??
+          MarkdownSummaryAi.systemInstruction,
       staticGuideOverride: '',
     );
 
@@ -534,6 +576,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
       title: widget.title,
       markdown: widget.markdown,
       options: _summaryOptions,
+      systemInstructionOverride: widget.summarySystemInstructionOverride,
     );
     await Clipboard.setData(ClipboardData(text: prompt));
     if (!mounted) return;
@@ -849,7 +892,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Génération du résumé en cours…',
+                      widget.summaryProgressTitle,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -883,7 +926,7 @@ class _SpecMarkdownViewerDialogState extends State<_SpecMarkdownViewerDialog> {
                       const CircularProgressIndicator(),
                       const SizedBox(height: 12),
                       Text(
-                        'Analyse du document et rédaction du résumé…',
+                        widget.summaryProgressSubtitle,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),

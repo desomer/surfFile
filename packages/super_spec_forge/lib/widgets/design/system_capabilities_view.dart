@@ -179,8 +179,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       builder: (ctx) => _CapabilityFormDialog(
         isSubCapability: false,
         title: existing == null
-            ? 'Nouvelle capability · ${service.name}'
-            : 'Modifier la capability « ${existing.name} »',
+            ? 'Nouvelle fonction applicative · ${service.name}'
+            : 'Modifier la fonction applicative « ${existing.name} »',
         initialName: existing?.name ?? '',
         initialCode: existing?.code ?? '',
         initialDescription: existing?.description ?? '',
@@ -304,8 +304,8 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
       builder: (ctx) => _CapabilityFormDialog(
         isSubCapability: true,
         title: existing == null
-            ? 'Nouvelle sous-capability · ${parent.name}'
-            : 'Modifier la sous-capability « ${existing.name} »',
+            ? 'Nouvelle sous-fonction · ${parent.name}'
+            : 'Modifier la sous-fonction « ${existing.name} »',
         initialName: existing?.name ?? '',
         initialCode: existing?.code ?? '',
         initialDescription: existing?.description ?? '',
@@ -533,7 +533,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            'Capabilities · ${liveService.name}',
+                            'Fonctions applicatives · ${liveService.name}',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
                             ),
@@ -561,7 +561,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                         ],
                       ),
                       Text(
-                        '${capabilities.length} capability(ies) · $subCount sous-capability(ies)',
+                        '${capabilities.length} fonction(s) applicative(s) · $subCount sous-fonction(s)',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -588,7 +588,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     onPressed: () =>
                         _editCapability(context, catalog, liveService),
                     icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Ajouter une capability'),
+                    label: const Text('Ajouter une fonction applicative'),
                   ),
                 ],
               ),
@@ -913,16 +913,16 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
             children: [
               Icon(Icons.account_tree_rounded, size: 44, color: colors.primary),
               Text(
-                'Aucune capability déclarée pour « ${service.name} »',
+                'Aucune fonction applicative déclarée pour « ${service.name} »',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
-                'Structurez les Capabilities (niveau 1) et Sous-capabilities (niveau 2) '
-                'de cet applicatif avec leur classification stratégique (Core / Supporting / Generic), '
-                'leur maturité, leur équipe responsable et les applicatifs associés du domaine applicatif.',
+                'Structurez les Fonctions applicatives (Application Functions L1) et Sous-fonctions (L2) '
+                'portées par cet applicatif (classification Core / Supporting / Generic, '
+                'maturité, équipe responsable et applicatifs collaborateurs).',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
@@ -948,7 +948,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     onPressed: () =>
                         _editCapability(context, catalog, service),
                     icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Ajouter une capability'),
+                    label: const Text('Ajouter une fonction applicative'),
                   ),
                 ],
               ),
@@ -1137,7 +1137,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'Sous-capabilities (${cap.subCapabilities.length})',
+                    'Sous-fonctions applicatives (${cap.subCapabilities.length})',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: colors.onSurfaceVariant,
@@ -1151,7 +1151,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                     onPressed: () =>
                         _editSubCapability(context, catalog, service, cap),
                     icon: const Icon(Icons.add_rounded, size: 15),
-                    label: const Text('Sous-capability'),
+                    label: const Text('Sous-fonction'),
                   ),
                   TextButton.icon(
                     key: ValueKey('system-capability-ai-sub-${cap.id}'),
@@ -1165,7 +1165,7 @@ class _SystemCapabilitiesViewState extends State<SystemCapabilitiesView> {
                             parentCapability: cap,
                           ),
                     icon: const Icon(Icons.auto_awesome_rounded, size: 15),
-                    label: const Text('Proposer sous-cap. (IA)'),
+                    label: const Text('Proposer sous-fct. (IA)'),
                   ),
                 ],
               ),

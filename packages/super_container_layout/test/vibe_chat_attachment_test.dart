@@ -117,4 +117,85 @@ void main() {
     expect(renamed.bytes, png);
     expect(renamed.isImage, isTrue);
   });
+
+  test(
+    'fromDirectory importe récursivement les fichiers compatibles, ignore les dossiers techniques et signale les fichiers ignorés/tronqués',
+    () async {
+      final root = await Directory.systemTemp.createTemp('vibe_dir_import_');
+      addTearDown(() async {
+        if (await root.exists()) {
+          await root.delete(recursive: true);
+        }
+      });
+
+      final folder = Directory(
+        '${root.path}${Platform.pathSeparator}brief-illico',
+      );
+      await folder.create(recursive: true);
+
+      // Fichiers pris en charge à la racine et en sous-dossier.
+      await File(
+        '${folder.path}${Platform.pathSeparator}README.md',
+      ).writeAsString('# PRD cadre');
+      final epicsDir = Directory(
+        '${folder.path}${Platform.pathSeparator}epics',
+      );
+      await epicsDir.create(recursive: true);
+      await File(
+        '${epicsDir.path}${Platform.pathSeparator}E03.toml',
+      ).writeAsString('title = "Epic 03"\n');
+
+      // Fichier binaire non pris en charge (doit apparaître dans skippedPaths).
+      await File(
+        '${folder.path}${Platform.pathSeparator}archive.bin',
+      ).writeAsBytes([0x00, 0x01, 0x02, 0x03]);
+
+      // Fichiers système & verrous Office ignorés silencieusement.
+      await File(
+        '${folder.path}${Platform.pathSeparator}.DS_Store',
+      ).writeAsBytes([0x00, 0x00]);
+      await File(
+        '${folder.path}${Platform.pathSeparator}~\$draft.docx',
+      ).writeAsBytes([0x00, 0x00]);
+
+      // Dossiers techniques ignorés (.git, node_modules).
+      final gitDir = Directory('${folder.path}${Platform.pathSeparator}.git');
+      await gitDir.create(recursive: true);
+      await File(
+        '${gitDir.path}${Platform.pathSeparator}config',
+      ).writeAsString('[core]');
+      final nodeDir = Directory(
+        '${folder.path}${Platform.pathSeparator}node_modules',
+      );
+      await nodeDir.create(recursive: true);
+      await File(
+        '${nodeDir.path}${Platform.pathSeparator}pkg.json',
+      ).writeAsString('{}');
+
+      final result = await VibeChatAttachment.fromDirectory(folder);
+      expect(
+        result.attachments.map((a) => a.name).toList(),
+        ['brief-illico/epics/E03.toml', 'brief-illico/README.md'],
+      );
+      expect(result.skippedPaths, ['archive.bin']);
+      expect(result.truncated, isFalse);
+
+      // Respect de maxFiles -> truncated = true.
+      final limited = await VibeChatAttachment.fromDirectory(
+        folder,
+        maxFiles: 1,
+      );
+      expect(limited.attachments.length, 1);
+      expect(limited.truncated, isTrue);
+
+      // Dossier inexistant -> FormatException.
+      final missing = Directory(
+        '${root.path}${Platform.pathSeparator}inexistant',
+      );
+      await expectLater(
+        () => VibeChatAttachment.fromDirectory(missing),
+        throwsA(isA<FormatException>()),
+      );
+    },
+  );
 }

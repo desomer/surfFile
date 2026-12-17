@@ -15,7 +15,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/business_rule_spec.dart';
+import '../../models/collab/workshop_collab_target.dart';
+import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import 'hybrid_similarity_widgets.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_split_handle.dart';
@@ -586,6 +590,23 @@ class _BusinessRuleDetailDialogState extends State<BusinessRuleDetailDialog> {
           children: [
             _buildHeader(context, rule),
             const Divider(height: 1, thickness: 1),
+            if (_controller.project != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: SimilarWorkspaceItemsBanner(
+                  itemKey:
+                      'rg:${_controller.project!.id}:${_controller.project!.activeFeatureId}:${rule.id}:${rule.title}',
+                  title: 'Règles de gestion (RG) similaires dans le workspace',
+                  keyPrefix: 'rg-similar',
+                  loader: () =>
+                      WorkspaceSimilarityAnalyzer.findSimilarBusinessRules(
+                        index: _controller.searchIndexService,
+                        projectId: _controller.project!.id,
+                        featureId: _controller.project!.activeFeatureId,
+                        rule: rule,
+                      ),
+                ),
+              ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -1348,6 +1369,16 @@ class _RuleDetailChatPaneState extends State<_RuleDetailChatPane> {
         if (canChat)
           SpecChatComposer(
             conversationUsages: messages.map((m) => m.usage),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: _controller,
+              scopeKey:
+                  'rule_detail:${_controller.project?.id ?? 'workspace'}:${widget.rule.id}',
+              workshopKind: SpecWorkshopKind.businessRuleDetail,
+              title: 'Règle ${widget.rule.code} — ${widget.rule.title}',
+              contextInspectionBuilder: () => _controller
+                  .inspectBusinessRuleDetailAiContext(widget.rule.id),
+              onApplyToNativeAgent: (prompt) async => _send(prompt),
+            ),
             keyPrefix: _keyPrefix,
             sending: busy,
             hintText: 'Préciser ou générer la règle ${widget.rule.code}…',

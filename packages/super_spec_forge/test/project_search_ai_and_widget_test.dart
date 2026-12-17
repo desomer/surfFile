@@ -428,6 +428,9 @@ void main() {
           'inspect_workspace_project',
           'apply_project_search_filters',
           'open_workspace_project',
+          'rename_workspace_project',
+          'semantic_search_workspace',
+          'find_similar_workspace_items',
           'list_design_domain_models',
           'list_domain_systems_and_capabilities',
           'inspect_system_capabilities',
@@ -727,6 +730,101 @@ void main() {
 
       expect(controller.project?.id, 'proj_atlas');
       expect(wizardOpened, isTrue);
+    },
+  );
+
+  testWidgets(
+    'ProjectSearchView & rename_workspace_project : renommage via dialogue IHM et via tool IA',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final fixture = _buildFixtureWorkspace();
+      final memStore = _MemoryProjectStore()
+        ..projects['proj_atlas'] = fixture.atlas
+        ..projects['proj_crm'] = fixture.crm;
+
+      final aiService = _ScriptedProjectSearchAiService([
+        (
+          calls: [
+            VibeToolCall(
+              id: 'call_rename_1',
+              name: 'rename_workspace_project',
+              arguments: const <String, Object?>{
+                'projectIdOrName': 'proj_crm',
+                'newName': 'CRM Commercial V2',
+              },
+            ),
+          ],
+          message: null,
+        ),
+        (
+          calls: const [],
+          message:
+              'Le projet **CRM Terrain B2B** a bien été renommé en **CRM Commercial V2**.',
+        ),
+      ]);
+
+      final controller = SpecForgeController(
+        store: memStore,
+        domainCatalogStore: _MemoryDomainStore(fixture.domainCatalog),
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        adrCatalogStore: _MemoryAdrStore(fixture.adrCatalog),
+        aiService: aiService,
+        initialQuestioningLevel: VibeQuestioningLevel.none,
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProjectSearchView(
+              controller: controller,
+              nowProvider: () => fixture.now,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Renommage IHM sur la carte Atlas Facturation.
+      final renameBtn = find.byKey(
+        const ValueKey('project-search-rename-proj_atlas'),
+      );
+      expect(renameBtn, findsOneWidget);
+      await tester.tap(renameBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('project-search-rename-dialog')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('project-search-rename-field')),
+        'Atlas Facturation Pro',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('project-search-rename-confirm-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(memStore.projects['proj_atlas']?.name, 'Atlas Facturation Pro');
+      expect(find.text('Atlas Facturation Pro'), findsOneWidget);
+
+      // 2. Renommage via le tool IA `rename_workspace_project`.
+      await tester.enterText(
+        find.byKey(const ValueKey('project-search-chat-input')),
+        'Renomme le projet CRM Terrain B2B en CRM Commercial V2',
+      );
+      await tester.tap(find.byKey(const ValueKey('project-search-chat-send')));
+      await tester.pumpAndSettle();
+
+      expect(memStore.projects['proj_crm']?.name, 'CRM Commercial V2');
+      expect(find.text('CRM Commercial V2'), findsOneWidget);
     },
   );
 }

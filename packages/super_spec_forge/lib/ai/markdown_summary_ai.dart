@@ -601,8 +601,9 @@ RÈGLES STRICTES :
     required String title,
     required String markdown,
     required MarkdownSummaryOptions options,
+    String? systemInstructionOverride,
   }) =>
-      '${systemInstruction.trim()}\n\n'
+      '${(systemInstructionOverride ?? systemInstruction).trim()}\n\n'
       '---\n\n'
       '${buildPrompt(title: title, markdown: markdown, options: options)}';
 

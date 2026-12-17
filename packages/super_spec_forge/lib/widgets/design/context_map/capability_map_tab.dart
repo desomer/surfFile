@@ -9,8 +9,13 @@ import 'package:shortid/shortid.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_prism_scope.dart';
 import 'business_architecture_subviews.dart';
+import 'context_map_filter_bar.dart';
 
 final RegExp _capCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 
@@ -35,6 +40,7 @@ class CapabilityMapTab extends StatefulWidget {
   const CapabilityMapTab({
     required this.catalog,
     required this.onCatalogChanged,
+    this.filters,
     this.filterDomainId,
     this.filterStrategicType,
     this.searchQuery = '',
@@ -47,6 +53,9 @@ class CapabilityMapTab extends StatefulWidget {
 
   /// Callback de persistance du catalogue mis à jour.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
+
+  /// Filtres transverses globaux (prime sur les paramètres legacy individuels).
+  final ContextMapFilterState? filters;
 
   /// Filtre domaine optionnel.
   final String? filterDomainId;
@@ -70,26 +79,62 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
   DomainCatalog get catalog => widget.catalog;
   Future<void> Function(DomainCatalog next) get onCatalogChanged =>
       widget.onCatalogChanged;
-  String? get filterDomainId => widget.filterDomainId;
-  CapabilityStrategicType? get filterStrategicType =>
-      widget.filterStrategicType;
-  String get searchQuery => widget.searchQuery;
+  ContextMapFilterState get _effectiveFilters =>
+      widget.filters ??
+      ContextMapFilterState(
+        searchQuery: widget.searchQuery,
+        domainId: widget.filterDomainId,
+        strategicType: widget.filterStrategicType,
+      );
   ValueChanged<String>? get onSelectBoundedContext =>
       widget.onSelectBoundedContext;
 
   bool _matches(EnterpriseCapability cap) {
-    if (filterStrategicType != null &&
-        cap.strategicType != filterStrategicType) {
+    final f = _effectiveFilters;
+    if (f.strategicType != null && cap.strategicType != f.strategicType) {
       return false;
     }
-    if (filterDomainId != null && filterDomainId!.isNotEmpty) {
-      final matchesDomain = cap.linkedDomainIds.contains(filterDomainId) ||
+    if (f.maturity != null && cap.maturity != f.maturity) {
+      return false;
+    }
+    if (f.domainId != null && f.domainId!.isNotEmpty) {
+      final matchesDomain =
+          cap.linkedDomainIds.contains(f.domainId) ||
           cap.linkedBoundedContextIds.any(
-            (bcId) => catalog.boundedContextById(bcId)?.domainId == filterDomainId,
+            (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
           );
       if (!matchesDomain) return false;
     }
-    final q = searchQuery.trim().toLowerCase();
+    if (f.boundedContextId != null && f.boundedContextId!.isNotEmpty) {
+      if (!cap.linkedBoundedContextIds.contains(f.boundedContextId)) {
+        return false;
+      }
+    }
+    if (f.ownerTeam != null && f.ownerTeam!.isNotEmpty) {
+      if (cap.ownerTeam.trim().toLowerCase() !=
+          f.ownerTeam!.trim().toLowerCase()) {
+        return false;
+      }
+    }
+    if (f.unlinkedOnly && cap.linkedBoundedContextIds.isNotEmpty) {
+      return false;
+    }
+    if (f.onlyPendingModeration) {
+      final selfPending = catalog.reverseSpecModeration.hasPendingFor(
+        ReverseSpecArtifactKind.capability,
+        cap.id,
+      );
+      final childPending = catalog.enterpriseCapabilities.any(
+        (c) =>
+            c.parentCapabilityId == cap.id &&
+            catalog.reverseSpecModeration.hasPendingFor(
+              ReverseSpecArtifactKind.capability,
+              c.id,
+            ),
+      );
+      if (!selfPending && !childPending) return false;
+    }
+    final q = f.searchQuery.trim().toLowerCase();
     if (q.isEmpty) return true;
     return cap.name.toLowerCase().contains(q) ||
         cap.code.toLowerCase().contains(q) ||
@@ -197,6 +242,16 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final canEdit = prism.canEdit;
+    final showSubViews = SpecForgePageVisibilityScope.isNotionVisible(
+      context,
+      descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+      notionId: ContextMapWizardNotions.capabilitySubViews,
+    );
+    final activeSubView = showSubViews
+        ? _subView
+        : _CapabilitySubView.capabilities;
     final all = catalog.enterpriseCapabilities.where(_matches).toList();
     final roots = all.where((c) => c.isRoot).toList();
     final childrenByParent = <String, List<EnterpriseCapability>>{};
@@ -217,68 +272,73 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
       key: const ValueKey('context-map-capability-tab'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SegmentedButton<_CapabilitySubView>(
-                key: const ValueKey('capability-subview-toggle'),
-                style: SegmentedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                segments: [
-                  ButtonSegment(
-                    value: _CapabilitySubView.capabilities,
-                    icon: const Icon(Icons.grid_view_rounded, size: 15),
-                    label: Text(
-                      'Capabilities (${catalog.enterpriseCapabilities.length})',
+        if (showSubViews || (canEdit && activeSubView == _CapabilitySubView.capabilities)) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (showSubViews)
+                  SegmentedButton<_CapabilitySubView>(
+                    key: const ValueKey('capability-subview-toggle'),
+                    style: SegmentedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
                     ),
+                    segments: [
+                      ButtonSegment(
+                        value: _CapabilitySubView.capabilities,
+                        icon: const Icon(Icons.grid_view_rounded, size: 15),
+                        label: Text(
+                          'Business Capabilities (${catalog.enterpriseCapabilities.length})',
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: _CapabilitySubView.functionsProducts,
+                        icon: const Icon(Icons.inventory_2_outlined, size: 15),
+                        label: Text(
+                          'Business Functions & Produits (${catalog.businessFunctions.length + catalog.products.length})',
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: _CapabilitySubView.valueStreamsProcesses,
+                        icon: const Icon(Icons.route_outlined, size: 15),
+                        label: Text(
+                          'Value Streams & Processus (${catalog.valueStreams.length + catalog.businessProcesses.length})',
+                        ),
+                      ),
+                    ],
+                    selected: {activeSubView},
+                    onSelectionChanged: (s) => setState(() => _subView = s.first),
+                  )
+                else
+                  const SizedBox.shrink(),
+                if (canEdit && activeSubView == _CapabilitySubView.capabilities)
+                  FilledButton.icon(
+                    key: const ValueKey('capability-map-add-btn'),
+                    onPressed: () => _editCapability(context),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('Nouvelle Business Capability'),
                   ),
-                  ButtonSegment(
-                    value: _CapabilitySubView.functionsProducts,
-                    icon: const Icon(Icons.inventory_2_outlined, size: 15),
-                    label: Text(
-                      'Fonctions & Produits (${catalog.businessFunctions.length + catalog.products.length})',
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: _CapabilitySubView.valueStreamsProcesses,
-                    icon: const Icon(Icons.route_outlined, size: 15),
-                    label: Text(
-                      'Value Streams & Processus (${catalog.valueStreams.length + catalog.businessProcesses.length})',
-                    ),
-                  ),
-                ],
-                selected: {_subView},
-                onSelectionChanged: (s) => setState(() => _subView = s.first),
-              ),
-              if (_subView == _CapabilitySubView.capabilities)
-                FilledButton.icon(
-                  key: const ValueKey('capability-map-add-btn'),
-                  onPressed: () => _editCapability(context),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Nouvelle capability'),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
+          const Divider(height: 1),
+        ],
         Expanded(
-          child: switch (_subView) {
+          child: switch (activeSubView) {
             _CapabilitySubView.functionsProducts => FunctionsAndProductsSubView(
               catalog: catalog,
               onCatalogChanged: onCatalogChanged,
-              searchQuery: searchQuery,
+              filters: _effectiveFilters,
             ),
             _CapabilitySubView.valueStreamsProcesses =>
               ValueStreamsAndProcessesSubView(
                 catalog: catalog,
                 onCatalogChanged: onCatalogChanged,
-                searchQuery: searchQuery,
+                filters: _effectiveFilters,
               ),
             _CapabilitySubView.capabilities => displayedRoots.isEmpty
                 ? Center(
@@ -294,12 +354,12 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                             color: colors.outline,
                           ),
                           Text(
-                            'Aucune capability d’entreprise déclarée.',
+                            'Aucune Business Capability déclarée.',
                             style: theme.textTheme.titleSmall,
                           ),
                           Text(
-                            'Ajoutez vos capacités métier ou cliquez sur « Synchroniser » '
-                            'en haut pour importer celles déjà définies sur vos applicatifs.',
+                            'Ajoutez vos Business Capabilities (couche Strategy ArchiMate, L1/L2) '
+                            'ou demandez à l’assistant Business Architect de structurer la cartographie métier.',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onSurfaceVariant,
@@ -342,6 +402,7 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
     if (caps.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLight = SpecForgePrismScope.of(context).infoLevel.isLight;
     final accent = strategicTypeColor(type, colors);
 
     return Container(
@@ -375,14 +436,15 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
                   ),
                 ),
               ),
-              Expanded(
-                child: Text(
-                  type.description,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
+              if (!isLight)
+                Expanded(
+                  child: Text(
+                    type.description,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           Wrap(
@@ -406,6 +468,26 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
     );
   }
 
+  Future<void> _moderateCapability(
+    String capId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  }) async {
+    final nextReg = catalog.reverseSpecModeration.withStatus(
+      kind: ReverseSpecArtifactKind.capability,
+      artifactId: capId,
+      status: status,
+      reviewerNote: reviewerNote,
+    );
+    if (nextReg == catalog.reverseSpecModeration) return;
+    await onCatalogChanged(
+      catalog.copyWith(
+        reverseSpecModeration: nextReg,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
   Widget _capabilityCard(
     BuildContext context,
     EnterpriseCapability cap,
@@ -414,153 +496,306 @@ class _CapabilityMapTabState extends State<CapabilityMapTab> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
-      key: ValueKey('enterprise-cap-${cap.id}'),
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cap.name,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        '${cap.code} · ${cap.maturity.label}'
-                        '${cap.ownerTeam.isEmpty ? '' : ' · ${cap.ownerTeam}'}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Ajouter une sous-capability L2',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _editCapability(
-                    context,
-                    initialParentId: cap.id,
-                  ),
-                  icon: const Icon(Icons.subdirectory_arrow_right, size: 16),
-                ),
-                IconButton(
-                  tooltip: 'Modifier',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _editCapability(context, existing: cap),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                ),
-                IconButton(
-                  tooltip: 'Supprimer',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _deleteCapability(context, cap),
-                  icon: const Icon(Icons.delete_outline, size: 16),
-                ),
-              ],
+    final modEntry = catalog.reverseSpecModeration.entryFor(
+      ReverseSpecArtifactKind.capability,
+      cap.id,
+    );
+    final modStyle = moderationCardDecoration(modEntry, colors);
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-cap-${cap.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardRoleExpert = cardPrism.roleLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+        final showTechCodes =
+            !cardIsLight &&
+            (isLocalExpert ||
+                cardIsExpert ||
+                SpecForgePageVisibilityScope.isNotionVisible(
+                  cardCtx,
+                  descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+                  notionId: ContextMapWizardNotions.technicalCodesAndIds,
+                ));
+        final metaParts = <String>[
+          if (showTechCodes) cap.code,
+          cap.maturity.label,
+          if (cap.ownerTeam.isNotEmpty) cap.ownerTeam,
+        ];
+
+        return Card(
+          key: ValueKey('enterprise-cap-${cap.id}'),
+          elevation: 0,
+          margin: EdgeInsets.zero,
+          color: modStyle.cardBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: modStyle.cardBorder ?? colors.outlineVariant,
+              width: modStyle.borderWidth,
             ),
-            if (cap.description.trim().isNotEmpty)
-              Text(
-                cap.description,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
-            if (cap.linkedBoundedContextIds.isNotEmpty)
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: [
-                  for (final bcId in cap.linkedBoundedContextIds)
-                    ActionChip(
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.workspaces_outline,
-                        size: 14,
-                        color: accent,
-                      ),
-                      label: Text(
-                        catalog.boundedContextById(bcId)?.name ?? bcId,
-                        style: theme.textTheme.labelSmall,
-                      ),
-                      onPressed: onSelectBoundedContext == null
-                          ? null
-                          : () => onSelectBoundedContext!(bcId),
-                    ),
-                ],
-              ),
-            if (children.isNotEmpty) ...[
-              const Divider(height: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 6,
-                children: [
-                  for (final sub in children)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  sub.name,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  '${sub.strategicType.label} · ${sub.maturity.shortLabel}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                          Text(
+                            cap.name,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.edit_outlined, size: 15),
-                            onPressed: () =>
-                                _editCapability(context, existing: sub),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.delete_outline, size: 15),
-                            onPressed: () => _deleteCapability(context, sub),
+                          Text(
+                            metaParts.join(' · '),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
+                    expertToggle,
+                    if (cardCanEdit) ...[
+                      IconButton(
+                        tooltip: 'Ajouter une sous-capability L2',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _editCapability(
+                          context,
+                          initialParentId: cap.id,
+                        ),
+                        icon: const Icon(
+                          Icons.subdirectory_arrow_right,
+                          size: 16,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Modifier',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _editCapability(context, existing: cap),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                      ),
+                      IconButton(
+                        tooltip: 'Supprimer',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _deleteCapability(context, cap),
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                      ),
+                    ],
+                  ],
+                ),
+                if (modEntry != null)
+                  ReverseSpecModerationBadge(
+                    entry: modEntry,
+                    showQuickApprove: cardCanEdit,
+                    onModerate: cardCanEdit
+                        ? (status, {reviewerNote}) => _moderateCapability(
+                            cap.id,
+                            status,
+                            reviewerNote: reviewerNote,
+                          )
+                        : null,
+                  ),
+                if (cardIsExpert)
+                  Text(
+                    'id: ${cap.id} · code: ${cap.code}'
+                    '${cap.parentCapabilityId != null ? ' · parent: ${cap.parentCapabilityId}' : ''}'
+                    ' · ${cap.linkedDomainIds.length} dom. · ${cap.linkedBoundedContextIds.length} BC',
+                    key: ValueKey('cap-expert-meta-${cap.id}'),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontFamily: 'monospace',
+                      fontSize: 10,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                if (cap.description.trim().isNotEmpty)
+                  Text(
+                    cap.description,
+                    maxLines: cardIsExpert ? null : (cardIsLight ? 2 : 3),
+                    overflow: cardIsExpert
+                        ? TextOverflow.visible
+                        : TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                if ((cardRoleExpert || cardIsExpert) &&
+                    cap.linkedBoundedContextIds.isEmpty)
+                  Container(
+                    key: ValueKey('cap-orphan-badge-${cap.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.errorContainer.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Orpheline · 0 Bounded Context',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (cap.linkedBoundedContextIds.isNotEmpty)
+                  if (cardIsLight)
+                    Text(
+                      '${cap.linkedBoundedContextIds.length} Bounded Context(s) lié(s)',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final bcId in cap.linkedBoundedContextIds)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            avatar: Icon(
+                              Icons.workspaces_outline,
+                              size: 14,
+                              color: accent,
+                            ),
+                            label: Text(
+                              catalog.boundedContextById(bcId)?.name ?? bcId,
+                              style: theme.textTheme.labelSmall,
+                            ),
+                            onPressed: onSelectBoundedContext == null
+                                ? null
+                                : () => onSelectBoundedContext!(bcId),
+                          ),
+                      ],
+                    ),
+                if (children.isNotEmpty) ...[
+                  const Divider(height: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 6,
+                    children: [
+                      for (final sub in children)
+                        Builder(
+                          builder: (context) {
+                            final subMod = catalog.reverseSpecModeration
+                                .entryFor(
+                                  ReverseSpecArtifactKind.capability,
+                                  sub.id,
+                                );
+                            final subStyle = moderationCardDecoration(
+                              subMod,
+                              colors,
+                            );
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    subStyle.cardBg ??
+                                    colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(8),
+                                border: subStyle.cardBorder != null
+                                    ? Border.all(
+                                        color: subStyle.cardBorder!,
+                                        width: subStyle.borderWidth,
+                                      )
+                                    : null,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 4,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              sub.name,
+                                              style: theme.textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                            if (!cardIsLight)
+                                              Text(
+                                                '${showTechCodes && (cardIsExpert || cardRoleExpert) ? '${sub.code} · ' : ''}'
+                                                '${sub.strategicType.label} · ${sub.maturity.shortLabel}',
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: colors
+                                                          .onSurfaceVariant,
+                                                    ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (cardCanEdit) ...[
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.edit_outlined,
+                                            size: 15,
+                                          ),
+                                          onPressed: () => _editCapability(
+                                            context,
+                                            existing: sub,
+                                          ),
+                                        ),
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 15,
+                                          ),
+                                          onPressed: () =>
+                                              _deleteCapability(context, sub),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (subMod != null)
+                                    ReverseSpecModerationBadge(
+                                      entry: subMod,
+                                      showQuickApprove: cardCanEdit,
+                                      onModerate: cardCanEdit
+                                          ? (status, {reviewerNote}) =>
+                                                _moderateCapability(
+                                                  sub.id,
+                                                  status,
+                                                  reviewerNote: reviewerNote,
+                                                )
+                                          : null,
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
                 ],
-              ),
-            ],
-          ],
-        ),
-      ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

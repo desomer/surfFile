@@ -10,6 +10,8 @@ import '../models/cost/cost_risk_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/spec_cahier_des_charges.dart';
+import '../models/spec_forge_project.dart';
+import '../models/spec_initiative.dart';
 
 /// Filtre de périmètre MoSCoW permettant de simuler les enveloppes MVP, V1, Cible ou complète.
 enum CostScopeFilter {
@@ -362,9 +364,109 @@ class CostProjectSummary {
   );
 }
 
+/// Ventilation budgétaire d'un segment de chiffrage projet (Socle mutualisé ou Feature).
+@immutable
+class CostFeatureAllocationBucket {
+  /// Construit un poste de ventilation budgétaire immuable.
+  const CostFeatureAllocationBucket({
+    required this.key,
+    required this.code,
+    required this.label,
+    this.initiativeId = '',
+    this.initiativeCode = '',
+    this.initiativeName = '',
+    this.isSharedCore = false,
+    required this.itemCount,
+    required this.classicDirectDays,
+    required this.effectiveDirectDays,
+    required this.classicDirectCost,
+    required this.effectiveDirectCost,
+    required this.effectiveTotalCost,
+    required this.sharePct,
+  });
+
+  /// Clé d'identification (`'__shared__'` pour le socle mutualisé ou `feature.id`).
+  final String key;
+
+  /// Code court affiché (ex. `SOCLE` ou `FEAT-02`).
+  final String code;
+
+  /// Libellé complet du segment (ex. `Socle mutualisé` ou `Compte entreprise`).
+  final String label;
+
+  /// Identifiant de l'initiative parente (vide pour le socle mutualisé).
+  final String initiativeId;
+
+  /// Code court de l'initiative parente.
+  final String initiativeCode;
+
+  /// Nom de l'initiative parente.
+  final String initiativeName;
+
+  /// Vrai s'il s'agit du socle mutualisé (objets partagés, transverse, non rattaché à une seule FEAT).
+  final bool isSharedCore;
+
+  /// Nombre de lots WBS rattachés à ce segment.
+  final int itemCount;
+
+  /// Charge WBS directe classique (j/h).
+  final double classicDirectDays;
+
+  /// Charge WBS directe retenue (j/h, après IA si activée).
+  final double effectiveDirectDays;
+
+  /// Coût WBS direct classique.
+  final double classicDirectCost;
+
+  /// Coût WBS direct retenu (après IA si activée).
+  final double effectiveDirectCost;
+
+  /// Coût Build total alloué (incluant quote-part proportionnelle des ratios transverses et aléas).
+  final double effectiveTotalCost;
+
+  /// Part relative du budget Build total (`0..100` %).
+  final double sharePct;
+}
+
+/// Synthèse consolidée de la ventilation d'un chiffrage projet entre Socle mutualisé et Features.
+@immutable
+class CostProjectAllocationBreakdown {
+  /// Construit la ventilation budgétaire immuable du projet.
+  CostProjectAllocationBreakdown({
+    required this.scope,
+    required this.sharedCore,
+    List<CostFeatureAllocationBucket> byFeature =
+        const <CostFeatureAllocationBucket>[],
+    required this.totalEffectiveDirectCost,
+    required this.totalEffectiveBuildCost,
+  }) : byFeature = List<CostFeatureAllocationBucket>.unmodifiable(byFeature);
+
+  /// Filtre MoSCoW appliqué.
+  final CostScopeFilter scope;
+
+  /// Enveloppe du **Socle mutualisé** (lots `isSharedCore`, multi-features ou transverses).
+  final CostFeatureAllocationBucket sharedCore;
+
+  /// Enveloppes dédiées à chaque feature du projet.
+  final List<CostFeatureAllocationBucket> byFeature;
+
+  /// Coût WBS direct cumulé.
+  final double totalEffectiveDirectCost;
+
+  /// Coût Build total cumulé (avec transverses et aléas).
+  final double totalEffectiveBuildCost;
+
+  /// Vrai lorsqu'au moins un lot est ventilé sur le socle ou une feature.
+  bool get hasItems =>
+      sharedCore.itemCount > 0 || byFeature.any((b) => b.itemCount > 0);
+}
+
 /// Calculateur statique pur des indicateurs Build (CAPEX), Run (OPEX), Risques (EMV) et TCO.
 abstract final class CostCalculator {
   static const double _zScoreP80 = 0.8416;
+
+  /// Clé de filtre spéciale ciblant les lots du **Socle mutualisé** dans [computeLot].
+  static const String sharedCoreFilterKey = '__shared__';
 
   /// Calcule la synthèse financière complète ([CostProjectSummary]) à partir de [spec].
   static CostProjectSummary compute(CostForgeSpec spec) {
@@ -517,13 +619,186 @@ abstract final class CostCalculator {
     return '$sign${_formatDecimalFr(abs, 1)} j/h';
   }
 
-  static CostLotSummary _computeLot(
+  /// Indique si [item] appartient au **Socle mutualisé** (drapeau explicite,
+  /// partagé entre plusieurs features, ou non rattaché à une feature précise).
+  static bool isSharedCoreItem(CostWbsItemSpec item) =>
+      item.isSharedCore || item.featureIds.length != 1;
+
+  /// Indique si [item] correspond au filtre de périmètre [featureFilterId]
+  /// (`null` = tout, [sharedCoreFilterKey] = socle mutualisé, ou un `featureId`/`FEAT-xx`).
+  static bool matchesFeatureFilter(
+    CostWbsItemSpec item,
+    String? featureFilterId, {
+    SpecForgeProject? project,
+  }) {
+    if (featureFilterId == null || featureFilterId.trim().isEmpty) return true;
+    if (featureFilterId == sharedCoreFilterKey) {
+      return isSharedCoreItem(item);
+    }
+    final needle = featureFilterId.trim().toLowerCase();
+    final targetFeature = project?.featureById(featureFilterId);
+    final targetCode = targetFeature?.code.trim().toLowerCase() ?? '';
+    return item.featureIds.any((ref) {
+      final norm = ref.trim().toLowerCase();
+      return norm == needle || (targetCode.isNotEmpty && norm == targetCode);
+    });
+  }
+
+  /// Calcule la synthèse Build ([CostLotSummary]) pour le périmètre MoSCoW [scope],
+  /// optionnellement restreint à une [discipline] et/ou un filtre [featureFilterId].
+  static CostLotSummary computeLot(
+    CostForgeSpec spec, {
+    CostScopeFilter scope = CostScopeFilter.fullTarget,
+    CostDiscipline? discipline,
+    String? featureFilterId,
+    SpecForgeProject? project,
+  }) => _computeLot(
+    spec,
+    scope,
+    discipline: discipline,
+    featureFilterId: featureFilterId,
+    project: project,
+  );
+
+  /// Calcule la ventilation du budget Build entre **Socle mutualisé** et chaque **Feature** du projet.
+  static CostProjectAllocationBreakdown computeAllocationBreakdown(
     CostForgeSpec spec,
-    CostScopeFilter scope,
-  ) {
+    SpecForgeProject project, {
+    CostScopeFilter scope = CostScopeFilter.fullTarget,
+  }) {
+    final fullLot = _computeLot(spec, scope);
     final items = [
       for (final item in spec.wbsItems)
         if (scope.includes(item.priority)) item,
+    ];
+
+    final featureByKey = <String, (SpecInitiative, SpecFeatureSpec)>{};
+    final orderedFeatures = <(SpecInitiative, SpecFeatureSpec)>[];
+    for (final init in project.initiatives) {
+      for (final feat in init.features) {
+        if (feat.status == SpecPortfolioStatus.archived &&
+            feat.id != project.activeFeatureId) {
+          continue;
+        }
+        orderedFeatures.add((init, feat));
+        featureByKey[feat.id.toLowerCase()] = (init, feat);
+        if (feat.code.trim().isNotEmpty) {
+          featureByKey[feat.code.trim().toLowerCase()] = (init, feat);
+        }
+      }
+    }
+
+    var sharedCount = 0;
+    var sharedClassicDays = 0.0;
+    var sharedEffDays = 0.0;
+    var sharedClassicCost = 0.0;
+    var sharedEffCost = 0.0;
+
+    final featCounts = <String, int>{};
+    final featClassicDays = <String, double>{};
+    final featEffDays = <String, double>{};
+    final featClassicCost = <String, double>{};
+    final featEffCost = <String, double>{};
+
+    var totalDirectEffCost = 0.0;
+
+    for (final item in items) {
+      final cDays = itemClassicDays(item);
+      final eDays = itemEffectiveDays(item, spec);
+      final cCost = itemClassicCost(item, spec);
+      final eCost = itemEffectiveCost(item, spec);
+      totalDirectEffCost += eCost;
+
+      if (isSharedCoreItem(item)) {
+        sharedCount++;
+        sharedClassicDays += cDays;
+        sharedEffDays += eDays;
+        sharedClassicCost += cCost;
+        sharedEffCost += eCost;
+      } else {
+        final rawRef = item.featureIds.single.trim().toLowerCase();
+        final resolved = featureByKey[rawRef];
+        if (resolved == null) {
+          sharedCount++;
+          sharedClassicDays += cDays;
+          sharedEffDays += eDays;
+          sharedClassicCost += cCost;
+          sharedEffCost += eCost;
+        } else {
+          final fid = resolved.$2.id;
+          featCounts[fid] = (featCounts[fid] ?? 0) + 1;
+          featClassicDays[fid] = (featClassicDays[fid] ?? 0.0) + cDays;
+          featEffDays[fid] = (featEffDays[fid] ?? 0.0) + eDays;
+          featClassicCost[fid] = (featClassicCost[fid] ?? 0.0) + cCost;
+          featEffCost[fid] = (featEffCost[fid] ?? 0.0) + eCost;
+        }
+      }
+    }
+
+    final overheadMultiplier = totalDirectEffCost > 1e-6
+        ? fullLot.effectiveTotalCost / totalDirectEffCost
+        : 1.0;
+
+    double shareOf(double directCost) => totalDirectEffCost > 1e-6
+        ? (directCost / totalDirectEffCost) * 100.0
+        : 0.0;
+
+    final sharedBucket = CostFeatureAllocationBucket(
+      key: sharedCoreFilterKey,
+      code: 'SOCLE',
+      label: 'Socle mutualisé & transverse',
+      isSharedCore: true,
+      itemCount: sharedCount,
+      classicDirectDays: sharedClassicDays,
+      effectiveDirectDays: sharedEffDays,
+      classicDirectCost: sharedClassicCost,
+      effectiveDirectCost: sharedEffCost,
+      effectiveTotalCost: sharedEffCost * overheadMultiplier,
+      sharePct: shareOf(sharedEffCost),
+    );
+
+    final byFeature = <CostFeatureAllocationBucket>[
+      for (final (init, feat) in orderedFeatures)
+        CostFeatureAllocationBucket(
+          key: feat.id,
+          code: feat.code.trim().isNotEmpty ? feat.code.trim() : feat.id,
+          label: feat.name,
+          initiativeId: init.id,
+          initiativeCode: init.code,
+          initiativeName: init.name,
+          isSharedCore: false,
+          itemCount: featCounts[feat.id] ?? 0,
+          classicDirectDays: featClassicDays[feat.id] ?? 0.0,
+          effectiveDirectDays: featEffDays[feat.id] ?? 0.0,
+          classicDirectCost: featClassicCost[feat.id] ?? 0.0,
+          effectiveDirectCost: featEffCost[feat.id] ?? 0.0,
+          effectiveTotalCost: (featEffCost[feat.id] ?? 0.0) * overheadMultiplier,
+          sharePct: shareOf(featEffCost[feat.id] ?? 0.0),
+        ),
+    ];
+
+    return CostProjectAllocationBreakdown(
+      scope: scope,
+      sharedCore: sharedBucket,
+      byFeature: byFeature,
+      totalEffectiveDirectCost: totalDirectEffCost,
+      totalEffectiveBuildCost: fullLot.effectiveTotalCost,
+    );
+  }
+
+  static CostLotSummary _computeLot(
+    CostForgeSpec spec,
+    CostScopeFilter scope, {
+    CostDiscipline? discipline,
+    String? featureFilterId,
+    SpecForgeProject? project,
+  }) {
+    final items = [
+      for (final item in spec.wbsItems)
+        if (scope.includes(item.priority) &&
+            (discipline == null || item.discipline == discipline) &&
+            matchesFeatureFilter(item, featureFilterId, project: project))
+          item,
     ];
 
     var wbsOptimisticDays = 0.0;

@@ -4,10 +4,12 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/collab/workshop_collab_target.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/ux_project_aggregator.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'spec_stage_quick_actions.dart';
@@ -59,6 +61,7 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
   final _scrollController = ScrollController();
   UxForgeStage? _lastStage;
   int _lastMessageCount = 0;
+  bool _attachBriefDirectly = false;
 
   @override
   void dispose() {
@@ -108,6 +111,9 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
           stage: stage,
           stageState: stageState,
           isSending: widget.controller.isSending,
+          attachBriefDirectly: _attachBriefDirectly,
+          onToggleAttachBriefDirectly: (next) =>
+              setState(() => _attachBriefDirectly = next),
           chatWidthFraction: widget.chatWidthFraction,
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: widget.controller.clearUxStageChat,
@@ -229,10 +235,28 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
             stage: stage,
             onSendPrompt: (prompt) =>
                 widget.controller.sendUxUserMessage(prompt),
+            onAnalyzeWithBriefDirect: () => widget.controller.sendUxUserMessage(
+              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape UX « ${stage.title} ».',
+            ),
           ),
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          briefDocuments: project.briefDocuments,
+          attachBriefDirectly: _attachBriefDirectly,
+          onClearAttachBriefDirectly: () =>
+              setState(() => _attachBriefDirectly = false),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: widget.controller,
+            scopeKey: 'ux:${project.id}:${project.activeFeatureId}:${stage.name}',
+            workshopKind: SpecWorkshopKind.ux,
+            title: 'UX · ${stage.title} — ${project.name}',
+            subtitle: project.activeFeature.name,
+            contextInspectionBuilder: () =>
+                widget.controller.inspectUxStageAiContext(stage),
+            onApplyToNativeAgent: (prompt) =>
+                widget.controller.sendUxUserMessage(prompt),
+          ),
           keyPrefix: uxChatKeyPrefix,
           sending: widget.controller.isSending,
           hintText:
@@ -241,6 +265,12 @@ class _UxStageAiChatPaneState extends State<UxStageAiChatPane> {
             text,
             attachments: attachments,
           ),
+          onSendWithBrief: (text, attachments, includeBrief) =>
+              widget.controller.sendUxUserMessage(
+                text,
+                attachments: attachments,
+                includeBriefDocuments: includeBrief,
+              ),
           onStop: widget.controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,
           pasteAttachments: widget.pasteAttachments,
@@ -259,6 +289,8 @@ class _UxAgentHeader extends StatelessWidget {
     required this.stage,
     required this.stageState,
     required this.isSending,
+    required this.attachBriefDirectly,
+    required this.onToggleAttachBriefDirectly,
     required this.chatWidthFraction,
     required this.onCycleChatSize,
     required this.onClearChat,
@@ -272,6 +304,8 @@ class _UxAgentHeader extends StatelessWidget {
   final UxForgeStage stage;
   final UxStageState stageState;
   final bool isSending;
+  final bool attachBriefDirectly;
+  final ValueChanged<bool> onToggleAttachBriefDirectly;
   final double? chatWidthFraction;
   final VoidCallback? onCycleChatSize;
   final VoidCallback onClearChat;
@@ -371,6 +405,16 @@ class _UxAgentHeader extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (rawProject.briefDocuments.isNotEmpty)
+                SpecBriefDirectToggleChip(
+                  chipKey: const ValueKey(
+                    '$uxChatKeyPrefix-brief-direct-toggle',
+                  ),
+                  briefDocuments: rawProject.briefDocuments,
+                  selected: attachBriefDirectly,
+                  enabled: !isSending,
+                  onChanged: onToggleAttachBriefDirectly,
+                ),
               SpecChatContextButton(
                 keyPrefix: uxChatKeyPrefix,
                 onPressed: onShowContext,

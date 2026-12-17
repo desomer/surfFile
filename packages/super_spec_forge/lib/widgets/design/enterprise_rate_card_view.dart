@@ -33,13 +33,8 @@ class EnterpriseRateCardView extends StatefulWidget {
 }
 
 class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
-  static const List<CostTShirtSize> _standardSizes = <CostTShirtSize>[
-    CostTShirtSize.xs,
-    CostTShirtSize.s,
-    CostTShirtSize.m,
-    CostTShirtSize.l,
-    CostTShirtSize.xl,
-  ];
+  static const List<CostTShirtSize> _standardSizes =
+      CostTShirtSize.standardSizes;
 
   static const List<double> _presetHoursPerDay = <double>[7.0, 7.5, 8.0];
 
@@ -492,7 +487,7 @@ class _EnterpriseRateCardViewState extends State<EnterpriseRateCardView> {
       padding: const EdgeInsets.all(20),
       children: [
         _EnterpriseSectionCard(
-          title: 'Calibrage PERT 3 points par taille T-shirt (XS à XL)',
+          title: 'Calibrage PERT 3 points par taille T-shirt (XS à 3XL)',
           subtitle:
               'Formule PERT : Charge espérée = (O + 4 × M + P) / 6 jours/homme, avec la contrainte 0 ≤ Optimiste (O) ≤ Nominal (M) ≤ Pessimiste (P).',
           child: Column(
@@ -1169,11 +1164,17 @@ class _TShirtPresetRow extends StatelessWidget {
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: colors.primaryContainer,
-                  child: Text(
-                    preset.size.code,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: colors.onPrimaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        preset.size.code,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: colors.onPrimaryContainer,
+                        ),
+                      ),
                     ),
                   ),
                 ),

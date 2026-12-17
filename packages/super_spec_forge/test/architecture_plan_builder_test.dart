@@ -6,7 +6,6 @@ import 'package:super_spec_forge/models/context_map_spec.dart';
 import 'package:super_spec_forge/models/domain_catalog.dart';
 import 'package:super_spec_forge/models/domain_contracts.dart';
 import 'package:super_spec_forge/models/frontend_design_spec.dart';
-import 'package:super_spec_forge/models/spec_forge_project.dart';
 import 'package:super_spec_forge/models/system_capability.dart';
 import 'package:super_spec_forge/models/usecase_orchestration_spec.dart';
 import 'package:super_spec_forge/models/value_object_spec.dart';
@@ -256,18 +255,13 @@ void main() {
   group('ArchitecturePlanBuilder', () {
     test('construit la hiérarchie en poupées russes en mode Par Domaine', () {
       final catalog = _buildSampleCatalog();
-      final project = SpecForgeProject.fromIdea(
-        idea: 'Plateforme e-commerce B2B',
-        name: 'Atlas Commerce',
-      );
 
       final graph = ArchitecturePlanBuilder.build(
         catalog,
-        project: project,
         groupingMode: PlanGroupingMode.byDomain,
       );
 
-      expect(graph.root.title, 'Atlas Commerce');
+      expect(graph.root.title, 'Entreprise · Architecture SI');
       expect(graph.root.kind, PlanNodeKind.enterprise);
 
       final salesDomain = graph.root.children.firstWhere(

@@ -16,6 +16,7 @@ import 'impact_analysis_spec.dart';
 import 'project_audit_spec.dart';
 import 'qa/qa_forge_spec.dart';
 import 'reverse_spec_moderation.dart';
+import 'spec_brief_index.dart';
 import 'spec_cahier_des_charges.dart';
 import 'spec_coherence_issue.dart';
 import 'spec_forge_stage.dart';
@@ -55,11 +56,14 @@ class SpecForgeProject {
     List<SpecChatMessage> globalChatMessages = const <SpecChatMessage>[],
     List<SpecChatMessage> portfolioChatMessages = const <SpecChatMessage>[],
     List<VibeChatAttachment> briefDocuments = const <VibeChatAttachment>[],
+    SpecBriefIndex? briefIndex,
     ProjectAuditSpec? projectAudit,
+    CostForgeSpec? projectCostSpec,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
     CostForgeSpec? costSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
+    ReverseSpecAuditReport? reverseSpecAuditReport,
     List<SpecInitiative>? initiatives,
     String? activeFeatureId,
   }) : this._resolved(
@@ -83,9 +87,12 @@ class SpecForgeProject {
            portfolioChatMessages,
          ),
          briefDocuments: List<VibeChatAttachment>.unmodifiable(briefDocuments),
+         briefIndex: briefIndex ?? SpecBriefIndex.empty,
          projectAudit: projectAudit ?? ProjectAuditSpec.empty,
+         projectCostSpec: projectCostSpec ?? CostForgeSpec.empty,
          reverseSpecModeration:
              reverseSpecModeration ?? ReverseSpecModerationRegistry.empty,
+         reverseSpecAuditReport: reverseSpecAuditReport,
          resolvedPortfolio: _resolvePortfolio(
            initiatives: initiatives,
            activeFeatureId: activeFeatureId,
@@ -119,8 +126,11 @@ class SpecForgeProject {
     required this.globalChatMessages,
     required this.portfolioChatMessages,
     required this.briefDocuments,
+    required this.briefIndex,
     required this.projectAudit,
+    required this.projectCostSpec,
     required this.reverseSpecModeration,
+    required this.reverseSpecAuditReport,
     required ({
       List<SpecInitiative> initiatives,
       String activeFeatureId,
@@ -214,14 +224,28 @@ class SpecForgeProject {
   /// Documents de brief importés à l'étape 1 (Brief) du wizard Initiatives & Features.
   final List<VibeChatAttachment> briefDocuments;
 
+  /// Index sémantique IA persisté (résumés par document + synthèse globale) pour [briefDocuments].
+  final SpecBriefIndex briefIndex;
+
   /// Historique des échanges du chat global de questions sur le projet.
   final List<SpecChatMessage> globalChatMessages;
 
   /// État persistant de l'étape « Revue & Audit projet » (jalon Go/No-Go, constats IA et chat).
   final ProjectAuditSpec projectAudit;
 
+  /// Spécification FinOps & Chiffrage consolidée à l'échelle de tout le projet
+  /// (déduplication des objets métiers mutualisés, socle Run/Cloud commun et ventilation par FEAT).
+  final CostForgeSpec projectCostSpec;
+
+  /// Vrai lorsqu'un chiffrage consolidé au niveau projet a été renseigné.
+  bool get hasProjectCostContent => projectCostSpec.hasContent;
+
   /// Registre de provenance et modération Reverse Spec de niveau projet (ex. Lexique).
   final ReverseSpecModerationRegistry reverseSpecModeration;
+
+  /// Rapport d'audit Reverse Spec persisté (couverture d'inspection, suites
+  /// recommandées `nextSteps` et compteurs de synthèse) lorsqu'un import a eu lieu.
+  final ReverseSpecAuditReport? reverseSpecAuditReport;
 
   /// Registre fusionné (niveau projet + feature active) pratique pour les ateliers.
   ReverseSpecModerationRegistry get effectiveReverseSpecModeration =>
@@ -526,6 +550,7 @@ class SpecForgeProject {
     }
     businessObjectModelPreferences.validate();
     projectAudit.validate();
+    projectCostSpec.validate();
     if (initiatives.isEmpty) {
       throw const FormatException(
         'SpecForgeProject doit contenir au moins une initiative.',
@@ -785,8 +810,11 @@ class SpecForgeProject {
     List<SpecChatMessage>? globalChatMessages,
     List<SpecChatMessage>? portfolioChatMessages,
     List<VibeChatAttachment>? briefDocuments,
+    SpecBriefIndex? briefIndex,
     ProjectAuditSpec? projectAudit,
+    CostForgeSpec? projectCostSpec,
     ReverseSpecModerationRegistry? reverseSpecModeration,
+    ReverseSpecAuditReport? reverseSpecAuditReport,
     ReverseSpecModerationRegistry? activeFeatureReverseSpecModeration,
     UxForgeSpec? uxSpec,
     QaForgeSpec? qaSpec,
@@ -870,9 +898,13 @@ class SpecForgeProject {
       portfolioChatMessages:
           portfolioChatMessages ?? this.portfolioChatMessages,
       briefDocuments: briefDocuments ?? this.briefDocuments,
+      briefIndex: briefIndex ?? this.briefIndex,
       projectAudit: projectAudit ?? this.projectAudit,
+      projectCostSpec: projectCostSpec ?? this.projectCostSpec,
       reverseSpecModeration:
           reverseSpecModeration ?? this.reverseSpecModeration,
+      reverseSpecAuditReport:
+          reverseSpecAuditReport ?? this.reverseSpecAuditReport,
       initiatives: nextInitiatives,
       activeFeatureId: targetFeatureId,
     );
@@ -921,9 +953,13 @@ class SpecForgeProject {
       'briefDocuments': [
         for (final d in briefDocuments) SpecChatMessage.attachmentToJson(d),
       ],
+    if (briefIndex.isNotEmpty) 'briefIndex': briefIndex.toJson(),
     if (projectAudit.hasContent) 'projectAudit': projectAudit.toJson(),
+    if (projectCostSpec.hasContent) 'projectCostSpec': projectCostSpec.toJson(),
     if (reverseSpecModeration.isNotEmpty)
       'reverseSpecModeration': reverseSpecModeration.toJson(),
+    if (reverseSpecAuditReport != null && reverseSpecAuditReport!.hasContent)
+      'reverseSpecAuditReport': reverseSpecAuditReport!.toJson(),
     if (uxSpec.hasContent) 'uxSpec': uxSpec.toJson(),
     if (qaSpec.hasContent) 'qaSpec': qaSpec.toJson(),
     if (costSpec.hasContent) 'costSpec': costSpec.toJson(),
@@ -1028,9 +1064,14 @@ class SpecForgeProject {
                 case final VibeChatAttachment parsed)
               parsed,
       ],
+      briefIndex: SpecBriefIndex.fromJson(raw['briefIndex']),
       projectAudit: ProjectAuditSpec.fromJson(raw['projectAudit']),
+      projectCostSpec: CostForgeSpec.fromJson(raw['projectCostSpec']),
       reverseSpecModeration: ReverseSpecModerationRegistry.fromJson(
         raw['reverseSpecModeration'],
+      ),
+      reverseSpecAuditReport: ReverseSpecAuditReport.fromJsonOrNull(
+        raw['reverseSpecAuditReport'],
       ),
       uxSpec: UxForgeSpec.fromJson(raw['uxSpec']),
       qaSpec: QaForgeSpec.fromJson(raw['qaSpec']),
@@ -1179,8 +1220,11 @@ class SpecForgeProject {
           listEquals(other.globalChatMessages, globalChatMessages) &&
           listEquals(other.portfolioChatMessages, portfolioChatMessages) &&
           listEquals(other.briefDocuments, briefDocuments) &&
+          other.briefIndex == briefIndex &&
           other.projectAudit == projectAudit &&
-          other.reverseSpecModeration == reverseSpecModeration;
+          other.projectCostSpec == projectCostSpec &&
+          other.reverseSpecModeration == reverseSpecModeration &&
+          other.reverseSpecAuditReport == reverseSpecAuditReport;
 
   @override
   int get hashCode => Object.hashAll(<Object?>[
@@ -1197,7 +1241,10 @@ class SpecForgeProject {
     Object.hashAll(globalChatMessages),
     Object.hashAll(portfolioChatMessages),
     Object.hashAll(briefDocuments),
+    briefIndex,
     projectAudit,
+    projectCostSpec,
     reverseSpecModeration,
+    reverseSpecAuditReport,
   ]);
 }

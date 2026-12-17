@@ -6,12 +6,14 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/hybrid_search_models.dart';
 import '../models/spec_forge_prism.dart';
 import 'gemini_fallback_api_key_controller.dart';
 
@@ -274,6 +276,7 @@ class SpecAiProviderSettings {
     this.openAiModel = '',
     this.chatRole = SpecAiChatRole.general,
     this.chatLevel = SpecAiChatLevel.intermediate,
+    this.embeddingSettings = EmbeddingSettings.defaults,
   });
 
   /// Fournisseur IA actif.
@@ -299,6 +302,9 @@ class SpecAiProviderSettings {
 
   /// Niveau d'expertise ciblé pour les questions et réponses des chats IA.
   final SpecAiChatLevel chatLevel;
+
+  /// Configuration de la couche d'embeddings vectoriels (mode auto, override ou FTS5 seul).
+  final EmbeddingSettings embeddingSettings;
 
   /// Construit la directive de prompt complète adaptant les questions `askUser`
   /// et les formulations au prisme actif ([SpecForgePrism] : rôle Product /
@@ -383,6 +389,7 @@ class SpecAiProviderSettings {
     String? openAiModel,
     SpecAiChatRole? chatRole,
     SpecAiChatLevel? chatLevel,
+    EmbeddingSettings? embeddingSettings,
   }) => SpecAiProviderSettings(
     provider: provider ?? this.provider,
     geminiModel: geminiModel ?? this.geminiModel,
@@ -391,6 +398,7 @@ class SpecAiProviderSettings {
     openAiModel: openAiModel ?? this.openAiModel,
     chatRole: chatRole ?? this.chatRole,
     chatLevel: chatLevel ?? this.chatLevel,
+    embeddingSettings: embeddingSettings ?? this.embeddingSettings,
   );
 
   @override
@@ -403,7 +411,8 @@ class SpecAiProviderSettings {
           other.openAiBaseUrl == openAiBaseUrl &&
           other.openAiModel == openAiModel &&
           other.chatRole == chatRole &&
-          other.chatLevel == chatLevel;
+          other.chatLevel == chatLevel &&
+          other.embeddingSettings == embeddingSettings;
 
   @override
   int get hashCode => Object.hash(
@@ -414,6 +423,7 @@ class SpecAiProviderSettings {
     openAiModel,
     chatRole,
     chatLevel,
+    embeddingSettings,
   );
 }
 
@@ -429,6 +439,7 @@ class SpecAiProviderSettingsController
     String initialOpenAiModel = '',
     SpecAiChatRole initialChatRole = SpecAiChatRole.general,
     SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
+    EmbeddingSettings initialEmbeddingSettings = EmbeddingSettings.defaults,
     this.storageKeyPrefix = defaultStorageKeyPrefix,
     this.persist = true,
   }) : _hasExplicitProvider = initialProvider != SpecAiProvider.gemini,
@@ -438,6 +449,8 @@ class SpecAiProviderSettingsController
        _hasExplicitOpenAiModel = initialOpenAiModel.trim().isNotEmpty,
        _hasExplicitChatRole = initialChatRole != SpecAiChatRole.general,
        _hasExplicitChatLevel = initialChatLevel != SpecAiChatLevel.intermediate,
+       _hasExplicitEmbeddingSettings =
+           initialEmbeddingSettings != EmbeddingSettings.defaults,
        super(
          SpecAiProviderSettings(
            provider: initialProvider,
@@ -447,6 +460,7 @@ class SpecAiProviderSettingsController
            openAiModel: initialOpenAiModel.trim(),
            chatRole: initialChatRole,
            chatLevel: initialChatLevel,
+           embeddingSettings: initialEmbeddingSettings,
          ),
        ) {
     GeminiRestClient.setConfiguredModel(value.geminiModel);
@@ -471,6 +485,7 @@ class SpecAiProviderSettingsController
   final bool _hasExplicitOpenAiModel;
   final bool _hasExplicitChatRole;
   final bool _hasExplicitChatLevel;
+  final bool _hasExplicitEmbeddingSettings;
   bool _dirty = false;
   bool _disposed = false;
   bool _isSaving = false;
@@ -483,6 +498,7 @@ class SpecAiProviderSettingsController
   String get _openAiModelKey => '${storageKeyPrefix!}.openai_model';
   String get _chatRoleKey => '${storageKeyPrefix!}.chat_role';
   String get _chatLevelKey => '${storageKeyPrefix!}.chat_level';
+  String get _embeddingSettingsKey => '${storageKeyPrefix!}.embedding_settings';
 
   /// Charge les préférences persistées depuis `SharedPreferences`.
   Future<void> load() async {
@@ -513,14 +529,28 @@ class SpecAiProviderSettingsController
       final storedChatLevel = _hasExplicitChatLevel
           ? null
           : prefs.getString(_chatLevelKey);
+      final storedEmbeddingRaw = _hasExplicitEmbeddingSettings
+          ? null
+          : prefs.getString(_embeddingSettingsKey);
       if (storedProvider == null &&
           storedGeminiModel == null &&
           storedCliPath == null &&
           storedOpenAiBaseUrl == null &&
           storedOpenAiModel == null &&
           storedChatRole == null &&
-          storedChatLevel == null) {
+          storedChatLevel == null &&
+          storedEmbeddingRaw == null) {
         return;
+      }
+      EmbeddingSettings? parsedEmbedding;
+      if (storedEmbeddingRaw != null && storedEmbeddingRaw.trim().isNotEmpty) {
+        try {
+          parsedEmbedding = EmbeddingSettings.fromJson(
+            jsonDecode(storedEmbeddingRaw),
+          );
+        } catch (_) {
+          parsedEmbedding = null;
+        }
       }
       final next = value.copyWith(
         provider: storedProvider == null
@@ -536,6 +566,7 @@ class SpecAiProviderSettingsController
         chatLevel: storedChatLevel == null
             ? null
             : SpecAiChatLevel.fromId(storedChatLevel),
+        embeddingSettings: parsedEmbedding,
       );
       value = next;
       GeminiRestClient.setConfiguredModel(next.geminiModel);
@@ -606,6 +637,13 @@ class SpecAiProviderSettingsController
     _update(value.copyWith(chatLevel: level));
   }
 
+  /// Met à jour la configuration de la couche d'embeddings vectoriels et sauvegarde.
+  void setEmbeddingSettings(EmbeddingSettings settings) {
+    settings.validate();
+    if (value.embeddingSettings == settings) return;
+    _update(value.copyWith(embeddingSettings: settings));
+  }
+
   void _update(SpecAiProviderSettings next) {
     _dirty = true;
     value = next;
@@ -655,6 +693,10 @@ class SpecAiProviderSettingsController
         }
         await prefs.setString(_chatRoleKey, next.chatRole.id);
         await prefs.setString(_chatLevelKey, next.chatLevel.id);
+        await prefs.setString(
+          _embeddingSettingsKey,
+          jsonEncode(next.embeddingSettings.toJson()),
+        );
       }
     } catch (_) {
       _pendingSave = null;

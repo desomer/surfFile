@@ -161,6 +161,7 @@ class DomainContracts {
     this.domainLayers = const {},
     this.domainLayerChats = const {},
     this.businessRules = const {},
+    this.catalogChatMessages = const <SpecChatMessage>[],
   });
 
   static const types = {
@@ -206,6 +207,9 @@ class DomainContracts {
   /// Règles de gestion (`RG-xxx`) propres au Design rattachées à chaque entrée,
   /// indexées par [JsonNode.id].
   final Map<String, List<BusinessRuleSpec>> businessRules;
+
+  /// Historique du chat IA global du catalogue « Modèles & Contrats » du domaine.
+  final List<SpecChatMessage> catalogChatMessages;
 
   static Yaml2JsonSchemasParser get _parser =>
       Yaml2JsonSchemasParser(externalTypes: types);
@@ -301,6 +305,7 @@ class DomainContracts {
       domainLayers: domainLayers,
       domainLayerChats: domainLayerChats,
       businessRules: businessRules,
+      catalogChatMessages: catalogChatMessages,
     );
   }
 
@@ -337,6 +342,7 @@ class DomainContracts {
             : List<SpecChatMessage>.unmodifiable(chat)),
       }),
       businessRules: businessRules,
+      catalogChatMessages: catalogChatMessages,
     );
   }
 
@@ -367,8 +373,24 @@ class DomainContracts {
       domainLayers: domainLayers,
       domainLayerChats: domainLayerChats,
       businessRules: Map.unmodifiable(nextRules),
+      catalogChatMessages: catalogChatMessages,
     );
   }
+
+  /// Remplace l'historique du chat IA global du catalogue « Modèles & Contrats ».
+  DomainContracts withCatalogChatMessages(List<SpecChatMessage> messages) =>
+      DomainContracts._(
+        source,
+        groups,
+        removed,
+        details,
+        objects: objects,
+        chats: chats,
+        domainLayers: domainLayers,
+        domainLayerChats: domainLayerChats,
+        businessRules: businessRules,
+        catalogChatMessages: List<SpecChatMessage>.unmodifiable(messages),
+      );
 
   /// Applique [next] avec l'algorithme de [JsonModel] : une entrée déplacée
   /// dans une autre rubrique, renommée, retypée ou recollée garde son ID et
@@ -416,6 +438,7 @@ class DomainContracts {
       domainLayers,
       domainLayerChats,
       businessRules,
+      catalogChatMessages,
     );
   }
 
@@ -429,6 +452,7 @@ class DomainContracts {
     Map<String, HexagonalDomainLayerSpec> domainLayers = const {},
     Map<String, List<SpecChatMessage>> domainLayerChats = const {},
     Map<String, List<BusinessRuleSpec>> businessRules = const {},
+    List<SpecChatMessage> catalogChatMessages = const <SpecChatMessage>[],
   ]) {
     for (final group in groups) {
       if ((group.type != 'object' && group.type != 'null') ||
@@ -462,6 +486,9 @@ class DomainContracts {
       domainLayers: alive(domainLayers),
       domainLayerChats: alive(domainLayerChats),
       businessRules: alive(businessRules),
+      catalogChatMessages: List<SpecChatMessage>.unmodifiable(
+        catalogChatMessages,
+      ),
     );
   }
 
@@ -527,6 +554,10 @@ class DomainContracts {
           if (e.value.isNotEmpty)
             e.key: [for (final rule in e.value) rule.toJson()],
       },
+    if (catalogChatMessages.isNotEmpty)
+      'catalogChatMessages': [
+        for (final message in catalogChatMessages) _messageToJson(message),
+      ],
   };
 
   /// Le catalogue est réécrit à chaque saisie : seuls le nom et le type des
@@ -637,6 +668,7 @@ class DomainContracts {
           raw['domainLayerChats'] ?? const <String, Object?>{};
       final rawBusinessRules =
           raw['businessRules'] ?? const <String, Object?>{};
+      final rawCatalogChat = raw['catalogChatMessages'];
       if (rawObjects is! Map ||
           rawChats is! Map ||
           rawDomainLayers is! Map ||
@@ -644,6 +676,12 @@ class DomainContracts {
           rawBusinessRules is! Map) {
         throw const FormatException('Détails des modèles invalides.');
       }
+      final parsedCatalogChat = rawCatalogChat is List
+          ? List<SpecChatMessage>.unmodifiable(<SpecChatMessage>[
+              for (final message in rawCatalogChat)
+                SpecChatMessage.fromJson(message),
+            ])
+          : const <SpecChatMessage>[];
       return DomainContracts._(
         source,
         _restore(nodes, null, {}),
@@ -692,6 +730,7 @@ class DomainContracts {
               ),
             },
         },
+        catalogChatMessages: parsedCatalogChat,
       ).patch(source);
     }
     throw const FormatException('Catalogue de contrats invalide.');

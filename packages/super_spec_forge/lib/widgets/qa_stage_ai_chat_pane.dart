@@ -4,10 +4,14 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/collab/workshop_collab_target.dart';
 import '../models/qa/qa_forge_stage.dart';
+import '../models/spec_forge_page_visibility.dart';
 import '../services/spec_forge_controller.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_forge_prism_scope.dart';
 import 'spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat des étapes du wizard QA BDD/TDD.
@@ -57,6 +61,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
   final _scrollController = ScrollController();
   QaForgeStage? _lastStage;
   int _lastMessageCount = 0;
+  bool _attachBriefDirectly = false;
 
   @override
   void dispose() {
@@ -94,6 +99,28 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
     final isSendingThisStage =
         widget.controller.isSendingQa &&
         widget.controller.sendingQaStage == stage;
+    final visibleStages = QaForgeStage.values
+        .where(
+          (candidate) => SpecForgePageVisibilityScope.isNotionVisible(
+            context,
+            descriptor: SpecForgePageVisibilityCatalog.qaWizard,
+            notionId: QaWizardNotions.forStage(candidate),
+          ),
+        )
+        .toList();
+    QaForgeStage? nextVisibleStage;
+    for (final candidate in visibleStages) {
+      if (candidate.index > stage.index) {
+        nextVisibleStage = candidate;
+        break;
+      }
+    }
+    final stepNumber = visibleStages.contains(stage)
+        ? visibleStages.indexOf(stage) + 1
+        : stage.stepNumber;
+    final totalSteps = visibleStages.isEmpty
+        ? QaForgeStage.values.length
+        : visibleStages.length;
 
     return Column(
       key: const ValueKey('qa-stage-ai-chat-pane'),
@@ -101,8 +128,14 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
       children: [
         _QaAgentHeader(
           stage: stage,
+          stepNumber: stepNumber,
+          totalSteps: totalSteps,
           stageState: stageState,
           isSending: widget.controller.isSending,
+          briefDocuments: project.briefDocuments,
+          attachBriefDirectly: _attachBriefDirectly,
+          onToggleAttachBriefDirectly: (next) =>
+              setState(() => _attachBriefDirectly = next),
           chatWidthFraction: widget.chatWidthFraction,
           onCycleChatSize: widget.onCycleChatSize,
           onClearChat: widget.controller.clearQaStageChat,
@@ -116,10 +149,10 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
             '',
             requestsMoreQuestions: true,
           ),
-          onAdvanceStage: stage.next == null
+          onAdvanceStage: nextVisibleStage == null
               ? null
               : () => widget.controller.goToQaStage(
-                  stage.next!,
+                  nextVisibleStage!,
                   validateCurrent: true,
                 ),
         ),
@@ -169,7 +202,7 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
                   },
                 ),
         ),
-        if (stageState.readyToAdvance && stage.next != null)
+        if (stageState.readyToAdvance && nextVisibleStage != null)
           Container(
             color: colors.tertiaryContainer.withValues(alpha: 0.45),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -207,12 +240,12 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
                   onPressed: widget.controller.isSending
                       ? null
                       : () => widget.controller.goToQaStage(
-                          stage.next!,
+                          nextVisibleStage!,
                           validateCurrent: true,
                         ),
                   icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                   label: Text(
-                    'Passer à : ${stage.next!.shortLabel}',
+                    'Passer à : ${nextVisibleStage.shortLabel}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -228,10 +261,28 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
             stage: stage,
             onSendPrompt: (prompt) =>
                 widget.controller.sendQaUserMessage(prompt),
+            onAnalyzeWithBriefDirect: () => widget.controller.sendQaUserMessage(
+              'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’étape QA « ${stage.title} ».',
+            ),
           ),
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          briefDocuments: project.briefDocuments,
+          attachBriefDirectly: _attachBriefDirectly,
+          onClearAttachBriefDirectly: () =>
+              setState(() => _attachBriefDirectly = false),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: widget.controller,
+            scopeKey: 'qa:${project.id}:${project.activeFeatureId}:${stage.name}',
+            workshopKind: SpecWorkshopKind.qa,
+            title: 'QA · ${stage.title} — ${project.name}',
+            subtitle: project.activeFeature.name,
+            contextInspectionBuilder: () =>
+                widget.controller.inspectQaStageAiContext(stage),
+            onApplyToNativeAgent: (prompt) =>
+                widget.controller.sendQaUserMessage(prompt),
+          ),
           keyPrefix: qaChatKeyPrefix,
           sending: widget.controller.isSending,
           hintText:
@@ -240,6 +291,12 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
             text,
             attachments: attachments,
           ),
+          onSendWithBrief: (text, attachments, includeBrief) =>
+              widget.controller.sendQaUserMessage(
+                text,
+                attachments: attachments,
+                includeBriefDocuments: includeBrief,
+              ),
           onStop: widget.controller.stopAiGeneration,
           pickAttachments: widget.pickAttachments,
           pasteAttachments: widget.pasteAttachments,
@@ -254,8 +311,13 @@ class _QaStageAiChatPaneState extends State<QaStageAiChatPane> {
 class _QaAgentHeader extends StatelessWidget {
   const _QaAgentHeader({
     required this.stage,
+    required this.stepNumber,
+    required this.totalSteps,
     required this.stageState,
     required this.isSending,
+    required this.briefDocuments,
+    required this.attachBriefDirectly,
+    required this.onToggleAttachBriefDirectly,
     required this.chatWidthFraction,
     required this.onCycleChatSize,
     required this.onClearChat,
@@ -265,8 +327,13 @@ class _QaAgentHeader extends StatelessWidget {
   });
 
   final QaForgeStage stage;
+  final int stepNumber;
+  final int totalSteps;
   final QaStageState stageState;
   final bool isSending;
+  final List<VibeChatAttachment> briefDocuments;
+  final bool attachBriefDirectly;
+  final ValueChanged<bool> onToggleAttachBriefDirectly;
   final double? chatWidthFraction;
   final VoidCallback? onCycleChatSize;
   final VoidCallback onClearChat;
@@ -307,7 +374,7 @@ class _QaAgentHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${stage.agentTitle} · Étape QA ${stage.stepNumber}/${QaForgeStage.values.length}',
+                      '${stage.agentTitle} · Étape QA $stepNumber/$totalSteps',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
@@ -356,6 +423,16 @@ class _QaAgentHeader extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (briefDocuments.isNotEmpty)
+                SpecBriefDirectToggleChip(
+                  chipKey: const ValueKey(
+                    '$qaChatKeyPrefix-brief-direct-toggle',
+                  ),
+                  briefDocuments: briefDocuments,
+                  selected: attachBriefDirectly,
+                  enabled: !isSending,
+                  onChanged: onToggleAttachBriefDirectly,
+                ),
               SpecChatContextButton(
                 keyPrefix: qaChatKeyPrefix,
                 onPressed: onShowContext,

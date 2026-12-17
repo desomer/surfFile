@@ -321,6 +321,19 @@ class TddTestCaseSpec {
     final title = rawTitle.isEmpty ? 'Cas TDD $order' : rawTitle;
     final rawId = (raw['id'] as String?)?.trim() ?? '';
     final rawCode = (raw['code'] as String?)?.trim() ?? '';
+    final rawAssert =
+        (raw['assertExpected'] as String?)?.trim() ??
+        (raw['assert'] as String?)?.trim() ??
+        (raw['expected'] as String?)?.trim() ??
+        (raw['expectedResult'] as String?)?.trim() ??
+        (raw['expectedOutcome'] as String?)?.trim() ??
+        (raw['assertResult'] as String?)?.trim() ??
+        '';
+    final rawExpectedError =
+        (raw['expectedErrorMessage'] as String?)?.trim() ??
+        (raw['errorMessage'] as String?)?.trim() ??
+        (raw['expectedError'] as String?)?.trim() ??
+        '';
     final testCase = TddTestCaseSpec(
       id: rawId.isEmpty ? 'tc_${order}_${title.hashCode.abs()}' : rawId,
       code: rawCode.isEmpty ? 'TC' : rawCode,
@@ -330,9 +343,8 @@ class TddTestCaseSpec {
       arrange: (raw['arrange'] as String?)?.trim() ?? '',
       act: (raw['act'] as String?)?.trim() ?? '',
       outcomeKind: TddExpectedOutcomeKind.fromJson(raw['outcomeKind']),
-      assertExpected: (raw['assertExpected'] as String?)?.trim() ?? '',
-      expectedErrorMessage:
-          (raw['expectedErrorMessage'] as String?)?.trim() ?? '',
+      assertExpected: rawAssert,
+      expectedErrorMessage: rawExpectedError,
       businessRuleIds: _stringList(raw['businessRuleIds']),
       requirementIds: _stringList(raw['requirementIds']),
       screenIds: _stringList(raw['screenIds']),

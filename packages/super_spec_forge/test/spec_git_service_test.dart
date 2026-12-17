@@ -373,4 +373,103 @@ UU conflict.json
       );
     });
   });
+
+  group('SpecGitService garde-fous sur dépôts volumineux', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('ssf_git_scale_');
+    });
+
+    tearDown(() async {
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('inspect déporte le parsing porcelain volumineux et précalcule les compteurs', () async {
+      final buf = StringBuffer('## No commits yet on main\n');
+      for (var i = 0; i < 6000; i++) {
+        buf.writeln('?? domains/architecture/enterprise_capabilities/cap_$i.json');
+      }
+      final largePorcelain = buf.toString();
+      expect(largePorcelain.length, greaterThan(64 * 1024));
+
+      final service = SpecGitService(
+        runner: (args, {required workingDirectory, environment}) async {
+          return switch (args.first) {
+            '--version' => const GitCommandResult(
+              exitCode: 0,
+              stdout: 'git version 2.47.0',
+              stderr: '',
+            ),
+            'rev-parse' => GitCommandResult(
+              exitCode: 0,
+              stdout: '${tempDir.path}\n',
+              stderr: '',
+            ),
+            'status' => GitCommandResult(
+              exitCode: 0,
+              stdout: largePorcelain,
+              stderr: '',
+            ),
+            _ => const GitCommandResult(exitCode: 0, stdout: '', stderr: ''),
+          };
+        },
+      );
+
+      final status = await service.inspect(tempDir);
+      expect(status.stateKind, GitRepoStateKind.ready);
+      expect(status.changes, hasLength(6000));
+      expect(status.unstagedCount, 6000);
+      expect(status.stagedCount, 0);
+      expect(status.hasConflicts, isFalse);
+    });
+
+    test('getCommitContextForAi tronque le statut massif et évite diff si aucun fichier suivi modifié', () async {
+      final executed = <List<String>>[];
+      final shortBuf = StringBuffer();
+      for (var i = 0; i < 6000; i++) {
+        shortBuf.writeln('?? projects/p1/initiatives/item_$i.json');
+      }
+      final service = SpecGitService(
+        runner: (args, {required workingDirectory, environment}) async {
+          executed.add(List<String>.from(args));
+          if (args.first == 'status') {
+            return GitCommandResult(
+              exitCode: 0,
+              stdout: shortBuf.toString(),
+              stderr: '',
+            );
+          }
+          return const GitCommandResult(exitCode: 0, stdout: '', stderr: '');
+        },
+      );
+
+      final ctx = await service.getCommitContextForAi(tempDir);
+      expect(ctx.statusSummary.length, lessThanOrEqualTo(SpecGitService.maxAiStatusChars + 64));
+      expect(ctx.statusSummary, contains('autres fichiers'));
+      expect(ctx.diffExcerpt, isEmpty);
+      expect(
+        executed.any((cmd) => cmd.contains('--unified=2')),
+        isFalse,
+      );
+    });
+
+    test('getFileDiff détecte un fichier non suivi binaire sans décoder de binaire', () async {
+      final pngFile = File('${tempDir.path}${Platform.pathSeparator}image.png');
+      await pngFile.writeAsBytes(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00]);
+      final service = SpecGitService();
+
+      final diff = await service.getFileDiff(
+        tempDir,
+        const GitFileStatus(
+          path: 'image.png',
+          indexStatus: '?',
+          workTreeStatus: '?',
+        ),
+      );
+      expect(diff, contains('Fichier binaire'));
+    });
+  });
 }

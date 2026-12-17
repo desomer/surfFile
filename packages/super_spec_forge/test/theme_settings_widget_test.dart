@@ -112,7 +112,7 @@ void main() {
       final tabBar = tester.widget<TabBar>(
         find.byKey(const ValueKey('spec-forge-settings-tabbar')),
       );
-      expect(tabBar.tabs, hasLength(3));
+      expect(tabBar.tabs, hasLength(4));
       expect(
         (tabBar.tabs[0] as Tab).key,
         const ValueKey('spec-forge-settings-tab-workspace'),
@@ -123,6 +123,10 @@ void main() {
       );
       expect(
         (tabBar.tabs[2] as Tab).key,
+        const ValueKey('spec-forge-settings-tab-sqlite'),
+      );
+      expect(
+        (tabBar.tabs[3] as Tab).key,
         const ValueKey('spec-forge-settings-tab-style'),
       );
       expect(

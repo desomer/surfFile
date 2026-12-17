@@ -1,6 +1,6 @@
-/// Service pur de projection de l'architecture d'un [DomainCatalog] et d'un
-/// [SpecForgeProject] optionnel vers un graphe hiérarchique en poupées russes
-/// façon IcePanel ([ArchitecturePlanBuilder]).
+/// Service pur de projection de l'architecture d'un [DomainCatalog] vers un
+/// graphe hiérarchique en poupées russes façon IcePanel
+/// ([ArchitecturePlanBuilder]).
 library;
 
 import 'package:super_schema_dsl/super_schema_dsl.dart';
@@ -13,7 +13,6 @@ import '../models/domain_contracts.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_outbound_mappings.dart';
 import '../models/frontend_design_spec.dart';
-import '../models/spec_forge_project.dart';
 import '../models/system_capability.dart';
 import '../models/usecase_orchestration_spec.dart';
 import '../models/value_object_spec.dart';
@@ -26,20 +25,19 @@ class ArchitecturePlanBuilder {
   /// Id stable du nœud racine entreprise.
   static const String enterpriseRootId = 'plan_enterprise_root';
 
-  /// Construit le graphe hiérarchique complet pour [catalog] et [project].
+  /// Libellé fixe du nœud racine entreprise.
+  static const String enterpriseRootTitle = 'Entreprise · Architecture SI';
+
+  /// Construit le graphe hiérarchique complet pour [catalog].
   static ArchitecturePlanGraph build(
     DomainCatalog catalog, {
-    SpecForgeProject? project,
-    PlanGroupingMode groupingMode = PlanGroupingMode.byDomain,
+    PlanGroupingMode groupingMode = PlanGroupingMode.byCapability,
     String? filterDomainId,
     CapabilityStrategicType? filterStrategicType,
     String searchQuery = '',
     bool hideEmptyContainers = false,
   }) {
-    final registry = _PlanBuildRegistry(
-      catalog: catalog,
-      project: project,
-    );
+    final registry = _PlanBuildRegistry(catalog: catalog);
 
     final children = <PlanNode>[];
     switch (groupingMode) {
@@ -132,21 +130,15 @@ class ArchitecturePlanBuilder {
       );
     }
 
-    final projectName = project?.name.trim() ?? '';
-    final rootTitle = projectName.isNotEmpty
-        ? projectName
-        : 'Entreprise · Architecture SI';
     var root = PlanNode(
       id: enterpriseRootId,
       kind: PlanNodeKind.enterprise,
-      title: rootTitle,
+      title: enterpriseRootTitle,
       subtitle:
           '${catalog.domains.length} domaine(s) · '
           '${catalog.boundedContexts.length} BC · '
           '${catalog.microservices.length} app.',
-      description: project?.initialIdea.trim().isNotEmpty == true
-          ? project!.initialIdea.trim()
-          : 'Vue d’ensemble hiérarchique du système d’information.',
+      description: 'Vue d’ensemble hiérarchique du système d’information.',
       depth: 0,
       designTarget: PlanDesignTarget.contextMap,
       children: children,
@@ -1981,10 +1973,9 @@ class ArchitecturePlanBuilder {
 }
 
 class _PlanBuildRegistry {
-  _PlanBuildRegistry({required this.catalog, required this.project});
+  _PlanBuildRegistry({required this.catalog});
 
   final DomainCatalog catalog;
-  final SpecForgeProject? project;
 
   final Map<String, String> capNodeIds = <String, String>{};
   final Map<String, String> bcNodeIds = <String, String>{};

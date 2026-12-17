@@ -19,9 +19,11 @@ import '../models/cost/cost_forge_spec.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/cost/cost_run_item_spec.dart';
 import '../models/domain_catalog.dart';
+import '../models/domain_contracts.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
 import '../models/glossary_governance.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/project_search_filters.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
@@ -44,12 +46,14 @@ import '../models/ux/ux_screen_spec.dart';
 import '../services/cost_auto_seeder.dart';
 import '../services/cost_calculator.dart';
 import '../services/cost_coherence_analyzer.dart';
+import '../services/cost_project_aggregator.dart';
 import '../services/exporters/event_storming_dsl_codec.dart';
 import '../services/feature_object_sync_engine.dart';
 import '../services/spec_coherence_analyzer.dart';
 import '../services/spec_project_store.dart';
 import '../services/spec_schema_dsl_bridge.dart';
 import '../services/ux_project_aggregator.dart';
+import 'brief_documents_tools.dart';
 import 'codebase_read_tools.dart';
 import 'design_architecture_tools.dart';
 import 'project_search_tools.dart';
@@ -110,6 +114,15 @@ abstract final class SpecForgeToolRegistry {
     'inspect_workspace_project',
     'apply_project_search_filters',
     'open_workspace_project',
+    'rename_workspace_project',
+  };
+
+  /// Ensemble des outils de recherche hybride (SQLite FTS5 + vecteurs sémantiques)
+  /// et de détection d'artefacts similaires dans le workspace SpecForge
+  /// (lecture seule, disponibles même sans projet Spec actif).
+  static const Set<String> hybridSearchToolNames = <String>{
+    'semantic_search_workspace',
+    'find_similar_workspace_items',
   };
 
   /// Ensemble des outils d'inspection du catalogue Design Systèmes, Services &
@@ -179,8 +192,15 @@ abstract final class SpecForgeToolRegistry {
   static const Set<String> codebaseReadToolNames =
       CodebaseReadToolExecutor.allToolNames;
 
+  /// Ensemble des 3 outils lecture seule d'exploration économique des documents
+  /// de brief du projet (`list_brief_documents`, `search_brief_documents`,
+  /// `read_brief_document`).
+  static const Set<String> briefDocumentToolNames =
+      BriefDocumentsToolExecutor.toolNames;
+
   /// Ensemble des outils du wizard de spécification métier.
   static const Set<String> specToolNames = <String>{
+    ...briefDocumentToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -203,6 +223,7 @@ abstract final class SpecForgeToolRegistry {
     'extract_array_to_business_object',
     'focus_stage_or_object',
     'filter_business_objects',
+    'rename_workspace_project',
   };
 
   /// Ensemble des 4 outils dédiés au volet de conception UX.
@@ -215,6 +236,7 @@ abstract final class SpecForgeToolRegistry {
 
   /// Ensemble recommandé d'outils pour les 4 agents du wizard UX (outils UX + introspection Spec/Design en lecture/audit).
   static const Set<String> uxStageToolNames = <String>{
+    ...briefDocumentToolNames,
     'get_ux_overview',
     'inspect_ux_screen',
     'run_ux_coherence_audit',
@@ -232,6 +254,7 @@ abstract final class SpecForgeToolRegistry {
     'get_business_rules',
     'run_coherence_audit',
     'get_debug_entries',
+    'rename_workspace_project',
   };
 
   /// Ensemble des 4 outils dédiés au volet QA BDD/Gherkin & TDD.
@@ -244,6 +267,7 @@ abstract final class SpecForgeToolRegistry {
 
   /// Ensemble recommandé d'outils pour les 4 agents du wizard QA (outils QA + introspection UX, Design & Spec en lecture/audit).
   static const Set<String> qaStageToolNames = <String>{
+    ...briefDocumentToolNames,
     'get_qa_overview',
     'inspect_qa_artifact',
     'run_qa_coherence_audit',
@@ -265,6 +289,7 @@ abstract final class SpecForgeToolRegistry {
     'get_business_rules',
     'run_coherence_audit',
     'get_debug_entries',
+    'rename_workspace_project',
   };
 
   /// Ensemble des 7 outils dédiés au volet FinOps & Chiffrage.
@@ -280,6 +305,7 @@ abstract final class SpecForgeToolRegistry {
 
   /// Ensemble recommandé d'outils pour les 4 agents du wizard FinOps & Chiffrage (outils Coûts + introspection Spec/UX/QA/Design en lecture/audit).
   static const Set<String> costStageToolNames = <String>{
+    ...briefDocumentToolNames,
     'get_cost_overview',
     'inspect_cost_item',
     'run_cost_coherence_audit',
@@ -307,6 +333,7 @@ abstract final class SpecForgeToolRegistry {
     'inspect_qa_artifact',
     'run_coherence_audit',
     'get_debug_entries',
+    'rename_workspace_project',
   };
 
   /// Ligne de guide (nom → rôle) de chaque outil, dans l'ordre de [declarations].
@@ -468,6 +495,18 @@ abstract final class SpecForgeToolRegistry {
       'active et ouvre un projet du workspace (`destination`: `activate`, `wizard` ou `initiatives`) lorsque l\'utilisateur demande explicitement de l\'ouvrir.',
     ),
     (
+      'rename_workspace_project',
+      'renomme le projet actif ou un projet du workspace identifié par `projectIdOrName` lorsque l\'utilisateur le demande explicitement.',
+    ),
+    (
+      'semantic_search_workspace',
+      'effectue une recherche hybride (SQLite FTS5 BM25 + vecteurs sémantiques RRF) sur tout le workspace SpecForge (projets, briefs, domaines, services, capabilities, modèles Design, Value Objects, ADR, glossaire et Run) pour retrouver des artefacts même quand le vocabulaire diverge.',
+    ),
+    (
+      'find_similar_workspace_items',
+      'trouve les artefacts du workspace les plus similaires à une entité existante (RG, ADR, objet métier, demande Run, capacité…) ou à un texte libre afin de repérer doublons, réutilisations ou décisions applicables.',
+    ),
+    (
       'list_business_capabilities',
       'liste en lecture seule les Business Capabilities d\'entreprise L1/L2 de la Capability Map (classification Core/Supporting/Generic, maturité, ownerTeam, domaines et Bounded Contexts liés).',
     ),
@@ -544,6 +583,19 @@ abstract final class SpecForgeToolRegistry {
       'list_tech_stacks_and_environments',
       'liste les profils de stacks techniques (`BuildTechStackProfile`) et les environnements logiques par domaine du catalogue Design.',
     ),
+    (
+      'inspect_domain_contracts_catalog',
+      'inspecte en lecture seule le catalogue « Modèles & Contrats » d’un domaine (rubriques, types DSL, titres, versions, services, états design/validation/code/delivery, complétude attributs/Couche Domain/RG et dérives Spec).',
+    ),
+    (
+      'update_domain_contract_states',
+      'met à jour directement les états d’avancement (`design`, `validation`, `code`, `delivery` → `pending`|`inProgress`|`done`), la version sémantique et/ou le service backend d’un ou plusieurs contrats (ciblage par nom/id ou en masse par rubrique, type, service ou tout le domaine).',
+    ),
+    (
+      'audit_domain_contracts_catalog',
+      'exécute un audit structurel et de gouvernance du catalogue « Modèles & Contrats » (titres manquants, objets sans attributs, Couches Domain absentes, modèles sans DTOs, types suspects, états incohérents, services inconnus, dérives Spec et violations Glossaire).',
+    ),
+    ...BriefDocumentsToolExecutor.guideLines,
     ...CodebaseReadToolExecutor.guideEntries,
   ];
 
@@ -1557,6 +1609,127 @@ abstract final class SpecForgeToolRegistry {
         'required': <String>['projectIdOrName'],
       },
     ),
+    VibeToolDeclaration(
+      name: 'rename_workspace_project',
+      description: 'Renomme un projet du workspace (le projet actif si projectIdOrName est omis). À utiliser uniquement lorsque l’utilisateur demande explicitement de renommer un projet.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'newName': <String, Object?>{
+            'type': 'string',
+            'description': 'Nouveau nom court et professionnel du projet (non vide).',
+          },
+          'projectIdOrName': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, nom actuel ou nom de dossier du projet à renommer (optionnel si un projet est déjà actif).',
+          },
+        },
+        'required': <String>['newName'],
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'semantic_search_workspace',
+      description:
+          'Recherche hybride (SQLite FTS5 BM25 + vecteurs sémantiques RRF) dans toute la mémoire du workspace SpecForge : projets, features, règles de gestion RG-xxx, exigences EXF/ENF, objets métiers, briefs découpés par lignes, domaines/services/capabilities/modèles Design, Value Objects, ADR, glossaire d’entreprise et demandes/tâches Run.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Question, concept métier ou technique, code ou expression à rechercher dans le workspace.',
+          },
+          'scopes': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description':
+                'Périmètres optionnels : metadata, initiatives, vision, lexicon, requirements, eventStorming, impactAnalysis, businessObjects, exampleMapping, businessRules, ux, qa, cost, briefs, design, adr, glossary, run.',
+          },
+          'entityKinds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description':
+                'Natures fines optionnelles : business_rule, business_object, brief_chunk, adr, domain, service, capability, design_contract, value_object, glossary_term, run_request, run_recurring_task…',
+          },
+          'projectIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Filtre optionnel par identifiants de projets.',
+          },
+          'domainIds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Filtre optionnel par identifiants de domaines Design.',
+          },
+          'mode': <String, Object?>{
+            'type': 'string',
+            'enum': <String>['hybrid', 'lexical', 'semantic'],
+            'description':
+                'Mode de recherche : "hybrid" (défaut, FTS5 + vecteurs RRF), "lexical" (FTS5 seul) ou "semantic" (vecteurs uniquement).',
+          },
+          'limit': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre maximal de résultats (défaut 15, max 50).',
+          },
+          'minScore': <String, Object?>{
+            'type': 'number',
+            'description': 'Score minimal sur 100 (défaut 18).',
+          },
+        },
+        'required': <String>['query'],
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'find_similar_workspace_items',
+      description:
+          'Trouve les artefacts du workspace les plus similaires à un artefact existant (par entityKind + entityId ou code) ou à un texte libre : idéal pour détecter doublons de demandes Run, règles RG-xxx redondantes, ADR applicables ou capacités/objets réutilisables.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'entityKind': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Nature de l’artefact source (ex. run_request, business_rule, adr, business_object, design_contract, glossary_term).',
+          },
+          'entityId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant technique de l’artefact source.',
+          },
+          'code': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Code métier de l’artefact source (ex. RG-001, ADR-003, REQ-012) si entityId n’est pas connu.',
+          },
+          'projectId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant du projet source (optionnel).',
+          },
+          'text': <String, Object?>{
+            'type': 'string',
+            'description':
+                'Texte libre à comparer au workspace (alternatif à entityId/code).',
+          },
+          'targetEntityKinds': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Filtre optionnel sur les natures d’artefacts cibles.',
+          },
+          'scopes': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Filtre optionnel sur les périmètres cibles.',
+          },
+          'limit': <String, Object?>{
+            'type': 'integer',
+            'description': 'Nombre maximal de résultats (défaut 10, max 30).',
+          },
+          'minScore': <String, Object?>{
+            'type': 'number',
+            'description': 'Score minimal sur 100 (défaut 35).',
+          },
+        },
+      },
+    ),
     // -------------------------------------------------------------------------
     // Lot 1 : Business Capabilities, Context Map DDD & Modèle C4
     // -------------------------------------------------------------------------
@@ -2089,6 +2262,137 @@ abstract final class SpecForgeToolRegistry {
         },
       },
     ),
+    VibeToolDeclaration(
+      name: 'inspect_domain_contracts_catalog',
+      description: 'Inspecte le catalogue « Modèles & Contrats » d’un domaine applicatif (rubriques, types DSL, titres, versions, services backend, états d’avancement design/validation/code/delivery, complétude attributs/Couche Domain/RG et dérives Spec ↔ Design) avec filtres multi-critères.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code ou nom du domaine applicatif (défaut : domaine actif).',
+          },
+          'group': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par rubrique DSL (ex. models, components, dto, message).',
+          },
+          'type': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par type DSL (model, part, component, createxdto, updatexdto, xresponsedto, xlistitemdto, xquerydto, eventxpayloaddto, eventxenvelopedto, flatfile).',
+          },
+          'serviceIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel par service backend (id, serviceCode, nom, ou "global" pour les contrats partagés).',
+          },
+          'stage': <String, Object?>{
+            'type': 'string',
+            'description': 'Étape de cycle de vie à filtrer (design, validation, code, delivery), à combiner avec status.',
+          },
+          'status': <String, Object?>{
+            'type': 'string',
+            'description': 'Statut recherché (pending, inProgress, done).',
+          },
+          'onlyMissingDomainLayer': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, retourne uniquement les contrats éligibles (model/part/component) sans Couche Domain.',
+          },
+          'onlyDrifted': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, retourne uniquement les contrats présentant une dérive amont Spec ↔ Design.',
+          },
+          'includeAttributesSummary': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Si true, inclut la liste synthétique des attributs de chaque contrat retourné.',
+          },
+          'query': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre texte optionnel sur le nom, le chemin, le titre ou la description.',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'update_domain_contract_states',
+      description: 'Modifie directement les états d’avancement (design, validation, code, delivery → pending|inProgress|done), la version sémantique (x.y.z) et/ou le service backend d’un ou plusieurs contrats du catalogue (ciblage nominal ou en masse par rubrique, type, service ou tout le domaine).',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code ou nom du domaine (défaut : domaine actif).',
+          },
+          'contracts': <String, Object?>{
+            'type': 'array',
+            'items': <String, Object?>{'type': 'string'},
+            'description': 'Liste de noms, chemins (ex. dto.CreateCustomerProfileDto) ou IDs de contrats à mettre à jour.',
+          },
+          'matchGroup': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre en masse par rubrique DSL (models, components, dto, message).',
+          },
+          'matchType': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre en masse par type DSL (model, part, component, createxdto, etc.).',
+          },
+          'matchService': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre en masse par service backend existant (id, serviceCode, nom, ou "global").',
+          },
+          'applyToAll': <String, Object?>{
+            'type': 'boolean',
+            'description': 'Met à jour tous les contrats du domaine si true (sans autre filtre).',
+          },
+          'states': <String, Object?>{
+            'type': 'object',
+            'description': 'Étapes à mettre à jour (fusion partielle ; les étapes omises restent inchangées).',
+            'properties': <String, Object?>{
+              'design': <String, Object?>{
+                'type': 'string',
+                'enum': ['pending', 'inProgress', 'done'],
+              },
+              'validation': <String, Object?>{
+                'type': 'string',
+                'enum': ['pending', 'inProgress', 'done'],
+              },
+              'code': <String, Object?>{
+                'type': 'string',
+                'enum': ['pending', 'inProgress', 'done'],
+              },
+              'delivery': <String, Object?>{
+                'type': 'string',
+                'enum': ['pending', 'inProgress', 'done'],
+              },
+            },
+          },
+          'version': <String, Object?>{
+            'type': 'string',
+            'description': 'Nouvelle version sémantique optionnelle (format x.y.z, ex. 1.0.0).',
+          },
+          'serviceIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Nouveau service backend associé (id, serviceCode, nom, ou "global" pour partager sur tout le domaine).',
+          },
+        },
+      },
+    ),
+    VibeToolDeclaration(
+      name: 'audit_domain_contracts_catalog',
+      description: 'Audite le catalogue « Modèles & Contrats » d’un domaine : titres manquants, contrats sans attributs, Couches Domain absentes, modèles sans DTOs, types DSL suspects, états incohérents, services inconnus, dérives Spec ↔ Design et violations de Gouvernance Glossaire.',
+      parametersSchema: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'domainCodeOrId': <String, Object?>{
+            'type': 'string',
+            'description': 'Identifiant, code ou nom du domaine applicatif (défaut : domaine actif).',
+          },
+          'serviceIdOrCode': <String, Object?>{
+            'type': 'string',
+            'description': 'Filtre optionnel sur un service backend précis.',
+          },
+        },
+      },
+    ),
+    ...BriefDocumentsToolExecutor.declarations,
     ...CodebaseReadToolExecutor.declarations,
   ];
 
@@ -2162,6 +2466,16 @@ abstract final class SpecForgeToolRegistry {
     void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
     Future<bool> Function(String projectId, {String destination})?
     onOpenWorkspaceProject,
+    Future<
+      ({
+        bool renamed,
+        String previousName,
+        String newName,
+        String projectId,
+      })
+    >
+    Function({String? projectId, required String newName})?
+    onRenameWorkspaceProject,
     Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
     ContextMapFocusSnapshot Function()? readContextMapFocus,
     void Function({
@@ -2178,6 +2492,9 @@ abstract final class SpecForgeToolRegistry {
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
     RunRequestsToolActions? runRequestsActions,
+    String? Function()? readActiveDesignDomainId,
+    Future<void> Function(String domainId, DomainContracts updated)?
+    onUpdateDomainContracts,
     List<CodebaseSourceRoot> codebaseRoots = const <CodebaseSourceRoot>[],
     DateTime Function()? readNow,
     Set<String>? toolNames,
@@ -2220,7 +2537,10 @@ abstract final class SpecForgeToolRegistry {
     readProjectSearchFilters: readProjectSearchFilters,
     onApplyProjectSearchFilters: onApplyProjectSearchFilters,
     onOpenWorkspaceProject: onOpenWorkspaceProject,
+    onRenameWorkspaceProject: onRenameWorkspaceProject,
     onUpdateDomainCatalog: onUpdateDomainCatalog,
+    readActiveDesignDomainId: readActiveDesignDomainId,
+    onUpdateDomainContracts: onUpdateDomainContracts,
     readContextMapFocus: readContextMapFocus,
     onFocusContextMap: onFocusContextMap,
     readRunCatalog: readRunCatalog,
@@ -2316,6 +2636,16 @@ abstract final class SpecForgeToolRegistry {
     void Function(ProjectSearchFilterState next)? onApplyProjectSearchFilters,
     Future<bool> Function(String projectId, {String destination})?
     onOpenWorkspaceProject,
+    Future<
+      ({
+        bool renamed,
+        String previousName,
+        String newName,
+        String projectId,
+      })
+    >
+    Function({String? projectId, required String newName})?
+    onRenameWorkspaceProject,
     Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
     ContextMapFocusSnapshot Function()? readContextMapFocus,
     void Function({
@@ -2332,6 +2662,9 @@ abstract final class SpecForgeToolRegistry {
     onFocusContextMap,
     RunCatalog Function()? readRunCatalog,
     RunRequestsToolActions? runRequestsActions,
+    String? Function()? readActiveDesignDomainId,
+    Future<void> Function(String domainId, DomainContracts updated)?
+    onUpdateDomainContracts,
     List<CodebaseSourceRoot> codebaseRoots = const <CodebaseSourceRoot>[],
     DateTime Function()? readNow,
     Set<String>? toolNames,
@@ -2340,11 +2673,28 @@ abstract final class SpecForgeToolRegistry {
     bool? includeCostTools,
     bool? includeAdrTools,
     bool? includeProjectSearchTools,
+    bool? includeHybridSearchTools,
     bool? includeContextMapTools,
     bool? includeDesignDeepTools,
     bool? includeRunTools,
     bool? includeRunRequestActionTools,
     bool? includeCodebaseTools,
+    Future<HybridSearchResponse> Function(HybridSearchQuery query)?
+    onHybridSearchWorkspace,
+    Future<HybridSearchResponse> Function({
+      HybridEntityKind? entityKind,
+      String? entityId,
+      String? code,
+      String? projectId,
+      String? text,
+      Set<String> scopes,
+      Set<HybridEntityKind> targetEntityKinds,
+      Set<String> projectIds,
+      Set<String> domainIds,
+      int limit,
+      double minScore,
+    })?
+    onFindSimilarWorkspaceItems,
     bool Function(SpecCoherenceIssue issue)? coherenceIssueFilter,
   }) {
     final handlers = <String, VibeToolHandler>{
@@ -4031,11 +4381,23 @@ abstract final class SpecForgeToolRegistry {
             : CostCoherenceAnalyzer.analyze(project);
         final summary = buildCostSummaryJson(cost);
         final uncovered = CostAutoSeeder.findUncoveredArtifacts(project);
+        final isWholeProjectView =
+            project.totalFeatureCount > 1 &&
+            identical(project.costSpec, project.projectCostSpec);
+        final mutualization = isWholeProjectView
+            ? CostProjectAggregator.buildMutualizationReport(
+                project,
+              ).toAiJson(project)
+            : null;
 
         return VibeToolResult(
           callId: call.id,
           name: call.name,
           data: <String, Object?>{
+            'costScopeMode': isWholeProjectView
+                ? CostWorkspaceScopeMode.wholeProject.name
+                : CostWorkspaceScopeMode.activeFeature.name,
+            'mutualization': ?mutualization,
             'currentCostStage': cost.currentStage.name,
             'currency': cost.currency.code,
             'hoursPerDay': cost.hoursPerDay,
@@ -4090,6 +4452,8 @@ abstract final class SpecForgeToolRegistry {
                   if (w.uxScreenIds.isNotEmpty) 'uxScreenIds': w.uxScreenIds,
                   if (w.qaFeatureIds.isNotEmpty) 'qaFeatureIds': w.qaFeatureIds,
                   if (w.tddSuiteIds.isNotEmpty) 'tddSuiteIds': w.tddSuiteIds,
+                  if (w.featureIds.isNotEmpty) 'featureIds': w.featureIds,
+                  if (w.isSharedCore) 'isSharedCore': w.isSharedCore,
                 },
             ],
             'runItems': [
@@ -4432,9 +4796,16 @@ abstract final class SpecForgeToolRegistry {
         final beforeRunCount = workingProject.costSpec.runItems.length;
         final beforeRiskCount = workingProject.costSpec.riskItems.length;
 
+        final isWholeProjectView =
+            project.totalFeatureCount > 1 &&
+            identical(project.costSpec, project.projectCostSpec);
+        final mutualReport = isWholeProjectView
+            ? CostProjectAggregator.buildMutualizationReport(project)
+            : null;
         final seeded = CostAutoSeeder.seedFromProject(
           workingProject,
           enterpriseRateCard: enterpriseCard,
+          mutualizationReport: mutualReport,
         );
         final updatedProject = workingProject.copyWith(costSpec: seeded.spec);
         final hasSpecChanges = updatedProject.costSpec != project.costSpec;
@@ -5184,6 +5555,140 @@ abstract final class SpecForgeToolRegistry {
           activeProject: readProject(),
           loadProject:
               onLoadWorkspaceProject ?? ((_) async => null),
+          hybridSearch: onHybridSearchWorkspace,
+        );
+      },
+      'semantic_search_workspace': (call) async {
+        if (onHybridSearchWorkspace == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'L’index hybride du workspace n’est pas actif dans ce contexte.',
+          );
+        }
+        final rawQuery = (call.arguments['query'] as String?)?.trim() ?? '';
+        if (rawQuery.isEmpty) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message: 'Le paramètre "query" est obligatoire et non vide.',
+          );
+        }
+        Set<String> readStrings(Object? raw) {
+          if (raw is! List) return const <String>{};
+          return <String>{
+            for (final item in raw)
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+          };
+        }
+
+        final rawKinds = readStrings(call.arguments['entityKinds']);
+        final entityKinds = <HybridEntityKind>{
+          for (final k in rawKinds)
+            if (HybridEntityKind.tryFromId(k) != null)
+              HybridEntityKind.tryFromId(k)!,
+        };
+        final rawLimit = call.arguments['limit'];
+        final limit = rawLimit is num ? rawLimit.toInt().clamp(1, 50) : 15;
+        final rawMinScore = call.arguments['minScore'];
+        final minScore = rawMinScore is num
+            ? rawMinScore.toDouble().clamp(0.0, 100.0)
+            : 18.0;
+        final response = await onHybridSearchWorkspace(
+          HybridSearchQuery(
+            query: rawQuery,
+            scopes: readStrings(call.arguments['scopes']),
+            entityKinds: entityKinds,
+            projectIds: readStrings(call.arguments['projectIds']),
+            domainIds: readStrings(call.arguments['domainIds']),
+            mode: HybridSearchMode.fromId(call.arguments['mode'] as String?),
+            limit: limit,
+            minScore: minScore,
+          ),
+        );
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'query': response.query,
+            'effectiveMode': response.effectiveMode.id,
+            'usedVectors': response.usedVectors,
+            if (response.modelKey.isNotEmpty) 'modelKey': response.modelKey,
+            'totalIndexedDocs': response.totalIndexedDocs,
+            'totalVectorizedDocs': response.totalVectorizedDocs,
+            'durationMs': response.durationMs,
+            'hitCount': response.hits.length,
+            'hits': <Object?>[for (final h in response.hits) h.toToolJson()],
+          },
+        );
+      },
+      'find_similar_workspace_items': (call) async {
+        if (onFindSimilarWorkspaceItems == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'L’index hybride du workspace n’est pas actif dans ce contexte.',
+          );
+        }
+        Set<String> readStrings(Object? raw) {
+          if (raw is! List) return const <String>{};
+          return <String>{
+            for (final item in raw)
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+          };
+        }
+
+        final entityKind = HybridEntityKind.tryFromId(
+          call.arguments['entityKind'] as String?,
+        );
+        final entityId = (call.arguments['entityId'] as String?)?.trim();
+        final code = (call.arguments['code'] as String?)?.trim();
+        final projectId = (call.arguments['projectId'] as String?)?.trim();
+        final text = (call.arguments['text'] as String?)?.trim();
+        if ((text == null || text.isEmpty) &&
+            (entityId == null || entityId.isEmpty) &&
+            (code == null || code.isEmpty)) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'Indique soit "text", soit "entityId" ou "code" pour trouver des artefacts similaires.',
+          );
+        }
+        final targetKinds = <HybridEntityKind>{
+          for (final k in readStrings(call.arguments['targetEntityKinds']))
+            if (HybridEntityKind.tryFromId(k) != null)
+              HybridEntityKind.tryFromId(k)!,
+        };
+        final rawLimit = call.arguments['limit'];
+        final limit = rawLimit is num ? rawLimit.toInt().clamp(1, 30) : 10;
+        final rawMinScore = call.arguments['minScore'];
+        final minScore = rawMinScore is num
+            ? rawMinScore.toDouble().clamp(0.0, 100.0)
+            : 35.0;
+        final response = await onFindSimilarWorkspaceItems(
+          entityKind: entityKind,
+          entityId: entityId,
+          code: code,
+          projectId: projectId,
+          text: text,
+          scopes: readStrings(call.arguments['scopes']),
+          targetEntityKinds: targetKinds,
+          limit: limit,
+          minScore: minScore,
+        );
+        return VibeToolResult(
+          callId: call.id,
+          name: call.name,
+          data: <String, Object?>{
+            'effectiveMode': response.effectiveMode.id,
+            'usedVectors': response.usedVectors,
+            'durationMs': response.durationMs,
+            'hitCount': response.hits.length,
+            'items': <Object?>[for (final h in response.hits) h.toToolJson()],
+          },
         );
       },
       'inspect_workspace_project': (call) async {
@@ -5230,6 +5735,61 @@ abstract final class SpecForgeToolRegistry {
           call: call,
           projects: projects,
           onOpenProject: opener,
+        );
+      },
+      'rename_workspace_project': (call) async {
+        final projects = readWorkspaceProjects?.call() ?? const [];
+        final active = readProject();
+        final renamer =
+            onRenameWorkspaceProject ??
+            (onUpdateProject != null
+                ? ({String? projectId, required String newName}) async {
+                    final current = readProject();
+                    if (current == null ||
+                        (projectId != null &&
+                            projectId.isNotEmpty &&
+                            projectId != current.id)) {
+                      return (
+                        renamed: false,
+                        previousName: '',
+                        newName: newName,
+                        projectId: projectId ?? '',
+                      );
+                    }
+                    final trimmed = newName.trim();
+                    if (trimmed.isEmpty) {
+                      return (
+                        renamed: false,
+                        previousName: current.name,
+                        newName: '',
+                        projectId: current.id,
+                      );
+                    }
+                    final previousName = current.name;
+                    if (previousName != trimmed) {
+                      await onUpdateProject(current.copyWith(name: trimmed));
+                    }
+                    return (
+                      renamed: true,
+                      previousName: previousName,
+                      newName: trimmed,
+                      projectId: current.id,
+                    );
+                  }
+                : null);
+        if (renamer == null) {
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'Le renommage de projet n’est pas disponible dans ce contexte.',
+          );
+        }
+        return ProjectSearchToolExecutor.executeRenameWorkspaceProject(
+          call: call,
+          projects: projects,
+          activeProject: active,
+          onRenameProject: renamer,
         );
       },
       'list_business_capabilities': (call) async =>
@@ -5351,6 +5911,33 @@ abstract final class SpecForgeToolRegistry {
             call: call,
             catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
           ),
+      'inspect_domain_contracts_catalog': (call) async =>
+          DesignArchitectureToolExecutor.executeInspectDomainContractsCatalog(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            activeDomainId: readActiveDesignDomainId?.call(),
+            activeProject: readProject(),
+          ),
+      'update_domain_contract_states': (call) async =>
+          DesignArchitectureToolExecutor.executeUpdateDomainContractStates(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            onUpdateDomainContracts: onUpdateDomainContracts,
+            onUpdateDomainCatalog: onUpdateDomainCatalog,
+            activeDomainId: readActiveDesignDomainId?.call(),
+          ),
+      'audit_domain_contracts_catalog': (call) async =>
+          DesignArchitectureToolExecutor.executeAuditDomainContractsCatalog(
+            call: call,
+            catalog: readDomainCatalog?.call() ?? DomainCatalog.empty,
+            activeDomainId: readActiveDesignDomainId?.call(),
+            activeProject: readProject(),
+            glossaryGovernance: readGlossaryGovernance?.call(),
+          ),
+      ...BriefDocumentsToolExecutor.buildExecutors(
+        readProject: readProject,
+        hybridSearch: onHybridSearchWorkspace,
+      ),
       ...CodebaseReadToolExecutor.buildExecutors(roots: codebaseRoots),
     };
 
@@ -5371,6 +5958,10 @@ abstract final class SpecForgeToolRegistry {
         (readWorkspaceProjects != null ||
             onApplyProjectSearchFilters != null ||
             onOpenWorkspaceProject != null);
+    final enableHybridSearch =
+        includeHybridSearchTools ??
+        (onHybridSearchWorkspace != null ||
+            onFindSimilarWorkspaceItems != null);
     final enableContextMap =
         includeContextMapTools ??
         (readContextMapFocus != null ||
@@ -5392,6 +5983,7 @@ abstract final class SpecForgeToolRegistry {
           if (enableCost) ...costToolNames,
           if (enableAdr) ...adrToolNames,
           if (enableProjectSearch) ...projectSearchToolNames,
+          if (enableHybridSearch) ...hybridSearchToolNames,
           if (enableContextMap) ...contextMapWorkshopToolNames,
           if (enableDesignDeep) ...designDeepReadToolNames,
           if (enableRun) ...runToolNames,
@@ -5608,6 +6200,11 @@ abstract final class SpecForgeToolRegistry {
         return '${data['matchedCount'] ?? 0} projet(s) sur ${data['totalCount'] ?? 0}';
       case 'search_across_projects':
         return '${data['matchedProjectCount'] ?? 0} projet(s), ${data['totalHitCount'] ?? 0} correspondance(s)';
+      case 'semantic_search_workspace':
+        final modeLabel = data['usedVectors'] == true ? 'Hybride' : 'FTS5';
+        return '${data['hitCount'] ?? 0} résultat(s) ($modeLabel, ${data['durationMs'] ?? 0} ms)';
+      case 'find_similar_workspace_items':
+        return '${data['hitCount'] ?? 0} artefact(s) similaire(s)';
       case 'inspect_workspace_project':
         if (data['project'] is Map) {
           final proj = data['project'] as Map;
@@ -5619,6 +6216,10 @@ abstract final class SpecForgeToolRegistry {
         return '$resetPrefix${data['visibleCount'] ?? 0} projet(s) affiché(s)';
       case 'open_workspace_project':
         return 'Ouverture de « ${data['projectName'] ?? ''} » (${data['destinationLabel'] ?? 'Spec'})';
+      case 'rename_workspace_project':
+        return data['unchanged'] == true
+            ? 'Nom inchangé (« ${data['newName'] ?? ''} »)'
+            : 'Renommé : « ${data['previousName'] ?? ''} » → « ${data['newName'] ?? ''} »';
       case 'list_business_capabilities':
         return '${data['matchedCount'] ?? 0} Business Capability(s) (${data['l1Count'] ?? 0} L1, ${data['l2Count'] ?? 0} L2)';
       case 'get_context_map_overview':
@@ -5677,8 +6278,15 @@ abstract final class SpecForgeToolRegistry {
         return '${data['totalIssues'] ?? 0} diagnostic(s) navigation (${data['errorCount'] ?? 0} err.)';
       case 'list_tech_stacks_and_environments':
         return '${data['techStacksCount'] ?? 0} stack(s), ${data['environmentsCount'] ?? 0} environnement(s)';
+      case 'inspect_domain_contracts_catalog':
+        return '${data['matchedCount'] ?? 0}/${data['totalContracts'] ?? 0} contrat(s) inspecté(s)';
+      case 'update_domain_contract_states':
+        return '${data['updatedCount'] ?? 0} état(s) de contrat mis à jour';
+      case 'audit_domain_contracts_catalog':
+        return 'Audit catalogue : ${data['issueCount'] ?? 0} point(s) sur ${data['totalContracts'] ?? 0} contrat(s)';
     }
-    return CodebaseReadToolExecutor.summarizeResult(result) ??
+    return BriefDocumentsToolExecutor.summarizeResult(result) ??
+        CodebaseReadToolExecutor.summarizeResult(result) ??
         RunRequestsToolExecutor.summarizeResult(result) ??
         'OK';
   }

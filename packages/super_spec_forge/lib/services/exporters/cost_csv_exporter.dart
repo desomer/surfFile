@@ -3,6 +3,7 @@ library;
 
 import '../../models/spec_forge_project.dart';
 import '../cost_calculator.dart';
+import '../cost_project_aggregator.dart';
 
 /// Génère les fichiers CSV UTF-8 conformes RFC-4180 (séparateur `;` et BOM UTF-8 optionnel pour Excel FR) du volet FinOps.
 abstract final class CostCsvExporter {
@@ -44,6 +45,8 @@ abstract final class CostCsvExporter {
         'Écrans UX liés',
         'Features BDD liées',
         'Suites TDD liées',
+        'Socle mutualisé',
+        'Features liées',
         'Origine',
       ],
     ];
@@ -86,6 +89,8 @@ abstract final class CostCsvExporter {
         item.uxScreenIds.join(', '),
         item.qaFeatureIds.join(', '),
         item.tddSuiteIds.join(', '),
+        item.isSharedCore ? 'Oui' : 'Non',
+        item.featureIds.join(', '),
         item.origin,
       ]);
     }
@@ -160,9 +165,15 @@ abstract final class CostCsvExporter {
   /// Exporte la synthèse globale (grille TJM, lots MVP/V1/Cible, Classique vs IA, Risques EMV et TCO 1/3/5 ans) au format CSV.
   static String exportSummaryAndTcoCsv(
     SpecForgeProject project, {
+    SpecForgeProject? rawProject,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
     bool includeBom = true,
     String delimiter = ';',
   }) {
+    final sourcePortfolio = rawProject ?? project;
+    final isWholeProject =
+        scopeMode == CostWorkspaceScopeMode.wholeProject &&
+        sourcePortfolio.totalFeatureCount > 1;
     final cost = project.costSpec;
     final summary = CostCalculator.compute(cost);
     final curCode = summary.currency.code;
@@ -351,17 +362,58 @@ abstract final class CostCsvExporter {
         curCode,
       ]);
 
+    if (isWholeProject) {
+      final allocation = CostCalculator.computeAllocationBreakdown(
+        cost,
+        sourcePortfolio,
+      );
+      if (allocation.sharedCore.itemCount > 0) {
+        final s = allocation.sharedCore;
+        rows.add(<String>[
+          'Ventilation Projet',
+          s.code,
+          s.label,
+          '${s.itemCount} lot(s) | ${s.sharePct.toStringAsFixed(1)} % du Build',
+          _num(s.classicDirectDays, delimiter: delimiter),
+          _num(s.effectiveDirectDays, delimiter: delimiter),
+          _num(s.classicDirectCost, delimiter: delimiter),
+          _num(s.effectiveDirectCost, delimiter: delimiter),
+          _num(s.effectiveTotalCost, delimiter: delimiter),
+          curCode,
+        ]);
+      }
+      for (final b in allocation.byFeature) {
+        if (b.itemCount <= 0) continue;
+        rows.add(<String>[
+          'Ventilation Projet',
+          b.code,
+          b.label,
+          '${b.itemCount} lot(s) | ${b.sharePct.toStringAsFixed(1)} % du Build',
+          _num(b.classicDirectDays, delimiter: delimiter),
+          _num(b.effectiveDirectDays, delimiter: delimiter),
+          _num(b.classicDirectCost, delimiter: delimiter),
+          _num(b.effectiveDirectCost, delimiter: delimiter),
+          _num(b.effectiveTotalCost, delimiter: delimiter),
+          curCode,
+        ]);
+      }
+    }
+
     return _encodeCsv(rows, includeBom: includeBom, delimiter: delimiter);
   }
 
   /// Génère l'ensemble des 3 fichiers CSV budgétaires (`nom_fichier.csv` -> contenu UTF-8).
   static Map<String, String> exportAllFiles(
     SpecForgeProject project, {
+    SpecForgeProject? rawProject,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
     bool includeBom = true,
     String delimiter = ';',
   }) => Map<String, String>.unmodifiable(<String, String>{
     'cost_summary_tco.csv': exportSummaryAndTcoCsv(
       project,
+      rawProject: rawProject,
+      scopeMode: scopeMode,
       includeBom: includeBom,
       delimiter: delimiter,
     ),

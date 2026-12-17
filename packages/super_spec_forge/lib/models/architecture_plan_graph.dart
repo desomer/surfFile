@@ -10,9 +10,6 @@ import 'system_capability.dart';
 
 /// Mode de regroupement racine du visualiseur « Plan ».
 enum PlanGroupingMode {
-  /// Regroupement par domaines applicatifs puis capabilities / Bounded Contexts.
-  byDomain('Par Domaine', 'Domaines applicatifs → Bounded Contexts → Apps → Modèles'),
-
   /// Regroupement par Business Capability Map (Core / Supporting / Generic).
   byCapability(
     'Par Capability Map',
@@ -23,6 +20,12 @@ enum PlanGroupingMode {
   byProduct(
     'Par Fonction & Produit',
     'Fonctions métier → Produits → Bounded Contexts → Apps → Composants',
+  ),
+
+  /// Regroupement par domaines applicatifs puis capabilities / Bounded Contexts.
+  byDomain(
+    'Par Domaine',
+    'Domaines applicatifs → Bounded Contexts → Apps → Modèles',
   );
 
   /// Construit un mode de regroupement.
@@ -38,28 +41,40 @@ enum PlanGroupingMode {
 /// Profondeur de détail maximale affichée simultanément dans les poupées russes.
 enum PlanZoomDepth {
   /// Niveau 1 : Domaines applicatifs & Business Capabilities.
-  l1DomainsCapabilities(1, 'L1 · Domaines & Cap.'),
+  l1DomainsCapabilities(1, 'L1', 'L1 · Domaines & Cap.'),
 
   /// Niveau 2 : Bounded Contexts DDD.
-  l2BoundedContexts(2, 'L2 · Bounded Contexts'),
+  l2BoundedContexts(2, 'L2', 'L2 · Bounded Contexts'),
 
   /// Niveau 3 : Applications & Conteneurs C4.
-  l3Applications(3, 'L3 · Applications'),
+  l3Applications(3, 'L3', 'L3 · Applications'),
 
   /// Niveau 4 : Services, APIs & Cas d’usage.
-  l4ServicesApis(4, 'L4 · Services & APIs'),
+  l4ServicesApis(4, 'L4', 'L4 · Services & APIs'),
 
   /// Niveau 5 : Agrégats, Entités, Value Objects & Composants UI.
-  l5ComponentsAggregates(5, 'L5 · Agrégats & Composants');
+  l5ComponentsAggregates(5, 'L5', 'L5 · Agrégats & Composants'),
+
+  /// Niveau 6 : Détails complets des cartes (descriptions, métadonnées & attributs).
+  l6DetailedSpecs(6, 'L6', 'L6 · Détails & Attributs');
 
   /// Construit un palier de profondeur.
-  const PlanZoomDepth(this.depth, this.label);
+  const PlanZoomDepth(this.depth, this.shortLabel, this.label);
 
-  /// Profondeur numérique (`1..5`).
+  /// Profondeur numérique (`1..6`).
   final int depth;
+
+  /// Libellé court (`L1`..`L6`) affiché dans le contrôle de zoom sémantique.
+  final String shortLabel;
 
   /// Libellé court affiché dans la barre d'outils.
   final String label;
+
+  /// Retourne le palier correspondant à [depth] (borné entre `L1` et `L6`).
+  static PlanZoomDepth fromDepth(int depth) {
+    final clamped = depth.clamp(1, values.length);
+    return values[clamped - 1];
+  }
 }
 
 /// Nature sémantique d'une boîte dans la hiérarchie en poupées russes.

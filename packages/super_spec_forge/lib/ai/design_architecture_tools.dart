@@ -20,6 +20,7 @@ import '../models/domain_contracts.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_layer_spec.dart';
 import '../models/domain_outbound_mappings.dart';
+import '../models/glossary_governance.dart';
 import '../models/run/run_recurring_task.dart';
 import '../models/run/run_request.dart';
 import '../models/spec_forge_project.dart';
@@ -28,6 +29,9 @@ import '../models/value_object_spec.dart';
 import '../services/context_map_coherence_analyzer.dart';
 import '../services/context_map_sync_service.dart';
 import '../services/frontend_navigation_diagnostics.dart';
+import '../services/glossary_governance_analyzer.dart';
+import '../services/spec_design_drift_analyzer.dart';
+import 'domain_contracts_ai.dart';
 
 /// Instantané immuable de l'état de navigation et de filtres actifs dans
 /// l'atelier « Urbanisme & Cartographie SI ».
@@ -2198,6 +2202,594 @@ abstract final class DesignArchitectureToolExecutor {
               if (e.description.isNotEmpty) 'description': e.description,
             },
         ],
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // LOT 4 : Catalogue « Modèles & Contrats » (inspection, audit, états)
+  // ---------------------------------------------------------------------------
+
+  /// Exécute `inspect_domain_contracts_catalog`.
+  static VibeToolResult executeInspectDomainContractsCatalog({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    String? activeDomainId,
+    SpecForgeProject? activeProject,
+  }) {
+    final domainKey =
+        (call.arguments['domainCodeOrId'] ?? call.arguments['domainId'])
+            ?.toString()
+            .trim();
+    final domain =
+        _resolveDomain(catalog, domainKey) ??
+        _resolveDomain(catalog, activeDomainId) ??
+        catalog.domains.firstOrNull;
+    if (domain == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Aucun domaine applicatif disponible dans le catalogue.',
+      );
+    }
+
+    final contracts = domain.contracts ?? DomainContracts.empty;
+    final backendServices = catalog.backendServicesForDomain(domain.id);
+    final serviceById = <String, Microservice>{
+      for (final s in backendServices) s.id: s,
+    };
+    final driftReport = activeProject == null
+        ? null
+        : SpecDesignDriftAnalyzer.analyzeDomain(
+            project: activeProject,
+            domain: domain,
+            catalog: catalog,
+          );
+
+    final groupFilter = (call.arguments['group'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final typeFilter = (call.arguments['type'] as String?)
+        ?.trim()
+        .toLowerCase();
+    final serviceFilterRaw =
+        (call.arguments['serviceIdOrCode'] ?? call.arguments['service'])
+            ?.toString()
+            .trim();
+    final stageFilter = DomainContractsAiAgent.parseStage(
+      call.arguments['stage'],
+    );
+    final statusFilter = DomainContractsAiAgent.parseStatus(
+      call.arguments['status'],
+    );
+    final onlyMissingDomainLayer =
+        call.arguments['onlyMissingDomainLayer'] == true;
+    final onlyDrifted = call.arguments['onlyDrifted'] == true;
+    final includeAttributesSummary =
+        call.arguments['includeAttributesSummary'] == true;
+    final query = _fold((call.arguments['query'] as String?) ?? '');
+
+    var filterGlobalOnly = false;
+    String? filterServiceId;
+    if (serviceFilterRaw != null && serviceFilterRaw.isNotEmpty) {
+      final resolved = DomainContractsAiAgent.resolveServiceRef(
+        serviceFilterRaw,
+        backendServices,
+      );
+      if (!resolved.matched) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              'Service backend introuvable dans « ${domain.name} » : "$serviceFilterRaw".',
+        );
+      }
+      if (resolved.serviceId == null) {
+        filterGlobalOnly = true;
+      } else {
+        filterServiceId = resolved.serviceId;
+      }
+    }
+
+    final matched = <Map<String, Object?>>[];
+    final byGroup = <String, int>{};
+    final byType = <String, int>{};
+    final byStageStatus = <String, Map<String, int>>{
+      for (final stage in ContractStage.values)
+        stage.name: <String, int>{
+          for (final status in ContractStatus.values) status.name: 0,
+        },
+    };
+    var totalContracts = 0;
+
+    for (final group in contracts.groups) {
+      for (final entry in group.children) {
+        totalContracts++;
+        final detail = contracts.details[entry.id] ?? ContractDetails.defaults;
+        final obj = contracts.objects[entry.id];
+        final domainLayerCount = contracts.domainLayerFor(entry).totalItemsCount;
+        final isDomainEligible = HexagonalDomainLayerSpec.isEligibleType(
+          entry.type,
+        );
+        final drift = driftReport?.driftForEntry(entry.id);
+        final hasDrift = drift?.hasDrift ?? false;
+        final rulesCount = contracts.businessRulesFor(entry).length;
+
+        if (groupFilter != null &&
+            groupFilter.isNotEmpty &&
+            group.name.toLowerCase() != groupFilter) {
+          continue;
+        }
+        if (typeFilter != null &&
+            typeFilter.isNotEmpty &&
+            entry.type.toLowerCase() != typeFilter) {
+          continue;
+        }
+        if (filterGlobalOnly && detail.serviceId != null) continue;
+        if (filterServiceId != null && detail.serviceId != filterServiceId) {
+          continue;
+        }
+        if (stageFilter != null && statusFilter != null) {
+          final currentStatus =
+              detail.states[stageFilter] ?? ContractStatus.pending;
+          if (currentStatus != statusFilter) continue;
+        } else if (statusFilter != null) {
+          final anyMatches = ContractStage.values.any(
+            (st) => (detail.states[st] ?? ContractStatus.pending) == statusFilter,
+          );
+          if (!anyMatches) continue;
+        }
+        if (onlyMissingDomainLayer &&
+            (!isDomainEligible || domainLayerCount > 0)) {
+          continue;
+        }
+        if (onlyDrifted && !hasDrift) continue;
+        if (query.isNotEmpty) {
+          final hay = _fold(
+            '${entry.id} ${entry.path} ${entry.name} ${entry.type} '
+            '${detail.title} ${obj?.description ?? ''}',
+          );
+          if (!hay.contains(query)) continue;
+        }
+
+        byGroup[group.name] = (byGroup[group.name] ?? 0) + 1;
+        byType[entry.type] = (byType[entry.type] ?? 0) + 1;
+        for (final stage in ContractStage.values) {
+          final st = detail.states[stage] ?? ContractStatus.pending;
+          byStageStatus[stage.name]![st.name] =
+              (byStageStatus[stage.name]![st.name] ?? 0) + 1;
+        }
+
+        final svc = detail.serviceId == null
+            ? null
+            : serviceById[detail.serviceId];
+        matched.add(<String, Object?>{
+          'id': entry.id,
+          'group': group.name,
+          'name': entry.name,
+          'path': entry.path,
+          'type': entry.type,
+          'title': detail.title,
+          'version': detail.version,
+          'serviceId': detail.serviceId,
+          if (svc != null) 'serviceName': svc.name,
+          if (svc != null) 'serviceCode': svc.serviceCode,
+          'states': <String, String>{
+            for (final stage in ContractStage.values)
+              stage.name: (detail.states[stage] ?? ContractStatus.pending).name,
+          },
+          'attributeCount': obj?.totalAttributeCount ?? 0,
+          'businessRuleCount': rulesCount,
+          'domainLayerEligible': isDomainEligible,
+          'domainLayerItemsCount': domainLayerCount,
+          'hasSpecOrigin': detail.specOrigin != null,
+          'hasSpecDrift': hasDrift,
+          if (hasDrift && drift != null) 'specDriftSummary': drift.summary,
+          if (includeAttributesSummary && obj != null)
+            'attributes': [
+              for (final a in obj.attributes.take(40))
+                '${a.name}:${a.type.name}${a.required ? '!' : ''}${a.isArray ? '[]' : ''}',
+            ],
+        });
+      }
+    }
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'domainId': domain.id,
+        'domainCode': domain.domainCode,
+        'domainName': domain.name,
+        'totalContracts': totalContracts,
+        'matchedCount': matched.length,
+        'byGroup': byGroup,
+        'byType': byType,
+        'byStageStatus': byStageStatus,
+        'backendServices': [
+          for (final s in backendServices)
+            <String, Object?>{
+              'id': s.id,
+              'serviceCode': s.serviceCode,
+              'name': s.name,
+              'kind': s.kind.name,
+            },
+        ],
+        'contracts': matched,
+      },
+    );
+  }
+
+  /// Exécute `update_domain_contract_states`.
+  static Future<VibeToolResult> executeUpdateDomainContractStates({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    required Future<void> Function(String domainId, DomainContracts updated)?
+    onUpdateDomainContracts,
+    Future<void> Function(DomainCatalog updated)? onUpdateDomainCatalog,
+    String? activeDomainId,
+  }) async {
+    if (onUpdateDomainContracts == null && onUpdateDomainCatalog == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message:
+            'Mise à jour des contrats indisponible dans ce contexte (lecture seule).',
+      );
+    }
+
+    final domainKey =
+        (call.arguments['domainCodeOrId'] ?? call.arguments['domainId'])
+            ?.toString()
+            .trim();
+    final domain =
+        _resolveDomain(catalog, domainKey) ??
+        _resolveDomain(catalog, activeDomainId) ??
+        catalog.domains.firstOrNull;
+    if (domain == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Aucun domaine applicatif disponible.',
+      );
+    }
+
+    try {
+      final contractsDoc = domain.contracts ?? DomainContracts.empty;
+      final backendServices = catalog.backendServicesForDomain(domain.id);
+      final refs = <String>[
+        if (call.arguments['contract'] is String &&
+            (call.arguments['contract'] as String).trim().isNotEmpty)
+          (call.arguments['contract'] as String).trim(),
+        if (call.arguments['contracts'] is List)
+          for (final item in call.arguments['contracts'] as List)
+            if (item != null && item.toString().trim().isNotEmpty)
+              item.toString().trim(),
+      ];
+      final states = call.arguments['states'] != null
+          ? DomainContractsAiAgent.parsePartialStates(call.arguments['states'])
+          : const <ContractStage, ContractStatus>{};
+      final version = (call.arguments['version'] as String?)?.trim();
+      final hasServiceUpdate =
+          call.arguments.containsKey('serviceIdOrCode') ||
+          call.arguments.containsKey('service');
+      final serviceRef = call.arguments.containsKey('serviceIdOrCode')
+          ? call.arguments['serviceIdOrCode']
+          : call.arguments['service'];
+      final hasMatchService =
+          call.arguments.containsKey('matchService') &&
+          call.arguments['matchService'] != null &&
+          call.arguments['matchService'].toString().trim().isNotEmpty;
+
+      if (states.isEmpty &&
+          (version == null || version.isEmpty) &&
+          !hasServiceUpdate) {
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              'Précisez au moins un changement dans "states", "version" ou "serviceIdOrCode".',
+        );
+      }
+
+      final result = DomainContractsAiAgent.applyStateUpdates(
+        contractsDoc,
+        contractRefs: refs,
+        matchGroup: (call.arguments['matchGroup'] as String?)?.trim(),
+        matchType: (call.arguments['matchType'] as String?)?.trim(),
+        matchService: call.arguments['matchService'],
+        hasMatchService: hasMatchService,
+        applyToAll: call.arguments['applyToAll'] == true,
+        states: states,
+        version: version,
+        serviceRef: serviceRef,
+        hasServiceUpdate: hasServiceUpdate,
+        backendServices: backendServices,
+      );
+
+      if (result.hasChanges) {
+        if (onUpdateDomainContracts != null) {
+          await onUpdateDomainContracts(domain.id, result.document);
+        } else if (onUpdateDomainCatalog != null) {
+          await onUpdateDomainCatalog(
+            catalog.copyWith(
+              domains: [
+                for (final d in catalog.domains)
+                  if (d.id == domain.id)
+                    d.copyWith(contracts: result.document)
+                  else
+                    d,
+              ],
+              updatedAt: DateTime.now().toUtc(),
+            ),
+          );
+        }
+      }
+
+      return VibeToolResult(
+        callId: call.id,
+        name: call.name,
+        data: <String, Object?>{
+          'domainId': domain.id,
+          'domainName': domain.name,
+          'updatedCount': result.updatedCount,
+          'updatedContracts': [
+            for (final item in result.updatedEntries)
+              <String, Object?>{
+                'id': item.id,
+                'name': item.name,
+                'path': item.path,
+                'version':
+                    (result.document.details[item.id] ??
+                            ContractDetails.defaults)
+                        .version,
+                'states': <String, String>{
+                  for (final stage in ContractStage.values)
+                    stage.name:
+                        ((result.document.details[item.id] ??
+                                    ContractDetails.defaults)
+                                .states[stage] ??
+                            ContractStatus.pending)
+                            .name,
+                },
+              },
+          ],
+          if (result.notFoundRefs.isNotEmpty) 'notFound': result.notFoundRefs,
+        },
+      );
+    } on FormatException catch (error) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: error.message,
+      );
+    }
+  }
+
+  /// Exécute `audit_domain_contracts_catalog`.
+  static VibeToolResult executeAuditDomainContractsCatalog({
+    required VibeToolCall call,
+    required DomainCatalog catalog,
+    String? activeDomainId,
+    SpecForgeProject? activeProject,
+    GlossaryGovernanceCatalog? glossaryGovernance,
+  }) {
+    final domainKey =
+        (call.arguments['domainCodeOrId'] ?? call.arguments['domainId'])
+            ?.toString()
+            .trim();
+    final domain =
+        _resolveDomain(catalog, domainKey) ??
+        _resolveDomain(catalog, activeDomainId) ??
+        catalog.domains.firstOrNull;
+    if (domain == null) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Aucun domaine applicatif disponible.',
+      );
+    }
+
+    final contracts = domain.contracts ?? DomainContracts.empty;
+    final backendServices = catalog.backendServicesForDomain(domain.id);
+    final validServiceIds = <String>{for (final s in backendServices) s.id};
+    final serviceFilterRaw =
+        (call.arguments['serviceIdOrCode'] ?? call.arguments['service'])
+            ?.toString()
+            .trim();
+    String? filterServiceId;
+    if (serviceFilterRaw != null && serviceFilterRaw.isNotEmpty) {
+      final resolved = DomainContractsAiAgent.resolveServiceRef(
+        serviceFilterRaw,
+        backendServices,
+      );
+      if (resolved.matched) {
+        filterServiceId = resolved.serviceId;
+      }
+    }
+
+    final driftReport = activeProject == null
+        ? null
+        : SpecDesignDriftAnalyzer.analyzeDomain(
+            project: activeProject,
+            domain: domain,
+            catalog: catalog,
+          );
+
+    final missingTitles = <String>[];
+    final emptyAttributes = <String>[];
+    final missingDomainLayer = <String>[];
+    final suspiciousTypes = <Map<String, String>>[];
+    final unknownServices = <String>[];
+    final inconsistentStates = <Map<String, String>>[];
+    final glossaryViolations = <Map<String, String>>[];
+    final dtoNamesLower = <String>[];
+    final modelNames = <String>[];
+    var totalContracts = 0;
+
+    final stageDoneCount = <ContractStage, int>{
+      for (final st in ContractStage.values) st: 0,
+    };
+    final stageInProgressCount = <ContractStage, int>{
+      for (final st in ContractStage.values) st: 0,
+    };
+
+    for (final group in contracts.groups) {
+      for (final entry in group.children) {
+        final detail = contracts.details[entry.id] ?? ContractDetails.defaults;
+        if (filterServiceId != null && !detail.matchesService(filterServiceId)) {
+          continue;
+        }
+        totalContracts++;
+
+        if (detail.title.trim().isEmpty) {
+          missingTitles.add(entry.path);
+        }
+        final obj = contracts.objects[entry.id];
+        if (obj == null || obj.totalAttributeCount == 0) {
+          emptyAttributes.add(entry.path);
+        }
+        if (HexagonalDomainLayerSpec.isEligibleType(entry.type) &&
+            contracts.domainLayerFor(entry).totalItemsCount == 0) {
+          missingDomainLayer.add(entry.path);
+        }
+        if (detail.serviceId != null &&
+            !validServiceIds.contains(detail.serviceId)) {
+          unknownServices.add('${entry.path} (${detail.serviceId})');
+        }
+
+        final nameLower = entry.name.toLowerCase();
+        final isDtoType = entry.type.contains('dto');
+        if (entry.type == 'model') {
+          modelNames.add(entry.name);
+        }
+        if (isDtoType || group.name.toLowerCase() == 'dto') {
+          dtoNamesLower.add(nameLower);
+        }
+        if (nameLower.endsWith('dto') && !isDtoType) {
+          suspiciousTypes.add(<String, String>{
+            'contract': entry.path,
+            'currentType': entry.type,
+            'reason': 'Le nom se termine par "Dto" mais le type n’est pas un DTO.',
+          });
+        } else if (group.name.toLowerCase() == 'dto' && !isDtoType) {
+          suspiciousTypes.add(<String, String>{
+            'contract': entry.path,
+            'currentType': entry.type,
+            'reason': 'Classé dans la rubrique "dto" mais typé "${entry.type}".',
+          });
+        }
+
+        for (final st in ContractStage.values) {
+          final status = detail.states[st] ?? ContractStatus.pending;
+          if (status == ContractStatus.done) {
+            stageDoneCount[st] = stageDoneCount[st]! + 1;
+          } else if (status == ContractStatus.inProgress) {
+            stageInProgressCount[st] = stageInProgressCount[st]! + 1;
+          }
+        }
+        final designSt = detail.states[ContractStage.design] ?? ContractStatus.pending;
+        final validationSt =
+            detail.states[ContractStage.validation] ?? ContractStatus.pending;
+        final codeSt = detail.states[ContractStage.code] ?? ContractStatus.pending;
+        final deliverySt =
+            detail.states[ContractStage.delivery] ?? ContractStatus.pending;
+        if ((codeSt == ContractStatus.done || deliverySt == ContractStatus.done) &&
+            designSt == ContractStatus.pending) {
+          inconsistentStates.add(<String, String>{
+            'contract': entry.path,
+            'reason':
+                'Code/Livraison marqué Terminé alors que la Conception est encore À faire.',
+          });
+        } else if (deliverySt == ContractStatus.done &&
+            (validationSt == ContractStatus.pending ||
+                codeSt == ContractStatus.pending)) {
+          inconsistentStates.add(<String, String>{
+            'contract': entry.path,
+            'reason':
+                'Livraison marquée Terminé alors que Validation ou Code est encore À faire.',
+          });
+        }
+
+        if (glossaryGovernance != null &&
+            glossaryGovernance.activeRulesCount > 0 &&
+            glossaryGovernance.policy.coversScope(
+              GlossaryModelingScope.designContractsModels,
+            )) {
+          final check = GlossaryGovernanceAnalyzer.checkIdentifier(
+            catalog: glossaryGovernance,
+            identifier: entry.name,
+            scope: GlossaryModelingScope.designContractsModels,
+            targetKind: GlossaryTargetKind.designContractEntryName,
+            domainId: domain.id,
+            domainName: domain.name,
+          );
+          for (final v in check.violations) {
+            glossaryViolations.add(<String, String>{
+              'contract': entry.path,
+              'severity': v.isBlocking ? 'blocking' : 'warning',
+              'explanation': v.explanation,
+              if (v.canAutoRemediate) 'suggestion': v.suggestedReplacement,
+            });
+          }
+        }
+      }
+    }
+
+    final modelsWithoutDtos = <String>[
+      for (final model in modelNames)
+        if (!dtoNamesLower.any((d) => d.contains(model.toLowerCase()))) model,
+    ];
+
+    final issueCount =
+        missingTitles.length +
+        emptyAttributes.length +
+        missingDomainLayer.length +
+        suspiciousTypes.length +
+        unknownServices.length +
+        inconsistentStates.length +
+        glossaryViolations.length +
+        (driftReport?.driftedContractsCount ?? 0);
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'domainId': domain.id,
+        'domainName': domain.name,
+        'totalContracts': totalContracts,
+        'issueCount': issueCount,
+        'stageProgress': <String, Object?>{
+          for (final st in ContractStage.values)
+            st.name: <String, Object?>{
+              'done': stageDoneCount[st],
+              'inProgress': stageInProgressCount[st],
+              'pending':
+                  totalContracts -
+                  stageDoneCount[st]! -
+                  stageInProgressCount[st]!,
+            },
+        },
+        'missingTitles': missingTitles,
+        'emptyAttributes': emptyAttributes,
+        'missingDomainLayer': missingDomainLayer,
+        'modelsWithoutDtos': modelsWithoutDtos,
+        'suspiciousTypes': suspiciousTypes,
+        'unknownServices': unknownServices,
+        'inconsistentStates': inconsistentStates,
+        'glossaryViolations': glossaryViolations,
+        if (driftReport != null && driftReport.hasAnyDrift)
+          'specDrift': <String, Object?>{
+            'driftedContractsCount': driftReport.driftedContractsCount,
+            'driftedContracts': [
+              for (final d in driftReport.driftedContracts)
+                <String, Object?>{
+                  'entryName': d.entryName,
+                  'status': d.status.name,
+                  'summary': d.summary,
+                },
+            ],
+          },
       },
     );
   }

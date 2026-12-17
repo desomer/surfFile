@@ -9,7 +9,9 @@ String _buildAskUserPromptInput(String summary, Map<String, Object?> answers) {
 }
 
 String _describeErrorCause(Object error) {
-  if (error is FormatException) return error.message;
+  if (error is FormatException) {
+    return SpecAgentResponse.formatDiagnostic(error);
+  }
   if (error is ArgumentError) return error.message?.toString() ?? '$error';
   if (error is StateError) return error.message;
   return error.toString();
@@ -40,6 +42,9 @@ const String _projectSearchContextKey = 'project_search';
 
 String _ruleDetailContextKey(String ruleId) => 'ruleDetail:$ruleId';
 
+String _domainContractsContextKey(String domainId) =>
+    'domainContracts:$domainId';
+
 String _domainModelContextKey(String domainId, String entryId) =>
     'domainModel:$domainId/$entryId';
 
@@ -65,6 +70,8 @@ String _frontendDesignContextKey(
 // ---------------------------------------------------------------------------
 
 const String _architectureContextKey = 'architecture_context_map';
+
+const String _domainManagementContextKey = 'domain_management';
 
 /// Moteur IA partagé : streaming des agents, registre d’outils, aperçus JS purs et enregistrement des contextes IA.
 mixin _SpecForgeAiCoreMixin
@@ -212,6 +219,8 @@ mixin _SpecForgeAiCoreMixin
       readDomainCatalog: () => _domainCatalog,
       readModelPreferences: () => _modelPreferences,
       readEnterpriseRateCard: () => _enterpriseRateCard,
+      onHybridSearchWorkspace: hybridSearchWorkspace,
+      onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
       onUpdateProject: (updated) async {
         _pushUndo(readWorkingProject());
         writeWorkingProject(updated);
@@ -305,7 +314,6 @@ mixin _SpecForgeAiCoreMixin
           if (movedCost != currentWorking.costSpec) {
             final nextProject = currentWorking.copyWith(costSpec: movedCost);
             writeWorkingProject(nextProject);
-            _project = nextProject;
             stageChanged = true;
           }
         }
@@ -327,6 +335,52 @@ mixin _SpecForgeAiCoreMixin
       },
       readAdrCatalog: () => _adrCatalog,
       readAdrFocus: () => adrFocusSnapshot,
+      readWorkspaceProjects: () => _recentProjects,
+      onRenameWorkspaceProject: ({projectId, required newName}) async {
+        final trimmed = newName.trim();
+        if (trimmed.isEmpty) {
+          return (
+            renamed: false,
+            previousName: '',
+            newName: '',
+            projectId: projectId ?? '',
+          );
+        }
+        final working = readWorkingProject();
+        if (projectId == null || projectId == working.id) {
+          final previousName = working.name;
+          if (previousName == trimmed) {
+            return (
+              renamed: true,
+              previousName: previousName,
+              newName: trimmed,
+              projectId: working.id,
+            );
+          }
+          final next = working.copyWith(name: trimmed);
+          _pushUndo(working);
+          writeWorkingProject(next);
+          _project = next;
+          notifyListeners();
+          await _persistProject(next);
+          return (
+            renamed: true,
+            previousName: previousName,
+            newName: trimmed,
+            projectId: working.id,
+          );
+        }
+        final prevSummary = _recentProjects
+            .where((p) => p.id == projectId)
+            .firstOrNull;
+        final ok = await renameProject(projectId: projectId, name: trimmed);
+        return (
+          renamed: ok,
+          previousName: prevSummary?.name ?? '',
+          newName: trimmed,
+          projectId: projectId,
+        );
+      },
       onFocusAdr:
           ({
             adrId,
@@ -603,6 +657,20 @@ mixin _SpecForgeAiCoreMixin
                 'response': r.toGeminiFunctionResponsePayload(),
               },
             },
+          for (final r in results)
+            for (final att in r.attachments)
+              if (att.isImage && att.bytes.isNotEmpty) ...<Map<String, Object?>>[
+                <String, Object?>{
+                  'text':
+                      'Image retournée par l’outil ${r.name} : "${att.name}" (${att.mimeType})',
+                },
+                <String, Object?>{
+                  'inlineData': <String, Object?>{
+                    'mimeType': att.mimeType,
+                    'data': base64Encode(att.bytes),
+                  },
+                },
+              ],
         ],
       });
       roundPrompt =
@@ -613,14 +681,48 @@ mixin _SpecForgeAiCoreMixin
     return null;
   }
 
+  /// Fusionne [project.briefDocuments] avec [attachments] lorsque [includeBriefDocuments]
+  /// est demandé (option directe), en dédupliquant sur nom + type MIME + taille.
+  List<VibeChatAttachment> _mergeBriefDocumentsIfRequested(
+    SpecForgeProject project,
+    List<VibeChatAttachment> attachments,
+    bool includeBriefDocuments,
+  ) {
+    if (!includeBriefDocuments || project.briefDocuments.isEmpty) {
+      return attachments;
+    }
+    final merged = List<VibeChatAttachment>.from(project.briefDocuments);
+    for (final att in attachments) {
+      final duplicate = merged.any(
+        (existing) =>
+            existing.name == att.name &&
+            existing.mimeType == att.mimeType &&
+            existing.bytes.length == att.bytes.length &&
+            existing.textContent == att.textContent,
+      );
+      if (!duplicate) {
+        merged.add(att);
+      }
+    }
+    return merged;
+  }
+
   String _specStageContextKey(SpecForgeStage stage) =>
       'spec:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
   String _uxStageContextKey(UxForgeStage stage) =>
       'ux:${_project?.activeFeatureId ?? 'default'}:${_uxScopeMode.name}:${stage.name}';
   String _qaStageContextKey(QaForgeStage stage) =>
       'qa:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
-  String _costStageContextKey(CostForgeStage stage) =>
-      'cost:${_project?.activeFeatureId ?? 'default'}:${stage.name}';
+  String _costStageContextKey(CostForgeStage stage) {
+    final current = _project;
+    final effMode = current == null
+        ? _costScopeMode
+        : CostProjectAggregator.effectiveScopeMode(current, _costScopeMode);
+    if (effMode == CostWorkspaceScopeMode.wholeProject) {
+      return 'cost:wholeProject:${stage.name}';
+    }
+    return 'cost:${current?.activeFeatureId ?? 'default'}:${stage.name}';
+  }
   String _valueObjectsContextKey({
     required ValueObjectScope scope,
     String? domainId,
@@ -686,6 +788,8 @@ mixin _SpecForgeAiCoreMixin
           readContextMapFocus: () => contextMapFocusSnapshot,
           readRunCatalog: () => _runCatalog,
           readWorkspaceProjects: () => _recentProjects,
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: toolNames,

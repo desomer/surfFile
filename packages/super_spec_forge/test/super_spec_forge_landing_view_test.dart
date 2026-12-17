@@ -210,13 +210,13 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.byKey(const ValueKey('landing-30-percent-box')),
-          findsOneWidget,
+        final thirtyPercentBox = find.byKey(
+          const ValueKey('landing-30-percent-box'),
         );
+        expect(thirtyPercentBox, findsOneWidget);
         expect(
           find.descendant(
-            of: find.byKey(const ValueKey('landing-30-percent-box')),
+            of: thirtyPercentBox,
             matching: find.textContaining(
               'combler le vide',
               findRichText: true,
@@ -226,7 +226,7 @@ void main() {
         );
         expect(
           find.descendant(
-            of: find.byKey(const ValueKey('landing-30-percent-box')),
+            of: thirtyPercentBox,
             matching: find.textContaining(
               'Over-engineering agentique & coûts IA doublés',
               findRichText: true,
@@ -279,6 +279,13 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(
+          find.textContaining(
+            '5. Charge cognitive & commandes de lancement difficiles à retenir',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
 
         // Dépliage du panneau « Pourquoi une IHM dédiée surpasse le tout-CLI » (plié par défaut).
         final cliVsUiTile = find.byKey(
@@ -296,6 +303,74 @@ void main() {
         expect(
           find.textContaining(
             '2. Lire et relire un JSON Schema complexe à l’œil nu est source d’erreurs',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+
+        // Dépliage du panneau « Pourquoi l’IA peine face aux décisions d’un SI d’envergure » (plié par défaut).
+        final siDecisionsTile = find.byKey(
+          const ValueKey('landing-si-decisions-tile'),
+        );
+        expect(siDecisionsTile, findsOneWidget);
+        expect(
+          find.textContaining('1. Optimisation locale par probabilité'),
+          findsNothing,
+        );
+        await tester.ensureVisible(siDecisionsTile);
+        await tester.pumpAndSettle();
+        await tester.tap(siDecisionsTile);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            '1. Optimisation locale par probabilité vs cohérence globale du SI',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            '5. Absence d’imputabilité en production (Day 2)',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+
+        // Dépliage du panneau « Pourquoi le développement via IA ne fonctionne-t-il presque jamais du premier coup ? » (plié par défaut).
+        final aiFirstShotTile = find.byKey(
+          const ValueKey('landing-ai-first-shot-limits-tile'),
+        );
+        expect(aiFirstShotTile, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('landing-ai-first-shot-frontend-card')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('landing-ai-first-shot-backend-card')),
+          findsNothing,
+        );
+        await tester.ensureVisible(aiFirstShotTile);
+        await tester.pumpAndSettle();
+        await tester.tap(aiFirstShotTile);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('landing-ai-first-shot-frontend-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('landing-ai-first-shot-backend-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            '1. Cécité visuelle & ergonomie réelle',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            '3. Concurrence, transactions & résilience distribuée omises',
             findRichText: true,
           ),
           findsOneWidget,

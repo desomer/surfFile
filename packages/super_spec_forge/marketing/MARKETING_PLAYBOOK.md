@@ -105,6 +105,7 @@ Empiler des dizaines de fichiers « Skills » Markdown dans un dépôt donne l�
 2. **Non-déterminisme d’exécution (s’exécutent… ou pas)** : rien ne garantit qu’un skill sera déclenché au bon moment ni suivi jusqu’au bout — sous contrainte de tokens, l’agent oublie silencieusement des directives ou n’en respecte qu’une fraction.
 3. **Dette de maintenance (*Skill Sprawl*)** : maintenir à la main des dizaines de skills à chaque évolution de stack, de contrat ou de règle métier reproduit exactement le problème de la documentation morte désynchronisée du code.
 4. **Absence de vérificateur déterministe** : un skill est une suggestion textuelle, pas un validateur JSON Schema, un audit de cohérence inter-couches ou un outil typé.
+5. **Charge cognitive & commandes de lancement difficiles à retenir** : plus le catalogue de skills grandit, plus les équipes doivent mémoriser de commandes slash, d’alias et d’arguments pour déclencher la bonne procédure — générant de la friction mentale, des erreurs d’invocation et des oublis.
 
 **La réponse SpecForge** : remplacer les skills fourre-tout par **+20 agents spécialisés par atelier**, **56 outils / MCP internes auditables** et des **prompts générés dynamiquement** à partir des modèles, ADR *Acceptés*, Design Patterns et stacks techniques à jour.
 
@@ -118,6 +119,29 @@ Piloter la conception uniquement en CLI (ligne de commande) avec des sorties Mar
 2. **La lecture humaine d’un JSON Schema complexe est pénible et risquée** : relire à la main des schémas Draft 2020-12 imbriqués (`$ref`, tableaux, bornes, `x-enumNames`, `x-mask`, `x-database-index`) en JSON/YAML brut fatigue l’attention et masque les incohérences.
 3. **Une IHM dédiée apporte un vrai levier de maîtrise** : **Arbre & Inspecteur** avec validateur Seed en direct, **comparateur Diff 3-voies (`+ / ~ / -`)**, frise **Event Storming**, **Context Map & C4**, **Example Mapping 4 couleurs**, éditeur visuel de règles et aperçu WebView2 avec sommaire/Mermaid.
 4. **Le meilleur des deux mondes** : l’équipe conçoit visuellement selon son **Prisme (`Product / Architect / Dev`)**, tout en produisant des fichiers **Git**, **OpenSpec (`specs/`)** et des **prompts agentiques** directement consommables en aval par les agents CLI dans l’IDE.
+
+</details>
+
+<details>
+<summary><strong>Approfondir : Pourquoi le développement via IA ne fonctionne-t-il presque jamais du premier coup ? (Argumentaire Front & Back)</strong></summary>
+
+Un assistant IA génère vite 85 à 90 % d’une fonctionnalité crédible, mais échoue très souvent au premier essai réel : il prédit du code à partir d’un contexte partiel, sans voir l’écran rendu ni exécuter le système cible, déclenchant un effet ping-pong coûteux en tokens et en régressions.
+
+**Côté Frontend (UI, UX, États & Rendu)** :
+1. **Cécité visuelle (« coder sans voir »)** : layout écrit à l’aveugle (overflows, alignements cassés, responsive fragile, contrastes WCAG non respectés).
+2. **Explosion des états d’interface** : le premier jet ne traite que le *happy path* et oublie chargement, états vides, erreurs réseau partielles, double-clic, pagination, filtres combinés et formulaires non enregistrés.
+3. **État client & cycle de vie fragiles** : re-renders en boucle, listeners non disposés, *race conditions* API et cache client désynchronisé après mutation.
+4. **Dérive Design System & navigation** : styles locaux inventés, widgets dupliqués, focus clavier/accessibilité cassés et guards RBAC oubliés.
+5. **Régressions en cascade au fil des retouches** : chaque ajustement prompté en langage naturel risque de casser un autre comportement d’écran.
+
+**Côté Backend (Domaine, Données, Contrats & Production)** :
+1. **Cas limites métier oubliés** : arrondis, TVA, fuseaux horaires, droits RBAC par ressource, transitions d’état interdites et règles `RG-xxx` contradictoires.
+2. **Désalignement contrats / schémas / BDD** : écarts de nommage, nullabilité, typage, contraintes d’unicité, relations `1:N` et migrations cassantes entre DTO, OpenAPI, AsyncAPI et base.
+3. **Concurrence & résilience distribuée ignorées** : absence d’idempotence, de verrouillage optimiste (`__v`), de transactions multi-agrégats, de Sagas/compensations et de timeouts/retries.
+4. **Performance sous charge & angles morts sécurité** : requêtes `N+1`, index absents, mémoire non bornée, failles BOLA/IDOR ou fuites PII dans les logs.
+5. **Tests complaisants & décalage d’environnement** : mocks trop permissifs validant le propre code biaisé de l’IA et APIs/versions de dépendances obsolètes ou hallucinées.
+
+**La réponse SpecForge** : verrouiller l’amont **Front** (parcours, états, `DESIGN.md`, `TOKENS.json`, guards RBAC ou **SuperDesigner** No-Code) et **Back** (JSON Schema, `RG-xxx`, OpenAPI/AsyncAPI, Sagas, ADR *Acceptés*, BDD/TDD avant le code) pour rapprocher la génération IA du « bon du premier coup ».
 
 </details>
 

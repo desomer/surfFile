@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_spec_forge/main.dart';
@@ -202,12 +203,29 @@ void main() {
           find.byKey(const ValueKey('plan-nested-canvas')),
           findsOneWidget,
         );
-        expect(find.text('Budget IT'), findsWidgets);
+        final groupingToggle = tester.widget<SegmentedButton<PlanGroupingMode>>(
+          find.byKey(const ValueKey('plan-grouping-toggle')),
+        );
+        expect(
+          groupingToggle.segments.map((s) => s.value).toList(),
+          <PlanGroupingMode>[
+            PlanGroupingMode.byCapability,
+            PlanGroupingMode.byProduct,
+            PlanGroupingMode.byDomain,
+          ],
+        );
+        expect(
+          groupingToggle.selected,
+          <PlanGroupingMode>{PlanGroupingMode.byCapability},
+        );
+        expect(find.text('Pilotage FinOps'), findsWidgets);
         expect(find.text('Allocation'), findsWidgets);
 
         // Drill-down sur le Bounded Context Allocation
         final drillBcBtn = find.byKey(
-          const ValueKey('plan-drill-plan_dom_dom_it_bc_bc_alloc'),
+          const ValueKey(
+            'plan-drill-plan_capmap_cap_cap_finops_bc_bc_alloc',
+          ),
         );
         expect(drillBcBtn, findsOneWidget);
         await tester.tap(drillBcBtn);
@@ -216,7 +234,9 @@ void main() {
         // Le fil d'Ariane contient le BC focalisé et l'inspecteur affiche ses détails
         expect(
           find.byKey(
-            const ValueKey('plan-breadcrumb-plan_dom_dom_it_bc_bc_alloc'),
+            const ValueKey(
+              'plan-breadcrumb-plan_capmap_cap_cap_finops_bc_bc_alloc',
+            ),
           ),
           findsOneWidget,
         );
@@ -232,7 +252,7 @@ void main() {
     );
 
     testWidgets(
-      'Zoom molette par pas de 10 % centré sur le composant survolé et boutons ±10 %',
+      'Molette seule fait le zoom visuel ±10 % (avec détail progressif) et Ctrl + molette fait le zoom sémantique sans changer la taille des textes',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1440, 960));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -254,10 +274,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('100%'), findsOneWidget);
+        expect(find.text('POST /allocations'), findsNothing);
 
-        // Survoler le coin haut-gauche du composant Budget API (hors de son centre)
+        // 1. Molette SANS Ctrl : zoom visuel +10 % centré sur la boîte survolée
         final appFinder = find.byKey(
-          const ValueKey('plan-node-plan_dom_dom_it_bc_bc_alloc_app_svc_budget_api'),
+          const ValueKey(
+            'plan-node-plan_capmap_cap_cap_finops_bc_bc_alloc_app_svc_budget_api',
+          ),
         );
         expect(appFinder, findsOneWidget);
         final appTopLeft = tester.getTopLeft(appFinder);
@@ -273,12 +296,17 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('110%'), findsOneWidget);
-        final appCenterAfter = tester.getCenter(appFinder);
-        // Le centre du composant survolé reste figé (zoom centré sur lui)
-        expect((appCenterAfter.dx - appCenterBefore.dx).abs(), lessThan(1.0));
-        expect((appCenterAfter.dy - appCenterBefore.dy).abs(), lessThan(1.0));
+        final appCenterAfterVisual = tester.getCenter(appFinder);
+        expect(
+          (appCenterAfterVisual.dx - appCenterBefore.dx).abs(),
+          lessThan(1.0),
+        );
+        expect(
+          (appCenterAfterVisual.dy - appCenterBefore.dy).abs(),
+          lessThan(1.0),
+        );
 
-        // Boutons +10 % et -10 %
+        // Boutons +10 % et -10 %, puis zoom visuel >= 160 % révélant plus de détail
         await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
         await tester.pumpAndSettle();
         expect(find.text('120%'), findsOneWidget);
@@ -286,11 +314,62 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('plan-zoom-out-btn')));
         await tester.pumpAndSettle();
         expect(find.text('110%'), findsOneWidget);
+
+        for (var i = 0; i < 5; i++) {
+          await tester.tap(find.byKey(const ValueKey('plan-zoom-in-btn')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('160%'), findsOneWidget);
+        expect(find.text('POST /allocations'), findsOneWidget);
+
+        // Réinitialisation à 100 %
+        await tester.tap(find.byKey(const ValueKey('plan-zoom-reset-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('100%'), findsOneWidget);
+        expect(find.text('POST /allocations'), findsNothing);
+
+        // 2. Molette AVEC Ctrl : zoom sémantique L3 → L4 sans changer le zoom visuel (100 %)
+        final appCenterBeforeSemantic = tester.getCenter(appFinder);
+        final semanticHoverPos = tester.getTopLeft(appFinder) + const Offset(12, 12);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        addTearDown(() async {
+          if (HardwareKeyboard.instance.isControlPressed) {
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          }
+        });
+        await tester.sendEventToBinding(pointer.hover(semanticHoverPos));
+        await tester.pump();
+        await tester.sendEventToBinding(
+          pointer.scroll(const Offset(0, -120)),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+
+        expect(find.text('100%'), findsOneWidget);
+        expect(find.text('POST /allocations'), findsOneWidget);
+        final interactiveViewer = tester.widget<InteractiveViewer>(
+          find.byType(InteractiveViewer),
+        );
+        expect(
+          interactiveViewer.transformationController!.value
+              .getMaxScaleOnAxis(),
+          closeTo(1.0, 0.0001),
+        );
+        final appCenterAfterSemantic = tester.getCenter(appFinder);
+        expect(
+          (appCenterAfterSemantic.dx - appCenterBeforeSemantic.dx).abs(),
+          lessThan(1.0),
+        );
+        expect(
+          (appCenterAfterSemantic.dy - appCenterBeforeSemantic.dy).abs(),
+          lessThan(1.0),
+        );
       },
     );
 
     testWidgets(
-      'ArchitecturePlanView déclenche onOpenDesignTarget depuis l’inspecteur et bascule en mode Capability Map',
+      'ArchitecturePlanView déclenche onOpenDesignTarget depuis l’inspecteur et bascule en mode Par Domaine',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1440, 960));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -320,9 +399,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Pilotage FinOps'), findsWidgets);
+
         // Sélectionner le Bounded Context
         await tester.tap(
-          find.byKey(const ValueKey('plan-node-plan_dom_dom_it_bc_bc_alloc')),
+          find.byKey(
+            const ValueKey(
+              'plan-node-plan_capmap_cap_cap_finops_bc_bc_alloc',
+            ),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -336,15 +421,18 @@ void main() {
         expect(openedTarget, PlanDesignTarget.contextMap);
         expect(openedDomainId, 'dom_it');
 
-        // Basculer en vue Par Capability Map
-        await tester.tap(find.text('Par Capability Map'));
+        // Basculer en vue Par Domaine
+        await tester.tap(find.text('Par Domaine'));
         await tester.pumpAndSettle();
-        expect(find.text('Pilotage FinOps'), findsWidgets);
+        expect(
+          find.byKey(const ValueKey('plan-node-plan_dom_dom_it_bc_bc_alloc')),
+          findsOneWidget,
+        );
       },
     );
 
     testWidgets(
-      'PlanNestedCanvas reste sans overflow au niveau L5 même avec texte agrandi et attributs',
+      'PlanNestedCanvas reste sans overflow aux niveaux L5 et L6 même avec texte agrandi et attributs',
       (WidgetTester tester) async {
         await tester.binding.setSurfaceSize(const Size(1440, 960));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -376,6 +464,14 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Budget IT'), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(
+          find.byKey(const ValueKey('plan-depth-dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(PlanZoomDepth.l6DetailedSpecs.label).last);
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );
@@ -427,8 +523,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Basculer CapabilityMapTab sur Fonctions & Produits et créer un produit
-        await tester.tap(find.textContaining('Fonctions & Produits'));
+        // 1. Basculer CapabilityMapTab sur Business Functions & Produits et créer un produit
+        await tester.tap(find.textContaining('Business Functions & Produits'));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('add-product-btn')));
         await tester.pumpAndSettle();
@@ -468,6 +564,53 @@ void main() {
         await tester.pumpAndSettle();
         expect(catalog.c4Architecture.components, hasLength(1));
         expect(find.text('AllocationService'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'C4ModelTab ouvre le dialogue de flux C4 sans débordement avec des libellés longs',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 860));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final catalog = _samplePlanCatalog().copyWith(
+          c4Architecture: C4ArchitectureSpec(
+            containers: const [
+              C4ContainerNode(
+                id: 'c4_long_1',
+                name:
+                    'Service Orchestrateur de Facturation Internationale et Conformité Réglementaire Multi-Entités',
+                kind: C4ContainerKind.apiService,
+                boundedContextId: 'bc_alloc',
+              ),
+              C4ContainerNode(
+                id: 'c4_long_2',
+                name:
+                    'Base de Données Analytique Consolidée pour le Pilotage Financier et la Gouvernance Budgétaire',
+                kind: C4ContainerKind.database,
+                boundedContextId: 'bc_alloc',
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: C4ModelTab(
+                catalog: catalog,
+                onCatalogChanged: (_) async {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Flux C4'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Nouveau flux C4'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

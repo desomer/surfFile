@@ -2,15 +2,15 @@
 /// ([CrossFeatureObjectAnalyzer]) selon la politique `additive_warn_on_validated`.
 library;
 
+import 'dart:isolate';
+
 import 'package:flutter/foundation.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
 import '../models/json_schema_constraints.dart';
-import '../models/qa/qa_fixture_spec.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_initiative.dart';
-import '../models/ux/ux_screen_spec.dart';
 
 /// Nature de la divergence structurelle d'un objet métier entre la feature
 /// analysée et une feature sœur du portefeuille.
@@ -471,6 +471,41 @@ class PortfolioCrossObjectSummary {
 /// Moteur pur et déterministe d'analyse de gouvernance et d'impact inter-features
 /// des objets métiers selon la politique `additive_warn_on_validated`.
 abstract final class CrossFeatureObjectAnalyzer {
+  /// Seuil minimal de features au-delà duquel [analyzePortfolioAsync] déporte
+  /// l'analyse complète dans un [Isolate] dédié.
+  static const int isolateFeatureThreshold = 4;
+
+  static List<SpecInitiative>? _cachedPortfolioInitiatives;
+  static PortfolioCrossObjectSummary? _cachedPortfolioSummary;
+
+  static bool _sameInitiativeRefs(
+    List<SpecInitiative>? a,
+    List<SpecInitiative> b,
+  ) {
+    if (a == null) return false;
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  /// Retourne la synthèse portefeuille déjà en cache si les références
+  /// d'initiatives de [project] sont inchangées, sinon `null`.
+  static PortfolioCrossObjectSummary? cachedPortfolioFor(
+    SpecForgeProject project,
+  ) => _sameInitiativeRefs(_cachedPortfolioInitiatives, project.initiatives)
+      ? _cachedPortfolioSummary
+      : null;
+
+  /// Vide explicitement le cache portefeuille en mémoire (utile pour les tests).
+  @visibleForTesting
+  static void clearPortfolioCache() {
+    _cachedPortfolioInitiatives = null;
+    _cachedPortfolioSummary = null;
+  }
+
   /// Analyse le partage, les divergences (`identical`, `additive`, `behindSibling`,
   /// `breaking`) et les impacts aval (`RG`, `UX`, `QA`) des objets métiers de
   /// [featureId] (ou de `project.activeFeatureId` par défaut) vis-à-vis des
@@ -484,6 +519,18 @@ abstract final class CrossFeatureObjectAnalyzer {
     String? featureId,
   }) {
     final trimmedId = featureId?.trim();
+    final targetId = (trimmedId == null || trimmedId.isEmpty)
+        ? project.activeFeatureId
+        : trimmedId;
+    final cachedPortfolio = cachedPortfolioFor(project);
+    if (cachedPortfolio != null) {
+      final cachedReport = cachedPortfolio.byFeatureId[targetId];
+      if (cachedReport != null) return cachedReport;
+      if (project.featureById(targetId) == null) {
+        return FeatureCrossObjectReport(featureId: trimmedId ?? '');
+      }
+    }
+
     final targetFeature = (trimmedId == null || trimmedId.isEmpty)
         ? project.activeFeature
         : project.featureById(trimmedId);
@@ -492,30 +539,43 @@ abstract final class CrossFeatureObjectAnalyzer {
       return FeatureCrossObjectReport(featureId: trimmedId ?? '');
     }
 
-    if (project.allFeatures.length <= 1 || _isArchived(targetFeature)) {
+    if (project.totalFeatureCount <= 1 || _isArchived(targetFeature)) {
       return _buildIsolatedReport(targetFeature);
     }
 
-    final siblingEntries = <({SpecInitiative initiative, SpecFeatureSpec feature})>[
-      for (final init in project.initiatives)
-        for (final feat in init.features)
-          if (feat.id != targetFeature.id && !_isArchived(feat))
-            (initiative: init, feature: feat),
-    ];
+    final index = _PortfolioAnalysisIndex(project.initiatives);
+    return _analyzeFeatureWithIndex(
+      index: index,
+      targetFeature: targetFeature,
+    );
+  }
 
-    if (siblingEntries.isEmpty) {
+  static FeatureCrossObjectReport _analyzeFeatureWithIndex({
+    required _PortfolioAnalysisIndex index,
+    required SpecFeatureSpec targetFeature,
+  }) {
+    if (index.totalFeatureCount <= 1 || _isArchived(targetFeature)) {
       return _buildIsolatedReport(targetFeature);
     }
 
+    final nonArchivedEntries = index.nonArchivedEntries;
+    if (nonArchivedEntries.length <= 1) {
+      return _buildIsolatedReport(targetFeature);
+    }
+
+    final activeObjIndex = index.objectIndexFor(targetFeature);
     final byObjectId = <String, ObjectCrossFeatureReport>{};
     for (final activeObj in targetFeature.businessObjects) {
       final links = <SiblingFeatureObjectLink>[];
-      for (final entry in siblingEntries) {
+      for (final entry in nonArchivedEntries) {
         final siblingFeat = entry.feature;
+        if (siblingFeat.id == targetFeature.id) continue;
+        final siblingObjIndex = index.objectIndexFor(siblingFeat);
         final siblingObj = _findMatchingSiblingObject(
           activeFeature: targetFeature,
           activeObj: activeObj,
           siblingFeature: siblingFeat,
+          siblingIndex: siblingObjIndex,
         );
         if (siblingObj == null) continue;
 
@@ -526,6 +586,9 @@ abstract final class CrossFeatureObjectAnalyzer {
             siblingInitiative: entry.initiative,
             siblingFeature: siblingFeat,
             siblingObj: siblingObj,
+            activeIndex: activeObjIndex,
+            siblingIndex: siblingObjIndex,
+            portfolioIndex: index,
           ),
         );
       }
@@ -533,6 +596,8 @@ abstract final class CrossFeatureObjectAnalyzer {
       final selfImpacts = _computeSelfValidatedImpacts(
         feature: targetFeature,
         activeObj: activeObj,
+        featureObjIndex: activeObjIndex,
+        portfolioIndex: index,
       );
 
       byObjectId[activeObj.id] = ObjectCrossFeatureReport(
@@ -572,6 +637,8 @@ abstract final class CrossFeatureObjectAnalyzer {
       treatUnimportedSiblingExtensionsAsBreaking:
           isSourceValidated && !isTargetValidated,
       syncBaselineObject: syncBaselineObject,
+      activeIndex: _FeatureObjectIndex.fromFeature(targetFeature),
+      siblingIndex: _FeatureObjectIndex.fromFeature(sourceFeature),
     );
     acc.compareObjects();
     final downstreamImpacts = _collectDownstreamImpacts(
@@ -593,17 +660,60 @@ abstract final class CrossFeatureObjectAnalyzer {
 
   /// Construit la synthèse portefeuille complète sur `project.allFeatures` en
   /// ignorant les features archivées pour le décompte canonique et les alertes.
+  ///
+  /// Résultat mémoïsé tant que les références de `project.initiatives` ne changent pas.
   static PortfolioCrossObjectSummary analyzePortfolio(
     SpecForgeProject project,
   ) {
+    final cached = cachedPortfolioFor(project);
+    if (cached != null) return cached;
+
+    final initiatives = project.initiatives;
+    final summary = _computePortfolio(initiatives);
+    _cachedPortfolioInitiatives = initiatives;
+    _cachedPortfolioSummary = summary;
+    return summary;
+  }
+
+  /// Version asynchrone de [analyzePortfolio] qui déporte le calcul dans un
+  /// [Isolate] dédié dès que le projet atteint [isolateFeatureThreshold] features
+  /// (hors plateforme Web) et met en cache le résultat sur les références
+  /// d'initiatives.
+  static Future<PortfolioCrossObjectSummary> analyzePortfolioAsync(
+    SpecForgeProject project,
+  ) async {
+    final cached = cachedPortfolioFor(project);
+    if (cached != null) return cached;
+
+    final featureCount = project.totalFeatureCount;
+    if (kIsWeb || featureCount <= 1 || featureCount < isolateFeatureThreshold) {
+      return analyzePortfolio(project);
+    }
+
+    final initiatives = project.initiatives;
+    final summary = await Isolate.run(() => _computePortfolio(initiatives));
+    _cachedPortfolioInitiatives = initiatives;
+    _cachedPortfolioSummary = summary;
+    return summary;
+  }
+
+  static PortfolioCrossObjectSummary _computePortfolio(
+    List<SpecInitiative> initiatives,
+  ) {
+    final index = _PortfolioAnalysisIndex(initiatives);
     final byFeatureId = <String, FeatureCrossObjectReport>{};
     final nonArchivedFeatures = <SpecFeatureSpec>[];
 
-    for (final feature in project.allFeatures) {
-      final report = analyzeFeature(project, featureId: feature.id);
-      byFeatureId[feature.id] = report;
-      if (!_isArchived(feature)) {
-        nonArchivedFeatures.add(feature);
+    for (final init in initiatives) {
+      for (final feature in init.features) {
+        final report = _analyzeFeatureWithIndex(
+          index: index,
+          targetFeature: feature,
+        );
+        byFeatureId[feature.id] = report;
+        if (!_isArchived(feature)) {
+          nonArchivedFeatures.add(feature);
+        }
       }
     }
 
@@ -647,17 +757,61 @@ abstract final class CrossFeatureObjectAnalyzer {
       }
     }
 
-    for (var i = 0; i < nodes.length; i++) {
-      for (var j = i + 1; j < nodes.length; j++) {
-        if (nodes[i].feature.id == nodes[j].feature.id) continue;
-        if (_objectsMatchCanonically(
-          featureA: nodes[i].feature,
-          objA: nodes[i].object,
-          featureB: nodes[j].feature,
-          objB: nodes[j].object,
-        )) {
-          unionNodes(i, j);
+    void registerBucket(
+      Map<String, _UnionKeyBucket> buckets,
+      String key,
+      int nodeIdx,
+      String featId,
+    ) {
+      final bucket = buckets[key];
+      if (bucket == null) {
+        buckets[key] = _UnionKeyBucket(firstIdx: nodeIdx, firstFeatId: featId);
+      } else if (bucket.secondIdx != null) {
+        unionNodes(nodeIdx, bucket.firstIdx);
+      } else if (bucket.firstFeatId == featId) {
+        (bucket.sameFeatIndices ??= <int>[]).add(nodeIdx);
+      } else {
+        bucket.secondIdx = nodeIdx;
+        unionNodes(nodeIdx, bucket.firstIdx);
+        if (bucket.sameFeatIndices case final deferred?) {
+          for (final prevIdx in deferred) {
+            unionNodes(nodeIdx, prevIdx);
+          }
+          bucket.sameFeatIndices = null;
         }
+      }
+    }
+
+    final idBuckets = <String, _UnionKeyBucket>{};
+    final techBuckets = <String, _UnionKeyBucket>{};
+    final nameBuckets = <String, _UnionKeyBucket>{};
+    final nodeIndicesByFeatureAndId = <String, Map<String, List<int>>>{};
+
+    for (var i = 0; i < nodes.length; i++) {
+      final featId = nodes[i].feature.id;
+      final obj = nodes[i].object;
+      final idLower = obj.id.trim().toLowerCase();
+      final techLower = obj.technicalName.trim().toLowerCase();
+      final nameLower = obj.name.trim().toLowerCase();
+
+      registerBucket(idBuckets, idLower, i, featId);
+      registerBucket(techBuckets, techLower, i, featId);
+      registerBucket(nameBuckets, nameLower, i, featId);
+
+      final byId = nodeIndicesByFeatureAndId[featId] ??= <String, List<int>>{};
+      (byId[idLower] ??= <int>[]).add(i);
+    }
+
+    for (var i = 0; i < nodes.length; i++) {
+      final feat = nodes[i].feature;
+      final base = feat.syncBaselineFor(nodes[i].object.id);
+      if (base == null || base.sourceFeatureId == feat.id) continue;
+      final sourceIdLower = base.sourceEntryId.trim().toLowerCase();
+      final matches =
+          nodeIndicesByFeatureAndId[base.sourceFeatureId]?[sourceIdLower];
+      if (matches == null) continue;
+      for (final targetIdx in matches) {
+        unionNodes(i, targetIdx);
       }
     }
 
@@ -704,89 +858,33 @@ abstract final class CrossFeatureObjectAnalyzer {
     required SpecFeatureSpec activeFeature,
     required BusinessObjectSpec activeObj,
     required SpecFeatureSpec siblingFeature,
+    _FeatureObjectIndex? siblingIndex,
   }) {
     if (siblingFeature.businessObjects.isEmpty) return null;
+    final idx = siblingIndex ?? _FeatureObjectIndex.fromFeature(siblingFeature);
 
     // 1. Lien explicite de baseline de synchronisation inter-features.
     final activeBase = activeFeature.syncBaselineFor(activeObj.id);
     if (activeBase != null &&
         activeBase.sourceFeatureId == siblingFeature.id &&
         activeBase.sourceEntryId.trim().isNotEmpty) {
-      final targetLower = activeBase.sourceEntryId.trim().toLowerCase();
-      for (final candidate in siblingFeature.businessObjects) {
-        if (candidate.id.trim().toLowerCase() == targetLower) {
-          return candidate;
-        }
-      }
+      final found = idx.byIdLower[activeBase.sourceEntryId.trim().toLowerCase()];
+      if (found != null) return found;
     }
-    for (final candidate in siblingFeature.businessObjects) {
-      final sibBase = siblingFeature.syncBaselineFor(candidate.id);
-      if (sibBase != null &&
-          sibBase.sourceFeatureId == activeFeature.id &&
-          sibBase.sourceEntryId.trim().toLowerCase() ==
-              activeObj.id.trim().toLowerCase()) {
-        return candidate;
-      }
-    }
+    final activeIdLower = activeObj.id.trim().toLowerCase();
+    final reverseFound = idx.bySyncSource[activeFeature.id]?[activeIdLower];
+    if (reverseFound != null) return reverseFound;
 
     // 2. Identifiant technique exact (insensible à la casse).
-    final idLower = activeObj.id.trim().toLowerCase();
-    for (final candidate in siblingFeature.businessObjects) {
-      if (candidate.id.trim().toLowerCase() == idLower) {
-        return candidate;
-      }
-    }
+    final byId = idx.byIdLower[activeIdLower];
+    if (byId != null) return byId;
 
     // 3. Nom technique PascalCase exact (insensible à la casse).
-    final techLower = activeObj.technicalName.trim().toLowerCase();
-    for (final candidate in siblingFeature.businessObjects) {
-      if (candidate.technicalName.trim().toLowerCase() == techLower) {
-        return candidate;
-      }
-    }
+    final byTech = idx.byTechLower[activeObj.technicalName.trim().toLowerCase()];
+    if (byTech != null) return byTech;
 
     // 4. Nom métier lisible exact (insensible à la casse).
-    final nameLower = activeObj.name.trim().toLowerCase();
-    for (final candidate in siblingFeature.businessObjects) {
-      if (candidate.name.trim().toLowerCase() == nameLower) {
-        return candidate;
-      }
-    }
-
-    return null;
-  }
-
-  static bool _objectsMatchCanonically({
-    required SpecFeatureSpec featureA,
-    required BusinessObjectSpec objA,
-    required SpecFeatureSpec featureB,
-    required BusinessObjectSpec objB,
-  }) {
-    final baseA = featureA.syncBaselineFor(objA.id);
-    if (baseA != null &&
-        baseA.sourceFeatureId == featureB.id &&
-        baseA.sourceEntryId.trim().toLowerCase() ==
-            objB.id.trim().toLowerCase()) {
-      return true;
-    }
-    final baseB = featureB.syncBaselineFor(objB.id);
-    if (baseB != null &&
-        baseB.sourceFeatureId == featureA.id &&
-        baseB.sourceEntryId.trim().toLowerCase() ==
-            objA.id.trim().toLowerCase()) {
-      return true;
-    }
-    if (objA.id.trim().toLowerCase() == objB.id.trim().toLowerCase()) {
-      return true;
-    }
-    if (objA.technicalName.trim().toLowerCase() ==
-        objB.technicalName.trim().toLowerCase()) {
-      return true;
-    }
-    if (objA.name.trim().toLowerCase() == objB.name.trim().toLowerCase()) {
-      return true;
-    }
-    return false;
+    return idx.byNameLower[activeObj.name.trim().toLowerCase()];
   }
 
   static SiblingFeatureObjectLink _buildSiblingLink({
@@ -795,6 +893,9 @@ abstract final class CrossFeatureObjectAnalyzer {
     required SpecInitiative siblingInitiative,
     required SpecFeatureSpec siblingFeature,
     required BusinessObjectSpec siblingObj,
+    required _FeatureObjectIndex activeIndex,
+    required _FeatureObjectIndex siblingIndex,
+    required _PortfolioAnalysisIndex portfolioIndex,
   }) {
     final isSiblingValidated =
         siblingFeature.effectiveStatus == SpecPortfolioStatus.validated;
@@ -818,6 +919,8 @@ abstract final class CrossFeatureObjectAnalyzer {
           isSiblingValidated && !isActiveValidated,
       syncBaselineObject: syncBaseObj,
       siblingSyncedFromActiveObject: siblingSyncedFromActiveObj,
+      activeIndex: activeIndex,
+      siblingIndex: siblingIndex,
     );
     acc.compareObjects();
 
@@ -826,6 +929,9 @@ abstract final class CrossFeatureObjectAnalyzer {
       targetFeature: siblingFeature,
       targetObj: siblingObj,
       impactCandidates: acc.impactCandidates,
+      downstreamIndex: acc.impactCandidates.isEmpty
+          ? null
+          : portfolioIndex.downstreamIndexFor(siblingFeature),
     );
 
     // Si la feature sœur est validée (face à une feature en cours ou suite à une
@@ -882,6 +988,8 @@ abstract final class CrossFeatureObjectAnalyzer {
   static List<CrossFeatureDownstreamImpact> _computeSelfValidatedImpacts({
     required SpecFeatureSpec feature,
     required BusinessObjectSpec activeObj,
+    required _FeatureObjectIndex featureObjIndex,
+    required _PortfolioAnalysisIndex portfolioIndex,
   }) {
     final candidates = <_ImpactCandidate>[];
     final seenNamesLower = <String>{};
@@ -898,10 +1006,12 @@ abstract final class CrossFeatureObjectAnalyzer {
         isSiblingValidated: isValidated,
         treatUnimportedSiblingExtensionsAsBreaking: isValidated,
         syncBaselineObject: baseline.baseObject,
+        activeIndex: featureObjIndex,
+        siblingIndex: featureObjIndex,
       );
       acc.compareObjects();
       for (final c in acc.impactCandidates) {
-        if (seenNamesLower.add(c.name.toLowerCase())) {
+        if (seenNamesLower.add(c.nameLower)) {
           candidates.add(c);
         }
       }
@@ -963,6 +1073,7 @@ abstract final class CrossFeatureObjectAnalyzer {
       targetFeature: feature,
       targetObj: activeObj,
       impactCandidates: candidates,
+      downstreamIndex: portfolioIndex.downstreamIndexFor(feature),
     );
   }
 
@@ -1034,17 +1145,28 @@ abstract final class CrossFeatureObjectAnalyzer {
     required SpecFeatureSpec targetFeature,
     required BusinessObjectSpec targetObj,
     required List<_ImpactCandidate> impactCandidates,
+    _FeatureDownstreamIndex? downstreamIndex,
   }) {
     if (impactCandidates.isEmpty) {
       return const <CrossFeatureDownstreamImpact>[];
     }
 
+    final idx =
+        downstreamIndex ?? _FeatureDownstreamIndex.fromFeature(targetFeature);
     final impacts = <CrossFeatureDownstreamImpact>[];
     final seenKeys = <String>{};
-    final featCode = targetFeature.code.trim().isNotEmpty
-        ? targetFeature.code.trim()
-        : targetFeature.name.trim();
-    final statusLabel = targetFeature.effectiveStatus.label;
+    final featCode = idx.featCode;
+    final statusLabel = idx.statusLabel;
+
+    final objIdLower = targetObj.id.trim().toLowerCase();
+    final objTechLower = targetObj.technicalName.trim().toLowerCase();
+    final objNameLower = targetObj.name.trim().toLowerCase();
+
+    bool matchesObjLower(String needleLower) =>
+        needleLower.isNotEmpty &&
+        (needleLower == objIdLower ||
+            needleLower == objTechLower ||
+            needleLower == objNameLower);
 
     void recordImpact({
       required CrossFeatureDownstreamArea area,
@@ -1053,7 +1175,7 @@ abstract final class CrossFeatureObjectAnalyzer {
       required _ImpactCandidate candidate,
     }) {
       final key =
-          '${area.name}|${artifactRef.toLowerCase()}|${candidate.name.toLowerCase()}';
+          '${area.name}|${artifactRef.toLowerCase()}|${candidate.nameLower}';
       if (!seenKeys.add(key)) return;
       final summary = _buildImpactSummary(
         candidate: candidate,
@@ -1079,114 +1201,149 @@ abstract final class CrossFeatureObjectAnalyzer {
     final impactedFixtureRefsByAttrLower = <String, Set<String>>{};
 
     // 1. Règles de gestion (RG)
-    for (final rule in targetFeature.businessRules) {
-      if (!rule.active) continue;
-      final targetsObj = _ruleTargetsObject(rule, targetObj);
-      final ruleRef = rule.code.trim().isNotEmpty ? rule.code.trim() : rule.id;
+    for (final rule in idx.activeRules) {
+      var targetsObj = false;
+      for (final ref in rule.targetObjectRefsLower) {
+        if (matchesObjLower(ref)) {
+          targetsObj = true;
+          break;
+        }
+      }
+      if (!targetsObj) {
+        for (final attr in rule.cleanedTargetAttrs) {
+          final prefix = attr.prefixLower;
+          if (prefix != null && matchesObjLower(prefix)) {
+            targetsObj = true;
+            break;
+          }
+        }
+      }
 
       for (final candidate in impactCandidates) {
         if (candidate.reason == _ImpactReason.addedRequiredWithoutDefault) {
           continue;
         }
-        if (_ruleReferencesCandidate(
-          rule: rule,
-          targetObj: targetObj,
-          ruleTargetsObj: targetsObj,
-          candidate: candidate,
-        )) {
+        var matched = false;
+        for (final attr in rule.cleanedTargetAttrs) {
+          final prefix = attr.prefixLower;
+          if (prefix != null && matchesObjLower(prefix)) {
+            if (_pathLowerMatchesCandidate(attr.restLower, candidate)) {
+              matched = true;
+              break;
+            }
+            continue;
+          }
+          if (targetsObj &&
+              _pathLowerMatchesCandidate(attr.cleanedLower, candidate)) {
+            matched = true;
+            break;
+          }
+        }
+        if (!matched &&
+            targetsObj &&
+            _textLowerMentionsCandidate(rule.textBlobLower, candidate)) {
+          matched = true;
+        }
+
+        if (matched) {
           recordImpact(
             area: CrossFeatureDownstreamArea.businessRule,
-            artifactRef: ruleRef,
+            artifactRef: rule.ruleRef,
             artifactTitle: rule.title,
             candidate: candidate,
           );
-          final key = candidate.name.toLowerCase();
+          final key = candidate.nameLower;
           final set = impactedRuleRefsByAttrLower[key] ??= <String>{};
-          set.add(rule.id.toLowerCase());
-          if (rule.code.trim().isNotEmpty) {
-            set.add(rule.code.trim().toLowerCase());
+          set.add(rule.idLower);
+          if (rule.codeLower.isNotEmpty) {
+            set.add(rule.codeLower);
           }
         }
       }
     }
 
     // 2. Écrans & blocs UX (SCR)
-    for (final screen in targetFeature.uxSpec.screens) {
-      final screenRef = screen.code.trim().isNotEmpty
-          ? screen.code.trim()
-          : screen.id;
-      final screenTargetsObj =
-          screen.primaryObjectId.trim().isNotEmpty &&
-          _matchesObject(targetObj, screen.primaryObjectId);
+    for (final screen in idx.screens) {
+      final screenTargetsObj = matchesObjLower(screen.primaryObjectIdLower);
 
       for (final candidate in impactCandidates) {
         if (candidate.reason == _ImpactReason.addedRequiredWithoutDefault) {
           continue;
         }
-        if (_screenReferencesCandidate(
-          screen: screen,
-          targetObj: targetObj,
-          screenTargetsObj: screenTargetsObj,
-          candidate: candidate,
-        )) {
+        var matched = false;
+        for (final slot in screen.slots) {
+          final slotTargetsObj = slot.businessObjectIdLower.isNotEmpty
+              ? matchesObjLower(slot.businessObjectIdLower)
+              : screenTargetsObj;
+          if (!slotTargetsObj) continue;
+
+          for (final attr in slot.cleanedAttrs) {
+            final prefix = attr.prefixLower;
+            final targetPath = (prefix != null && matchesObjLower(prefix))
+                ? attr.restLower
+                : attr.cleanedLower;
+            if (_pathLowerMatchesCandidate(targetPath, candidate)) {
+              matched = true;
+              break;
+            }
+          }
+          if (matched) break;
+          if (_textLowerMentionsCandidate(slot.summaryLower, candidate)) {
+            matched = true;
+            break;
+          }
+        }
+
+        if (matched) {
           recordImpact(
             area: CrossFeatureDownstreamArea.ux,
-            artifactRef: screenRef,
+            artifactRef: screen.screenRef,
             artifactTitle: screen.name,
             candidate: candidate,
           );
-          final key = candidate.name.toLowerCase();
+          final key = candidate.nameLower;
           final set = impactedScreenRefsByAttrLower[key] ??= <String>{};
-          set.add(screen.id.toLowerCase());
-          if (screen.code.trim().isNotEmpty) {
-            set.add(screen.code.trim().toLowerCase());
+          set.add(screen.idLower);
+          if (screen.codeLower.isNotEmpty) {
+            set.add(screen.codeLower);
           }
-          if (screen.routeId.trim().isNotEmpty) {
-            set.add(screen.routeId.trim().toLowerCase());
+          if (screen.routeIdLower.isNotEmpty) {
+            set.add(screen.routeIdLower);
           }
         }
       }
     }
 
     // 3a. QA — Jeux d'essais (FIX)
-    for (final fixture in targetFeature.qaSpec.fixtures) {
-      if (fixture.businessObjectId.trim().isEmpty ||
-          !_matchesObject(targetObj, fixture.businessObjectId)) {
+    for (final fixture in idx.fixtures) {
+      if (!matchesObjLower(fixture.businessObjectIdLower)) {
         continue;
       }
-      final fixtureRef = fixture.code.trim().isNotEmpty
-          ? fixture.code.trim()
-          : fixture.id;
 
       for (final candidate in impactCandidates) {
-        if (_fixtureImpactedByCandidate(fixture, candidate)) {
+        if (_indexedFixtureImpactedByCandidate(fixture, candidate)) {
           recordImpact(
             area: CrossFeatureDownstreamArea.qa,
-            artifactRef: fixtureRef,
+            artifactRef: fixture.fixtureRef,
             artifactTitle: fixture.name,
             candidate: candidate,
           );
-          final key = candidate.name.toLowerCase();
+          final key = candidate.nameLower;
           final set = impactedFixtureRefsByAttrLower[key] ??= <String>{};
-          set.add(fixture.id.toLowerCase());
-          if (fixture.code.trim().isNotEmpty) {
-            set.add(fixture.code.trim().toLowerCase());
+          set.add(fixture.idLower);
+          if (fixture.codeLower.isNotEmpty) {
+            set.add(fixture.codeLower);
           }
         }
       }
     }
 
     // 3b. QA — Suites de tests unitaires TDD (TDD)
-    for (final suite in targetFeature.qaSpec.tddSuites) {
-      final suiteRef = suite.code.trim().isNotEmpty
-          ? suite.code.trim()
-          : suite.id;
-      final suiteTargetsObj =
-          suite.targetObjectId.trim().isNotEmpty &&
-          _matchesObject(targetObj, suite.targetObjectId);
+    for (final suite in idx.tddSuites) {
+      final suiteTargetsObj = matchesObjLower(suite.targetObjectIdLower);
 
       for (final candidate in impactCandidates) {
-        final key = candidate.name.toLowerCase();
+        final key = candidate.nameLower;
         final impactedFixSet =
             impactedFixtureRefsByAttrLower[key] ?? const <String>{};
         final impactedRuleSet =
@@ -1195,42 +1352,26 @@ abstract final class CrossFeatureObjectAnalyzer {
         var matched = false;
         if (suiteTargetsObj &&
             candidate.reason != _ImpactReason.addedRequiredWithoutDefault &&
-            _textMentionsCandidate(suite.description, candidate)) {
+            _textLowerMentionsCandidate(suite.descriptionLower, candidate)) {
           matched = true;
         }
         if (!matched) {
           for (final tc in suite.cases) {
-            if (tc.fixtureId.trim().isNotEmpty &&
-                impactedFixSet.contains(tc.fixtureId.trim().toLowerCase())) {
+            if (tc.fixtureIdLower.isNotEmpty &&
+                impactedFixSet.contains(tc.fixtureIdLower)) {
               matched = true;
               break;
             }
-            if (tc.businessRuleIds.any(
-                  (r) => impactedRuleSet.contains(r.trim().toLowerCase()),
-                ) &&
-                _testCaseMentionsOrTargets(
-                  suiteTargetsObj: suiteTargetsObj,
-                  texts: <String>[
-                    tc.title,
-                    tc.arrange,
-                    tc.act,
-                    tc.assertExpected,
-                    tc.expectedErrorMessage,
-                  ],
-                  candidate: candidate,
-                )) {
+            if (impactedRuleSet.isNotEmpty &&
+                tc.businessRuleIdsLower.any(impactedRuleSet.contains) &&
+                (suiteTargetsObj ||
+                    _textLowerMentionsCandidate(tc.textBlobLower, candidate))) {
               matched = true;
               break;
             }
             if (suiteTargetsObj &&
                 candidate.reason != _ImpactReason.addedRequiredWithoutDefault &&
-                _anyTextMentionsCandidate(<String>[
-                  tc.title,
-                  tc.arrange,
-                  tc.act,
-                  tc.assertExpected,
-                  tc.expectedErrorMessage,
-                ], candidate)) {
+                _textLowerMentionsCandidate(tc.textBlobLower, candidate)) {
               matched = true;
               break;
             }
@@ -1240,7 +1381,7 @@ abstract final class CrossFeatureObjectAnalyzer {
         if (matched) {
           recordImpact(
             area: CrossFeatureDownstreamArea.qa,
-            artifactRef: suiteRef,
+            artifactRef: suite.suiteRef,
             artifactTitle: suite.name,
             candidate: candidate,
           );
@@ -1249,62 +1390,47 @@ abstract final class CrossFeatureObjectAnalyzer {
     }
 
     // 3c. QA — Fonctionnalités / scénarios Gherkin (SCN / FEAT)
-    for (final ghFeature in targetFeature.qaSpec.features) {
-      for (final scenario in ghFeature.scenarios) {
-        final scnRef =
-            scenario.code.trim().isNotEmpty &&
-                scenario.code.trim().toUpperCase() != 'SCN'
-            ? scenario.code.trim()
-            : (ghFeature.code.trim().isNotEmpty
-                  ? ghFeature.code.trim()
-                  : scenario.id);
+    for (final scn in idx.gherkinScenarios) {
+      final titleTargetsObj =
+          _textLowerMentionsTokenLower(scn.featureTitleLower, objNameLower) ||
+          _textLowerMentionsTokenLower(scn.featureTitleLower, objTechLower) ||
+          _textLowerMentionsTokenLower(scn.scenarioTitleLower, objNameLower) ||
+          _textLowerMentionsTokenLower(scn.scenarioTitleLower, objTechLower);
 
-        for (final candidate in impactCandidates) {
-          if (candidate.reason == _ImpactReason.addedRequiredWithoutDefault) {
-            continue;
-          }
-          final key = candidate.name.toLowerCase();
-          final impactedFixSet =
-              impactedFixtureRefsByAttrLower[key] ?? const <String>{};
-          final impactedRuleSet =
-              impactedRuleRefsByAttrLower[key] ?? const <String>{};
-          final impactedScrSet =
-              impactedScreenRefsByAttrLower[key] ?? const <String>{};
+      for (final candidate in impactCandidates) {
+        if (candidate.reason == _ImpactReason.addedRequiredWithoutDefault) {
+          continue;
+        }
+        final key = candidate.nameLower;
+        final impactedFixSet =
+            impactedFixtureRefsByAttrLower[key] ?? const <String>{};
+        final impactedRuleSet =
+            impactedRuleRefsByAttrLower[key] ?? const <String>{};
+        final impactedScrSet =
+            impactedScreenRefsByAttrLower[key] ?? const <String>{};
 
-          final linkedToObjContext =
-              scenario.fixtureIds.any(
-                (f) => impactedFixSet.contains(f.trim().toLowerCase()),
-              ) ||
-              scenario.businessRuleIds.any(
-                (r) => impactedRuleSet.contains(r.trim().toLowerCase()),
-              ) ||
-              scenario.screenIds.any(
-                (s) => impactedScrSet.contains(s.trim().toLowerCase()),
-              ) ||
-              _textMentionsToken(ghFeature.title, targetObj.name) ||
-              _textMentionsToken(ghFeature.title, targetObj.technicalName) ||
-              _textMentionsToken(scenario.title, targetObj.name) ||
-              _textMentionsToken(scenario.title, targetObj.technicalName);
+        final linkedToObjContext =
+            titleTargetsObj ||
+            (impactedFixSet.isNotEmpty &&
+                scn.fixtureIdsLower.any(impactedFixSet.contains)) ||
+            (impactedRuleSet.isNotEmpty &&
+                scn.businessRuleIdsLower.any(impactedRuleSet.contains)) ||
+            (impactedScrSet.isNotEmpty &&
+                scn.screenIdsLower.any(impactedScrSet.contains));
 
-          if (!linkedToObjContext) continue;
+        if (!linkedToObjContext) continue;
 
-          final headerHit = scenario.examples.headers.any(
-            (h) =>
-                h.trim().toLowerCase() == candidate.leafName.toLowerCase() ||
-                h.trim().toLowerCase() == candidate.name.toLowerCase(),
+        final headerHit =
+            scn.headersLower.contains(candidate.leafNameLower) ||
+            scn.headersLower.contains(candidate.nameLower);
+        if (headerHit ||
+            _textLowerMentionsCandidate(scn.stepsBlobLower, candidate)) {
+          recordImpact(
+            area: CrossFeatureDownstreamArea.qa,
+            artifactRef: scn.scnRef,
+            artifactTitle: scn.title,
+            candidate: candidate,
           );
-          final stepTexts = <String>[
-            scenario.title,
-            for (final s in scenario.steps) ...<String>[s.text, s.docString],
-          ];
-          if (headerHit || _anyTextMentionsCandidate(stepTexts, candidate)) {
-            recordImpact(
-              area: CrossFeatureDownstreamArea.qa,
-              artifactRef: scnRef,
-              artifactTitle: scenario.title,
-              candidate: candidate,
-            );
-          }
         }
       }
     }
@@ -1358,150 +1484,68 @@ abstract final class CrossFeatureObjectAnalyzer {
     return false;
   }
 
-  static bool _ruleReferencesCandidate({
-    required BusinessRuleSpec rule,
-    required BusinessObjectSpec targetObj,
-    required bool ruleTargetsObj,
-    required _ImpactCandidate candidate,
-  }) {
-    for (final rawAttr in rule.targetAttributes) {
-      final cleaned = rawAttr
-          .trim()
-          .replaceAll('[?]', '')
-          .replaceAll('[]', '');
-      if (cleaned.isEmpty) continue;
-      final dot = cleaned.indexOf('.');
-      if (dot > 0) {
-        final prefix = cleaned.substring(0, dot).trim();
-        final rest = cleaned.substring(dot + 1).trim();
-        if (_matchesObject(targetObj, prefix)) {
-          if (_pathMatchesCandidate(rest, candidate)) return true;
-          continue;
-        }
-      }
-      if (ruleTargetsObj && _pathMatchesCandidate(cleaned, candidate)) {
-        return true;
-      }
-    }
-
-    if (!ruleTargetsObj) return false;
-    return _anyTextMentionsCandidate(<String>[
-      rule.condition,
-      rule.effect,
-      rule.trigger,
-      rule.description,
-      ...rule.examples,
-    ], candidate);
-  }
-
-  static bool _screenReferencesCandidate({
-    required UxScreenSpec screen,
-    required BusinessObjectSpec targetObj,
-    required bool screenTargetsObj,
-    required _ImpactCandidate candidate,
-  }) {
-    for (final zone in screen.zones) {
-      for (final slot in zone.slots) {
-        final String slotObjId = slot.businessObjectId.trim();
-        final bool slotTargetsObj = slotObjId.isNotEmpty
-            ? _matchesObject(targetObj, slotObjId)
-            : screenTargetsObj;
-        if (!slotTargetsObj) continue;
-
-        for (final String rawAttr in slot.attributeNames) {
-          var cleaned = rawAttr
-              .trim()
-              .replaceAll('[?]', '')
-              .replaceAll('[]', '');
-          if (cleaned.isEmpty) continue;
-          final dot = cleaned.indexOf('.');
-          if (dot > 0) {
-            final prefix = cleaned.substring(0, dot).trim();
-            if (_matchesObject(targetObj, prefix)) {
-              cleaned = cleaned.substring(dot + 1).trim();
-            }
-          }
-          if (_pathMatchesCandidate(cleaned, candidate)) {
-            return true;
-          }
-        }
-
-        if (_textMentionsCandidate(slot.summary, candidate)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  static bool _fixtureImpactedByCandidate(
-    QaFixtureSpec fixture,
+  static bool _indexedFixtureImpactedByCandidate(
+    _IndexedFixture fixture,
     _ImpactCandidate candidate,
   ) {
     if (candidate.reason == _ImpactReason.addedRequiredWithoutDefault) {
       if (!fixture.expectedValid || fixture.payload.isEmpty) return false;
-      return !_payloadHasPath(fixture.payload, candidate.name);
+      return !_payloadHasPath(fixture.payload, candidate.nameLower);
     }
 
     if (candidate.kind == _CandidateKind.lifecycleState) {
-      if (_payloadContainsScalarValue(fixture.payload, candidate.name)) {
+      if (_payloadContainsScalarValue(fixture.payload, candidate.nameLower)) {
         return true;
       }
-      return _textMentionsCandidate(fixture.description, candidate) ||
-          _textMentionsCandidate(fixture.expectedErrorHint, candidate);
+      return _textLowerMentionsCandidate(
+        fixture.descAndHintBlobLower,
+        candidate,
+      );
     }
 
-    if (_payloadHasPath(fixture.payload, candidate.name)) {
-      if (candidate.removedEnumValues.isNotEmpty) {
-        final val = _payloadValueAtPath(fixture.payload, candidate.name);
-        if (val != null &&
-            candidate.removedEnumValues.any(
-              (ev) => ev.toLowerCase() == '$val'.trim().toLowerCase(),
-            )) {
-          return true;
+    if (_payloadHasPath(fixture.payload, candidate.nameLower)) {
+      if (candidate.removedEnumValuesLower.isNotEmpty) {
+        final val = _payloadValueAtPath(fixture.payload, candidate.nameLower);
+        if (val != null) {
+          final valLower = '$val'.trim().toLowerCase();
+          if (candidate.removedEnumValuesLower.contains(valLower)) {
+            return true;
+          }
         }
       }
       return true;
     }
 
-    return _textMentionsCandidate(fixture.description, candidate) ||
-        _textMentionsCandidate(fixture.expectedErrorHint, candidate);
+    return _textLowerMentionsCandidate(fixture.descAndHintBlobLower, candidate);
   }
 
-  static bool _testCaseMentionsOrTargets({
-    required bool suiteTargetsObj,
-    required List<String> texts,
-    required _ImpactCandidate candidate,
-  }) {
-    if (_anyTextMentionsCandidate(texts, candidate)) return true;
-    return suiteTargetsObj;
-  }
-
-  static bool _pathMatchesCandidate(String rawPath, _ImpactCandidate candidate) {
-    final lower = rawPath.trim().toLowerCase();
+  static bool _pathLowerMatchesCandidate(
+    String lower,
+    _ImpactCandidate candidate,
+  ) {
     if (lower.isEmpty) return false;
-    final candLower = candidate.name.toLowerCase();
+    final candLower = candidate.nameLower;
     if (lower == candLower || lower.startsWith('$candLower.')) return true;
     if (!lower.contains('.') &&
-        lower == candidate.leafName.toLowerCase() &&
-        !candidate.name.contains('.')) {
+        lower == candidate.leafNameLower &&
+        !candLower.contains('.')) {
       return true;
     }
     return false;
   }
 
-  static bool _payloadHasPath(Map<String, Object?> payload, String path) {
+  static bool _payloadHasPath(Map<String, Object?> payload, String pathLower) {
     if (payload.isEmpty) return false;
-    final segments = path
+    final segments = pathLower
         .split('.')
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
-        .toList();
+        .toList(growable: false);
     if (segments.isEmpty) return false;
 
     bool checkNode(Object? current, int index) {
       if (index >= segments.length) return true;
-      final segLower = segments[index].toLowerCase();
+      final segLower = segments[index];
       if (current is Map) {
         for (final entry in current.entries) {
           if ('${entry.key}'.trim().toLowerCase() == segLower) {
@@ -1521,17 +1565,16 @@ abstract final class CrossFeatureObjectAnalyzer {
 
   static Object? _payloadValueAtPath(
     Map<String, Object?> payload,
-    String path,
+    String pathLower,
   ) {
-    final segments = path
+    final segments = pathLower
         .split('.')
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
-        .toList();
+        .toList(growable: false);
     Object? current = payload;
-    for (final seg in segments) {
+    for (final segLower in segments) {
       if (current is! Map) return null;
-      final segLower = seg.toLowerCase();
       Object? found;
       var hit = false;
       for (final entry in current.entries) {
@@ -1549,11 +1592,10 @@ abstract final class CrossFeatureObjectAnalyzer {
 
   static bool _payloadContainsScalarValue(
     Map<String, Object?> payload,
-    String expected,
+    String expectedLower,
   ) {
-    final lower = expected.trim().toLowerCase();
     bool visit(Object? value) {
-      if (value is String) return value.trim().toLowerCase() == lower;
+      if (value is String) return value.trim().toLowerCase() == expectedLower;
       if (value is Map) return value.values.any(visit);
       if (value is Iterable) return value.any(visit);
       return false;
@@ -1562,37 +1604,54 @@ abstract final class CrossFeatureObjectAnalyzer {
     return visit(payload);
   }
 
-  static bool _anyTextMentionsCandidate(
-    Iterable<String> texts,
+  static bool _textLowerMentionsCandidate(
+    String textLower,
     _ImpactCandidate candidate,
   ) {
-    for (final text in texts) {
-      if (_textMentionsCandidate(text, candidate)) return true;
-    }
-    return false;
-  }
-
-  static bool _textMentionsCandidate(String text, _ImpactCandidate candidate) {
-    if (text.trim().isEmpty) return false;
-    if (_textMentionsToken(text, candidate.name)) return true;
-    if (candidate.leafName != candidate.name &&
-        _textMentionsToken(text, candidate.leafName)) {
+    if (textLower.isEmpty) return false;
+    if (_textLowerMentionsTokenLower(textLower, candidate.nameLower)) {
       return true;
     }
-    for (final alias in candidate.aliases) {
-      if (_textMentionsToken(text, alias)) return true;
+    if (candidate.leafNameLower != candidate.nameLower &&
+        _textLowerMentionsTokenLower(textLower, candidate.leafNameLower)) {
+      return true;
+    }
+    for (final aliasLower in candidate.aliasesLower) {
+      if (_textLowerMentionsTokenLower(textLower, aliasLower)) return true;
     }
     return false;
   }
 
-  static bool _textMentionsToken(String text, String token) {
-    final trimmed = token.trim();
-    if (text.trim().isEmpty || trimmed.isEmpty) return false;
-    final pattern = RegExp(
-      '(?<![A-Za-z0-9_])${RegExp.escape(trimmed)}(?![A-Za-z0-9_])',
-      caseSensitive: false,
-    );
-    return pattern.hasMatch(text);
+  static bool _isAsciiWordChar(int codeUnit) =>
+      (codeUnit >= 0x30 && codeUnit <= 0x39) || // 0-9
+      (codeUnit >= 0x41 && codeUnit <= 0x5A) || // A-Z
+      (codeUnit >= 0x61 && codeUnit <= 0x7A) || // a-z
+      codeUnit == 0x5F; // _
+
+  /// Recherche une occurrence du mot [tokenLower] délimitée par des caractères
+  /// non alphanumériques ASCII (`(?<![A-Za-z0-9_])token(?![A-Za-z0-9_])`),
+  /// sans compilation de `RegExp`.
+  static bool _textLowerMentionsTokenLower(
+    String textLower,
+    String tokenLower,
+  ) {
+    if (textLower.isEmpty || tokenLower.isEmpty) return false;
+    final tokenLen = tokenLower.length;
+    final textLen = textLower.length;
+    var start = 0;
+    while (start <= textLen - tokenLen) {
+      final idx = textLower.indexOf(tokenLower, start);
+      if (idx < 0) return false;
+      final leftOk =
+          idx == 0 || !_isAsciiWordChar(textLower.codeUnitAt(idx - 1));
+      final rightIdx = idx + tokenLen;
+      final rightOk =
+          rightIdx >= textLen ||
+          !_isAsciiWordChar(textLower.codeUnitAt(rightIdx));
+      if (leftOk && rightOk) return true;
+      start = idx + 1;
+    }
+    return false;
   }
 }
 
@@ -1601,24 +1660,38 @@ enum _CandidateKind { attribute, relation, lifecycleState }
 enum _ImpactReason { missing, incompatible, addedRequiredWithoutDefault }
 
 class _ImpactCandidate {
-  const _ImpactCandidate({
+  _ImpactCandidate({
     required this.name,
     required this.kind,
     required this.reason,
-    this.aliases = const <String>[],
-    this.removedEnumValues = const <String>[],
-  });
+    List<String> aliases = const <String>[],
+    List<String> removedEnumValues = const <String>[],
+  }) : nameLower = name.trim().toLowerCase(),
+       leafNameLower = _extractLeaf(name).trim().toLowerCase(),
+       aliasesLower = aliases.isEmpty
+           ? const <String>[]
+           : aliases
+                 .map((a) => a.trim().toLowerCase())
+                 .where((a) => a.isNotEmpty)
+                 .toList(growable: false),
+       removedEnumValuesLower = removedEnumValues.isEmpty
+           ? const <String>[]
+           : removedEnumValues
+                 .map((v) => v.toLowerCase())
+                 .toList(growable: false);
+
+  static String _extractLeaf(String value) {
+    final dot = value.lastIndexOf('.');
+    return dot >= 0 ? value.substring(dot + 1) : value;
+  }
 
   final String name;
   final _CandidateKind kind;
   final _ImpactReason reason;
-  final List<String> aliases;
-  final List<String> removedEnumValues;
-
-  String get leafName {
-    final dot = name.lastIndexOf('.');
-    return dot >= 0 ? name.substring(dot + 1) : name;
-  }
+  final String nameLower;
+  final String leafNameLower;
+  final List<String> aliasesLower;
+  final List<String> removedEnumValuesLower;
 }
 
 class _ComparisonAccumulator {
@@ -1631,7 +1704,11 @@ class _ComparisonAccumulator {
     required this.treatUnimportedSiblingExtensionsAsBreaking,
     required this.syncBaselineObject,
     this.siblingSyncedFromActiveObject,
-  });
+    _FeatureObjectIndex? activeIndex,
+    _FeatureObjectIndex? siblingIndex,
+  }) : _activeIndex = activeIndex ?? _FeatureObjectIndex.fromFeature(activeFeature),
+       _siblingIndex =
+           siblingIndex ?? _FeatureObjectIndex.fromFeature(siblingFeature);
 
   final SpecFeatureSpec activeFeature;
   final BusinessObjectSpec activeObj;
@@ -1641,6 +1718,8 @@ class _ComparisonAccumulator {
   final bool treatUnimportedSiblingExtensionsAsBreaking;
   final BusinessObjectSpec? syncBaselineObject;
   final BusinessObjectSpec? siblingSyncedFromActiveObject;
+  final _FeatureObjectIndex _activeIndex;
+  final _FeatureObjectIndex _siblingIndex;
 
   bool hasBreaking = false;
   bool hasAdditive = false;
@@ -1651,6 +1730,9 @@ class _ComparisonAccumulator {
   final List<String> additiveDetailSummaries = <String>[];
   final List<String> missingOptionalSummaries = <String>[];
   final List<_ImpactCandidate> impactCandidates = <_ImpactCandidate>[];
+
+  _FeatureObjectIndex _indexFor(SpecFeatureSpec feature) =>
+      identical(feature, activeFeature) ? _activeIndex : _siblingIndex;
 
   void compareObjects() {
     if (siblingObj.aggregateRoot != activeObj.aggregateRoot) {
@@ -1708,23 +1790,12 @@ class _ComparisonAccumulator {
         BusinessAttributeType.number,
       };
 
-  static BusinessObjectSpec? _resolveObjectInFeature(
+  BusinessObjectSpec? _resolveObjectInFeature(
     SpecFeatureSpec feature,
     String rawRef,
-  ) {
-    final needle = rawRef.trim().toLowerCase();
-    if (needle.isEmpty) return null;
-    for (final obj in feature.businessObjects) {
-      if (obj.id.trim().toLowerCase() == needle ||
-          obj.technicalName.trim().toLowerCase() == needle ||
-          obj.name.trim().toLowerCase() == needle) {
-        return obj;
-      }
-    }
-    return null;
-  }
+  ) => _indexFor(feature).resolveAnyRef(rawRef);
 
-  static bool _featureHasCanonicalObject(
+  bool _featureHasCanonicalObject(
     SpecFeatureSpec ownerFeature,
     BusinessObjectSpec targetObj,
     SpecFeatureSpec peerFeature,
@@ -1733,6 +1804,7 @@ class _ComparisonAccumulator {
         activeFeature: ownerFeature,
         activeObj: targetObj,
         siblingFeature: peerFeature,
+        siblingIndex: _indexFor(peerFeature),
       ) !=
       null;
 
@@ -2559,17 +2631,508 @@ class _ComparisonAccumulator {
     }
   }
 
-  static String _canonicalObjectRef(SpecFeatureSpec feature, String rawRef) {
+  String _canonicalObjectRef(SpecFeatureSpec feature, String rawRef) {
     final trimmed = rawRef.trim();
     if (trimmed.isEmpty) return '';
     final lower = trimmed.toLowerCase();
-    for (final obj in feature.businessObjects) {
-      if (obj.id.trim().toLowerCase() == lower ||
-          obj.technicalName.trim().toLowerCase() == lower ||
-          obj.name.trim().toLowerCase() == lower) {
-        return obj.technicalName.trim().toLowerCase();
-      }
+    final resolved = _indexFor(feature).resolveAnyRefLower(lower);
+    if (resolved != null) {
+      return resolved.technicalName.trim().toLowerCase();
     }
     return lower;
   }
+}
+
+class _UnionKeyBucket {
+  _UnionKeyBucket({required this.firstIdx, required this.firstFeatId});
+
+  final int firstIdx;
+  final String firstFeatId;
+  int? secondIdx;
+  List<int>? sameFeatIndices;
+}
+
+class _PortfolioAnalysisIndex {
+  _PortfolioAnalysisIndex(List<SpecInitiative> initiatives) {
+    var count = 0;
+    final entries = <({SpecInitiative initiative, SpecFeatureSpec feature})>[];
+    for (final init in initiatives) {
+      for (final feat in init.features) {
+        count++;
+        if (feat.effectiveStatus != SpecPortfolioStatus.archived) {
+          entries.add((initiative: init, feature: feat));
+        }
+      }
+    }
+    totalFeatureCount = count;
+    nonArchivedEntries = entries;
+  }
+
+  late final int totalFeatureCount;
+  late final List<({SpecInitiative initiative, SpecFeatureSpec feature})>
+  nonArchivedEntries;
+
+  final Map<String, _FeatureObjectIndex> _objectIndexes =
+      <String, _FeatureObjectIndex>{};
+  final Map<String, _FeatureDownstreamIndex> _downstreamIndexes =
+      <String, _FeatureDownstreamIndex>{};
+
+  _FeatureObjectIndex objectIndexFor(SpecFeatureSpec feature) =>
+      _objectIndexes[feature.id] ??= _FeatureObjectIndex.fromFeature(feature);
+
+  _FeatureDownstreamIndex downstreamIndexFor(SpecFeatureSpec feature) =>
+      _downstreamIndexes[feature.id] ??= _FeatureDownstreamIndex.fromFeature(
+        feature,
+      );
+}
+
+class _FeatureObjectIndex {
+  _FeatureObjectIndex._({
+    required this.byIdLower,
+    required this.byTechLower,
+    required this.byNameLower,
+    required this.byAnyRefLower,
+    required this.bySyncSource,
+  });
+
+  factory _FeatureObjectIndex.fromFeature(SpecFeatureSpec feature) {
+    final byIdLower = <String, BusinessObjectSpec>{};
+    final byTechLower = <String, BusinessObjectSpec>{};
+    final byNameLower = <String, BusinessObjectSpec>{};
+    final byAnyRefLower = <String, BusinessObjectSpec>{};
+    final bySyncSource = <String, Map<String, BusinessObjectSpec>>{};
+
+    for (final obj in feature.businessObjects) {
+      final idLower = obj.id.trim().toLowerCase();
+      final techLower = obj.technicalName.trim().toLowerCase();
+      final nameLower = obj.name.trim().toLowerCase();
+
+      byIdLower.putIfAbsent(idLower, () => obj);
+      byTechLower.putIfAbsent(techLower, () => obj);
+      byNameLower.putIfAbsent(nameLower, () => obj);
+
+      if (idLower.isNotEmpty) byAnyRefLower.putIfAbsent(idLower, () => obj);
+      if (techLower.isNotEmpty) byAnyRefLower.putIfAbsent(techLower, () => obj);
+      if (nameLower.isNotEmpty) byAnyRefLower.putIfAbsent(nameLower, () => obj);
+
+      final base = feature.syncBaselineFor(obj.id);
+      if (base != null && base.sourceEntryId.trim().isNotEmpty) {
+        final bySourceEntry =
+            bySyncSource[base.sourceFeatureId] ??=
+                <String, BusinessObjectSpec>{};
+        bySourceEntry.putIfAbsent(
+          base.sourceEntryId.trim().toLowerCase(),
+          () => obj,
+        );
+      }
+    }
+
+    return _FeatureObjectIndex._(
+      byIdLower: byIdLower,
+      byTechLower: byTechLower,
+      byNameLower: byNameLower,
+      byAnyRefLower: byAnyRefLower,
+      bySyncSource: bySyncSource,
+    );
+  }
+
+  final Map<String, BusinessObjectSpec> byIdLower;
+  final Map<String, BusinessObjectSpec> byTechLower;
+  final Map<String, BusinessObjectSpec> byNameLower;
+  final Map<String, BusinessObjectSpec> byAnyRefLower;
+  final Map<String, Map<String, BusinessObjectSpec>> bySyncSource;
+
+  BusinessObjectSpec? resolveAnyRef(String rawRef) {
+    final needle = rawRef.trim().toLowerCase();
+    if (needle.isEmpty) return null;
+    return byAnyRefLower[needle];
+  }
+
+  BusinessObjectSpec? resolveAnyRefLower(String needleLower) =>
+      needleLower.isEmpty ? null : byAnyRefLower[needleLower];
+}
+
+class _IndexedAttrRef {
+  const _IndexedAttrRef({
+    required this.cleanedLower,
+    required this.prefixLower,
+    required this.restLower,
+  });
+
+  static _IndexedAttrRef? parse(String rawAttr) {
+    final cleaned = rawAttr
+        .trim()
+        .replaceAll('[?]', '')
+        .replaceAll('[]', '');
+    if (cleaned.isEmpty) return null;
+    final cleanedLower = cleaned.toLowerCase();
+    final dot = cleanedLower.indexOf('.');
+    if (dot > 0) {
+      return _IndexedAttrRef(
+        cleanedLower: cleanedLower,
+        prefixLower: cleanedLower.substring(0, dot).trim(),
+        restLower: cleanedLower.substring(dot + 1).trim(),
+      );
+    }
+    return _IndexedAttrRef(
+      cleanedLower: cleanedLower,
+      prefixLower: null,
+      restLower: cleanedLower,
+    );
+  }
+
+  final String cleanedLower;
+  final String? prefixLower;
+  final String restLower;
+}
+
+class _IndexedRule {
+  const _IndexedRule({
+    required this.ruleRef,
+    required this.title,
+    required this.idLower,
+    required this.codeLower,
+    required this.targetObjectRefsLower,
+    required this.cleanedTargetAttrs,
+    required this.textBlobLower,
+  });
+
+  final String ruleRef;
+  final String title;
+  final String idLower;
+  final String codeLower;
+  final List<String> targetObjectRefsLower;
+  final List<_IndexedAttrRef> cleanedTargetAttrs;
+  final String textBlobLower;
+}
+
+class _IndexedScreenSlot {
+  const _IndexedScreenSlot({
+    required this.businessObjectIdLower,
+    required this.cleanedAttrs,
+    required this.summaryLower,
+  });
+
+  final String businessObjectIdLower;
+  final List<_IndexedAttrRef> cleanedAttrs;
+  final String summaryLower;
+}
+
+class _IndexedScreen {
+  const _IndexedScreen({
+    required this.screenRef,
+    required this.name,
+    required this.idLower,
+    required this.codeLower,
+    required this.routeIdLower,
+    required this.primaryObjectIdLower,
+    required this.slots,
+  });
+
+  final String screenRef;
+  final String name;
+  final String idLower;
+  final String codeLower;
+  final String routeIdLower;
+  final String primaryObjectIdLower;
+  final List<_IndexedScreenSlot> slots;
+}
+
+class _IndexedFixture {
+  const _IndexedFixture({
+    required this.fixtureRef,
+    required this.name,
+    required this.idLower,
+    required this.codeLower,
+    required this.businessObjectIdLower,
+    required this.expectedValid,
+    required this.payload,
+    required this.descAndHintBlobLower,
+  });
+
+  final String fixtureRef;
+  final String name;
+  final String idLower;
+  final String codeLower;
+  final String businessObjectIdLower;
+  final bool expectedValid;
+  final Map<String, Object?> payload;
+  final String descAndHintBlobLower;
+}
+
+class _IndexedTddCase {
+  const _IndexedTddCase({
+    required this.fixtureIdLower,
+    required this.businessRuleIdsLower,
+    required this.textBlobLower,
+  });
+
+  final String fixtureIdLower;
+  final List<String> businessRuleIdsLower;
+  final String textBlobLower;
+}
+
+class _IndexedTddSuite {
+  const _IndexedTddSuite({
+    required this.suiteRef,
+    required this.name,
+    required this.targetObjectIdLower,
+    required this.descriptionLower,
+    required this.cases,
+  });
+
+  final String suiteRef;
+  final String name;
+  final String targetObjectIdLower;
+  final String descriptionLower;
+  final List<_IndexedTddCase> cases;
+}
+
+class _IndexedGherkinScenario {
+  const _IndexedGherkinScenario({
+    required this.scnRef,
+    required this.title,
+    required this.featureTitleLower,
+    required this.scenarioTitleLower,
+    required this.fixtureIdsLower,
+    required this.businessRuleIdsLower,
+    required this.screenIdsLower,
+    required this.headersLower,
+    required this.stepsBlobLower,
+  });
+
+  final String scnRef;
+  final String title;
+  final String featureTitleLower;
+  final String scenarioTitleLower;
+  final List<String> fixtureIdsLower;
+  final List<String> businessRuleIdsLower;
+  final List<String> screenIdsLower;
+  final Set<String> headersLower;
+  final String stepsBlobLower;
+}
+
+class _FeatureDownstreamIndex {
+  _FeatureDownstreamIndex._({
+    required this.featCode,
+    required this.statusLabel,
+    required this.activeRules,
+    required this.screens,
+    required this.fixtures,
+    required this.tddSuites,
+    required this.gherkinScenarios,
+  });
+
+  static String _joinNonEmptyLower(Iterable<String> parts) {
+    final buf = StringBuffer();
+    var first = true;
+    for (final part in parts) {
+      if (part.trim().isEmpty) continue;
+      if (!first) buf.write('\x00');
+      buf.write(part.toLowerCase());
+      first = false;
+    }
+    return buf.toString();
+  }
+
+  factory _FeatureDownstreamIndex.fromFeature(SpecFeatureSpec feature) {
+    final featCode = feature.code.trim().isNotEmpty
+        ? feature.code.trim()
+        : feature.name.trim();
+    final statusLabel = feature.effectiveStatus.label;
+
+    final activeRules = <_IndexedRule>[];
+    for (final rule in feature.businessRules) {
+      if (!rule.active) continue;
+      final ruleRef = rule.code.trim().isNotEmpty ? rule.code.trim() : rule.id;
+      final attrs = <_IndexedAttrRef>[];
+      for (final rawAttr in rule.targetAttributes) {
+        final parsed = _IndexedAttrRef.parse(rawAttr);
+        if (parsed != null) attrs.add(parsed);
+      }
+      activeRules.add(
+        _IndexedRule(
+          ruleRef: ruleRef,
+          title: rule.title,
+          idLower: rule.id.toLowerCase(),
+          codeLower: rule.code.trim().toLowerCase(),
+          targetObjectRefsLower: <String>[
+            for (final ref in rule.targetObjectIds)
+              if (ref.trim().isNotEmpty) ref.trim().toLowerCase(),
+          ],
+          cleanedTargetAttrs: attrs,
+          textBlobLower: _joinNonEmptyLower(<String>[
+            rule.condition,
+            rule.effect,
+            rule.trigger,
+            rule.description,
+            ...rule.examples,
+          ]),
+        ),
+      );
+    }
+
+    final screens = <_IndexedScreen>[];
+    for (final screen in feature.uxSpec.screens) {
+      final screenRef = screen.code.trim().isNotEmpty
+          ? screen.code.trim()
+          : screen.id;
+      final slots = <_IndexedScreenSlot>[];
+      for (final zone in screen.zones) {
+        for (final slot in zone.slots) {
+          final attrs = <_IndexedAttrRef>[];
+          for (final rawAttr in slot.attributeNames) {
+            final parsed = _IndexedAttrRef.parse(rawAttr);
+            if (parsed != null) attrs.add(parsed);
+          }
+          slots.add(
+            _IndexedScreenSlot(
+              businessObjectIdLower: slot.businessObjectId.trim().toLowerCase(),
+              cleanedAttrs: attrs,
+              summaryLower: slot.summary.trim().isEmpty
+                  ? ''
+                  : slot.summary.toLowerCase(),
+            ),
+          );
+        }
+      }
+      screens.add(
+        _IndexedScreen(
+          screenRef: screenRef,
+          name: screen.name,
+          idLower: screen.id.toLowerCase(),
+          codeLower: screen.code.trim().toLowerCase(),
+          routeIdLower: screen.routeId.trim().toLowerCase(),
+          primaryObjectIdLower: screen.primaryObjectId.trim().toLowerCase(),
+          slots: slots,
+        ),
+      );
+    }
+
+    final fixtures = <_IndexedFixture>[];
+    for (final fixture in feature.qaSpec.fixtures) {
+      final objIdLower = fixture.businessObjectId.trim().toLowerCase();
+      if (objIdLower.isEmpty) continue;
+      final fixtureRef = fixture.code.trim().isNotEmpty
+          ? fixture.code.trim()
+          : fixture.id;
+      fixtures.add(
+        _IndexedFixture(
+          fixtureRef: fixtureRef,
+          name: fixture.name,
+          idLower: fixture.id.toLowerCase(),
+          codeLower: fixture.code.trim().toLowerCase(),
+          businessObjectIdLower: objIdLower,
+          expectedValid: fixture.expectedValid,
+          payload: fixture.payload,
+          descAndHintBlobLower: _joinNonEmptyLower(<String>[
+            fixture.description,
+            fixture.expectedErrorHint,
+          ]),
+        ),
+      );
+    }
+
+    final tddSuites = <_IndexedTddSuite>[];
+    for (final suite in feature.qaSpec.tddSuites) {
+      final suiteRef = suite.code.trim().isNotEmpty
+          ? suite.code.trim()
+          : suite.id;
+      final cases = <_IndexedTddCase>[];
+      for (final tc in suite.cases) {
+        cases.add(
+          _IndexedTddCase(
+            fixtureIdLower: tc.fixtureId.trim().toLowerCase(),
+            businessRuleIdsLower: <String>[
+              for (final r in tc.businessRuleIds)
+                if (r.trim().isNotEmpty) r.trim().toLowerCase(),
+            ],
+            textBlobLower: _joinNonEmptyLower(<String>[
+              tc.title,
+              tc.arrange,
+              tc.act,
+              tc.assertExpected,
+              tc.expectedErrorMessage,
+            ]),
+          ),
+        );
+      }
+      tddSuites.add(
+        _IndexedTddSuite(
+          suiteRef: suiteRef,
+          name: suite.name,
+          targetObjectIdLower: suite.targetObjectId.trim().toLowerCase(),
+          descriptionLower: suite.description.trim().isEmpty
+              ? ''
+              : suite.description.toLowerCase(),
+          cases: cases,
+        ),
+      );
+    }
+
+    final gherkinScenarios = <_IndexedGherkinScenario>[];
+    for (final ghFeature in feature.qaSpec.features) {
+      final featureTitleLower = ghFeature.title.trim().isEmpty
+          ? ''
+          : ghFeature.title.toLowerCase();
+      for (final scenario in ghFeature.scenarios) {
+        final scnRef =
+            scenario.code.trim().isNotEmpty &&
+                scenario.code.trim().toUpperCase() != 'SCN'
+            ? scenario.code.trim()
+            : (ghFeature.code.trim().isNotEmpty
+                  ? ghFeature.code.trim()
+                  : scenario.id);
+        final stepParts = <String>[
+          scenario.title,
+          for (final s in scenario.steps) ...<String>[s.text, s.docString],
+        ];
+        gherkinScenarios.add(
+          _IndexedGherkinScenario(
+            scnRef: scnRef,
+            title: scenario.title,
+            featureTitleLower: featureTitleLower,
+            scenarioTitleLower: scenario.title.trim().isEmpty
+                ? ''
+                : scenario.title.toLowerCase(),
+            fixtureIdsLower: <String>[
+              for (final f in scenario.fixtureIds)
+                if (f.trim().isNotEmpty) f.trim().toLowerCase(),
+            ],
+            businessRuleIdsLower: <String>[
+              for (final r in scenario.businessRuleIds)
+                if (r.trim().isNotEmpty) r.trim().toLowerCase(),
+            ],
+            screenIdsLower: <String>[
+              for (final s in scenario.screenIds)
+                if (s.trim().isNotEmpty) s.trim().toLowerCase(),
+            ],
+            headersLower: <String>{
+              for (final h in scenario.examples.headers)
+                if (h.trim().isNotEmpty) h.trim().toLowerCase(),
+            },
+            stepsBlobLower: _joinNonEmptyLower(stepParts),
+          ),
+        );
+      }
+    }
+
+    return _FeatureDownstreamIndex._(
+      featCode: featCode,
+      statusLabel: statusLabel,
+      activeRules: activeRules,
+      screens: screens,
+      fixtures: fixtures,
+      tddSuites: tddSuites,
+      gherkinScenarios: gherkinScenarios,
+    );
+  }
+
+  final String featCode;
+  final String statusLabel;
+  final List<_IndexedRule> activeRules;
+  final List<_IndexedScreen> screens;
+  final List<_IndexedFixture> fixtures;
+  final List<_IndexedTddSuite> tddSuites;
+  final List<_IndexedGherkinScenario> gherkinScenarios;
 }

@@ -2057,5 +2057,76 @@ void main() {
       );
       expect(controller.project!.businessRules.length, 3);
     });
+
+    test('TddTestCaseSpec accepte les alias d’assertion et QaPatchApplier complète assertExpected si vide (évite COH-QA-TDD-001)', () {
+      // 1. Alias tolérants sur TddTestCaseSpec.fromJson
+      final fromAlias = TddTestCaseSpec.fromJson(<String, Object?>{
+        'id': 'tc_alias',
+        'code': 'TC-010',
+        'order': 1,
+        'title': 'Retourne le profil créé',
+        'act': 'createProfile(req)',
+        'outcomeKind': 'returnsValue',
+        'expected': 'Profile avec statut ACTIVE',
+      });
+      expect(fromAlias.assertExpected, 'Profile avec statut ACTIVE');
+
+      final fromErrorAlias = TddTestCaseSpec.fromJson(<String, Object?>{
+        'id': 'tc_err_alias',
+        'code': 'TC-011',
+        'order': 2,
+        'title': 'Rejette un email invalide',
+        'act': 'createProfile(req)',
+        'outcomeKind': 'rejectsWithError',
+        'errorMessage': 'INVALID_EMAIL',
+      });
+      expect(fromErrorAlias.expectedErrorMessage, 'INVALID_EMAIL');
+
+      // 2. Patch IA avec returnsValue + assertExpected vide -> auto-complété sans COH-QA-TDD-001
+      final base = _buildRichBusinessAndUxProject();
+      final patched = QaPatchApplier.apply(
+        base,
+        qaPatch: <String, Object?>{
+          'tddSuites': <Object?>[
+            <String, Object?>{
+              'id': 'tdd_auto_assert',
+              'code': 'TDD-001',
+              'name': 'Validation Commande',
+              'targetObjectId': 'obj_commande',
+              'cases': <Object?>[
+                <String, Object?>{
+                  'id': 'tc_empty_assert',
+                  'code': 'TC-001',
+                  'order': 1,
+                  'title': 'Retourne la commande validée',
+                  'act': 'validateOrder(cmd)',
+                  'outcomeKind': 'returnsValue',
+                  'assertExpected': '',
+                  'businessRuleIds': const <String>['RG-001'],
+                },
+                <String, Object?>{
+                  'id': 'tc_empty_reject',
+                  'code': 'TC-002',
+                  'order': 2,
+                  'title': 'Rejette un montant négatif',
+                  'act': 'validateOrder(cmd)',
+                  'outcomeKind': 'rejectsWithError',
+                  'businessRuleIds': const <String>['RG-001'],
+                },
+              ],
+            },
+          ],
+        },
+      );
+
+      final cases = patched.project.qaSpec.tddSuites.single.cases;
+      expect(cases[0].assertExpected.trim(), isNotEmpty);
+      expect(cases[1].expectedErrorMessage.trim(), isNotEmpty);
+
+      final tddIssues = QaCoherenceAnalyzer.analyze(
+        patched.project,
+      ).where((i) => i.code == 'COH-QA-TDD-001');
+      expect(tddIssues, isEmpty);
+    });
   });
 }

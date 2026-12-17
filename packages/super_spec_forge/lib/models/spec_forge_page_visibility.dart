@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import 'qa/qa_forge_stage.dart';
 import 'spec_forge_prism.dart';
 import 'spec_forge_stage.dart';
 
@@ -522,11 +523,141 @@ abstract final class InitiativesPageNotions {
   static const String featureStatsBdd = 'portfolio.stats.bdd';
 }
 
+/// Constantes des identifiants de notions configurables de la page
+/// `Spec › Wizard BDD / Gherkin & TDD` (`qa_wizard`).
+abstract final class QaWizardNotions {
+  /// Identifiant de la page `Spec › Wizard BDD / Gherkin & TDD`.
+  static const String pageId = 'qa_wizard';
+
+  /// Étape 1 : Jeux d'essais (fixtures & cas aux limites).
+  static const String stageTestFixtures = 'stage.testFixtures';
+
+  /// Étape 2 : Features Gherkin BDD (`.feature`).
+  static const String stageGherkinFeatures = 'stage.gherkinFeatures';
+
+  /// Étape 3 : Suites TDD unitaires & contrats.
+  static const String stageTddSuites = 'stage.tddSuites';
+
+  /// Étape 4 : Couverture 360° & Export BDD/TDD.
+  static const String stageQaReviewExport = 'stage.qaReviewExport';
+
+  /// Panneau Chat IA spécialisé à gauche du wizard BDD/TDD.
+  static const String aiChatPane = 'qa.ai_chat_pane';
+
+  /// Sous-titre (nom de l'agent IA) dans chaque tuile du stepper QA.
+  static const String stepperAgentSubtitle = 'qa.stepper_agent_subtitle';
+
+  /// Badges de compteurs d'éléments sur les étapes du stepper QA.
+  static const String stepperCounts = 'qa.stepper_counts';
+
+  /// Raccourci « Lexique » dans l'AppBar du wizard BDD/TDD.
+  static const String appbarLexicon = 'qa.appbar_lexicon';
+
+  /// Sélecteur « Initiatives & Features » dans l'AppBar du wizard BDD/TDD.
+  static const String appbarFeatureSwitcher = 'qa.appbar_feature_switcher';
+
+  /// Carte « Payload JSON » détaillée dans l'atelier Jeux d'essais.
+  static const String fixturesJsonPayload = 'qa.fixtures_json_payload';
+
+  /// Onglet « Aperçu .feature » dans l'atelier Gherkin BDD.
+  static const String gherkinCodePreviewTab = 'qa.gherkin_code_preview_tab';
+
+  /// Onglet « Catalogue d'étapes » dans l'atelier Gherkin BDD.
+  static const String gherkinStepCatalogTab = 'qa.gherkin_step_catalog_tab';
+
+  /// Tags, traçabilité (EXF/UC/RG/JRN/SCR/FIX) et barre de couverture BDD.
+  static const String gherkinTraceability = 'qa.gherkin_traceability';
+
+  /// Onglets d'exports techniques (Prompt Agent TDD, .feature, Fixtures JSON) dans Couverture & Export.
+  static const String reviewTechnicalExports = 'qa.review_technical_exports';
+
+  /// Bouton « Estimation de coût IT » dans Couverture & Export.
+  static const String reviewCostHandoff = 'qa.review_cost_handoff';
+
+  /// Retourne l'identifiant de notion associé à une étape [QaForgeStage].
+  static String forStage(QaForgeStage stage) => switch (stage) {
+    QaForgeStage.testFixtures => stageTestFixtures,
+    QaForgeStage.gherkinFeatures => stageGherkinFeatures,
+    QaForgeStage.tddSuites => stageTddSuites,
+    QaForgeStage.qaReviewExport => stageQaReviewExport,
+  };
+}
+
+/// Constantes des identifiants de notions configurables de la page
+/// `Design › Urbanisme & Cartographie SI` (`context_map_wizard`).
+abstract final class ContextMapWizardNotions {
+  /// Identifiant de la page `Design › Urbanisme & Cartographie SI`.
+  static const String pageId = 'context_map_wizard';
+
+  /// Étape 1 : Capability Map (Capabilities, Fonctions, Produits, Value Streams).
+  static const String stageCapabilityMap = 'stage.capabilityMap';
+
+  /// Étape 2 : Bounded Contexts (Owner Team, APIs, Events).
+  static const String stageBoundedContexts = 'stage.boundedContexts';
+
+  /// Étape 3 : Context Map DDD (Relations stratégiques & Dépendances).
+  static const String stageContextMap = 'stage.contextMap';
+
+  /// Étape 4 : Applicatifs ↔ Bounded Contexts.
+  static const String stageApplications = 'stage.applications';
+
+  /// Étape 5 : Modèle C4 (System Context L1, Container L2, Component L3).
+  static const String stageC4Model = 'stage.c4Model';
+
+  /// Panneau Chat IA spécialisé à gauche du wizard.
+  static const String aiChatPane = 'cm.ai_chat_pane';
+
+  /// Sous-titre (nom de l'agent IA) dans chaque tuile du stepper.
+  static const String stepperAgentSubtitle = 'cm.stepper_agent_subtitle';
+
+  /// Badges de compteurs d'éléments sur les étapes du stepper.
+  static const String stepperCounts = 'cm.stepper_counts';
+
+  /// Bouton « Plus de filtres » (filtres techniques avancés) dans la barre globale.
+  static const String filterBarAdvanced = 'cm.filter_bar_advanced';
+
+  /// Bouton « Context » d'inspection du prompt IA dans le chat.
+  static const String aiContextInspector = 'cm.ai_context_inspector';
+
+  /// Sous-vues « Business Functions & Produits » et « Value Streams & Processus ».
+  static const String capabilitySubViews = 'cm.capability_sub_views';
+
+  /// Sections « API exposées » et « Events publiés » dans Bounded Contexts.
+  static const String bcApisAndEvents = 'cm.bc_apis_and_events';
+
+  /// Section « Relations DDD & Dépendances » dans la fiche Bounded Context.
+  static const String bcRelationsSummary = 'cm.bc_relations_summary';
+
+  /// Section « Dépendances techniques & externes » dans Context Map.
+  static const String contextMapDependencies = 'cm.context_map_dependencies';
+
+  /// Niveau L3 · Component Diagram et ajout de composants L3 dans Modèle C4.
+  static const String c4ComponentLevel = 'cm.c4_component_level';
+
+  /// Liste détaillée des flux & interactions C4 dans Modèle C4.
+  static const String c4RelationsList = 'cm.c4_relations_list';
+
+  /// Codes techniques (slugs), identifiants et métadonnées d'architecture.
+  static const String technicalCodesAndIds = 'cm.technical_codes_and_ids';
+
+  /// Retourne l'identifiant de notion associé au nom d'une étape
+  /// (`ContextMapWizardStage.name`), ou `null` si inconnu.
+  static String? forStageName(String stageName) => switch (stageName) {
+    'capabilityMap' => stageCapabilityMap,
+    'boundedContexts' => stageBoundedContexts,
+    'contextMap' => stageContextMap,
+    'applications' => stageApplications,
+    'c4Model' => stageC4Model,
+    _ => null,
+  };
+}
+
 /// Catalogue centralisé des pages configurables via l'onglet
 /// « Configuration Page en cours » de la molette Paramètres.
 abstract final class SpecForgePageVisibilityCatalog {
   static const String _productIntermediate = 'product.intermediate';
   static const String _productExpert = 'product.expert';
+  static const String _architectIntermediate = 'architect.intermediate';
 
   /// Descripteur complet de la page `Spec › Wizard de spécification`.
   static const SpecForgePageVisibilityDescriptor specWizard =
@@ -844,11 +975,302 @@ abstract final class SpecForgePageVisibilityCatalog {
         ],
       );
 
+  /// Descripteur complet de la page `Spec › Wizard BDD / Gherkin & TDD`.
+  static const SpecForgePageVisibilityDescriptor qaWizard =
+      SpecForgePageVisibilityDescriptor(
+        pageId: QaWizardNotions.pageId,
+        title: 'Spec › Wizard BDD / Gherkin & TDD',
+        subtitle:
+            'Choisissez les étapes, panneaux et notions techniques visibles sur le wizard BDD/TDD selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
+        notions: <PageVisibilityNotion>[
+          // --- Groupe 1 : Étapes du Wizard ---
+          PageVisibilityNotion(
+            id: QaWizardNotions.stageTestFixtures,
+            label: 'Étape Jeux d’essais',
+            description:
+                'Jeux de données concrets, cas aux limites JSON Schema et cas d’erreur métier',
+            group: 'Étapes du Wizard',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.stageGherkinFeatures,
+            label: 'Étape Gherkin BDD',
+            description:
+                'Fonctionnalités exécutables (.feature), contexte, scénarios et tables Exemples',
+            group: 'Étapes du Wizard',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.stageTddSuites,
+            label: 'Étape Suites TDD',
+            description:
+                'Suites unitaires techniques Arrange / Act / Assert en progression Red → Green → Refactor',
+            group: 'Étapes du Wizard',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.stageQaReviewExport,
+            label: 'Étape Couverture & Export',
+            description:
+                'Audit de couverture 360° Métier+UX↔Tests et exports BDD/Gherkin & TDD',
+            group: 'Étapes du Wizard',
+          ),
+          // --- Groupe 2 : Espace de travail & Assistant IA ---
+          PageVisibilityNotion(
+            id: QaWizardNotions.aiChatPane,
+            label: 'Panneau Chat IA spécialisé',
+            description:
+                'Volet conversationnel IA à gauche de l’atelier BDD/TDD actif',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.stepperAgentSubtitle,
+            label: 'Nom de l’agent IA dans le stepper',
+            description:
+                'Sous-titre indiquant le persona d’agent (Test Strategist, BDD Architect, TDD Engineer…)',
+            group: 'Espace de travail & Assistant IA',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.stepperCounts,
+            label: 'Badges de compteurs sur les étapes',
+            description:
+                'Pastilles numériques indiquant le nombre d’éléments produits par étape QA',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.appbarLexicon,
+            label: 'Raccourci « Lexique » dans l’AppBar',
+            description:
+                'Bouton d’accès rapide au référentiel transverse Lexique du projet / évolution',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.appbarFeatureSwitcher,
+            label: 'Sélecteur « Initiatives & Features » dans l’AppBar',
+            description:
+                'Menu déroulant permettant de basculer entre les features du projet / évolution',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          // --- Groupe 3 : Notions des ateliers BDD / TDD ---
+          PageVisibilityNotion(
+            id: QaWizardNotions.fixturesJsonPayload,
+            label: 'Payload JSON détaillé (Jeux d’essais)',
+            description:
+                'Bloc de code JSON brut et édition directe du payload sur chaque fixture QA',
+            group: 'Notions des ateliers BDD / TDD',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.gherkinCodePreviewTab,
+            label: 'Onglet « Aperçu .feature » (Gherkin BDD)',
+            description:
+                'Prévisualisation brute du fichier Gherkin .feature généré dans l’atelier BDD',
+            group: 'Notions des ateliers BDD / TDD',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.gherkinStepCatalogTab,
+            label: 'Onglet « Catalogue d’étapes » (Gherkin BDD)',
+            description:
+                'Référentiel paramétré des phrases d’étapes réutilisables et extraction automatique',
+            group: 'Notions des ateliers BDD / TDD',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.gherkinTraceability,
+            label: 'Tags, traçabilité & couverture BDD (Gherkin BDD)',
+            description:
+                'Barre de couverture BDD, tags (@smoke…) et liens EXF / UC / RG / JRN / SCR / FIX',
+            group: 'Notions des ateliers BDD / TDD',
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.reviewTechnicalExports,
+            label: 'Exports techniques (Couverture & Export)',
+            description:
+                'Onglets Prompt Agent TDD, fichiers .feature et Fixtures JSON dans Couverture & Export',
+            group: 'Notions des ateliers BDD / TDD',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+          PageVisibilityNotion(
+            id: QaWizardNotions.reviewCostHandoff,
+            label: 'Raccourci « Estimation de coût IT » (Couverture & Export)',
+            description:
+                'Bouton permettant d’enchaîner directement vers le wizard d’estimation de coût IT',
+            group: 'Notions des ateliers BDD / TDD',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+        ],
+      );
+
+  /// Descripteur complet de la page `Design › Urbanisme & Cartographie SI`.
+  static const SpecForgePageVisibilityDescriptor contextMapWizard =
+      SpecForgePageVisibilityDescriptor(
+        pageId: ContextMapWizardNotions.pageId,
+        title: 'Design › Urbanisme & Cartographie SI',
+        subtitle:
+            'Choisissez les étapes, panneaux et notions d’urbanisme visibles selon le profil métier (Product, Architect, Dev × Intermédiaire / Expert).',
+        notions: <PageVisibilityNotion>[
+          // --- Groupe 1 : Étapes du Wizard ---
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stageCapabilityMap,
+            label: 'Étape Capability Map',
+            description:
+                'Business Capabilities L1/L2, Fonctions Métier, Produits, Value Streams et Processus',
+            group: 'Étapes du Wizard',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stageBoundedContexts,
+            label: 'Étape Bounded Contexts',
+            description:
+                'Découpage stratégique DDD, Owner Team, APIs exposées et Events publiés',
+            group: 'Étapes du Wizard',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stageContextMap,
+            label: 'Étape Context Map',
+            description:
+                'Relations DDD (OHS/PL, ACL, Customer-Supplier…) et dépendances inter-systèmes',
+            group: 'Étapes du Wizard',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stageApplications,
+            label: 'Étape Applicatifs',
+            description:
+                'Inventaire des applicatifs et rattachement aux Bounded Contexts',
+            group: 'Étapes du Wizard',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stageC4Model,
+            label: 'Étape Modèle C4',
+            description:
+                'Diagrammes C4 System Context (L1), Container (L2) et Component (L3)',
+            group: 'Étapes du Wizard',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+          // --- Groupe 2 : Espace de travail & Assistant IA ---
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.aiChatPane,
+            label: 'Panneau Chat IA Architecte',
+            description:
+                'Volet conversationnel IA spécialisé à gauche de l’atelier d’urbanisme',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stepperAgentSubtitle,
+            label: 'Nom de l’agent IA dans le stepper',
+            description:
+                'Sous-titre indiquant le persona d’architecte (Business Architect, DDD Strategist…)',
+            group: 'Espace de travail & Assistant IA',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.stepperCounts,
+            label: 'Badges de compteurs sur les étapes',
+            description:
+                'Pastilles numériques indiquant le nombre d’éléments par étape d’urbanisme',
+            group: 'Espace de travail & Assistant IA',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.filterBarAdvanced,
+            label: 'Filtres avancés (« Plus de filtres »)',
+            description:
+                'Maturité, pattern DDD, mode d’échange, criticité, type applicatif, type C4 et non rattachés',
+            group: 'Espace de travail & Assistant IA',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.aiContextInspector,
+            label: 'Inspecteur de contexte IA',
+            description:
+                'Bouton permettant d’inspecter le prompt et le contexte envoyés à l’architecte IA',
+            group: 'Espace de travail & Assistant IA',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          // --- Groupe 3 : Notions des ateliers Urbanisme & Cartographie SI ---
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.capabilitySubViews,
+            label: 'Sous-vues Fonctions, Produits & Value Streams',
+            description:
+                'Onglets secondaires Business Functions & Produits et Value Streams & Processus dans Capability Map',
+            group: 'Notions des ateliers Urbanisme',
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.bcApisAndEvents,
+            label: 'APIs exposées & Events publiés (Bounded Contexts)',
+            description:
+                'Sections techniques des contrats API synchrones et événements publiés d’un Bounded Context',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.bcRelationsSummary,
+            label: 'Résumé Relations DDD & Dépendances (Bounded Contexts)',
+            description:
+                'Bloc récapitulatif des relations DDD et dépendances connectées dans la fiche Bounded Context',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.contextMapDependencies,
+            label: 'Dépendances techniques & externes (Context Map)',
+            description:
+                'Section des dépendances techniques et systèmes externes dans la vue Context Map',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.c4ComponentLevel,
+            label: 'Niveau L3 · Component Diagram (Modèle C4)',
+            description:
+                'Vue C4 Niveau 3 (composants internes par conteneur) et action d’ajout de composant L3',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+              _architectIntermediate,
+            },
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.c4RelationsList,
+            label: 'Liste détaillée des flux C4 (Modèle C4)',
+            description:
+                'Tableau complet des flux synchrones et asynchrones entre acteurs, conteneurs et systèmes C4',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{_productIntermediate},
+          ),
+          PageVisibilityNotion(
+            id: ContextMapWizardNotions.technicalCodesAndIds,
+            label: 'Codes techniques & slugs d’architecture',
+            description:
+                'Slugs kebab-case (code capability, code BC, serviceCode) et identifiants techniques sur les cartes',
+            group: 'Notions des ateliers Urbanisme',
+            defaultHiddenProfileIds: <String>{
+              _productIntermediate,
+              _productExpert,
+            },
+          ),
+        ],
+      );
+
   /// Retourne le descripteur associé à [pageId], ou `null` si non enregistré.
   static SpecForgePageVisibilityDescriptor? descriptorFor(String pageId) =>
       switch (pageId) {
         SpecWizardNotions.pageId => specWizard,
         InitiativesPageNotions.pageId => initiatives,
+        QaWizardNotions.pageId => qaWizard,
+        ContextMapWizardNotions.pageId => contextMapWizard,
         _ => null,
       };
 }

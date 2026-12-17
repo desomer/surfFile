@@ -71,7 +71,7 @@ enum _DictionarySection {
   final IconData icon;
 }
 
-/// Vue avancée de l'onglet Spec permettant de configurer le dictionnaire
+/// Vue avancée de l'onglet Design permettant de configurer le dictionnaire
 /// technique de modélisation et les préférences globales héritées par tous les projets.
 class ModelDictionaryView extends StatefulWidget {
   /// Crée la vue connectée au [controller].

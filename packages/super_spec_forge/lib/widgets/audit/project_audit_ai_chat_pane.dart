@@ -5,7 +5,9 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -253,6 +255,16 @@ class _ProjectAuditAiChatPaneState extends State<ProjectAuditAiChatPane> {
           ),
           SpecChatComposer(
             conversationUsages: messages.map((m) => m.usage),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey: 'audit:${project.id}',
+              workshopKind: SpecWorkshopKind.projectAudit,
+              title: 'Audit Projet 360° — ${project.name}',
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectProjectAuditAiContext(),
+              onApplyToNativeAgent: (prompt) =>
+                  widget.controller.sendProjectAuditMessage(prompt),
+            ),
             keyPrefix: projectAuditChatKeyPrefix,
             sending: sending,
             hintText:

@@ -97,9 +97,10 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
   @override
   void initState() {
     super.initState();
-    _availableParticipants = List<ThreeAmigosParticipant>.from(
-      ThreeAmigosCatalog.defaultParticipants,
-    );
+    _availableParticipants = <ThreeAmigosParticipant>[
+      ...ThreeAmigosCatalog.defaultParticipants,
+      ...widget.controller.workshopCollabCustomPresets.customParticipants,
+    ];
     _selectedParticipantIds = ThreeAmigosCatalog.initialSelection
         .map((p) => p.id)
         .toList();
@@ -178,9 +179,15 @@ class _ThreeAmigosViewState extends State<ThreeAmigosView> {
       builder: (_) => const _CustomParticipantDialog(),
     );
     if (created == null || !mounted) return;
+    await widget.controller.addCustomCollabParticipant(created);
+    if (!mounted) return;
     setState(() {
-      _availableParticipants.add(created);
-      _selectedParticipantIds.add(created.id);
+      if (_availableParticipants.every((p) => p.id != created.id)) {
+        _availableParticipants.add(created);
+      }
+      if (!_selectedParticipantIds.contains(created.id)) {
+        _selectedParticipantIds.add(created.id);
+      }
     });
   }
 

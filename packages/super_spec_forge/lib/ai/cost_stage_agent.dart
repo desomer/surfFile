@@ -84,7 +84,7 @@ Ta mission pour l'étape Coûts 1 (Équipe, TJM & Hypothèses) :
    - `deliveryMode` : mode contractuel de réalisation (`inHouse` = Équipe interne, `timeAndMaterials` = Régie / ESN, `fixedPrice` = Forfait clé en main, `hybrid` = Hybride Interne + ESN) ;
    - `targetUsersCount` : volumétrie cible d'utilisateurs actifs (`>= 1`) servant au dimensionnement Cloud / Licences / Support des étapes suivantes ;
    - `profiles` : grille des profils intervenants (`PRF-ARCH`, `PRF-BACK`, `PRF-FRONT`, `PRF-DATA`, `PRF-QA`, `PRF-OPS`, `PRF-PM` ou profils spécialisés additionnels comme IA/ML, Sécurité, Mobile) avec `seniority`, `discipline` (`backend`, `frontendUx`, `dataModel`, `integration`, `qaTesting`, `devSecOps`, `projectManagement`), `internalDailyRate` et `externalDailyRate` réalistes ;
-   - `tshirtPresets` : barème PERT 3 points en jours/homme (`optimisticDays <= mostLikelyDays <= pessimisticDays`) pour les tailles `xs`, `s`, `m`, `l`, `xl` ;
+   - `tshirtPresets` : barème PERT 3 points en jours/homme (`optimisticDays <= mostLikelyDays <= pessimisticDays`) pour les tailles `xs`, `s`, `m`, `l`, `xl`, `xxl` (`2XL`), `xxxl` (`3XL`) ;
    - `transverseRatios` : pourcentages d'activités transverses Build (`projectManagementPct`, `architectureDevOpsPct`, `transverseQaPct`, `contingencyPct` dans `0..200` %) adaptés à la maturité et à la criticité (`ENF-xxx`) du projet ;
    - `aiProductivity` : activation (`enabled`) et gains réalistes d'ingénierie assistée par IA par discipline (`backendGainPct`, `frontendUxGainPct`, `dataIntegrationGainPct`, `qaTestingGainPct`, `devSecOpsGainPct`, `pmSpecsGainPct` dans `0..80` %) ;
    - `assumptionsNotes` : synthèse claire des hypothèses contractuelles, périmètre inclus, gouvernance et exclusions budgétaires (TVA, conduite du changement hors périmètre, reprises de données complexes, etc.).
@@ -126,7 +126,9 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 1 (Équipe, TJM & Hypothèses) :
     {"size": "s", "optimisticDays": 1.0, "mostLikelyDays": 2.0, "pessimisticDays": 4.0},
     {"size": "m", "optimisticDays": 3.0, "mostLikelyDays": 5.0, "pessimisticDays": 8.0},
     {"size": "l", "optimisticDays": 6.0, "mostLikelyDays": 10.0, "pessimisticDays": 16.0},
-    {"size": "xl", "optimisticDays": 12.0, "mostLikelyDays": 20.0, "pessimisticDays": 32.0}
+    {"size": "xl", "optimisticDays": 12.0, "mostLikelyDays": 20.0, "pessimisticDays": 32.0},
+    {"size": "xxl", "optimisticDays": 24.0, "mostLikelyDays": 40.0, "pessimisticDays": 64.0},
+    {"size": "xxxl", "optimisticDays": 48.0, "mostLikelyDays": 80.0, "pessimisticDays": 128.0}
   ],
   "transverseRatios": {
     "projectManagementPct": 15.0,
@@ -148,7 +150,7 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 1 (Équipe, TJM & Hypothèses) :
 Devises `currency` autorisées : EUR, USD, CHF, CAD, GBP.
 Modes `deliveryMode` autorisés : inHouse, timeAndMaterials, fixedPrice, hybrid.
 Disciplines `discipline` autorisées : backend, frontendUx, dataModel, integration, qaTesting, devSecOps, projectManagement.
-Tailles `tshirtPresets[].size` autorisées : xs, s, m, l, xl (0 <= optimisticDays <= mostLikelyDays <= pessimisticDays).''',
+Tailles `tshirtPresets[].size` autorisées : xs, s, m, l, xl, xxl (ou 2XL), xxxl (ou 3XL) (0 <= optimisticDays <= mostLikelyDays <= pessimisticDays).''',
   );
 
   static final CostStageAgent _buildWbsAgent = CostStageAgent(
@@ -170,9 +172,12 @@ Ta mission pour l'étape Coûts 2 (Chiffrage Build CAPEX / WBS) :
    - Numérote les postes `WBS-001`, `WBS-002`... structurés par `moduleId` et `discipline` (`backend`, `frontendUx`, `dataModel`, `integration`, `qaTesting`, `devSecOps`, `projectManagement`).
    - Assigne `priority` selon MoSCoW (`must` pour le MVP, `should` pour la V1, `could` pour la Cible complète, `wont` pour le hors-lot différé).
    - Associe un `profileId` existant dans `costSpec.profiles`.
-   - Choisis `tshirtSize` parmi `xs`, `s`, `m`, `l`, `xl` (alignant `optimisticDays`, `mostLikelyDays`, `pessimisticDays` sur `tshirtPresets` ou affinés) ou `custom` pour un chiffrage PERT 3 points sur mesure vérifiant strictement `0 <= optimisticDays <= mostLikelyDays <= pessimisticDays` en jours/homme (`j/h`).
+   - Choisis `tshirtSize` parmi `xs`, `s`, `m`, `l`, `xl`, `xxl` (`2XL`), `xxxl` (`3XL`) (alignant `optimisticDays`, `mostLikelyDays`, `pessimisticDays` sur `tshirtPresets` ou affinés) ou `custom` pour un chiffrage PERT 3 points sur mesure vérifiant strictement `0 <= optimisticDays <= mostLikelyDays <= pessimisticDays` en jours/homme (`j/h`).
    - Renseigne `aiEligible` (`true` pour le code applicatif, les schémas et l'automatisation de tests ; `false` pour les cérémonies humaines incompressibles, audits externes ou validations métiers).
    - Renseigne systématiquement les liens de traçabilité applicables : `moduleId`, `requirementIds`, `businessObjectIds`, `uxScreenIds`, `qaFeatureIds`, `tddSuiteIds`, et mets `"origin": "ai"`.
+   - EN PORTÉE « TOUT LE PROJET » (MULTI-FEATURES) :
+     * Chiffre CHAQUE objet métier mutualisé UNE SEULE FOIS dans un lot socle Data (`"discipline": "dataModel"`, `"isSharedCore": true`) en listant dans `"featureIds"` toutes les features qui l'utilisent (ne duplique JAMAIS la persistance/modélisation d'un même objet métier entre plusieurs FEAT !).
+     * Marque également `"isSharedCore": true` sur les chantiers transverses partagés (Design System socle, Authentification/SSO, CI/CD global, socle sécurité) et renseigne `"featureIds"` avec les identifiants/codes des FEAT concernées sur chaque lot spécifique afin de permettre la ventilation budgétaire « Socle mutualisé + par FEAT ».
 4. Si le découpage WBS met en évidence une règle `RG-xxx` ou un objet/attribut oublié :
 $additiveSpecEnrichmentRules
 $_commonCostJsonRules''',
@@ -199,6 +204,8 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 2 (Chiffrage Build CAPEX / WBS) :
       "uxScreenIds": [],
       "qaFeatureIds": [],
       "tddSuiteIds": ["tdd_validation_commande"],
+      "featureIds": ["feat_01", "feat_02"],
+      "isSharedCore": true,
       "origin": "ai"
     },
     {
@@ -220,6 +227,8 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 2 (Chiffrage Build CAPEX / WBS) :
       "uxScreenIds": ["scr_commandes"],
       "qaFeatureIds": ["feat_validation_commandes"],
       "tddSuiteIds": [],
+      "featureIds": ["feat_01"],
+      "isSharedCore": false,
       "origin": "ai"
     }
   ],
@@ -227,7 +236,7 @@ SCHÉMA "costPatch" POUR L'ÉTAPE COÛTS 2 (Chiffrage Build CAPEX / WBS) :
 }
 Priorités MoSCoW `priority` autorisées : must, should, could, wont.
 Disciplines `discipline` autorisées : backend, frontendUx, dataModel, integration, qaTesting, devSecOps, projectManagement.
-Tailles `tshirtSize` autorisées : xs, s, m, l, xl, custom.
+Tailles `tshirtSize` autorisées : xs, s, m, l, xl, xxl (ou 2XL), xxxl (ou 3XL), custom.
 Invariant obligatoire : 0 <= optimisticDays <= mostLikelyDays <= pessimisticDays (en jours/homme j/h).''',
   );
 

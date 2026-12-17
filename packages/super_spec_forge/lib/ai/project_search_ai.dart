@@ -23,6 +23,8 @@ abstract final class ProjectSearchAiAgent {
   /// (tous opérationnels même lorsqu'aucun projet Spec n'est actuellement ouvert).
   static const Set<String> toolNames = <String>{
     ...SpecForgeToolRegistry.projectSearchToolNames,
+    'semantic_search_workspace',
+    'find_similar_workspace_items',
     'list_design_domain_models',
     'list_domain_systems_and_capabilities',
     'inspect_system_capabilities',
@@ -34,10 +36,12 @@ abstract final class ProjectSearchAiAgent {
       '${SpecForgeToolRegistry.toolsGuide(toolNames: toolNames)}\n\n'
       'STRATÉGIE DE RECHERCHE RECOMMANDÉE :\n'
       '- Filtres de métadonnées (nom, période/date, domaine applicatif impacté, étape du wizard, livrables, tri) : vérifie les données si besoin avec `list_workspace_projects` puis applique immédiatement les filtres dans l’interface avec `apply_project_search_filters`.\n'
-      '- Recherche par contenu métier ou technique (objet métier, attribut, règle RG-xxx, exigence EXF/ENF, persona, événement/agrégat Event Storming, impact, écran/parcours UX, scénario Gherkin, test TDD, lot WBS/Run/coût, initiative/feature) : utilise `search_across_projects` (en ajoutant des synonymes dans `keywords` si utile), puis appelle `apply_project_search_filters` avec `matchedProjectIds` et un `shortlistLabel` court pour isoler immédiatement les projets correspondants à l’écran.\n'
+      '- Recherche par concept ou contenu métier/technique (objet métier, attribut, règle RG-xxx, exigence EXF/ENF, brief, persona, Event Storming, impact, écran/parcours UX, scénario Gherkin, test TDD, lot WBS/Run/coût, initiative/feature) : utilise `search_across_projects` (qui exploite nativement l’index hybride SQLite FTS5 + vecteurs sémantiques, y compris quand le vocabulaire diverge), puis appelle `apply_project_search_filters` avec `matchedProjectIds` et un `shortlistLabel` court pour isoler immédiatement les projets correspondants à l’écran.\n'
+      '- Recherche transversale incluant aussi ADR, Design, Glossaire et Run : utilise `semantic_search_workspace` ou `find_similar_workspace_items`.\n'
       '- Recherche par applicatif, capability, modèle Design ou décision d’architecture : utilise `list_domain_systems_and_capabilities`, `inspect_system_capabilities`, `list_design_domain_models` ou `inspect_adr` pour identifier le domaine applicatif ou `specOrigin.projectId`, puis filtre ou fouille les projets.\n'
       '- Comparaison ou synthèse détaillée de 1 à 3 projets : utilise `inspect_workspace_project` pour lire leurs artefacts exacts sans changer le projet actif.\n'
       '- Ouverture d’un projet : n’appelle `open_workspace_project` QUE lorsque l’utilisateur demande explicitement d’ouvrir ou d’activer un projet (avec `destination`: `activate`, `wizard` ou `initiatives`).\n'
+      '- Renommage d’un projet : n’appelle `rename_workspace_project` QUE lorsque l’utilisateur demande explicitement de renommer un projet.\n'
       '- Réinitialisation : si l’utilisateur demande de tout réafficher ou d’effacer les filtres, appelle `apply_project_search_filters` avec `reset: true`.';
 
   /// Instruction système de l'Assistant Recherche de Projets.
@@ -58,6 +62,7 @@ RÈGLES STRICTES :
 - Si l’utilisateur fait une recherche par date relative (« cette semaine », « le mois dernier », « en 2026 », « depuis le 1er mars »), base-toi sur la date du jour indiquée dans le contexte (`DATE DU JOUR`) et choisis le bon `datePreset` ou `customStartDate`/`customEndDate`.
 - Si une recherche ne donne aucun résultat, vérifie avec des synonymes (`keywords` dans `search_across_projects`) ou des filtres plus larges avant de conclure qu’il n’y a rien, et explique clairement ce qui a été testé.
 - N’appelle `open_workspace_project` que sur demande explicite de l’utilisateur (« ouvre… », « bascule sur… », « lance le wizard de… »).
+- N’appelle `rename_workspace_project` que sur demande explicite de l’utilisateur (« renomme… », « change le nom du projet… »).
 - Réponds EXCLUSIVEMENT en français et renvoie UNIQUEMENT un objet JSON valide (aucun Markdown englobant, aucun texte hors JSON) en plaçant `"message"` EN PREMIER :
 {
   "message": "Synthèse concise en français des projets trouvés et des filtres appliqués",

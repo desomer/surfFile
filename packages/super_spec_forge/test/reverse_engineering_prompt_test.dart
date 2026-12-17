@@ -69,8 +69,18 @@ void main() {
         'instructions': 'Vérifier "Commande" et les arrondis.\nSans exécution.',
       });
 
-      // Vérification de la stratégie multi-fichiers et des garde-fous
+      // Vérification de la stratégie multi-fichiers, séparation ArchiMate et garde-fous
       expect(prompt, contains('docs/audit-spec/index.json'));
+      expect(prompt, contains('applicationFunctions'));
+      expect(prompt, contains('realizedCapabilityIds'));
+      expect(prompt, contains('parentCapabilityId'));
+      final indexExample = _extractJsonExample(prompt, 'index.json');
+      final indexCaps = indexExample['capabilities'] as List<dynamic>;
+      expect(indexCaps, hasLength(2));
+      expect((indexCaps[1] as Map<String, dynamic>)['parentCapabilityId'], 'cap-ordering');
+      final ctxExample = _extractJsonExample(prompt, 'bounded-context.json');
+      expect(ctxExample['applicationFunctions'], isA<List<dynamic>>());
+      expect(ctxExample.containsKey('capabilities'), isFalse);
       expect(
         prompt,
         contains('docs/audit-spec/bounded-contexts/<slug-bc>.json'),
@@ -85,6 +95,12 @@ void main() {
       expect(prompt, contains('Règles de typage strictes & clés interdites'));
       expect(prompt, contains('INTERDICTION absolue'));
       expect(prompt, contains('Clés interdites'));
+
+      // Vérification des règles de granularité Initiatives / Features
+      expect(prompt, contains('2 à 6 initiatives'));
+      expect(prompt, contains('2 à 6 features par'));
+      expect(prompt, contains('INTERDICTION du mapping 1:1'));
+      expect(prompt, contains('Seuil de consistance minimale'));
 
       // Vérification de l'approche BDD (spec-practice)
       expect(prompt, contains('Approche BDD vérifiable'));
@@ -172,6 +188,10 @@ void main() {
       final bcRuleIds = (contextJson['businessRules'] as List<dynamic>)
           .map((e) => (e as Map<String, dynamic>)['id'] as String)
           .toSet();
+      final bcFeatureIds = (contextJson['features'] as List<dynamic>)
+          .map((e) => (e as Map<String, dynamic>)['id'] as String)
+          .toSet();
+      expect(bcFeatureIds, {'feat-order-lifecycle'});
 
       // 3. Validation de l'exemple bdd/glossary.json
       final glossaryJson = _extractJsonExample(prompt, 'bdd-glossary.json');
@@ -253,6 +273,9 @@ void main() {
       expect(req['statement'] as String, contains('DOIT'));
       for (final ruleId in (req['businessRuleIds'] as List<dynamic>)) {
         expect(bcRuleIds.contains(ruleId), isTrue);
+      }
+      for (final featureId in (req['featureIds'] as List<dynamic>)) {
+        expect(bcFeatureIds.contains(featureId), isTrue);
       }
       final scenarios = req['scenarios'] as List<dynamic>;
       expect(scenarios, hasLength(2));

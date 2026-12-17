@@ -12,7 +12,9 @@ import '../models/context_map_spec.dart';
 import '../models/domain_catalog.dart';
 import '../models/domain_inbound_endpoints.dart';
 import '../models/domain_outbound_mappings.dart';
+import '../models/reverse_spec_moderation.dart';
 import '../models/spec_forge_project.dart';
+import 'context_map_moderation_tracker.dart';
 
 /// Résumé chiffré des éléments ajoutés ou enrichis lors d'une synchronisation.
 @immutable
@@ -113,7 +115,7 @@ abstract final class ContextMapSyncService {
     SpecForgeProject? activeProject,
   }) {
     var addedBcs = 0;
-    var addedCaps = 0;
+    const addedCaps = 0;
     var addedApis = 0;
     var addedEvents = 0;
     var addedDeps = 0;
@@ -171,28 +173,18 @@ abstract final class ContextMapSyncService {
       if (index >= 0) bcs[index] = updated;
     }
 
-    // 2. Synchroniser les EnterpriseCapabilities depuis les SystemCapabilities des applicatifs.
-    final existingCapCodes = <String>{
-      for (final cap in caps) cap.code.toLowerCase(),
-    };
-    final existingCapIds = <String>{for (final cap in caps) cap.id};
+    // 2. Maintenir les liens ArchiMate « Realization » existants entre
+    // Business Capabilities (Strategy) et Application Functions (Application)
+    // sans jamais promouvoir une fonction applicative en Business Capability.
     for (final service in catalog.microservices) {
       final targetBc = primaryBcForDomain(
         service.domainId,
         serviceId: service.id,
       );
       for (final sysCap in service.capabilities) {
-        final matchIndex = caps.indexWhere(
-          (c) =>
-              c.linkedSystemCapabilityIds.contains(sysCap.id) ||
-              c.code.toLowerCase() == sysCap.code.toLowerCase(),
-        );
-        if (matchIndex >= 0) {
-          final existing = caps[matchIndex];
-          final nextLinkedSys = <String>{
-            ...existing.linkedSystemCapabilityIds,
-            sysCap.id,
-          };
+        for (var i = 0; i < caps.length; i++) {
+          final existing = caps[i];
+          if (!existing.linkedSystemCapabilityIds.contains(sysCap.id)) continue;
           final nextLinkedDomains = <String>{
             ...existing.linkedDomainIds,
             service.domainId,
@@ -201,40 +193,14 @@ abstract final class ContextMapSyncService {
             ...existing.linkedBoundedContextIds,
             if (targetBc != null) targetBc.id,
           };
-          if (nextLinkedSys.length !=
-                  existing.linkedSystemCapabilityIds.length ||
-              nextLinkedDomains.length != existing.linkedDomainIds.length ||
+          if (nextLinkedDomains.length != existing.linkedDomainIds.length ||
               nextLinkedBcs.length != existing.linkedBoundedContextIds.length) {
-            caps[matchIndex] = existing.copyWith(
-              linkedSystemCapabilityIds: nextLinkedSys.toList(),
+            caps[i] = existing.copyWith(
               linkedDomainIds: nextLinkedDomains.toList(),
               linkedBoundedContextIds: nextLinkedBcs.toList(),
             );
           }
-          continue;
         }
-        final code = _uniqueKebabCode(sysCap.code, existingCapCodes);
-        final capId = _uniqueId('ecap_$code', existingCapIds);
-        existingCapIds.add(capId);
-        existingCapCodes.add(code.toLowerCase());
-        caps.add(
-          EnterpriseCapability(
-            id: capId,
-            code: code,
-            name: sysCap.name,
-            description: sysCap.description,
-            strategicType: sysCap.strategicType,
-            maturity: sysCap.maturity,
-            ownerTeam: sysCap.owner,
-            linkedDomainIds: <String>[service.domainId],
-            linkedBoundedContextIds: <String>[
-              if (targetBc != null) targetBc.id,
-            ],
-            linkedSystemCapabilityIds: <String>[sysCap.id],
-            isActive: sysCap.isActive,
-          ),
-        );
-        addedCaps++;
       }
     }
 
@@ -632,13 +598,35 @@ abstract final class ContextMapSyncService {
       relations: c4Relations,
     );
 
-    final nextCatalog = catalog.copyWith(
+    final rawNextCatalog = catalog.copyWith(
       boundedContexts: bcs,
       contextDependencies: deps,
       enterpriseCapabilities: caps,
       c4Architecture: nextC4,
       updatedAt: DateTime.now().toUtc(),
     );
+
+    // Si des domaines ou endpoints entrants proviennent d'un import Reverse
+    // Design Backend (ou Reverse Spec), propager automatiquement le marquage
+    // de modération sur les éléments nouvellement créés par la synchronisation.
+    final reverseDesignDomainIds = <String>{
+      for (final log in catalog.auditLog)
+        if (log.actorUsername == 'reverse-design-backend' &&
+            log.domainId.isNotEmpty)
+          log.domainId,
+    };
+    final hasReverseDesignEndpoints = catalog.reverseSpecModeration.entries.values
+        .any((e) => e.origin == ReverseSpecModerationOrigin.reverseDesign);
+    final nextCatalog =
+        (reverseDesignDomainIds.isNotEmpty || hasReverseDesignEndpoints)
+        ? ContextMapModerationTracker.recordCatalogChanges(
+            before: catalog,
+            after: rawNextCatalog,
+            origin: ReverseSpecModerationOrigin.reverseDesign,
+            sourceContext: 'Synchronisation Reverse Design',
+            assessment: ReverseSpecAssessment.observed,
+          )
+        : rawNextCatalog;
     nextCatalog.validate();
 
     return ContextMapSyncResult(
@@ -725,15 +713,5 @@ abstract final class ContextMapSyncService {
       index++;
     }
     return '${cleaned}_$index';
-  }
-
-  static String _uniqueKebabCode(String raw, Set<String> takenLower) {
-    final base = _slugify(raw);
-    if (!takenLower.contains(base)) return base;
-    var index = 2;
-    while (takenLower.contains('$base-$index')) {
-      index++;
-    }
-    return '$base-$index';
   }
 }

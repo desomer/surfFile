@@ -252,13 +252,29 @@ void main() {
         const ValueKey('spec-link-promote_to_design'),
       );
       expect(promoteLink, findsOneWidget);
+      expect(
+        find.descendant(
+          of: promoteLink,
+          matching: find.text('Promouvoir les objets métier'),
+        ),
+        findsOneWidget,
+      );
       await tester.ensureVisible(promoteLink);
       await tester.pumpAndSettle();
       await tester.tap(promoteLink);
       await tester.pumpAndSettle();
 
+      // Ouvre désormais une vraie page dédiée (et non plus un AlertDialog)
+      expect(
+        find.byKey(const ValueKey('promote-business-objects-view')),
+        findsOneWidget,
+      );
       expect(
         find.byKey(const ValueKey('promote-business-objects-dialog')),
+        findsNothing,
+      );
+      expect(
+        find.text('Spec › Suite ERP › Promouvoir les objets métier'),
         findsOneWidget,
       );
 
@@ -1546,6 +1562,251 @@ void main() {
       expect(
         SpecDesignPromoter.findExistingEntry(billContracts, 'NoteInterne'),
         isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'Page dédiée « Promouvoir les objets métier » : inspecte le détail complet d’un objet (arbre, inspecteur attribut/sous-attribut, exemples JSON) et revient au menu Spec',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1480, 940));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.utc(2026, 9, 1);
+      final detailedProject = SpecForgeProject(
+        id: 'proj_detail_inspect',
+        name: 'RCU v2',
+        initialIdea: 'Référentiel client unifié',
+        createdAt: now,
+        updatedAt: now,
+        businessObjects: [
+          BusinessObjectSpec(
+            id: 'obj_client',
+            name: 'Client',
+            technicalName: 'Client',
+            description: 'Client B2B principal',
+            aggregateRoot: true,
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_id',
+                name: 'id',
+                type: BusinessAttributeType.uuid,
+                required: true,
+                unique: true,
+              ),
+              BusinessAttribute(
+                id: 'attr_adresse',
+                name: 'adresse',
+                type: BusinessAttributeType.object,
+                description: 'Adresse postale principale',
+                children: [
+                  BusinessAttribute(
+                    id: 'attr_ville',
+                    name: 'ville',
+                    type: BusinessAttributeType.string,
+                    required: true,
+                    description: 'Commune de résidence',
+                  ),
+                ],
+              ),
+            ],
+            relations: [
+              BusinessRelation(
+                id: 'rel_1',
+                name: 'factures',
+                targetObjectId: 'obj_facture',
+                cardinality: BusinessRelationCardinality.oneToMany,
+                description: 'Factures émises pour ce client',
+              ),
+            ],
+            lifecycleStates: [
+              LifecycleState(
+                name: 'PROSPECT',
+                label: 'Prospect',
+                isInitial: true,
+              ),
+              LifecycleState(
+                name: 'ACTIF',
+                label: 'Actif',
+              ),
+            ],
+            lifecycleTransitions: [
+              LifecycleTransition(
+                id: 'tr_1',
+                fromState: 'PROSPECT',
+                toState: 'ACTIF',
+                trigger: 'Validation KYC',
+              ),
+            ],
+          ),
+          BusinessObjectSpec(
+            id: 'obj_facture',
+            name: 'Facture',
+            technicalName: 'Facture',
+            description: 'Facture émise au client',
+            aggregateRoot: true,
+            attributes: [
+              BusinessAttribute(
+                id: 'attr_fac_id',
+                name: 'id',
+                type: BusinessAttributeType.uuid,
+                required: true,
+              ),
+              BusinessAttribute(
+                id: 'attr_montant',
+                name: 'montantTtc',
+                type: BusinessAttributeType.number,
+                required: true,
+                description: 'Montant toutes taxes comprises',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final projectStore = _MemorySpecProjectStore()..seed(detailedProject);
+      final domainStore = _MemoryDomainCatalogStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(id: 'dom_crm', domainCode: 'crm', name: 'CRM'),
+          ],
+        ),
+      );
+      final controller = SpecForgeController(
+        store: projectStore,
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _NoopSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: true),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. La carte est renommée « Promouvoir les objets métier » et ouvre une vraie page
+      final promoteLink = find.byKey(
+        const ValueKey('spec-link-promote_to_design'),
+      );
+      expect(
+        find.descendant(
+          of: promoteLink,
+          matching: find.text('Promouvoir les objets métier'),
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(promoteLink);
+      await tester.pumpAndSettle();
+      await tester.tap(promoteLink);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('promote-business-objects-view')),
+        findsOneWidget,
+      );
+      expect(find.byType(Dialog), findsNothing);
+      expect(
+        find.text('Spec › RCU v2 › Promouvoir les objets métier'),
+        findsOneWidget,
+      );
+
+      // 2. Bascule sur l'onglet « Détail de l’objet » (arbre + BusinessObjectInspectorPane en lecture seule)
+      await tester.tap(
+        find.byKey(const ValueKey('promote-tab-object-detail')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('promote-object-tree-pane')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('promote-obj-inspector-obj_client')),
+        findsOneWidget,
+      );
+      // Vérifie que l'inspecteur est en lecture seule (aucun bouton Ajouter / Modifier / Supprimer)
+      expect(find.byKey(const ValueKey('spec-objects-add-attr')), findsNothing);
+      expect(find.textContaining('Relations (1)'), findsOneWidget);
+      expect(find.textContaining('Cycle de vie (2 états)'), findsOneWidget);
+
+      // 3. Clique sur l'attribut « adresse » dans l'inspecteur pour ouvrir AttributeInspectorPane
+      final adresseInInspector = find.descendant(
+        of: find.byKey(const ValueKey('promote-obj-inspector-obj_client')),
+        matching: find.text('adresse'),
+      );
+      await tester.ensureVisible(adresseInInspector);
+      await tester.pumpAndSettle();
+      await tester.tap(adresseInInspector);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          const ValueKey('promote-attr-inspector-obj_client-attr_adresse'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Sous-attributs (1)'), findsOneWidget);
+
+      // 4. Descend dans le sous-attribut « ville » puis revient à l'objet racine
+      final villeTile = find.descendant(
+        of: find.byKey(
+          const ValueKey('promote-attr-inspector-obj_client-attr_adresse'),
+        ),
+        matching: find.textContaining('ville'),
+      );
+      await tester.ensureVisible(villeTile);
+      await tester.pumpAndSettle();
+      await tester.tap(villeTile);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(
+          const ValueKey(
+            'promote-attr-inspector-obj_client-attr_adresse.attr_ville',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Commune de résidence'), findsOneWidget);
+
+      // Retour à l'objet racine via l'en-tête de l'arbre
+      await tester.tap(
+        find.byKey(const ValueKey('promote-object-tree-root-obj_client')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('promote-obj-inspector-obj_client')),
+        findsOneWidget,
+      );
+
+      // 5. Bascule sur l'onglet « Exemples JSON » et vérifie la validation JSON Schema
+      await tester.tap(
+        find.byKey(const ValueKey('promote-tab-object-examples')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('promote-object-examples-obj_client')),
+        findsOneWidget,
+      );
+      expect(find.text('JSON Schema valide'), findsOneWidget);
+
+      // 6. Changer d'objet dans la liste maître met à jour la vue Exemples JSON
+      await tester.tap(find.byKey(const ValueKey('promote-row-obj_facture')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('promote-object-examples-obj_facture')),
+        findsOneWidget,
+      );
+
+      // 7. Retour au menu Spec via le bouton retour de l'AppBar
+      await tester.tap(find.byTooltip('Retour au menu Spec'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
+        findsOneWidget,
       );
     },
   );

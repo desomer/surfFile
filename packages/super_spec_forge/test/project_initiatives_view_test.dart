@@ -2439,6 +2439,365 @@ void main() {
       expect(itemWidth, lessThanOrEqualTo(640));
     },
   );
+
+  testWidgets(
+    'ProjectInitiativesView : calcule analyzePortfolio en Isolate au-delà du seuil puis change de FEAT instantanément via le cache',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      CrossFeatureObjectAnalyzer.clearPortfolioCache();
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 6, 1);
+
+      SpecFeatureSpec buildFeat(int idx, {bool breaking = false}) =>
+          SpecFeatureSpec(
+            id: 'feat_iso_$idx',
+            code: 'FEAT-0$idx',
+            name: 'Feature Isolate $idx',
+            status: idx == 1
+                ? SpecPortfolioStatus.validated
+                : SpecPortfolioStatus.inProgress,
+            businessObjects: <BusinessObjectSpec>[
+              BusinessObjectSpec(
+                id: 'obj_profile',
+                name: 'CustomerProfileData',
+                technicalName: 'CustomerProfileData',
+                aggregateRoot: true,
+                attributes: <BusinessAttribute>[
+                  BusinessAttribute(
+                    id: 'attr_cid',
+                    name: 'customerId',
+                    type: breaking
+                        ? BusinessAttributeType.integer
+                        : BusinessAttributeType.string,
+                    required: true,
+                  ),
+                ],
+              ),
+            ],
+            businessRules: idx == 1
+                ? <BusinessRuleSpec>[
+                    BusinessRuleSpec(
+                      id: 'rg_iso_1',
+                      code: 'RG-001',
+                      title: 'Format customerId',
+                      targetObjectIds: const <String>['obj_profile'],
+                      targetAttributes: const <String>['customerId'],
+                      condition: 'customerId != ""',
+                      effect: 'Profil valide',
+                    ),
+                  ]
+                : const <BusinessRuleSpec>[],
+          );
+
+      final features = <SpecFeatureSpec>[
+        buildFeat(1),
+        buildFeat(2),
+        buildFeat(3, breaking: true),
+        buildFeat(4),
+        buildFeat(5),
+      ];
+
+      final seeded = SpecForgeProject(
+        id: 'proj_isolate_portfolio',
+        name: 'BigRCU',
+        initialIdea: 'Référentiel client',
+        createdAt: now,
+        updatedAt: now,
+        initiatives: <SpecInitiative>[
+          SpecInitiative(
+            id: 'init_iso',
+            code: 'INIT-01',
+            name: 'Référentiel',
+            features: features,
+          ),
+        ],
+        activeFeatureId: 'feat_iso_2',
+      );
+      await store.saveProject(seeded);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        workspaceStore: SpecWorkspaceStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => ProjectInitiativesView(
+                controller: controller,
+                onOpenWizard: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Laisse l'Isolate réel terminer son exécution puis pompe le résultat.
+      await tester.runAsync(() async {
+        for (var attempt = 0; attempt < 50; attempt++) {
+          if (CrossFeatureObjectAnalyzer.cachedPortfolioFor(
+                controller.project!,
+              ) !=
+              null) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      });
+      await tester.pumpAndSettle();
+
+      // Le badge d'alerte de FEAT-03 est bien affiché dans l'arbre.
+      expect(
+        find.byKey(const ValueKey('portfolio-feature-obj-warning-feat_iso_3')),
+        findsOneWidget,
+      );
+
+      // Le clic sur FEAT-03 réutilise le cache sans relancer d'Isolate.
+      final cachedBeforeSwitch = CrossFeatureObjectAnalyzer.cachedPortfolioFor(
+        controller.project!,
+      );
+      expect(cachedBeforeSwitch, isNotNull);
+
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-feature-tile-feat_iso_3')),
+      );
+      await tester.pump();
+
+      expect(controller.project!.activeFeatureId, 'feat_iso_3');
+      expect(
+        CrossFeatureObjectAnalyzer.cachedPortfolioFor(controller.project!),
+        same(cachedBeforeSwitch),
+      );
+      expect(find.text('Analyse inter-features…'), findsNothing);
+      expect(find.text('⚠ Divergence cassante'), findsOneWidget);
+      expect(find.text('1 impact(s) (1 RG)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ProjectInitiativesView & PortfolioSlicingAiAgent : renomme le projet via le bouton d’en-tête et via specPatch.projectName',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final store = _MemorySpecProjectStore();
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        aiService: _ScriptedPortfolioAiService(const []),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Gestion de flotte automobile',
+        name: 'Flotte Initiale',
+        autoKickoff: false,
+      );
+
+      // 1. Renommage via PortfolioSlicingAiAgent.applyPatch (specPatch.projectName).
+      final patched = PortfolioSlicingAiAgent.applyPatch(
+        controller.project!,
+        const <String, Object?>{'projectName': 'Flotte Entreprise'},
+      );
+      expect(patched.project.name, 'Flotte Entreprise');
+      expect(patched.summary, contains('Flotte Entreprise'));
+
+      // 2. Renommage via le bouton IHM de ProjectInitiativesView.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => ProjectInitiativesView(
+                controller: controller,
+                onOpenWizard: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Flotte Initiale — Initiatives & Features'),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-rename-project-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('portfolio-rename-project-dialog')),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('portfolio-rename-project-field')),
+        'Flotte Groupe 2026',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('portfolio-rename-project-confirm-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.project?.name, 'Flotte Groupe 2026');
+      expect(
+        find.text('Flotte Groupe 2026 — Initiatives & Features'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'PortfolioBriefWorkspace : le bouton Importer un dossier importe récursivement les fichiers compatibles, ignore les binaires et déduplique au ré-import',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final tempRoot = Directory.systemTemp.createTempSync('brief_folder_');
+      addTearDown(() {
+        if (tempRoot.existsSync()) {
+          tempRoot.deleteSync(recursive: true);
+        }
+      });
+      final briefDir = Directory(
+        '${tempRoot.path}${Platform.pathSeparator}dossier-brief',
+      )..createSync(recursive: true);
+      File(
+        '${briefDir.path}${Platform.pathSeparator}prd_cadre.md',
+      ).writeAsStringSync('# PRD Cadre\nPérimètre initial.');
+      Directory(
+        '${briefDir.path}${Platform.pathSeparator}epics',
+      ).createSync(recursive: true);
+      File(
+        '${briefDir.path}${Platform.pathSeparator}epics${Platform.pathSeparator}E03.toml',
+      ).writeAsStringSync('id = "E03"\n');
+      File(
+        '${briefDir.path}${Platform.pathSeparator}binaire.bin',
+      ).writeAsBytesSync([0x00, 0x01, 0x02]);
+
+      final store = _MemorySpecProjectStore();
+      final now = DateTime.utc(2026, 12, 16);
+      final project = SpecForgeProject(
+        id: 'proj_brief_folder',
+        name: 'BriefFolderDemo',
+        initialIdea: 'Import de dossier de brief',
+        createdAt: now,
+        updatedAt: now,
+      );
+      await store.saveProject(project);
+
+      final controller = SpecForgeController(
+        store: store,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictStore(),
+        domainCatalogStore: _MemoryDomainStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        aiService: _FakePortfolioAiService(),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize(restoreLastProject: false);
+      await controller.openProject(project.id);
+
+      String? nextPickedPath;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => ProjectInitiativesView(
+                controller: controller,
+                onOpenWizard: (_) {},
+                pickDirectory: (_) async => nextPickedPath,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final folderBtn = find.byKey(
+        const ValueKey('portfolio-brief-import-folder-btn'),
+      );
+      expect(folderBtn, findsOneWidget);
+
+      // 1. Annulation du sélecteur -> aucun document ni erreur.
+      nextPickedPath = null;
+      await tester.tap(folderBtn);
+      await tester.pumpAndSettle();
+      expect(controller.project!.briefDocuments, isEmpty);
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-import-notice')),
+        findsNothing,
+      );
+
+      Future<void> pumpIoUntil(bool Function() condition) async {
+        await tester.pump();
+        for (var i = 0; i < 40; i++) {
+          if (condition()) break;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+        }
+        await tester.pumpAndSettle();
+      }
+
+      // 2. Import du dossier -> 2 fichiers compatibles chargés, 1 binaire ignoré.
+      nextPickedPath = briefDir.path;
+      await tester.tap(folderBtn);
+      await pumpIoUntil(() => controller.project!.briefDocuments.length == 2);
+
+      expect(
+        controller.project!.briefDocuments.map((d) => d.name).toList(),
+        ['dossier-brief/epics/E03.toml', 'dossier-brief/prd_cadre.md'],
+      );
+      expect(find.text('dossier-brief/prd_cadre.md'), findsOneWidget);
+      expect(find.text('dossier-brief/epics/E03.toml'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('portfolio-brief-import-notice')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('2 fichiers importés depuis « dossier-brief »'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('1 ignoré'), findsOneWidget);
+
+      // 3. Ré-import du même dossier -> déduplication propre sans ajout en double.
+      await tester.tap(folderBtn);
+      await pumpIoUntil(
+        () => find
+            .textContaining(
+              'Tous les fichiers compatibles de « dossier-brief » sont déjà présents',
+            )
+            .evaluate()
+            .isNotEmpty,
+      );
+
+      expect(controller.project!.briefDocuments.length, 2);
+      expect(
+        find.textContaining(
+          'Tous les fichiers compatibles de « dossier-brief » sont déjà présents',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 class _ScriptedPortfolioAiService implements SpecAiService {

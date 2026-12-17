@@ -1313,11 +1313,15 @@ class _OutboundDualTreeMapperState extends State<OutboundDualTreeMapper> {
                   ),
                   DataCell(
                     Text(
-                      err.domainErrorName,
+                      err.domainErrorName.isEmpty
+                          ? '— (repli)'
+                          : err.domainErrorName,
                       style: TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.w600,
-                        color: colors.primary,
+                        color: err.domainErrorName.isEmpty
+                            ? colors.onSurfaceVariant
+                            : colors.primary,
                       ),
                     ),
                   ),
@@ -1722,7 +1726,8 @@ class _ErrorMappingRuleDialogState extends State<_ErrorMappingRuleDialog> {
           key: const ValueKey('error-rule-save-btn'),
           onPressed: () {
             if (_codeCtrl.text.trim().isEmpty ||
-                _errorCtrl.text.trim().isEmpty) {
+                (_errorCtrl.text.trim().isEmpty &&
+                    _fallbackCtrl.text.trim().isEmpty)) {
               return;
             }
             Navigator.of(context).pop(

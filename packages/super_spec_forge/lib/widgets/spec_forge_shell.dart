@@ -24,12 +24,15 @@ import '../models/ux/ux_forge_spec.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/architecture_plan_graph.dart';
 import '../services/ai_provider_settings_controller.dart';
+import '../services/cost_project_aggregator.dart';
 import '../services/gemini_fallback_api_key_controller.dart';
 import '../services/glossary_governance_analyzer.dart';
+import '../services/spec_design_promoter.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_forge_page_visibility_controller.dart';
 import '../services/spec_forge_prism_controller.dart';
 import '../services/spec_git_service.dart';
+import '../services/spec_mcp_server.dart';
 import '../services/spec_project_store.dart';
 import '../services/ui_scale_controller.dart';
 import 'audit/project_audit_view.dart';
@@ -42,6 +45,8 @@ import 'cost_wizard_stepper.dart';
 import 'design/adr_management_view.dart';
 import 'design/company_glossary_view.dart';
 import 'design/context_map/architecture_context_map_view.dart';
+import 'design/context_map/context_map_wizard_stepper.dart';
+import 'design/design_archimate_help_dialog.dart';
 import 'design/domain_management_view.dart';
 import 'design/enterprise_rate_card_view.dart';
 import 'design/frontend/design_system_components_view.dart';
@@ -54,6 +59,7 @@ import 'design/models_contracts_view.dart';
 import 'design/openspec_sdd_view.dart';
 import 'design/outbound_mapping_view.dart';
 import 'design/plan/architecture_plan_view.dart';
+import 'design/reverse_design_backend_view.dart';
 import 'design/reverse_engineering_dialog.dart';
 import 'design/systems_services_view.dart';
 import 'design/usecase_orchestration_view.dart';
@@ -62,17 +68,20 @@ import 'design_links_view.dart';
 import 'git/git_workspace_view.dart';
 import 'global_question_chat_pane.dart';
 import 'idea_launcher_view.dart';
+import 'mcp/mcp_server_view.dart';
 import 'landing/spec_forge_solution_nodes.dart';
 import 'landing/super_spec_forge_landing_view.dart';
 import 'portfolio/project_initiatives_view.dart';
 import 'project_documentation_view.dart';
 import 'project_search_view.dart';
+import 'project_si_impact_view.dart';
 import 'qa_stage_ai_chat_pane.dart';
 import 'qa_wizard_stepper.dart';
 import 'qa_workspace/qa_fixtures_editor_view.dart';
 import 'qa_workspace/qa_gherkin_editor_view.dart';
 import 'qa_workspace/qa_review_export_view.dart';
 import 'qa_workspace/qa_tdd_editor_view.dart';
+import 'rename_project_dialog.dart';
 import 'run/run_links_view.dart';
 import 'run/run_recurring_tasks_view.dart';
 import 'run/run_requests_view.dart';
@@ -119,6 +128,7 @@ class SpecForgeShell extends StatefulWidget {
   const SpecForgeShell({
     required this.controller,
     this.gitService,
+    this.mcpServerController,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -147,6 +157,9 @@ class SpecForgeShell extends StatefulWidget {
 
   /// Service Git injectable pour l'onglet Git du rail (par défaut [SpecGitService]).
   final SpecGitService? gitService;
+
+  /// Contrôleur injectable du serveur MCP local pour l'onglet MCP du rail.
+  final SpecMcpServerController? mcpServerController;
 
   /// Sélecteur optionnel de pièces jointes transmis à [StageAiChatPane].
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -219,6 +232,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   OpenAiFallbackApiKeyController? _ownedOpenAiApiKeyController;
   SpecForgePrismController? _ownedPrismController;
   SpecForgePageVisibilityController? _ownedPageVisibilityController;
+  SpecMcpServerController? _ownedMcpServerController;
 
   SpecForgePrismController get _effectivePrismController =>
       widget.prismController ??
@@ -227,6 +241,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   SpecForgePageVisibilityController get _effectivePageVisibilityController =>
       widget.pageVisibilityController ??
       (_ownedPageVisibilityController ??= SpecForgePageVisibilityController(
+        persist: false,
+      ));
+
+  SpecMcpServerController get _effectiveMcpServerController =>
+      widget.mcpServerController ??
+      (_ownedMcpServerController ??= SpecMcpServerController(
+        specController: widget.controller,
         persist: false,
       ));
 
@@ -239,6 +260,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       if (_activeSpecLinkId == 'initiatives') {
         return SpecForgePageVisibilityCatalog.initiatives;
       }
+      if (_activeSpecLinkId == 'qa_wizard') {
+        return SpecForgePageVisibilityCatalog.qaWizard;
+      }
+    }
+    if (_selectedRailIndex == _railDesign &&
+        _activeDesignLinkId == 'context_map') {
+      return SpecForgePageVisibilityCatalog.contextMapWizard;
     }
     return null;
   }
@@ -246,6 +274,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   bool _isSpecWizardNotionVisible(String notionId, SpecForgePrism prism) =>
       _effectivePageVisibilityController.isVisible(
         SpecForgePageVisibilityCatalog.specWizard,
+        notionId,
+        prism,
+      );
+
+  bool _isQaWizardNotionVisible(String notionId, SpecForgePrism prism) =>
+      _effectivePageVisibilityController.isVisible(
+        SpecForgePageVisibilityCatalog.qaWizard,
         notionId,
         prism,
       );
@@ -296,8 +331,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   static const int _railBuild = 2;
   static const int _railTest = 3;
   static const int _railRun = 4;
-  static const int _railGit = 5;
-  static const int _railQuestion = 6;
+  static const int _railMcp = 5;
+  static const int _railGit = 6;
+  static const int _railQuestion = 7;
 
   double _chatPaneFraction = 0.50;
   double _chatDragOffset = SpecSplitHandle.width / 2;
@@ -309,12 +345,18 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   String? _lexiconReturnSpecLinkId;
   final List<_SpecBackNavigationEntry> _specBackStack =
       <_SpecBackNavigationEntry>[];
+  final List<_DesignBackNavigationEntry> _designBackStack =
+      <_DesignBackNavigationEntry>[];
   String? _activeDesignLinkId;
   String? _activeBuildLinkId;
   String? _activeRunLinkId;
   String? _initialRunTaskId;
   String? _initialModelsDomainId;
   String? _initialAdrId;
+  String? _initialServiceId;
+  String? _initialDesignSearchQuery;
+  String? _initialDesignProtocolFilter;
+  ContextMapWizardStage? _initialContextMapStage;
   ({SpecProjectStore workspace, String domainId, String? entryId})?
   _designDetail;
 
@@ -471,6 +513,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     _ownedOpenAiApiKeyController?.dispose();
     _ownedPrismController?.dispose();
     _ownedPageVisibilityController?.dispose();
+    _ownedMcpServerController?.dispose();
     _modelsNavController.dispose();
     _inboundNavController.dispose();
     _outboundNavController.dispose();
@@ -508,6 +551,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       }
       if (index == _railDesign && _selectedRailIndex == _railDesign) {
         _activeDesignLinkId = null;
+        _designBackStack.clear();
+        _initialContextMapStage = null;
       }
       if (index == _railBuild && _selectedRailIndex == _railBuild) {
         _activeBuildLinkId = null;
@@ -520,6 +565,9 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       }
       if (index != _selectedRailIndex || index == _railDesign) {
         _designDetail = null;
+        _initialServiceId = null;
+        _initialDesignSearchQuery = null;
+        _initialDesignProtocolFilter = null;
         _modelsNavController.reset();
         _inboundNavController.reset();
         _outboundNavController.reset();
@@ -535,14 +583,104 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     });
   }
 
+  String _designBackTooltipFor(
+    String designLinkId, {
+    ContextMapWizardStage? contextMapStage,
+  }) {
+    if (designLinkId == 'context_map' && contextMapStage != null) {
+      return 'Retour à Urbanisme & Cartographie SI (${contextMapStage.shortLabel})';
+    }
+    final label = DesignLinksView.defaultSections
+        .expand((section) => section.items)
+        .where((item) => item.id == designLinkId)
+        .map((item) => item.label)
+        .firstOrNull;
+    return label == null ? 'Retour' : 'Retour à $label';
+  }
+
+  void _pushCurrentDesignBackTarget() {
+    final currentLinkId = _activeDesignLinkId;
+    if (currentLinkId == null) return;
+    if (_designBackStack.length >= 20) {
+      _designBackStack.removeAt(0);
+    }
+    ContextMapWizardStage? contextMapStage;
+    String? domainId = _designDetail?.domainId ?? _initialModelsDomainId;
+    String? serviceId;
+    if (currentLinkId == 'context_map') {
+      final snap = widget.controller.contextMapFocusSnapshot;
+      contextMapStage = ContextMapWizardStage.values
+          .where((s) => s.name == snap.stageName)
+          .firstOrNull;
+      domainId = snap.focusedDomainId;
+    } else if (currentLinkId == 'systems_services') {
+      domainId =
+          _designDetail?.domainId ??
+          widget.controller.activeDesignDomainId ??
+          _initialModelsDomainId;
+      if (_systemsServicesNavController.level >= 1) {
+        serviceId = _systemsServicesNavController.openServiceId;
+      }
+    }
+    _designBackStack.add(
+      _DesignBackNavigationEntry(
+        designLinkId: currentLinkId,
+        tooltip: _designBackTooltipFor(
+          currentLinkId,
+          contextMapStage: contextMapStage,
+        ),
+        domainId: domainId,
+        adrId: currentLinkId == 'architecture_decisions' ? _initialAdrId : null,
+        serviceId: serviceId,
+        contextMapStage: contextMapStage,
+      ),
+    );
+  }
+
+  void _popDesignBackTarget() {
+    if (_designBackStack.isEmpty) {
+      _selectDesignPage(null);
+      return;
+    }
+    final entry = _designBackStack.removeLast();
+    setState(() {
+      _activeDesignLinkId = entry.designLinkId;
+      _initialModelsDomainId = entry.domainId;
+      _initialAdrId = entry.adrId;
+      _initialServiceId = entry.serviceId;
+      _initialDesignSearchQuery = null;
+      _initialDesignProtocolFilter = null;
+      _initialContextMapStage = entry.contextMapStage;
+      _designDetail = null;
+      _modelsNavController.reset();
+      _inboundNavController.reset();
+      _outboundNavController.reset();
+      _systemsServicesNavController.reset();
+    });
+  }
+
   void _selectDesignPage(
     String? id, {
     String? initialDomainId,
     String? initialAdrId,
+    String? initialServiceId,
+    String? initialSearchQuery,
+    String? initialProtocolFilter,
+    ContextMapWizardStage? initialContextMapStage,
+    bool pushCurrentToBackStack = false,
   }) => setState(() {
+    if (pushCurrentToBackStack && id != null && _activeDesignLinkId != null) {
+      _pushCurrentDesignBackTarget();
+    } else {
+      _designBackStack.clear();
+    }
     _activeDesignLinkId = id;
     _initialModelsDomainId = initialDomainId;
     _initialAdrId = initialAdrId;
+    _initialServiceId = initialServiceId;
+    _initialDesignSearchQuery = initialSearchQuery;
+    _initialDesignProtocolFilter = initialProtocolFilter;
+    _initialContextMapStage = initialContextMapStage;
     _designDetail = null;
     _modelsNavController.reset();
     _inboundNavController.reset();
@@ -647,6 +785,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _wizardOpenedFromInitiatives = false;
       _lexiconReturnSpecLinkId = null;
       _specBackStack.clear();
+      _designBackStack.clear();
+      _initialContextMapStage = null;
       _designDetail = null;
       _modelsNavController.reset();
       _inboundNavController.reset();
@@ -689,7 +829,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         case SpecForgeSolutionDestination.specCompanyGlossary:
           goSpec('company_glossary');
         case SpecForgeSolutionDestination.specModelingDictionary:
-          goSpec('modeling_dictionary');
+          goDesign('modeling_dictionary');
         case SpecForgeSolutionDestination.specEnterpriseRates:
           goSpec('enterprise_rates');
         case SpecForgeSolutionDestination.specUxWizard:
@@ -703,7 +843,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         case SpecForgeSolutionDestination.specUserStoryWizard:
           goSpec('user_story_wizard', requiresProject: true);
         case SpecForgeSolutionDestination.specPromoteToDesign:
-          if (hasProject) {
+          if (hasProject &&
+              widget.controller.project!.businessObjects.isNotEmpty) {
+            goSpec('promote_to_design', requiresProject: true);
+          } else if (hasProject) {
             goSpec(null);
           } else {
             goSpec('projects');
@@ -830,6 +973,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             'ux_wizard' => 'Retour au Wizard UX & Parcours',
             'qa_wizard' => 'Retour au Wizard BDD / Gherkin & TDD',
             'project_audit' => 'Retour à la Revue & Audit projet / évolution',
+            'si_impact' => 'Retour à l’Impact sur le SI',
             'cost_wizard' => 'Retour à l’Estimation de coût IT',
             _ => 'Retour',
           };
@@ -876,9 +1020,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       case 1:
         if (_activeDesignLinkId == null) return null;
         void goToDesignMenu() => _selectDesignPage(null);
+        final parentEntry = _designBackStack.isNotEmpty
+            ? _designBackStack.last
+            : null;
+        final levelZeroTooltip = parentEntry?.tooltip ?? 'Retour au menu Design';
         if (_activeDesignLinkId == 'models_contracts') {
           final tooltip = switch (_modelsNavController.level) {
-            0 => 'Retour au menu Design',
+            0 => levelZeroTooltip,
             1 => 'Retour à la liste des modèles et contrats',
             _ => 'Retour à la fiche du modèle',
           };
@@ -891,7 +1039,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         }
         if (_activeDesignLinkId == 'inbound_entry_points') {
           final tooltip = _inboundNavController.level == 0
-              ? 'Retour au menu Design'
+              ? levelZeroTooltip
               : 'Retour à la liste des points d’entrée entrants';
           return (
             tooltip: tooltip,
@@ -902,7 +1050,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         }
         if (_activeDesignLinkId == 'outbound_mapping') {
           final tooltip = _outboundNavController.level == 0
-              ? 'Retour au menu Design'
+              ? levelZeroTooltip
               : 'Retour à la liste des mappings sortants';
           return (
             tooltip: tooltip,
@@ -912,19 +1060,28 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           );
         }
         if (_activeDesignLinkId == 'systems_services') {
-          final tooltip = _systemsServicesNavController.level == 0
-              ? 'Retour au menu Design'
-              : 'Retour à la liste Applicatifs';
+          if (_systemsServicesNavController.level == 0 ||
+              (_systemsServicesNavController.enteredDirectlyAtCapabilities &&
+                  parentEntry != null)) {
+            return (
+              tooltip: levelZeroTooltip,
+              onBack: parentEntry != null
+                  ? _popDesignBackTarget
+                  : _systemsServicesNavController.goBack,
+              menuTooltip: 'Menu Design',
+              onMainMenu: goToDesignMenu,
+            );
+          }
           return (
-            tooltip: tooltip,
+            tooltip: 'Retour à la liste Applicatifs',
             onBack: _systemsServicesNavController.goBack,
             menuTooltip: 'Menu Design',
             onMainMenu: goToDesignMenu,
           );
         }
         return (
-          tooltip: 'Retour au menu Design',
-          onBack: goToDesignMenu,
+          tooltip: levelZeroTooltip,
+          onBack: parentEntry != null ? _popDesignBackTarget : goToDesignMenu,
           menuTooltip: 'Menu Design',
           onMainMenu: goToDesignMenu,
         );
@@ -999,8 +1156,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   : '${project.activeFeature.displayLabel} (${project.name})');
         return switch (_activeSpecLinkId) {
           'company_glossary' => 'Spec › ${SpecLinksView.glossaryLabel}',
-          'modeling_dictionary' =>
-            'Spec › ${SpecLinksView.modelingDictionaryLabel}',
           'enterprise_rates' => 'Spec › ${SpecLinksView.enterpriseRatesLabel}',
           'projects' => 'Spec › ${SpecLinksView.projectsLabel}',
           'project_search' => 'Spec › ${SpecLinksView.projectSearchLabel}',
@@ -1023,11 +1178,20 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'project_audit' when project != null =>
             'Spec › ${project.name} › ${SpecLinksView.projectAuditLabel}',
           'project_audit' => 'Spec › ${SpecLinksView.projectAuditLabel}',
+          'si_impact' when project != null =>
+            'Spec › ${project.name} › ${SpecLinksView.siImpactLabel}',
+          'si_impact' => 'Spec › ${SpecLinksView.siImpactLabel}',
           'cost_wizard' when project != null =>
-            'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
+            widget.controller.effectiveCostScopeMode ==
+                    CostWorkspaceScopeMode.wholeProject
+                ? 'Coûts IT · ${(widget.controller.effectiveCostSpec ?? project.costSpec).currentStage.title} — Tout le projet (${project.name})'
+                : 'Coûts IT · ${project.costSpec.currentStage.title} — $wizardSuffix',
           'user_story_wizard' when project != null =>
             'Spec › ${project.name} › ${SpecLinksView.userStoryWizardLabel}',
           'user_story_wizard' => 'Spec › ${SpecLinksView.userStoryWizardLabel}',
+          'promote_to_design' when project != null =>
+            'Spec › ${project.name} › ${SpecLinksView.promoteToDesignLabel}',
+          'promote_to_design' => 'Spec › ${SpecLinksView.promoteToDesignLabel}',
           'reverse_spec' => 'Spec › ${SpecLinksView.reverseSpecLabel}',
           _ => projectName.isEmpty ? 'Spec' : 'Spec — $projectName',
         };
@@ -1097,6 +1261,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'run_recurring_tasks' => 'Run › ${RunLinksView.recurringTasksLabel}',
           _ => 'Run',
         };
+      case _railMcp:
+        return _effectiveMcpServerController.isRunning
+            ? 'MCP — ${_effectiveMcpServerController.mcpEndpointUrl}'
+            : 'MCP';
       case _railGit:
         final wsName = widget.controller.workspaceMetadata?.name;
         return wsName == null ? 'Git' : 'Git — $wsName';
@@ -1121,11 +1289,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     if (!mounted) return;
     setState(() {
       _gitChangesCount = 0;
+      _designBackStack.clear();
+      _initialContextMapStage = null;
       if ((_isWizardSpecLink(_activeSpecLinkId) ||
               _activeSpecLinkId == 'initiatives' ||
               _activeSpecLinkId == 'project_lexicon' ||
               _activeSpecLinkId == 'project_audit' ||
-              _activeSpecLinkId == 'project_documentation') &&
+              _activeSpecLinkId == 'si_impact' ||
+              _activeSpecLinkId == 'project_documentation' ||
+              _activeSpecLinkId == 'promote_to_design') &&
           widget.controller.project == null) {
         _activeSpecLinkId = 'projects';
         _wizardOpenedFromInitiatives = false;
@@ -1152,6 +1324,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         widget.controller,
         _effectivePrismController,
         _effectivePageVisibilityController,
+        _effectiveMcpServerController,
         _modelsNavController,
         _inboundNavController,
         _outboundNavController,
@@ -1279,28 +1452,62 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
               if (_selectedRailIndex == 0 &&
                   project != null &&
                   _isWizardSpecLink(_activeSpecLinkId)) ...[
-                if (_activeSpecLinkId != 'wizard' ||
-                    _isSpecWizardNotionVisible(
-                      SpecWizardNotions.appbarFeatureSwitcher,
-                      prism,
-                    )) ...[
+                if ((_activeSpecLinkId != 'wizard' ||
+                        _isSpecWizardNotionVisible(
+                          SpecWizardNotions.appbarFeatureSwitcher,
+                          prism,
+                        )) &&
+                    (_activeSpecLinkId != 'qa_wizard' ||
+                        _isQaWizardNotionVisible(
+                          QaWizardNotions.appbarFeatureSwitcher,
+                          prism,
+                        ))) ...[
                   _ActiveFeatureAppBarMenu(
                     project: project,
                     disabled: widget.controller.isSending,
+                    isWholeProjectSelected:
+                        _activeSpecLinkId == 'cost_wizard' &&
+                        widget.controller.effectiveCostScopeMode ==
+                            CostWorkspaceScopeMode.wholeProject,
+                    wholeProjectOptionLabel:
+                        _activeSpecLinkId == 'cost_wizard' &&
+                            (project.totalFeatureCount > 1 ||
+                                project.hasProjectCostContent)
+                        ? 'Tout le projet (${CostProjectAggregator.scopedFeatures(project).length} FEAT — objets mutualisés)'
+                        : null,
+                    wholeProjectPillLabel:
+                        'Projet (${CostProjectAggregator.scopedFeatures(project).length})',
+                    onSelectWholeProject: _activeSpecLinkId == 'cost_wizard'
+                        ? () => widget.controller.setCostScopeMode(
+                            CostWorkspaceScopeMode.wholeProject,
+                          )
+                        : null,
                     onManagePortfolio: () => setState(() {
                       _activeSpecLinkId = 'initiatives';
                       _wizardOpenedFromInitiatives = false;
                       _lexiconReturnSpecLinkId = null;
                     }),
-                    onSelectFeature: widget.controller.selectActiveFeature,
+                    onSelectFeature: (featureId) async {
+                      if (_activeSpecLinkId == 'cost_wizard') {
+                        widget.controller.setCostScopeMode(
+                          CostWorkspaceScopeMode.activeFeature,
+                        );
+                      }
+                      await widget.controller.selectActiveFeature(featureId);
+                    },
                   ),
                   const SizedBox(width: 4),
                 ],
-                if (_activeSpecLinkId != 'wizard' ||
-                    _isSpecWizardNotionVisible(
-                      SpecWizardNotions.appbarLexicon,
-                      prism,
-                    )) ...[
+                if ((_activeSpecLinkId != 'wizard' ||
+                        _isSpecWizardNotionVisible(
+                          SpecWizardNotions.appbarLexicon,
+                          prism,
+                        )) &&
+                    (_activeSpecLinkId != 'qa_wizard' ||
+                        _isQaWizardNotionVisible(
+                          QaWizardNotions.appbarLexicon,
+                          prism,
+                        ))) ...[
                   Tooltip(
                     message:
                         'Ouvrir le référentiel transverse « Lexique du projet / évolution » (sans changer l’étape active)',
@@ -1320,6 +1527,43 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   ),
                   const SizedBox(width: 4),
                 ],
+              ],
+              if (_selectedRailIndex == 0 &&
+                  project != null &&
+                  prism.canEdit) ...[
+                IconButton(
+                  key: const ValueKey('spec-appbar-rename-project-btn'),
+                  tooltip: 'Renommer le projet / évolution',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  icon: const Icon(Icons.drive_file_rename_outline_rounded),
+                  onPressed: widget.controller.isSending
+                      ? null
+                      : () async {
+                          final nextName = await showRenameProjectDialog(
+                            context,
+                            currentName: project.name,
+                            keyPrefix: 'spec-appbar-rename-project',
+                          );
+                          if (nextName == null || !mounted) return;
+                          await widget.controller.renameProject(
+                            projectId: project.id,
+                            name: nextName,
+                          );
+                        },
+                ),
+                const SizedBox(width: 2),
+              ],
+              if (_selectedRailIndex == _railDesign) ...[
+                IconButton(
+                  key: const ValueKey('design-archimate-help-btn'),
+                  tooltip: 'Aide — Correspondance Urbanisme, DDD & ArchiMate 3.2',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 20,
+                  icon: const Icon(Icons.help_outline_rounded),
+                  onPressed: () => showDesignArchiMateHelpDialog(context),
+                ),
+                const SizedBox(width: 2),
               ],
               _AiSettingsAppBarButton(
                 controller: widget.controller,
@@ -1387,7 +1631,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             children: [
               NavigationRail(
                 key: const ValueKey('spec-forge-nav-rail'),
-                selectedIndex: _selectedRailIndex < _railGit
+                selectedIndex: _selectedRailIndex < _railMcp
                     ? _selectedRailIndex
                     : null,
                 onDestinationSelected: _selectRail,
@@ -1442,6 +1686,21 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                             color: colors.outlineVariant.withValues(alpha: 0.7),
                           ),
                           const SizedBox(height: 4),
+                          _RailDestinationButton(
+                            buttonKey: const ValueKey(
+                              'spec-forge-rail-mcp-btn',
+                            ),
+                            selected: _selectedRailIndex == _railMcp,
+                            icon: Icons.hub_outlined,
+                            selectedIcon: Icons.hub_rounded,
+                            label: 'MCP',
+                            statusDotColor:
+                                _effectiveMcpServerController.isRunning
+                                ? const Color(0xFF22C55E)
+                                : null,
+                            onTap: () => _selectRail(_railMcp),
+                          ),
+                          const SizedBox(height: 2),
                           _RailDestinationButton(
                             buttonKey: const ValueKey(
                               'spec-forge-rail-git-btn',
@@ -1505,6 +1764,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   _railBuild => _buildBuildContent(context),
                   _railTest => _buildTestContent(context),
                   _railRun => _buildRunContent(context),
+                  _railMcp => McpServerView(
+                    controller: widget.controller,
+                    mcpController: _effectiveMcpServerController,
+                  ),
                   _railGit => GitWorkspaceView(
                     key: ObjectKey(widget.controller.store),
                     controller: widget.controller,
@@ -1686,6 +1949,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _showLandingPage = false;
       _wizardOpenedFromInitiatives = false;
       _lexiconReturnSpecLinkId = null;
+      _designBackStack.clear();
+      _initialContextMapStage = null;
       _designDetail = null;
       _modelsNavController.reset();
       _inboundNavController.reset();
@@ -1720,6 +1985,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       _showLandingPage = false;
       _wizardOpenedFromInitiatives = false;
       _lexiconReturnSpecLinkId = null;
+      _designBackStack.clear();
+      _initialContextMapStage = null;
       _designDetail = null;
       _modelsNavController.reset();
       _inboundNavController.reset();
@@ -1739,11 +2006,15 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         String linkId, {
         String? domainId,
         String? adrId,
+        String? serviceId,
       }) {
         _selectedRailIndex = _railDesign;
         _activeDesignLinkId = linkId;
         _initialModelsDomainId = domainId;
         _initialAdrId = adrId;
+        _initialServiceId = serviceId;
+        _initialDesignSearchQuery = null;
+        _initialDesignProtocolFilter = null;
       }
 
       void goBuild(String linkId) {
@@ -1769,7 +2040,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         case SpecForgeTaskTarget.specCompanyGlossary:
           goSpec('company_glossary');
         case SpecForgeTaskTarget.specModelingDictionary:
-          goSpec('modeling_dictionary');
+          goDesign('modeling_dictionary');
         case SpecForgeTaskTarget.designDomainManagement:
           goDesign('domain_management');
         case SpecForgeTaskTarget.designSystemsServices:
@@ -1907,6 +2178,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialStackId: activeDomain?.techStackId,
+        pickDirectory: widget.pickDirectory,
       );
     }
     if (_activeBuildLinkId == 'agentic_prompts') {
@@ -1995,10 +2267,16 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
-        onOpenValueObjectsCatalog: (domainId) =>
-            _selectDesignPage('value_objects', initialDomainId: domainId),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
+        onOpenValueObjectsCatalog: (domainId) => _selectDesignPage(
+          'value_objects',
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
         onOpenEntryChanged: _selectDesignDetail,
         navigationController: _modelsNavController,
         pickAttachments: widget.pickAttachments,
@@ -2012,8 +2290,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2026,8 +2307,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -2039,8 +2323,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        initialSearchQuery: _initialDesignSearchQuery,
+        initialProtocolFilter: _initialDesignProtocolFilter,
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onOpenEndpointChanged: _selectDesignDetail,
         navigationController: _inboundNavController,
         pickAttachments: widget.pickAttachments,
@@ -2054,8 +2343,13 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        initialSearchQuery: _initialDesignSearchQuery,
+        initialProtocolFilter: _initialDesignProtocolFilter,
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onOpenCallChanged: _selectDesignDetail,
         navigationController: _outboundNavController,
         pickAttachments: widget.pickAttachments,
@@ -2069,8 +2363,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         pickDirectory: widget.pickDirectory,
       );
@@ -2080,8 +2377,12 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        initialServiceId: _initialServiceId,
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         onOpenEventStorming:
             (widget.controller.project == null ||
@@ -2095,6 +2396,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   _activeSpecLinkId = 'wizard';
                   _activeDesignLinkId = null;
                   _designDetail = null;
+                  _designBackStack.clear();
+                  _initialContextMapStage = null;
                 });
                 widget.controller.goToStage(SpecForgeStage.eventStorming);
               },
@@ -2102,6 +2405,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           'architecture_decisions',
           initialDomainId: adrId != null ? null : domainId,
           initialAdrId: adrId,
+          pushCurrentToBackStack: true,
         ),
         navigationController: _systemsServicesNavController,
         pickAttachments: widget.pickAttachments,
@@ -2116,7 +2420,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
         initialSelectedAdrId: _initialAdrId,
-        onBack: () => _selectDesignPage(null),
+        onBack: _popDesignBackTarget,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -2128,10 +2432,55 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
-        onOpenSystemsServices: (domainId) =>
-            _selectDesignPage('systems_services', initialDomainId: domainId),
+        initialStage: _initialContextMapStage,
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
+        onOpenSystemsServices: (domainId) => _selectDesignPage(
+          'systems_services',
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenServiceCapabilities: (domainId, serviceId) => _selectDesignPage(
+          'systems_services',
+          initialDomainId: domainId,
+          initialServiceId: serviceId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenInboundEntryPoints:
+            (domainId, serviceId, {searchQuery, protocolFilter}) {
+              widget.controller.setActiveDesignDomainId(domainId);
+              widget.controller.setActiveDesignBackendServiceId(
+                domainId,
+                serviceId,
+              );
+              _selectDesignPage(
+                'inbound_entry_points',
+                initialDomainId: domainId,
+                initialServiceId: serviceId,
+                initialSearchQuery: searchQuery,
+                initialProtocolFilter: protocolFilter,
+                pushCurrentToBackStack: true,
+              );
+            },
+        onOpenOutboundMapping:
+            (domainId, serviceId, {searchQuery, protocolFilter}) {
+              widget.controller.setActiveDesignDomainId(domainId);
+              widget.controller.setActiveDesignBackendServiceId(
+                domainId,
+                serviceId,
+              );
+              _selectDesignPage(
+                'outbound_mapping',
+                initialDomainId: domainId,
+                initialServiceId: serviceId,
+                initialSearchQuery: searchQuery,
+                initialProtocolFilter: protocolFilter,
+                pushCurrentToBackStack: true,
+              );
+            },
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
@@ -2143,7 +2492,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
+        onBack: _popDesignBackTarget,
         onOpenDesignTarget: (target, domainId) {
           final pageId = switch (target) {
             PlanDesignTarget.domainManagement => 'domain_management',
@@ -2156,7 +2505,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             PlanDesignTarget.outboundMapping => 'outbound_mapping',
             PlanDesignTarget.frontDesignSystem => 'front_design_system',
           };
-          _selectDesignPage(pageId, initialDomainId: domainId);
+          _selectDesignPage(
+            pageId,
+            initialDomainId: domainId,
+            pushCurrentToBackStack: true,
+          );
         },
       );
     }
@@ -2165,8 +2518,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2179,8 +2535,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2193,8 +2552,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
         initialDomainId: _initialModelsDomainId,
-        onBack: () => _selectDesignPage(null),
-        onManageDomains: () => _selectDesignPage('domain_management'),
+        onBack: _popDesignBackTarget,
+        onManageDomains: () => _selectDesignPage(
+          'domain_management',
+          pushCurrentToBackStack: true,
+        ),
         onDomainChanged: (id) => _selectDesignDetail(id, null),
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
@@ -2206,26 +2568,84 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
       return DomainManagementView(
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
+        initialDomainId: _initialModelsDomainId,
         onDomainSelected: (id) => _selectDesignDetail(id, null),
         onOpenAdrWorkspace: (domainId) => _selectDesignPage(
           'architecture_decisions',
           initialDomainId: domainId,
+          pushCurrentToBackStack: true,
         ),
-        onOpenSystemsServices: (domainId) =>
-            _selectDesignPage('systems_services', initialDomainId: domainId),
-        onOpenContextMap: (domainId) =>
-            _selectDesignPage('context_map', initialDomainId: domainId),
+        onOpenSystemsServices: (domainId) => _selectDesignPage(
+          'systems_services',
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenServiceCapabilities: (domainId, serviceId) => _selectDesignPage(
+          'systems_services',
+          initialDomainId: domainId,
+          initialServiceId: serviceId,
+          pushCurrentToBackStack: true,
+        ),
+        onOpenContextMap: (domainId) => _selectDesignPage(
+          'context_map',
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+        pickAttachments: widget.pickAttachments,
+        pasteAttachments: widget.pasteAttachments,
+        hasClipboardMedia: widget.hasClipboardMedia,
+        pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
+    if (_activeDesignLinkId == 'modeling_dictionary') {
+      return ModelDictionaryView(
+        controller: widget.controller,
+        pickAttachments: widget.pickAttachments,
       );
     }
     if (_activeDesignLinkId == 'glossary_governance') {
       return GlossaryGovernanceView(
         key: ObjectKey(widget.controller.store),
         controller: widget.controller,
-        onBack: () => _selectDesignPage(null),
+        onBack: _popDesignBackTarget,
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
         pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
+    if (_activeDesignLinkId == 'reverse_design_backend_api') {
+      return ReverseDesignBackendView(
+        key: const ValueKey('design-reverse-backend-api-view'),
+        controller: widget.controller,
+        pickDirectory: widget.pickDirectory,
+        pickAttachments: widget.pickAttachments,
+        onOpenWizard: (wizardId, domainId) => _selectDesignPage(
+          wizardId,
+          initialDomainId: domainId,
+          pushCurrentToBackStack: true,
+        ),
+        onImported: (result, {required openWizardId}) {
+          if (!mounted) return;
+          if (openWizardId != null) {
+            _selectDesignPage(
+              openWizardId,
+              initialDomainId: result.domainId,
+              pushCurrentToBackStack: true,
+            );
+          }
+          ScaffoldMessenger.maybeOf(context)
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Domaine « ${result.domainName} » pré-rempli : '
+                  '${result.stats.formatCompactSummary()}.',
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+        },
       );
     }
     final activeProject = widget.controller.project;
@@ -2239,6 +2659,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'architecture_decisions' ||
             item.id == 'context_map' ||
             item.id == 'architecture_plan' ||
+            item.id == 'modeling_dictionary' ||
             item.id == 'glossary_governance' ||
             item.id == 'models_contracts' ||
             item.id == 'value_objects' ||
@@ -2248,7 +2669,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'openspec' ||
             item.id == 'front_design_system' ||
             item.id == 'front_presentation' ||
-            item.id == 'front_navigation') {
+            item.id == 'front_navigation' ||
+            item.id == 'reverse_design_backend_api') {
           _selectDesignPage(item.id);
           return;
         }
@@ -2270,12 +2692,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     SpecForgeProject? project,
     ColorScheme colors,
   ) {
-    if (_activeSpecLinkId == 'modeling_dictionary') {
-      return ModelDictionaryView(
-        controller: widget.controller,
-        pickAttachments: widget.pickAttachments,
-      );
-    }
     if (_activeSpecLinkId == 'enterprise_rates') {
       return EnterpriseRateCardView(
         controller: widget.controller,
@@ -2380,6 +2796,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         },
         pickAttachments: widget.pickAttachments,
         pasteAttachments: widget.pasteAttachments,
+        pickDirectory: widget.pickDirectory,
         hasClipboardMedia: widget.hasClipboardMedia,
         pasteClipboardMedia: widget.pasteClipboardMedia,
         markdownViewerSurfaceBuilder: widget.markdownViewerSurfaceBuilder,
@@ -2413,6 +2830,44 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         pasteAttachments: widget.pasteAttachments,
         hasClipboardMedia: widget.hasClipboardMedia,
         pasteClipboardMedia: widget.pasteClipboardMedia,
+      );
+    }
+    if (_activeSpecLinkId == 'si_impact' && project != null) {
+      return ProjectSiImpactView(
+        controller: widget.controller,
+        onOpenFeatureImpactStage: (featureId) async {
+          if (widget.controller.isSending) return;
+          final current = widget.controller.project;
+          if (current == null) return;
+          _pushCurrentSpecBackTarget(
+            tooltip: 'Retour à ${SpecLinksView.siImpactLabel}',
+          );
+          if (current.activeFeatureId != featureId &&
+              current.featureById(featureId) != null) {
+            await widget.controller.selectActiveFeature(featureId);
+          }
+          if (!mounted) return;
+          final updated = widget.controller.project;
+          if (updated != null &&
+              !updated.isStageEnabled(SpecForgeStage.impactAnalysis)) {
+            await widget.controller.setFeatureStageEnabled(
+              featureId: updated.activeFeatureId,
+              stage: SpecForgeStage.impactAnalysis,
+              enabled: true,
+            );
+          }
+          if (!mounted) return;
+          await widget.controller.goToStage(SpecForgeStage.impactAnalysis);
+          if (!mounted) return;
+          setState(() => _activeSpecLinkId = 'wizard');
+        },
+        onContinueToCostWizard: widget.controller.isSending
+            ? null
+            : () => setState(() {
+                _wizardOpenedFromInitiatives = false;
+                _lexiconReturnSpecLinkId = null;
+                _activeSpecLinkId = 'cost_wizard';
+              }),
       );
     }
     if (_activeSpecLinkId == 'cost_wizard' && project != null) {
@@ -2455,6 +2910,19 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                 ),
               );
           }
+        },
+      );
+    }
+    if (_activeSpecLinkId == 'promote_to_design' && project != null) {
+      return PromoteBusinessObjectsView(
+        key: ValueKey(
+          'spec-promote-business-objects-${project.id}-${project.activeFeatureId}',
+        ),
+        controller: widget.controller,
+        onCancel: () => setState(() => _activeSpecLinkId = null),
+        onPromoted: (result) {
+          if (!mounted) return;
+          _handlePromotionCompleted(context, result);
         },
       );
     }
@@ -2505,7 +2973,6 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
         if (item.id == 'projects' ||
             item.id == 'project_search' ||
             item.id == 'company_glossary' ||
-            item.id == 'modeling_dictionary' ||
             item.id == 'enterprise_rates' ||
             item.id == 'reverse_spec') {
           setState(() {
@@ -2576,7 +3043,11 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             return;
           }
           if (!widget.controller.isSending) {
-            _openPromoteToDesignWizard(context);
+            setState(() {
+              _activeSpecLinkId = 'promote_to_design';
+              _wizardOpenedFromInitiatives = false;
+              _lexiconReturnSpecLinkId = null;
+            });
           }
           return;
         }
@@ -2586,6 +3057,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             item.id == 'ux_wizard' ||
             item.id == 'qa_wizard' ||
             item.id == 'project_audit' ||
+            item.id == 'si_impact' ||
             item.id == 'cost_wizard') {
           if (project != null) {
             setState(() {
@@ -3159,12 +3631,10 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
     ),
   };
 
-  Future<void> _openPromoteToDesignWizard(BuildContext context) async {
-    final result = await PromoteBusinessObjectsDialog.show(
-      context,
-      controller: widget.controller,
-    );
-    if (result == null || !context.mounted) return;
+  void _handlePromotionCompleted(
+    BuildContext context,
+    PromotionExecutionResult result,
+  ) {
     final details = <String>[
       if (result.createdCount > 0) '${result.createdCount} créé(s)',
       if (result.updatedCount > 0) '${result.updatedCount} mis à jour',
@@ -3418,6 +3888,27 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   }
 
   Widget _buildQaWizard(SpecForgeProject project, ColorScheme colors) {
+    final prism = _effectivePrismController.value;
+    final showAiChat = _isQaWizardNotionVisible(
+      QaWizardNotions.aiChatPane,
+      prism,
+    );
+    final currentStageNotion = QaWizardNotions.forStage(
+      project.qaSpec.currentStage,
+    );
+    final isCurrentStageHidden = !_isQaWizardNotionVisible(
+      currentStageNotion,
+      prism,
+    );
+    final visibleStages = QaForgeStage.values
+        .where(
+          (stage) => _isQaWizardNotionVisible(
+            QaWizardNotions.forStage(stage),
+            prism,
+          ),
+        )
+        .toList();
+
     return Column(
       key: const ValueKey('spec-forge-qa-wizard-view'),
       children: [
@@ -3433,8 +3924,54 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
             validateCurrent: stage.index > project.qaSpec.currentStage.index,
           ),
         ),
+        if (isCurrentStageHidden)
+          Container(
+            key: const ValueKey('qa-wizard-hidden-stage-banner'),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: colors.secondaryContainer.withValues(alpha: 0.75),
+              border: Border(
+                bottom: BorderSide(color: colors.outlineVariant),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.visibility_off_outlined,
+                  size: 16,
+                  color: colors.onSecondaryContainer,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'L’étape « ${project.qaSpec.currentStage.title} » est masquée dans la configuration du profil ${SpecForgeProfileKey.fromPrism(prism).label}.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSecondaryContainer,
+                    ),
+                  ),
+                ),
+                if (visibleStages.isNotEmpty)
+                  TextButton(
+                    key: const ValueKey('qa-wizard-jump-visible-stage-btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: widget.controller.isSending
+                        ? null
+                        : () => widget.controller.goToQaStage(
+                            visibleStages.first,
+                            validateCurrent: false,
+                          ),
+                    child: Text('Aller à ${visibleStages.first.shortLabel}'),
+                  ),
+              ],
+            ),
+          ),
         Expanded(
-          child: LayoutBuilder(
+          child: !showAiChat
+              ? _buildWorkspaceForQaStage(project.qaSpec.currentStage)
+              : LayoutBuilder(
             builder: (context, constraints) {
               const dividerWidth = SpecSplitHandle.width;
               const collapsedRailWidth = 38.0;
@@ -3625,11 +4162,17 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
   };
 
   Widget _buildCostWizard(SpecForgeProject project, ColorScheme colors) {
+    final effectiveCostProject =
+        widget.controller.effectiveCostProject ?? project;
+    final effectiveCostScope = widget.controller.effectiveCostScopeMode;
     return Column(
       key: const ValueKey('spec-forge-cost-wizard-view'),
       children: [
         CostWizardStepper(
-          project: project,
+          project: effectiveCostProject,
+          rawProject: project,
+          scopeMode: effectiveCostScope,
+          onScopeModeChanged: widget.controller.setCostScopeMode,
           onSwitchToSpecWizard: () =>
               setState(() => _activeSpecLinkId = 'wizard'),
           onSwitchToUxWizard: () =>
@@ -3639,7 +4182,8 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
           disabled: widget.controller.isSending,
           onSelectStage: (stage) => widget.controller.goToCostStage(
             stage,
-            validateCurrent: stage.index > project.costSpec.currentStage.index,
+            validateCurrent:
+                stage.index > effectiveCostProject.costSpec.currentStage.index,
           ),
         ),
         Expanded(
@@ -3763,7 +4307,7 @@ class _SpecForgeShellState extends State<SpecForgeShell> {
                   ),
                   Expanded(
                     child: _buildWorkspaceForCostStage(
-                      project.costSpec.currentStage,
+                      effectiveCostProject.costSpec.currentStage,
                     ),
                   ),
                 ],
@@ -3984,6 +4528,7 @@ class _RailDestinationButton extends StatelessWidget {
     required this.onTap,
     this.buttonKey,
     this.badgeCount = 0,
+    this.statusDotColor,
   });
 
   final bool selected;
@@ -3993,6 +4538,7 @@ class _RailDestinationButton extends StatelessWidget {
   final VoidCallback onTap;
   final Key? buttonKey;
   final int badgeCount;
+  final Color? statusDotColor;
 
   @override
   Widget build(BuildContext context) {
@@ -4026,6 +4572,12 @@ class _RailDestinationButton extends StatelessWidget {
                 child: Center(
                   child: badgeCount > 0
                       ? Badge.count(count: badgeCount, child: iconWidget)
+                      : statusDotColor != null
+                      ? Badge(
+                          backgroundColor: statusDotColor,
+                          smallSize: 8,
+                          child: iconWidget,
+                        )
                       : iconWidget,
                 ),
               ),
@@ -4071,26 +4623,55 @@ class _SpecBackNavigationEntry {
   final int? focusedScreenTabIndex;
 }
 
+class _DesignBackNavigationEntry {
+  const _DesignBackNavigationEntry({
+    required this.designLinkId,
+    required this.tooltip,
+    this.domainId,
+    this.adrId,
+    this.serviceId,
+    this.contextMapStage,
+  });
+
+  final String designLinkId;
+  final String tooltip;
+  final String? domainId;
+  final String? adrId;
+  final String? serviceId;
+  final ContextMapWizardStage? contextMapStage;
+}
+
 class _ActiveFeatureAppBarMenu extends StatelessWidget {
   const _ActiveFeatureAppBarMenu({
     required this.project,
     required this.disabled,
     required this.onManagePortfolio,
     required this.onSelectFeature,
+    this.isWholeProjectSelected = false,
+    this.wholeProjectOptionLabel,
+    this.wholeProjectPillLabel,
+    this.onSelectWholeProject,
   });
 
   final SpecForgeProject project;
   final bool disabled;
   final VoidCallback onManagePortfolio;
   final ValueChanged<String> onSelectFeature;
+  final bool isWholeProjectSelected;
+  final String? wholeProjectOptionLabel;
+  final String? wholeProjectPillLabel;
+  final VoidCallback? onSelectWholeProject;
 
   static const String _manageActionValue = '__manage_portfolio__';
+  static const String _wholeProjectActionValue = '__whole_project_scope__';
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final activeFeat = project.activeFeature;
+    final showWholeProject =
+        wholeProjectOptionLabel != null && onSelectWholeProject != null;
     final maxMenuWidth = (MediaQuery.sizeOf(context).width - 32).clamp(
       280.0,
       640.0,
@@ -4104,16 +4685,44 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
         minWidth: minMenuWidth,
         maxWidth: maxMenuWidth,
       ),
-      tooltip:
-          'Feature active : ${activeFeat.displayLabel} — changer de feature ou gérer les initiatives',
+      tooltip: isWholeProjectSelected
+          ? 'Portée active : Tout le projet (${project.name}) — basculer vers une feature ou gérer les initiatives'
+          : 'Feature active : ${activeFeat.displayLabel} — changer de feature ou gérer les initiatives',
       onSelected: (value) {
         if (value == _manageActionValue) {
           onManagePortfolio();
+        } else if (value == _wholeProjectActionValue) {
+          onSelectWholeProject?.call();
         } else {
           onSelectFeature(value);
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
+        if (showWholeProject) ...[
+          CheckedPopupMenuItem<String>(
+            key: const ValueKey('spec-appbar-whole-project-scope-item'),
+            value: _wholeProjectActionValue,
+            checked: isWholeProjectSelected,
+            child: Row(
+              children: [
+                Icon(Icons.layers_outlined, size: 17, color: colors.primary),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    wholeProjectOptionLabel!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const PopupMenuDivider(),
+        ],
         PopupMenuItem<String>(
           value: _manageActionValue,
           child: Row(
@@ -4149,7 +4758,7 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
             CheckedPopupMenuItem<String>(
               key: ValueKey('spec-appbar-feature-item-${feat.id}'),
               value: feat.id,
-              checked: feat.id == project.activeFeatureId,
+              checked: !isWholeProjectSelected && feat.id == project.activeFeatureId,
               child: Text(
                 feat.displayLabel,
                 maxLines: 1,
@@ -4161,30 +4770,44 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: colors.secondaryContainer.withValues(alpha: 0.7),
+          color: isWholeProjectSelected
+              ? colors.primaryContainer.withValues(alpha: 0.85)
+              : colors.secondaryContainer.withValues(alpha: 0.7),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.secondary.withValues(alpha: 0.4)),
+          border: Border.all(
+            color: isWholeProjectSelected
+                ? colors.primary.withValues(alpha: 0.55)
+                : colors.secondary.withValues(alpha: 0.4),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.account_tree_rounded,
+              isWholeProjectSelected
+                  ? Icons.layers_outlined
+                  : Icons.account_tree_rounded,
               size: 15,
-              color: colors.onSecondaryContainer,
+              color: isWholeProjectSelected
+                  ? colors.onPrimaryContainer
+                  : colors.onSecondaryContainer,
             ),
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 160),
               child: Text(
-                activeFeat.code.trim().isNotEmpty
-                    ? activeFeat.code.trim()
-                    : activeFeat.name,
+                isWholeProjectSelected
+                    ? (wholeProjectPillLabel ?? 'Tout le projet')
+                    : (activeFeat.code.trim().isNotEmpty
+                          ? activeFeat.code.trim()
+                          : activeFeat.name),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: colors.onSecondaryContainer,
+                  color: isWholeProjectSelected
+                      ? colors.onPrimaryContainer
+                      : colors.onSecondaryContainer,
                 ),
               ),
             ),
@@ -4192,7 +4815,9 @@ class _ActiveFeatureAppBarMenu extends StatelessWidget {
             Icon(
               Icons.arrow_drop_down_rounded,
               size: 18,
-              color: colors.onSecondaryContainer,
+              color: isWholeProjectSelected
+                  ? colors.onPrimaryContainer
+                  : colors.onSecondaryContainer,
             ),
           ],
         ),

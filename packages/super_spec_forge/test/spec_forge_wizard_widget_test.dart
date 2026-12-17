@@ -1321,9 +1321,37 @@ Facture:
         find.byKey(const ValueKey('spec-link-project_search')),
         findsOneWidget,
       );
+      expect(
+        find.byKey(const ValueKey('spec-link-project_documentation')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('spec-link-project_lexicon')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('spec-link-project_lexicon')))
+            .dy,
+        lessThan(tester.getTopLeft(specSeparatorFinder).dy),
+      );
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('spec-link-project_documentation')),
+            )
+            .dx,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('spec-link-project_lexicon')),
+              )
+              .dx,
+        ),
+      );
       expect(find.text('Wizard de spécification'), findsOneWidget);
       expect(find.text('Glossaire d’entreprise'), findsOneWidget);
-      expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
+      expect(find.text('Dictionnaire technique & Modèle'), findsNothing);
       expect(find.text('Aucun projet / évolution actif'), findsOneWidget);
       expect(
         tester
@@ -1333,7 +1361,7 @@ Facture:
             .dy,
         tester
             .getTopLeft(
-              find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+              find.byKey(const ValueKey('spec-link-enterprise_rates')),
             )
             .dy,
       );
@@ -1346,7 +1374,7 @@ Facture:
         lessThan(
           tester
               .getTopLeft(
-                find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+                find.byKey(const ValueKey('spec-link-enterprise_rates')),
               )
               .dx,
         ),
@@ -1387,26 +1415,6 @@ Facture:
       expect(
         find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
         findsNothing,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('spec-link-modeling_dictionary')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('model-dictionary-view')),
-        findsOneWidget,
-      );
-      expect(
-        _appBarText('Spec › Dictionnaire technique & Modèle'),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('spec-forge-spec-menu-view')),
-        findsOneWidget,
       );
 
       // Le bouton Projets / Évolutions n'est pas dans l'AppBar.
@@ -1570,15 +1578,19 @@ Facture:
         ),
       );
 
-      // Vérifie la section globale (urbaniste & architecte), le séparateur, puis les 3 sections avec le projet actif (backend -> frontend -> BFF).
+      // Vérifie les sections globales (urbaniste & architecte, conventions & gouvernance glossaire), le séparateur, puis les 3 sections avec le projet actif (backend -> frontend -> BFF).
       expect(find.text('Pour l’urbaniste & architecte'), findsOneWidget);
       expect(
         find.text('Pour l’urbaniste & architecte — DevisApp'),
         findsNothing,
       );
       expect(
+        find.text('Conventions & Gouvernance Glossaire'),
+        findsOneWidget,
+      );
+      expect(
         find.byKey(
-          const ValueKey('design-section-separator-urban_planner_architect'),
+          const ValueKey('design-section-separator-conventions_governance'),
         ),
         findsOneWidget,
       );
@@ -1596,6 +1608,13 @@ Facture:
           .getTopLeft(
             find.byKey(
               const ValueKey('design-section-header-urban_planner_architect'),
+            ),
+          )
+          .dy;
+      final conventionsHeaderDy = tester
+          .getTopLeft(
+            find.byKey(
+              const ValueKey('design-section-header-conventions_governance'),
             ),
           )
           .dy;
@@ -1618,7 +1637,8 @@ Facture:
             find.byKey(const ValueKey('design-section-header-bff_designer')),
           )
           .dy;
-      expect(urbanHeaderDy, lessThan(backendHeaderDy));
+      expect(urbanHeaderDy, lessThan(conventionsHeaderDy));
+      expect(conventionsHeaderDy, lessThan(backendHeaderDy));
       expect(backendHeaderDy, lessThan(frontHeaderDy));
       expect(frontHeaderDy, lessThan(bffHeaderDy));
 
@@ -1637,7 +1657,44 @@ Facture:
               .dx,
         ),
       );
-      expect(find.text('Dictionnaire technique & Modèle'), findsNothing);
+      expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
+      expect(find.text('Gouvernance Glossaire'), findsOneWidget);
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('design-link-modeling_dictionary')),
+            )
+            .dx,
+        lessThan(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('design-link-glossary_governance')),
+              )
+              .dx,
+        ),
+      );
+
+      // Clic sur Dictionnaire technique & Modèle depuis Design -> ouvre ModelDictionaryView puis retour.
+      await tester.tap(
+        find.byKey(const ValueKey('design-link-modeling_dictionary')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('model-dictionary-view')),
+        findsOneWidget,
+      );
+      expect(
+        _appBarText('Design › Dictionnaire technique & Modèle'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-design-view')),
+        findsOneWidget,
+      );
       expect(find.text('Modèles & Contrats'), findsOneWidget);
       expect(find.text('Mapping sortant'), findsOneWidget);
       expect(find.text('Cas d’usage & orchestration'), findsOneWidget);
@@ -1737,7 +1794,7 @@ Facture:
         find.byKey(const ValueKey('design-section-header-backend_designer')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Dictionnaire technique & Modèle'), findsNothing);
+      expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
 
       await tester.tap(find.text('Build'));
       await tester.pumpAndSettle();
@@ -3522,16 +3579,16 @@ Facture:
         findsNothing,
       );
 
-      // Navigation vers Spec -> Dictionnaire technique & Modèle.
+      // Navigation vers Design -> Dictionnaire technique & Modèle.
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationRail),
-          matching: find.text('Spec'),
+          matching: find.text('Design'),
         ),
       );
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const ValueKey('spec-link-modeling_dictionary')),
+        find.byKey(const ValueKey('design-link-modeling_dictionary')),
       );
       await tester.pumpAndSettle();
       expect(
@@ -6521,6 +6578,122 @@ Facture:
       expect(controller.recentProjects, isEmpty);
       expect(controller.project, isNull);
       expect(deleteBtn, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'SpecForgeController.renameProject, IdeaLauncherView & SpecForgeShell : renomme un projet actif ou inactif avec Undo/Redo',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final memStore = _MemorySpecProjectStore();
+      final controller = SpecForgeController(
+        store: memStore,
+        glossaryStore: _MemoryCompanyGlossaryStore(),
+        modelDictionaryStore: _MemoryModelDictionaryStore(),
+        domainCatalogStore: _MemoryDomainCatalogStore(),
+        aiService: _FakeSpecAiService(),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.createProjectFromIdea(
+        idea: 'Suivi de flotte',
+        name: 'FlotteAuto',
+        autoKickoff: false,
+      );
+      final firstId = controller.project!.id;
+
+      await controller.createProjectFromIdea(
+        idea: 'Gestion budget IT',
+        name: 'BudgetIT',
+        autoKickoff: false,
+      );
+      final secondId = controller.project!.id;
+
+      // 1. Renommage d'un projet inactif via SpecForgeController.renameProject.
+      expect(
+        await controller.renameProject(projectId: firstId, name: '   '),
+        isFalse,
+      );
+      expect(
+        await controller.renameProject(
+          projectId: firstId,
+          name: 'FlotteAuto Pro',
+        ),
+        isTrue,
+      );
+      expect(controller.project!.id, secondId);
+      expect(
+        controller.recentProjects.firstWhere((s) => s.id == firstId).name,
+        'FlotteAuto Pro',
+      );
+
+      // 2. Renommage via IdeaLauncherView (liste des projets récents).
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: IdeaLauncherView(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final launcherRenameBtn = find.byKey(
+        ValueKey('idea-launcher-rename-$firstId'),
+      );
+      await tester.ensureVisible(launcherRenameBtn);
+      await tester.tap(launcherRenameBtn);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('idea-launcher-rename-field')),
+        'FlotteAuto V2',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('idea-launcher-rename-confirm-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.recentProjects.firstWhere((s) => s.id == firstId).name,
+        'FlotteAuto V2',
+      );
+
+      // 3. Renommage du projet actif depuis l'AppBar de SpecForgeShell + Undo/Redo.
+      await tester.pumpWidget(
+        SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_appBarText('Spec — BudgetIT'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-appbar-rename-project-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('spec-appbar-rename-project-field')),
+        'BudgetIT Groupe',
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('spec-appbar-rename-project-confirm-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.project!.name, 'BudgetIT Groupe');
+      expect(_appBarText('Spec — BudgetIT Groupe'), findsOneWidget);
+
+      await controller.undo();
+      await tester.pumpAndSettle();
+      expect(controller.project!.name, 'BudgetIT');
+      expect(_appBarText('Spec — BudgetIT'), findsOneWidget);
+
+      await controller.redo();
+      await tester.pumpAndSettle();
+      expect(controller.project!.name, 'BudgetIT Groupe');
+      expect(_appBarText('Spec — BudgetIT Groupe'), findsOneWidget);
     },
   );
 }

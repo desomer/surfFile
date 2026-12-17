@@ -54,6 +54,7 @@ En unifiant dans un même référentiel versionné sous **Git** l'expression mé
 2. **Exécution aléatoire (s’exécutent… ou pas)** : un skill reste un texte probabiliste ; rien ne garantit son déclenchement ni son respect intégral.
 3. **Coût de maintenance (*Skill Sprawl*)** : des fichiers de skills dispersés se désynchronisent vite des stacks et contrats, recréant de la documentation morte.
 4. **Zéro contrôle déterministe** : un skill *conseille* l’IA sans pouvoir valider un schéma ni auditer les invariants.
+5. **Charge cognitive & commandes de lancement** : mémoriser des dizaines de commandes slash et paramètres d’invocation crée une friction mentale constante et pousse aux oublis.
 
 **L’avantage SpecForge** : des **agents spécialisés par étape**, **56 outils / MCP internes déterministes** et des **prompts compilés à la demande** depuis la source de vérité Git.
 
@@ -65,6 +66,17 @@ En unifiant dans un même référentiel versionné sous **Git** l'expression mé
 1. **Les retours CLI / Markdown sont linéaires et fatigants à suivre** : dans un terminal, l’humain perd vite la vue d’ensemble entre les itérations, les impacts croisés et les décisions d’architecture.
 2. **Un JSON Schema complexe est illisible en texte brut** : vérifier manuellement des objets imbriqués, `$ref`, bornes et extensions sur des centaines de lignes favorise les oublis.
 3. **Une IHM dédiée rend la conception lisible et sûre** : Arbre & Inspecteur synchronisé, validateur Seed en direct, Diff visuel 3-voies (`+ / ~ / -`), Event Storming, Context Map / C4 et **Prisme Product / Architect / Dev** — tout en gardant un stockage **100 % Git & OpenSpec** compatible avec vos agents CLI de code.
+
+</details>
+
+<details>
+<summary><strong>Focus Réalisme : Pourquoi le développement via IA ne marche presque jamais du premier coup ? (Front & Back)</strong></summary>
+
+Un LLM produit vite 85 à 90 % d’une fonctionnalité plausible, mais les 10 à 15 % restants génèrent des boucles de correction coûteuses :
+- **Côté Frontend (UI/UX & État)** : cécité visuelle au rendu réel (*overflow*, responsive, contrastes WCAG), oubli des états non nominaux (chargement, vide, erreur, double-clic, formulaire sale), bugs de cycle de vie / *race conditions* client, dérive du Design System et régressions en cascade lors des retouches en langage naturel.
+- **Côté Backend (Domaine, Contrats & Prod)** : règles métier aux bornes oubliées (arrondis, RBAC, transitions d’état), désalignement DTO/OpenAPI/AsyncAPI/BDD, concurrence & résilience omises (idempotence, `__v`, Sagas/compensations), requêtes `N+1` / failles BOLA-PII silencieuses et tests complaisants calqués sur un code biaisé.
+
+**La parade SpecForge** : verrouiller les contrats Front (`DESIGN.md`, `TOKENS.json`, états d’écran, guards RBAC ou studio No-Code **SuperDesigner**) et Back (JSON Schema, `RG-xxx`, OpenAPI/AsyncAPI, Sagas, ADR *Acceptés*, BDD/TDD amont) **avant** la génération de code.
 
 </details>
 

@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/cost/cost_forge_stage.dart';
 import '../models/spec_forge_project.dart';
+import '../services/cost_project_aggregator.dart';
 import 'spec_wizard_stepper.dart';
+import 'workspace/cost_scope_widgets.dart';
 
 /// Affiche la progression dans les 4 étapes FinOps & Chiffrage et permet de naviguer entre elles.
 class CostWizardStepper extends StatelessWidget {
@@ -13,6 +15,9 @@ class CostWizardStepper extends StatelessWidget {
   const CostWizardStepper({
     required this.project,
     required this.onSelectStage,
+    this.rawProject,
+    this.scopeMode = CostWorkspaceScopeMode.activeFeature,
+    this.onScopeModeChanged,
     this.onSwitchToSpecWizard,
     this.onSwitchToUxWizard,
     this.onSwitchToQaWizard,
@@ -20,8 +25,17 @@ class CostWizardStepper extends StatelessWidget {
     super.key,
   });
 
-  /// Projet courant.
+  /// Projet exposé au Wizard Coûts (projet consolidé ou feature active).
   final SpecForgeProject project;
+
+  /// Projet brut optionnel permettant d'afficher le sélecteur Tout le projet ↔ FEAT.
+  final SpecForgeProject? rawProject;
+
+  /// Portée actuellement sélectionnée (`Tout le projet` ou `FEAT en cours`).
+  final CostWorkspaceScopeMode scopeMode;
+
+  /// Callback de changement de portée Coûts IT.
+  final ValueChanged<CostWorkspaceScopeMode>? onScopeModeChanged;
 
   /// Callback appelé lors du clic sur une étape de chiffrage.
   final ValueChanged<CostForgeStage> onSelectStage;
@@ -53,10 +67,16 @@ class CostWizardStepper extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final sourceProject = rawProject ?? project;
+    final showScopeSelector =
+        onScopeModeChanged != null &&
+        (sourceProject.totalFeatureCount > 1 ||
+            sourceProject.hasProjectCostContent);
     final hasNavButtons =
         onSwitchToSpecWizard != null ||
         onSwitchToUxWizard != null ||
-        onSwitchToQaWizard != null;
+        onSwitchToQaWizard != null ||
+        showScopeSelector;
 
     return Container(
       key: const ValueKey('cost-wizard-stepper'),
@@ -67,7 +87,8 @@ class CostWizardStepper extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final maxWidth = constraints.maxWidth;
-          final stackNavButtons = hasNavButtons && maxWidth < 760;
+          final stackNavButtons =
+              hasNavButtons && maxWidth < (showScopeSelector ? 980 : 760);
           final showChevrons = maxWidth >= 440;
           final horizontalPadding = maxWidth < 440 ? 8.0 : 16.0;
 
@@ -110,6 +131,13 @@ class CostWizardStepper extends StatelessWidget {
                   icon: const Icon(Icons.science_outlined, size: 16),
                   label: const Text('BDD / TDD'),
                 ),
+              ),
+            if (showScopeSelector)
+              CostScopeModeSelector(
+                rawProject: sourceProject,
+                scopeMode: scopeMode,
+                onChanged: disabled ? null : onScopeModeChanged,
+                compact: !stackNavButtons,
               ),
           ];
 

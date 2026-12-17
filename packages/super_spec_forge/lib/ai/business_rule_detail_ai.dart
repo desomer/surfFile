@@ -37,6 +37,7 @@ class BusinessRuleDetailPatchResult {
 abstract final class BusinessRuleDetailAiAgent {
   /// Outils en lecture seule du projet utilisables pendant la rédaction.
   static const Set<String> projectToolNames = <String>{
+    ...SpecForgeToolRegistry.briefDocumentToolNames,
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'inspect_business_object',

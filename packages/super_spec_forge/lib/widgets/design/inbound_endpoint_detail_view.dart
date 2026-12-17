@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_extensions/super_container_extensions.dart'
@@ -14,6 +15,7 @@ import 'package:super_container_extensions/super_container_extensions.dart'
 import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart';
 
+import '../../models/business_object_spec.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_contracts.dart';
 import '../../models/domain_inbound_endpoints.dart';
@@ -773,6 +775,8 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 source: detail.requestSource,
                 propertyMeta: detail.requestPropertyMeta,
                 externalTypes: _externalTypes,
+                contracts: _domain?.contracts,
+                valueObjects: _valueObjects,
                 isResponseMode: false,
                 isAsync: isAsync,
                 leftHeaderTitle: isAsync
@@ -809,6 +813,8 @@ class _InboundEndpointDetailViewState extends State<InboundEndpointDetailView>
                 source: detail.responsesSource,
                 propertyMeta: detail.responsePropertyMeta,
                 externalTypes: _externalTypes,
+                contracts: _domain?.contracts,
+                valueObjects: _valueObjects,
                 isResponseMode: true,
                 isAsync: isAsync,
                 leftHeaderTitle: isAsync
@@ -1850,6 +1856,116 @@ class _EnvironmentPickerButton extends StatelessWidget {
   }
 }
 
+class _ResolvedContractModel {
+  const _ResolvedContractModel({
+    required this.canonicalKey,
+    required this.technicalName,
+    required this.object,
+  });
+
+  final String canonicalKey;
+  final String technicalName;
+  final BusinessObjectSpec object;
+}
+
+class _SchemaTreeItem {
+  const _SchemaTreeItem({
+    required this.name,
+    required this.rawType,
+    required this.displayType,
+    this.dslNode,
+    this.isExpandedMember = false,
+    this.isRecursiveRef = false,
+    this.isDepthCapped = false,
+    this.recursiveTargetName,
+    this.required = false,
+    this.nullable = false,
+    this.isArray = false,
+    this.isRef = false,
+    this.hasChildren = false,
+    this.description = '',
+    this.defaultValue,
+    this.enumValues = const <String>[],
+    this.constraints = '',
+  });
+
+  final JsonNode? dslNode;
+  final String name;
+  final String rawType;
+  final String displayType;
+  final bool isExpandedMember;
+  final bool isRecursiveRef;
+  final bool isDepthCapped;
+  final String? recursiveTargetName;
+  final bool required;
+  final bool nullable;
+  final bool isArray;
+  final bool isRef;
+  final bool hasChildren;
+  final String description;
+  final String? defaultValue;
+  final List<String> enumValues;
+  final String constraints;
+}
+
+class _SchemaTypeIndex {
+  _SchemaTypeIndex({
+    required DomainContracts? contracts,
+    required List<ValueObjectSpec> valueObjects,
+  }) {
+    if (contracts != null) {
+      for (final group in contracts.groups) {
+        for (final entry in group.children) {
+          final techName = DomainContracts.technicalNameOf(entry);
+          final resolved = _ResolvedContractModel(
+            canonicalKey: 'contract:${entry.id}',
+            technicalName: techName,
+            object: contracts.objectFor(entry),
+          );
+          _contractById[entry.id] = resolved;
+          _contractByExactName[techName] = resolved;
+          _contractByExactName.putIfAbsent(entry.name, () => resolved);
+          _contractByLowerName[techName.toLowerCase()] = resolved;
+          _contractByLowerName.putIfAbsent(
+            entry.name.toLowerCase(),
+            () => resolved,
+          );
+        }
+      }
+    }
+    for (final vo in valueObjects) {
+      _voById[vo.id] = vo;
+      _voByExactName[vo.technicalName] = vo;
+      _voByExactName.putIfAbsent(vo.name, () => vo);
+      _voByLowerName[vo.technicalName.toLowerCase()] = vo;
+      _voByLowerName.putIfAbsent(vo.name.toLowerCase(), () => vo);
+    }
+  }
+
+  final Map<String, _ResolvedContractModel> _contractById = {};
+  final Map<String, _ResolvedContractModel> _contractByExactName = {};
+  final Map<String, _ResolvedContractModel> _contractByLowerName = {};
+  final Map<String, ValueObjectSpec> _voById = {};
+  final Map<String, ValueObjectSpec> _voByExactName = {};
+  final Map<String, ValueObjectSpec> _voByLowerName = {};
+
+  _ResolvedContractModel? contractFor(String idOrName) {
+    final trimmed = idOrName.trim();
+    if (trimmed.isEmpty) return null;
+    return _contractById[trimmed] ??
+        _contractByExactName[trimmed] ??
+        _contractByLowerName[trimmed.toLowerCase()];
+  }
+
+  ValueObjectSpec? valueObjectFor(String idOrName) {
+    final trimmed = idOrName.trim();
+    if (trimmed.isEmpty) return null;
+    return _voById[trimmed] ??
+        _voByExactName[trimmed] ??
+        _voByLowerName[trimmed.toLowerCase()];
+  }
+}
+
 /// Volet split réutilisable pour `Request` et `Responses` :
 /// éditeur YAML `SuperCode` repliable à gauche + compteur `N properties` et
 /// `SuperTreeView` des propriétés à droite.
@@ -1859,6 +1975,8 @@ class _EndpointSchemaSplitPane extends StatefulWidget {
     required this.source,
     required this.propertyMeta,
     required this.externalTypes,
+    required this.contracts,
+    required this.valueObjects,
     required this.isResponseMode,
     required this.isAsync,
     required this.leftHeaderTitle,
@@ -1877,6 +1995,8 @@ class _EndpointSchemaSplitPane extends StatefulWidget {
   final String source;
   final Map<String, EndpointPropertyMeta> propertyMeta;
   final Set<String> externalTypes;
+  final DomainContracts? contracts;
+  final List<ValueObjectSpec> valueObjects;
   final bool isResponseMode;
   final bool isAsync;
   final String leftHeaderTitle;
@@ -1895,6 +2015,8 @@ class _EndpointSchemaSplitPane extends StatefulWidget {
 }
 
 class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
+  static const int _maxExpansionDepth = 8;
+
   final _store = JsonRepositoryStore(Directory.systemTemp);
   final _treeController = SuperTreeViewController();
   final _searchCtrl = TextEditingController();
@@ -1906,7 +2028,7 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
     repositoryId: widget.repoId,
     path: 'error',
   );
-  final _byPath = <String, JsonNode>{};
+  final _byPath = <String, _SchemaTreeItem>{};
   final _splitRowKey = GlobalKey();
   double _dragOffset = SpecSplitHandle.width / 2;
   Timer? _syncTimer;
@@ -1935,6 +2057,15 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
     return box?.globalToLocal(global).dx;
   }
 
+  static bool _isExternalReferenceType(String type) =>
+      type.isNotEmpty &&
+      type != 'null' &&
+      !Yaml2JsonSchemasParser.primitives.contains(type) &&
+      type != Yaml2JsonSchemasParser.objectType &&
+      type != Yaml2JsonSchemasParser.enumType &&
+      type != Yaml2JsonSchemasParser.unionType &&
+      !Yaml2JsonSchemasParser.compositions.contains(type);
+
   List<Map<String, Object?>> _parseAndBuildTree(String yaml) {
     final nodes = yaml.trim().isEmpty
         ? const <JsonNode>[]
@@ -1947,31 +2078,240 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
   List<Map<String, Object?>> _buildFilteredTreeRows(List<JsonNode> nodes) {
     _byPath.clear();
     final query = _searchCtrl.text.trim().toLowerCase();
+    final typeIndex = _SchemaTypeIndex(
+      contracts: widget.contracts,
+      valueObjects: widget.valueObjects,
+    );
 
-    bool matchesSelf(JsonNode node) {
+    bool matchesItem(_SchemaTreeItem item) {
       if (query.isEmpty) return true;
-      final meta = widget.propertyMeta[node.path] ?? EndpointPropertyMeta.empty;
-      return node.name.toLowerCase().contains(query) ||
-          node.type.toLowerCase().contains(query) ||
+      final dsl = item.dslNode;
+      final meta = dsl == null
+          ? EndpointPropertyMeta.empty
+          : (widget.propertyMeta[dsl.path] ?? EndpointPropertyMeta.empty);
+      return item.name.toLowerCase().contains(query) ||
+          item.rawType.toLowerCase().contains(query) ||
+          item.displayType.toLowerCase().contains(query) ||
+          item.description.toLowerCase().contains(query) ||
           meta.description.toLowerCase().contains(query) ||
           meta.example.toLowerCase().contains(query);
     }
 
-    Map<String, Object?>? toRow(JsonNode node, String path) {
-      final selfMatches = matchesSelf(node);
+    _SchemaTreeItem itemForDsl(JsonNode node, {required bool hasChildren}) {
+      final req = node.properties['required'] == true;
+      final nul = node.properties['nullable'] == true;
+      final arr = node.properties['array'] == true;
+      return _SchemaTreeItem(
+        dslNode: node,
+        name: node.name,
+        rawType: node.type,
+        displayType: '${node.type}${arr ? '[]' : ''}${nul ? '?' : ''}',
+        required: req,
+        nullable: nul,
+        isArray: arr,
+        isRef: _isExternalReferenceType(node.type),
+        hasChildren: hasChildren,
+      );
+    }
+
+    Map<String, Object?>? buildAttributeRow(
+      BusinessAttribute attr,
+      String path, {
+      required Set<String> visitedKeys,
+      required int depth,
+      required bool ancestorMatched,
+    }) {
+      _ResolvedContractModel? targetContract;
+      ValueObjectSpec? targetVo;
+      late final String rawType;
+      var isRef = false;
+
+      switch (attr.type) {
+        case BusinessAttributeType.reference:
+          targetContract = typeIndex.contractFor(attr.referenceObjectId);
+          rawType =
+              targetContract?.technicalName ??
+              (attr.referenceObjectId.trim().isNotEmpty
+                  ? attr.referenceObjectId.trim()
+                  : 'ref');
+          isRef = true;
+        case BusinessAttributeType.valueObject:
+          targetVo = typeIndex.valueObjectFor(attr.valueObjectId);
+          rawType =
+              targetVo?.technicalName ??
+              (attr.valueObjectId.trim().isNotEmpty
+                  ? attr.valueObjectId.trim()
+                  : 'vo');
+          isRef = true;
+        case BusinessAttributeType.object:
+          rawType = 'object';
+        case BusinessAttributeType.enumeration:
+          rawType = 'enum';
+        case BusinessAttributeType.string:
+        case BusinessAttributeType.integer:
+        case BusinessAttributeType.number:
+        case BusinessAttributeType.boolean:
+        case BusinessAttributeType.date:
+        case BusinessAttributeType.datetime:
+        case BusinessAttributeType.uuid:
+        case BusinessAttributeType.email:
+        case BusinessAttributeType.url:
+        case BusinessAttributeType.json:
+          rawType = attr.type.dslKeyword;
+      }
+
+      final displayType =
+          '$rawType${attr.isArray ? '[]' : ''}${attr.nullable ? '?' : ''}';
+      final effectiveDescription = attr.description.trim().isNotEmpty
+          ? attr.description.trim()
+          : (targetVo != null && targetVo.description.trim().isNotEmpty
+                ? targetVo.description.trim()
+                : '');
+
+      var isRecursiveRef = false;
+      var isDepthCapped = false;
+      String? recursiveTargetName;
+      List<BusinessAttribute> nestedAttrs = const <BusinessAttribute>[];
+      var nextVisited = visitedKeys;
+
+      if (targetContract != null && targetContract.object.attributes.isNotEmpty) {
+        if (visitedKeys.contains(targetContract.canonicalKey)) {
+          isRecursiveRef = true;
+          recursiveTargetName = targetContract.technicalName;
+        } else if (depth >= _maxExpansionDepth) {
+          isDepthCapped = true;
+          recursiveTargetName = targetContract.technicalName;
+        } else {
+          nestedAttrs = targetContract.object.attributes;
+          nextVisited = <String>{...visitedKeys, targetContract.canonicalKey};
+        }
+      } else if (targetVo != null &&
+          targetVo.isComposite &&
+          targetVo.fields.isNotEmpty) {
+        final voKey = 'vo:${targetVo.id}';
+        if (visitedKeys.contains(voKey)) {
+          isRecursiveRef = true;
+          recursiveTargetName = targetVo.technicalName;
+        } else if (depth >= _maxExpansionDepth) {
+          isDepthCapped = true;
+          recursiveTargetName = targetVo.technicalName;
+        } else {
+          nestedAttrs = targetVo.fields;
+          nextVisited = <String>{...visitedKeys, voKey};
+        }
+      } else if (attr.type == BusinessAttributeType.object &&
+          attr.children.isNotEmpty) {
+        if (depth >= _maxExpansionDepth) {
+          isDepthCapped = true;
+        } else {
+          nestedAttrs = attr.children;
+        }
+      }
+
+      final preliminary = _SchemaTreeItem(
+        name: attr.name,
+        rawType: rawType,
+        displayType: displayType,
+        isExpandedMember: true,
+        isRecursiveRef: isRecursiveRef,
+        isDepthCapped: isDepthCapped,
+        recursiveTargetName: recursiveTargetName,
+        required: attr.required,
+        nullable: attr.nullable,
+        isArray: attr.isArray,
+        isRef: isRef,
+        hasChildren: nestedAttrs.isNotEmpty,
+        description: effectiveDescription,
+        defaultValue: attr.defaultValue,
+        enumValues: attr.enumValues,
+        constraints: attr.constraints,
+      );
+      final selfMatches = ancestorMatched || matchesItem(preliminary);
+
       final childRows = <Map<String, Object?>>[];
       var ci = 0;
-      for (final child in node.children) {
-        final childRow = selfMatches
-            ? _toUnfilteredRow(child, '$path.children[$ci]')
-            : toRow(child, '$path.children[$ci]');
-        if (childRow != null) {
-          childRows.add(childRow);
+      for (final childAttr in nestedAttrs) {
+        final row = buildAttributeRow(
+          childAttr,
+          '$path.children[$ci]',
+          visitedKeys: nextVisited,
+          depth: depth + 1,
+          ancestorMatched: selfMatches,
+        );
+        if (row != null) {
+          childRows.add(row);
           ci++;
         }
       }
+
       if (!selfMatches && childRows.isEmpty) return null;
-      _byPath[path] = node;
+      _byPath[path] = preliminary;
+      return {
+        'name': attr.name,
+        'type': rawType,
+        'children': childRows,
+      };
+    }
+
+    Map<String, Object?>? buildDslRow(
+      JsonNode node,
+      String path, {
+      required bool ancestorMatched,
+    }) {
+      List<BusinessAttribute> expandedAttrs = const <BusinessAttribute>[];
+      var expandedVisited = const <String>{};
+      if (node.children.isEmpty && _isExternalReferenceType(node.type)) {
+        final contract = typeIndex.contractFor(node.type);
+        if (contract != null && contract.object.attributes.isNotEmpty) {
+          expandedAttrs = contract.object.attributes;
+          expandedVisited = <String>{contract.canonicalKey};
+        } else {
+          final vo = typeIndex.valueObjectFor(node.type);
+          if (vo != null && vo.isComposite && vo.fields.isNotEmpty) {
+            expandedAttrs = vo.fields;
+            expandedVisited = <String>{'vo:${vo.id}'};
+          }
+        }
+      }
+
+      final item = itemForDsl(
+        node,
+        hasChildren: node.children.isNotEmpty || expandedAttrs.isNotEmpty,
+      );
+      final selfMatches = ancestorMatched || matchesItem(item);
+
+      final childRows = <Map<String, Object?>>[];
+      var ci = 0;
+      if (node.children.isNotEmpty) {
+        for (final child in node.children) {
+          final childRow = buildDslRow(
+            child,
+            '$path.children[$ci]',
+            ancestorMatched: selfMatches,
+          );
+          if (childRow != null) {
+            childRows.add(childRow);
+            ci++;
+          }
+        }
+      } else if (expandedAttrs.isNotEmpty) {
+        for (final attr in expandedAttrs) {
+          final childRow = buildAttributeRow(
+            attr,
+            '$path.children[$ci]',
+            visitedKeys: expandedVisited,
+            depth: 1,
+            ancestorMatched: selfMatches,
+          );
+          if (childRow != null) {
+            childRows.add(childRow);
+            ci++;
+          }
+        }
+      }
+
+      if (!selfMatches && childRows.isEmpty) return null;
+      _byPath[path] = item;
       return {
         'name': node.name,
         'type': node.type,
@@ -1982,25 +2322,13 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
     final rows = <Map<String, Object?>>[];
     var ri = 0;
     for (final root in nodes) {
-      final row = toRow(root, 'nodes[$ri]');
+      final row = buildDslRow(root, 'nodes[$ri]', ancestorMatched: false);
       if (row != null) {
         rows.add(row);
         ri++;
       }
     }
     return rows;
-  }
-
-  Map<String, Object?> _toUnfilteredRow(JsonNode node, String path) {
-    _byPath[path] = node;
-    return {
-      'name': node.name,
-      'type': node.type,
-      'children': [
-        for (final (i, child) in node.children.indexed)
-          _toUnfilteredRow(child, '$path.children[$i]'),
-      ],
-    };
   }
 
   void _applyFilter() {
@@ -2038,7 +2366,9 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
   void didUpdateWidget(_EndpointSchemaSplitPane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.source != widget.source ||
-        oldWidget.propertyMeta != widget.propertyMeta) {
+        oldWidget.propertyMeta != widget.propertyMeta ||
+        oldWidget.contracts != widget.contracts ||
+        !listEquals(oldWidget.valueObjects, widget.valueObjects)) {
       unawaited(_refreshFromExternal(widget.source));
     }
   }
@@ -2447,18 +2777,18 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
                   ),
                   header: Builder(
                     builder: (context) {
-                      final node =
+                      final item =
                           _byPath[JsonListScope.maybeOf(context)?.nodePath];
-                      if (node == null) return const SizedBox.shrink();
-                      return _buildSchemaHeaderCell(theme, colors, node);
+                      if (item == null) return const SizedBox.shrink();
+                      return _buildSchemaHeaderCell(theme, colors, item);
                     },
                   ),
                   data: Builder(
                     builder: (context) {
-                      final node =
+                      final item =
                           _byPath[JsonListScope.maybeOf(context)?.nodePath];
-                      if (node == null) return const SizedBox.shrink();
-                      return _buildSchemaDataCell(theme, colors, node);
+                      if (item == null) return const SizedBox.shrink();
+                      return _buildSchemaDataCell(theme, colors, item);
                     },
                   ),
                 ),
@@ -2555,9 +2885,10 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
   Widget _buildSchemaHeaderCell(
     ThemeData theme,
     ColorScheme colors,
-    JsonNode node,
+    _SchemaTreeItem item,
   ) {
-    final isRoot = node.parent == null;
+    final node = item.dslNode;
+    final isRoot = node != null && node.parent == null;
     if (isRoot && widget.isResponseMode) {
       final statusColor = httpStatusCodeColor(node.name);
       return Row(
@@ -2582,12 +2913,19 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
               ),
             ),
           ),
-          Text(
-            '${node.children.length} champ(s)',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
+          if (node.type != 'null' &&
+              node.type != Yaml2JsonSchemasParser.objectType)
+            _TypePill(
+              label: item.displayType,
+              color: item.isRef ? Colors.teal : colors.primary,
+            )
+          else
+            Text(
+              '${node.children.length} champ(s)',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
             ),
-          ),
         ],
       );
     }
@@ -2615,50 +2953,65 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
           if (node.type != 'null' &&
               node.type != Yaml2JsonSchemasParser.objectType)
             _TypePill(
-              label:
-                  '${node.type}${node.properties['array'] == true ? '[]' : ''}',
-              color: colors.primary,
+              label: item.displayType,
+              color: item.isRef ? Colors.teal : colors.primary,
             ),
         ],
       );
     }
 
-    final required = node.properties['required'] == true;
-    final nullable = node.properties['nullable'] == true;
-    final isArray = node.properties['array'] == true;
-    final typeLabel =
-        '${node.type}${isArray ? '[]' : ''}${nullable ? '?' : ''}';
-    final isRef =
-        !Yaml2JsonSchemasParser.primitives.contains(node.type) &&
-        node.type != Yaml2JsonSchemasParser.objectType &&
-        node.type != Yaml2JsonSchemasParser.enumType &&
-        node.type != Yaml2JsonSchemasParser.unionType &&
-        !Yaml2JsonSchemasParser.compositions.contains(node.type);
+    final leadingIcon = item.isRecursiveRef
+        ? Icons.loop_rounded
+        : (item.hasChildren
+              ? Icons.data_object_rounded
+              : (item.isExpandedMember
+                    ? Icons.subdirectory_arrow_right_rounded
+                    : Icons.label_outline_rounded));
+    final leadingColor = item.isRecursiveRef
+        ? Colors.amber.shade700
+        : (item.hasChildren && item.isRef
+              ? Colors.teal
+              : colors.onSurfaceVariant);
 
     return Row(
       spacing: 6,
       children: [
-        Icon(
-          node.children.isNotEmpty
-              ? Icons.data_object_rounded
-              : Icons.label_outline_rounded,
-          size: 14,
-          color: colors.onSurfaceVariant,
-        ),
+        Icon(leadingIcon, size: 14, color: leadingColor),
         Flexible(
           child: Text(
-            required ? '${node.name}*' : node.name,
+            item.required ? '${item.name}*' : item.name,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.bodySmall?.copyWith(
               fontFamily: 'monospace',
-              fontWeight: required ? FontWeight.w700 : FontWeight.w500,
+              fontWeight: item.required ? FontWeight.w700 : FontWeight.w500,
+              color: item.isExpandedMember
+                  ? colors.onSurface.withValues(alpha: 0.88)
+                  : null,
             ),
           ),
         ),
         _TypePill(
-          label: typeLabel,
-          color: isRef ? Colors.teal : colors.primary,
+          label: item.displayType,
+          color: item.isRef ? Colors.teal : colors.primary,
         ),
+        if (item.isRecursiveRef)
+          Tooltip(
+            message:
+                'Référence récursive vers ${item.recursiveTargetName ?? item.rawType} (développement interrompu pour éviter une boucle infinie)',
+            child: const _TypePill(
+              label: '↻ récursif',
+              color: Colors.amber,
+            ),
+          )
+        else if (item.isDepthCapped)
+          const Tooltip(
+            message:
+                'Profondeur maximale d’affichage atteinte pour ce sous-objet',
+            child: _TypePill(
+              label: '… prof. max',
+              color: Colors.blueGrey,
+            ),
+          ),
       ],
     );
   }
@@ -2666,8 +3019,52 @@ class _EndpointSchemaSplitPaneState extends State<_EndpointSchemaSplitPane> {
   Widget _buildSchemaDataCell(
     ThemeData theme,
     ColorScheme colors,
-    JsonNode node,
+    _SchemaTreeItem item,
   ) {
+    final node = item.dslNode;
+    if (node == null) {
+      final badges = <String>[
+        if (item.defaultValue != null && item.defaultValue!.trim().isNotEmpty)
+          '= ${item.defaultValue!.trim()}',
+        if (item.enumValues.isNotEmpty)
+          'enum(${item.enumValues.join(', ')})',
+        if (item.constraints.trim().isNotEmpty) item.constraints.trim(),
+      ];
+      final fallbackHint = item.isRecursiveRef
+          ? 'Référence récursive vers ${item.recursiveTargetName ?? item.rawType}'
+          : (item.isDepthCapped
+                ? 'Profondeur maximale atteinte'
+                : (badges.isNotEmpty ? badges.join(' · ') : ''));
+      return Row(
+        spacing: 8,
+        children: [
+          Expanded(
+            child: Text(
+              item.description.isNotEmpty ? item.description : fallbackHint,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: item.description.isNotEmpty
+                    ? colors.onSurface.withValues(alpha: 0.82)
+                    : colors.onSurfaceVariant,
+                fontStyle: item.isRecursiveRef ? FontStyle.italic : null,
+              ),
+            ),
+          ),
+          if (item.description.isNotEmpty && badges.isNotEmpty)
+            Flexible(
+              child: Text(
+                badges.join(' · '),
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontFamily: 'monospace',
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+
     final meta = widget.propertyMeta[node.path] ?? EndpointPropertyMeta.empty;
     final isRootEmptySection =
         node.parent == null &&

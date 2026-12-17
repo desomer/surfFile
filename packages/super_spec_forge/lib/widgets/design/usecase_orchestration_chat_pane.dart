@@ -7,9 +7,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/usecase_orchestration_spec.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -305,6 +307,18 @@ class _UseCaseOrchestrationChatPaneState
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'usecase_orchestration:${widget.domain.id}',
+            workshopKind: SpecWorkshopKind.useCaseOrchestration,
+            title: 'Use Cases & Sagas · ${widget.domain.name}',
+            subtitle: widget.activeTab.label,
+            contextInspectionBuilder: () =>
+                _controller.inspectUseCaseOrchestrationAiContext(
+                  widget.domain.id,
+                ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText:

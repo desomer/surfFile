@@ -721,5 +721,102 @@ void main() {
           .loadProject('proj_legacy_no_qa');
       expect(reloadedWithQa, equals(withQa));
     });
+
+    test('persiste et recharge qa/step_catalog.json sur disque sans générer de COH-QA-BDD-004 au rechargement', () async {
+      final tempDir = await Directory.systemTemp.createTemp('ssf_qa_cat_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final sep = Platform.pathSeparator;
+      final store = SpecProjectStore(tempDir);
+
+      final stepCatalog = <BddStepCatalogEntry>[
+        BddStepCatalogEntry(
+          id: 'step-given-calling-application',
+          keyword: GherkinStepKeyword.given,
+          pattern: 'l’application appelante est "{applicationName}"',
+          glossaryTermIds: const <String>['term_app'],
+          notes: 'Étape partagée',
+        ),
+        BddStepCatalogEntry(
+          id: 'step-then-request-refused',
+          keyword: GherkinStepKeyword.then,
+          pattern: 'la demande est refusée avec "{reason}"',
+        ),
+      ];
+
+      final saved =
+          SpecForgeProject.fromIdea(
+            idea: 'RCU client',
+            name: 'RCU Persistance StepCatalog',
+            id: 'proj_qa_step_catalog',
+          ).copyWith(
+            qaSpec: QaForgeSpec(
+              currentStage: QaForgeStage.gherkinFeatures,
+              stepCatalog: stepCatalog,
+              features: <GherkinFeatureSpec>[
+                GherkinFeatureSpec(
+                  id: 'feat_1',
+                  code: 'BDD-001',
+                  title: 'Création profil',
+                  scenarios: <GherkinScenarioSpec>[
+                    GherkinScenarioSpec(
+                      id: 'scn_1',
+                      code: 'SCN-001',
+                      title: 'Refus application invalide',
+                      steps: <GherkinStep>[
+                        GherkinStep(
+                          id: 'st_1',
+                          keyword: GherkinStepKeyword.given,
+                          text: 'l’application appelante est "ILLICADO"',
+                          stepCatalogId: 'step-given-calling-application',
+                        ),
+                        GherkinStep(
+                          id: 'st_2',
+                          keyword: GherkinStepKeyword.then,
+                          text: 'la demande est refusée avec "FORBIDDEN"',
+                          stepCatalogId: 'step-then-request-refused',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+
+      await store.saveProject(saved);
+
+      final catalogFile = File(
+        '${tempDir.path}${sep}projects${sep}proj_qa_step_catalog${sep}qa${sep}step_catalog.json',
+      );
+      expect(await catalogFile.exists(), isTrue);
+
+      final reloaded = await SpecProjectStore(
+        tempDir,
+      ).loadProject('proj_qa_step_catalog');
+      expect(reloaded, isNotNull);
+      expect(reloaded, equals(saved));
+      expect(reloaded!.qaSpec.stepCatalog, equals(stepCatalog));
+
+      final issues = QaCoherenceAnalyzer.analyze(reloaded);
+      expect(
+        issues.where((i) => i.code == 'COH-QA-BDD-004'),
+        isEmpty,
+      );
+
+      // Vidage incrémental du catalogue -> bien persisté sur disque.
+      final cleared = reloaded.copyWith(
+        qaSpec: reloaded.qaSpec.copyWith(stepCatalog: const []),
+      );
+      await store.saveProject(cleared);
+      final reloadedCleared = await SpecProjectStore(
+        tempDir,
+      ).loadProject('proj_qa_step_catalog');
+      expect(reloadedCleared!.qaSpec.stepCatalog, isEmpty);
+    });
   });
 }

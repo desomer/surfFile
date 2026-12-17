@@ -395,7 +395,403 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(navController.level, 0);
-      expect(find.text('3 cap. · 3 sous-cap.'), findsOneWidget);
+      expect(find.text('3 fn. · 3 sous-fn.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'SystemsServicesView avec initialServiceId ouvre directement Fonctions applicatives',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final domainStore = _MemoryDomainStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_orders',
+              domainCode: 'orders',
+              name: 'Commandes',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_orders',
+              domainId: 'dom_orders',
+              serviceCode: 'order-service',
+              name: 'Service Commandes',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: _MemoryProjectStore(),
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        adrCatalogStore: _MemoryAdrStore(),
+        aiService: _FakeCapabilitiesAiService(),
+      );
+      await controller.initialize();
+      addTearDown(controller.dispose);
+
+      final navController = SystemsServicesNavigationController();
+      addTearDown(navController.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SystemsServicesView(
+              controller: controller,
+              initialDomainId: 'dom_orders',
+              initialServiceId: 'svc_orders',
+              onBack: () {},
+              onManageDomains: () {},
+              navigationController: navController,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(navController.level, 1);
+      expect(
+        find.byKey(const ValueKey('systems-services-capabilities-crumb')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_orders')),
+        findsOneWidget,
+      );
+
+      navController.goBack();
+      await tester.pumpAndSettle();
+      expect(navController.level, 0);
+      expect(
+        find.byKey(const ValueKey('systems-services-capabilities-btn-svc_orders')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'SpecForgeShell : bouton retour de Fonctions applicatives revient vers son parent réel (Context Map vs Applicatifs vs Gestion des domaines)',
+    (tester) async {
+      tester.view.physicalSize = const Size(1600, 960);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final domainStore = _MemoryDomainStore(
+        DomainCatalog(
+          domains: const [
+            FunctionalDomain(
+              id: 'dom_orders',
+              domainCode: 'orders',
+              name: 'Commandes',
+            ),
+          ],
+          microservices: const [
+            Microservice(
+              id: 'svc_orders',
+              domainId: 'dom_orders',
+              serviceCode: 'order-service',
+              name: 'Service Commandes',
+              kind: DomainSystemKind.microservice,
+            ),
+            Microservice(
+              id: 'svc_billing',
+              domainId: 'dom_orders',
+              serviceCode: 'billing-service',
+              name: 'Service Facturation',
+              kind: DomainSystemKind.microservice,
+            ),
+          ],
+        ),
+      );
+
+      final controller = SpecForgeController(
+        store: _MemoryProjectStore(),
+        domainCatalogStore: domainStore,
+        glossaryStore: _MemoryGlossaryStore(),
+        modelDictionaryStore: _MemoryDictionaryStore(),
+        enterpriseRateCardStore: _MemoryRateCardStore(),
+        adrCatalogStore: _MemoryAdrStore(),
+        aiService: _FakeCapabilitiesAiService(),
+      );
+      await controller.initialize();
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: SpecForgeShell(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // Ouvre l'onglet Design.
+      await tester.tap(find.text('Design'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-design-view')),
+        findsOneWidget,
+      );
+
+      // --- Parcours 1 : Context Map (étape Applicatifs) -> Fonctions applicatives -> Retour -> Context Map (étape Applicatifs) ---
+      await tester.tap(find.byKey(const ValueKey('design-link-context_map')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('architecture-context-map-view')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-map-step-tile-applications')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('app-mapping-capabilities-btn-svc_orders')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('app-mapping-capabilities-btn-svc_orders')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_orders')),
+        findsOneWidget,
+      );
+
+      final backBtnFromContextMap = tester.widget<IconButton>(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      expect(
+        backBtnFromContextMap.tooltip,
+        'Retour à Urbanisme & Cartographie SI (Applicatifs)',
+      );
+
+      // Changer d'applicatif via le fil d'Ariane conserve le parent Context Map.
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-service-crumb')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('systems-services-crumb-option-svc_billing')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_billing')),
+        findsOneWidget,
+      );
+
+      // Clic retour -> revient directement sur Context Map (étape Applicatifs), pas sur la liste Applicatifs.
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('architecture-context-map-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('app-mapping-capabilities-btn-svc_orders')),
+        findsOneWidget,
+      );
+
+      // --- Parcours 2 : Context Map -> Fonctions applicatives -> clic fil d'Ariane "Applicatifs" -> réouverture -> Retour -> Applicatifs -> Retour -> Context Map ---
+      await tester.tap(
+        find.byKey(const ValueKey('app-mapping-capabilities-btn-svc_orders')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('systems-services-crumb')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+            )
+            .tooltip,
+        'Retour à la liste Applicatifs',
+      );
+
+      // Premier retour -> liste Applicatifs (niveau 0).
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+        findsOneWidget,
+      );
+
+      // Second retour -> Context Map (étape Applicatifs).
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('architecture-context-map-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('app-mapping-capabilities-btn-svc_orders')),
+        findsOneWidget,
+      );
+
+      // Troisième retour -> Menu Design.
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-design-view')),
+        findsOneWidget,
+      );
+
+      // --- Parcours 3 : Menu Design -> Applicatifs -> Fonctions applicatives -> Retour -> Applicatifs -> Retour -> Menu Design ---
+      await tester.tap(
+        find.byKey(const ValueKey('design-link-systems_services')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_orders')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+            )
+            .tooltip,
+        'Retour à la liste Applicatifs',
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('spec-forge-design-view')),
+        findsOneWidget,
+      );
+
+      // --- Parcours 4 : Gestion des domaines -> Atelier Applicatifs -> Fonctions applicatives -> Retour -> Applicatifs -> Retour -> Gestion des domaines ---
+      await tester.tap(
+        find.byKey(const ValueKey('design-link-domain_management')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('domain-item-dom_orders')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('domain-tab-services')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('domain-open-systems-services-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('systems-services-view')), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_orders')),
+        findsOneWidget,
+      );
+
+      // Retour 1 -> liste Applicatifs.
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey('systems-services-capabilities-btn-svc_orders'),
+        ),
+        findsOneWidget,
+      );
+
+      // Retour 2 -> Gestion des domaines (toujours sur le domaine Commandes).
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('domain-management-view')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('domain-open-context-map-btn')),
+        findsOneWidget,
+      );
+
+      // --- Parcours 5 : Gestion des domaines -> bouton « Fonctions applicatives » sur la carte mutualisée -> Retour direct -> Gestion des domaines ---
+      await tester.tap(find.byKey(const ValueKey('domain-tab-services')));
+      await tester.pumpAndSettle();
+      final domainCapBtn = find.byKey(
+        const ValueKey('domain-applicatif-capabilities-btn-svc_orders'),
+      );
+      expect(domainCapBtn, findsOneWidget);
+      await tester.tap(domainCapBtn);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('system-capabilities-view-svc_orders')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+            )
+            .tooltip,
+        'Retour à Gestion des domaines applicatifs',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('spec-forge-appbar-back-btn')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('domain-management-view')),
+        findsOneWidget,
+      );
     },
   );
 }

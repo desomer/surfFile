@@ -72,6 +72,8 @@ class InboundEntryPointsView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialSearchQuery,
+    this.initialProtocolFilter,
     this.onOpenEndpointChanged,
     this.navigationController,
     this.pickAttachments,
@@ -92,6 +94,12 @@ class InboundEntryPointsView extends StatefulWidget {
 
   /// Identifiant optionnel du domaine sélectionné à l'ouverture.
   final String? initialDomainId;
+
+  /// Requête de recherche initiale appliquée dans la barre de filtres.
+  final String? initialSearchQuery;
+
+  /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
+  final String? initialProtocolFilter;
 
   /// Signale au shell l'endpoint ouvert, ou le retour à la liste.
   final void Function(String? domainId, String? endpointId)?
@@ -338,6 +346,8 @@ class _InboundEntryPointsViewState extends State<InboundEntryPointsView> {
             externalTypes: _externalTypesFor(selected),
             backendServices: backendServices,
             selectedServiceId: selectedServiceId,
+            initialSearchQuery: widget.initialSearchQuery,
+            initialProtocolFilter: widget.initialProtocolFilter,
             onOpen: (id) => _goTo(1, domainId: selected.id, endpointId: id),
             onSave: (next) =>
                 widget.controller.updateDomainInboundEndpoints(selected.id, next),

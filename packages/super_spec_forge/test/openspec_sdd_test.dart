@@ -1613,6 +1613,236 @@ components:
         expect(find.text('orderId'), findsWidgets);
       },
     );
+
+    testWidgets(
+      'JsonSchemaNativeViewer rend un JSON Schema 2020-12 YAML (contraintes, VO, filtres, \$ref, exemple JSON et repli)',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        const schemaYaml = r'''
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Direction
+type: object
+description: Axe organisationnel de l'entreprise (ex. DSI, RH).
+additionalProperties: false
+required:
+  - id
+  - directionCode
+properties:
+  id:
+    type: string
+    format: uuid
+    description: Clé primaire technique
+    examples:
+      - b2c3d4e5-f6a7-8901-bcde-f01234567890
+  directionCode:
+    type: string
+    description: Code court normalisé de la direction
+    minLength: 2
+    maxLength: 32
+    pattern: '^[A-Z0-9_-]+$'
+    examples:
+      - DSI
+      - RH
+    x-searchable: true
+    x-database-index: true
+    x-value-object: DirectionCode
+    x-value-object-scope: domain
+  status:
+    type: string
+    enum:
+      - ACTIVE
+      - ARCHIVED
+    default: ACTIVE
+  budgetSummary:
+    $ref: '#/$defs/BudgetSummary'
+$defs:
+  BudgetSummary:
+    type: object
+    required:
+      - amountEur
+    properties:
+      amountEur:
+        type: number
+        minimum: 0
+''';
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: JsonSchemaNativeViewer(
+                yamlSource: schemaYaml,
+                fileLabel: 'specs/domains/direction/schemas.yaml',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('json-schema-native-viewer')),
+          findsOneWidget,
+        );
+        expect(find.text('JSON Schema 2020-12'), findsOneWidget);
+        expect(find.text('Direction'), findsOneWidget);
+        expect(find.text('directionCode'), findsOneWidget);
+        expect(find.text('VO: DirectionCode (domain)'), findsOneWidget);
+        expect(find.text('longueur: 2..32'), findsOneWidget);
+        expect(find.text(r'pattern: ^[A-Z0-9_-]+$'), findsOneWidget);
+        expect(find.text('DB index'), findsOneWidget);
+        expect(find.text('searchable'), findsOneWidget);
+        expect(find.text('DSI'), findsOneWidget);
+        expect(find.text('ACTIVE'), findsOneWidget);
+        // La propriété imbriquée via $ref est résolue et visible.
+        expect(find.text('amountEur'), findsOneWidget);
+
+        // Filtre Value Objects -> masque id et status, conserve directionCode.
+        await tester.tap(find.byKey(const ValueKey('json-schema-filter-VO')));
+        await tester.pumpAndSettle();
+        expect(find.text('directionCode'), findsOneWidget);
+        expect(find.text('id'), findsNothing);
+        expect(find.text('status'), findsNothing);
+
+        // Retour sur Tous puis recherche sur un sous-champ imbriqué.
+        await tester.tap(find.byKey(const ValueKey('json-schema-filter-ALL')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('json-schema-search-field')),
+          'amountEur',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('budgetSummary'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('json-schema-prop-budgetSummary.amountEur')),
+          findsOneWidget,
+        );
+        expect(find.text('directionCode'), findsNothing);
+
+        // Déplier l'exemple JSON synthétisé.
+        await tester.enterText(
+          find.byKey(const ValueKey('json-schema-search-field')),
+          '',
+        );
+        await tester.pumpAndSettle();
+        final exampleToggle = find.byKey(
+          const ValueKey('json-schema-example-toggle'),
+        );
+        await tester.ensureVisible(exampleToggle);
+        await tester.pumpAndSettle();
+        await tester.tap(exampleToggle);
+        await tester.pumpAndSettle();
+        final exampleText = tester.widget<SelectableText>(
+          find.byKey(const ValueKey('json-schema-example-text')),
+        );
+        expect(exampleText.data, contains('"directionCode": "DSI"'));
+        expect(
+          exampleText.data,
+          contains('"id": "b2c3d4e5-f6a7-8901-bcde-f01234567890"'),
+        );
+
+        // Repli propre sur YAML invalide.
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: JsonSchemaNativeViewer(yamlSource: ': [invalid yaml'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('json-schema-fallback-viewer')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'OpenSpecSddView affiche le visualiseur natif pour specs/domains/<model>/schemas.yaml',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 960));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        var contracts = DomainContracts.parse('models:\n  Direction: model\n');
+        final dirEntry = contracts.groups.expand((g) => g.children).single;
+        contracts = contracts.withModel(
+          dirEntry.id,
+          object: BusinessObjectSpec(
+            id: dirEntry.id,
+            name: 'Direction',
+            technicalName: 'Direction',
+            description: 'Direction organisationnelle.',
+            attributes: <BusinessAttribute>[
+              BusinessAttribute(
+                id: 'attr_code',
+                name: 'directionCode',
+                type: BusinessAttributeType.string,
+                required: true,
+                description: 'Code normalisé de la direction',
+              ),
+            ],
+          ),
+        );
+
+        final domain = FunctionalDomain(
+          id: 'dom_dir',
+          domainCode: 'direction',
+          name: 'Référentiel',
+          contracts: contracts,
+        );
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+          adrCatalogStore: _MemoryAdrCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+        await controller.updateDomainCatalog(
+          DomainCatalog(domains: <FunctionalDomain>[domain]),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: OpenSpecSddView(
+                controller: controller,
+                onBack: () {},
+                onManageDomains: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('openspec-tab-tree')));
+        await tester.pumpAndSettle();
+
+        final schemasTile = find.byKey(
+          const ValueKey('openspec-file-domain_schemas_direction'),
+        );
+        expect(schemasTile, findsOneWidget);
+        await tester.tap(schemasTile);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('json-schema-native-viewer')),
+          findsOneWidget,
+        );
+        expect(find.text('Visualiseur natif'), findsOneWidget);
+        expect(find.text('directionCode'), findsOneWidget);
+
+        // Bascule sur la vue YAML brute.
+        await tester.tap(find.text('YAML'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('openspec-raw-markdown')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('json-schema-native-viewer')),
+          findsNothing,
+        );
+      },
+    );
   });
 
   group('MarkdownRulesPreview', () {

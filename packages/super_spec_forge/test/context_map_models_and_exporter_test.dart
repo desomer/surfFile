@@ -251,7 +251,10 @@ void main() {
         activeProject: project,
       );
       expect(first.summary.addedBoundedContexts, 1);
-      expect(first.summary.addedCapabilities, 1);
+      // ArchiMate strict : les Application Functions d'un applicatif ne sont
+      // jamais promues automatiquement en Business Capabilities (Strategy).
+      expect(first.summary.addedCapabilities, 0);
+      expect(first.catalog.enterpriseCapabilities, isEmpty);
       expect(first.summary.addedApis, 1);
       expect(first.summary.addedEvents, 1);
       expect(first.summary.addedC4Actors, 1);
@@ -270,6 +273,25 @@ void main() {
         activeProject: project,
       );
       expect(second.summary.hasChanges, isFalse);
+
+      // Si une Business Capability référence déjà explicitement une Application Function
+      // (relation ArchiMate Realization), sync maintient ses liens Domaine / BC sans doublon.
+      final withExistingCap = first.catalog.copyWith(
+        enterpriseCapabilities: <EnterpriseCapability>[
+          EnterpriseCapability(
+            id: 'ecap_checkout',
+            code: 'order-checkout',
+            name: 'Gestion des commandes',
+            linkedSystemCapabilityIds: const <String>['cap_orders'],
+          ),
+        ],
+      );
+      final syncedLinks = ContextMapSyncService.syncFromCatalog(withExistingCap);
+      expect(syncedLinks.summary.addedCapabilities, 0);
+      expect(syncedLinks.catalog.enterpriseCapabilities, hasLength(1));
+      final linkedCap = syncedLinks.catalog.enterpriseCapabilities.single;
+      expect(linkedCap.linkedDomainIds, contains('dom_sales'));
+      expect(linkedCap.linkedBoundedContextIds, hasLength(1));
 
       final md = ContextMapMarkdownExporter.exportFullDossier(
         first.catalog,

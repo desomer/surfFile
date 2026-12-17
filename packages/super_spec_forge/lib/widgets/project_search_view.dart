@@ -4,6 +4,7 @@
 /// livrables et tri multi-critères.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,11 +12,13 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../models/domain_catalog.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/project_search_filters.dart';
 import '../models/spec_forge_stage.dart';
 import '../services/spec_forge_controller.dart';
 import '../services/spec_project_store.dart';
 import 'project_search_chat_pane.dart';
+import 'rename_project_dialog.dart';
 import 'spec_split_handle.dart';
 
 export '../models/project_search_filters.dart';
@@ -79,6 +82,11 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
   late ProjectSearchFilterState _filters;
   late int _lastHandledFilterRevision;
   late int _lastHandledOpenRevision;
+  bool _hybridContentSearchEnabled = false;
+  bool _hybridSearching = false;
+  int _hybridSearchGen = 0;
+  Timer? _hybridDebounce;
+  HybridSearchResponse? _hybridResponse;
 
   @override
   void initState() {
@@ -92,8 +100,61 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
 
   @override
   void dispose() {
+    _hybridDebounce?.cancel();
     _queryController.dispose();
     super.dispose();
+  }
+
+  void _scheduleHybridSearch(String query) {
+    _hybridDebounce?.cancel();
+    final trimmed = query.trim();
+    if (!_hybridContentSearchEnabled || trimmed.length < 2) {
+      if (_hybridResponse != null || _hybridSearching) {
+        setState(() {
+          _hybridResponse = null;
+          _hybridSearching = false;
+        });
+      }
+      if (_filters.aiMatchedProjectIds.isNotEmpty &&
+          _filters.aiShortlistLabel.startsWith('Recherche hybride')) {
+        _updateFilters(
+          _filters.copyWith(
+            aiMatchedProjectIds: const <String>{},
+            aiShortlistLabel: '',
+          ),
+        );
+      }
+      return;
+    }
+    setState(() => _hybridSearching = true);
+    final gen = ++_hybridSearchGen;
+    _hybridDebounce = Timer(const Duration(milliseconds: 280), () async {
+      final response = await widget.controller.hybridSearchWorkspace(
+        HybridSearchQuery(
+          query: trimmed,
+          mode: HybridSearchMode.hybrid,
+          limit: 60,
+          minScore: 18.0,
+        ),
+      );
+      if (!mounted || gen != _hybridSearchGen) return;
+      final projectIds = <String>{
+        for (final hit in response.hits)
+          if (hit.projectId.isNotEmpty) hit.projectId,
+      };
+      setState(() {
+        _hybridResponse = response;
+        _hybridSearching = false;
+      });
+      _updateFilters(
+        _filters.copyWith(
+          query: '',
+          aiMatchedProjectIds: projectIds,
+          aiShortlistLabel:
+              'Recherche hybride (${response.usedVectors ? 'FTS5+Vecteurs' : 'FTS5'}) : « $trimmed »',
+        ),
+      );
+    });
   }
 
   DateTime get _now => (widget.nowProvider ?? DateTime.now)();
@@ -145,7 +206,13 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
   }
 
   void _resetFilters() {
+    _hybridDebounce?.cancel();
+    _hybridSearchGen++;
     _queryController.clear();
+    setState(() {
+      _hybridResponse = null;
+      _hybridSearching = false;
+    });
     _updateFilters(
       ProjectSearchFilterState.initial.copyWith(sortOrder: _filters.sortOrder),
     );
@@ -184,6 +251,19 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
     await widget.controller.openProject(projectId);
     if (!mounted || widget.controller.project == null) return;
     afterOpen?.call();
+  }
+
+  Future<void> _confirmRenameProject(SpecProjectSummary summary) async {
+    final nextName = await showRenameProjectDialog(
+      context,
+      currentName: summary.name,
+      keyPrefix: 'project-search-rename',
+    );
+    if (nextName == null || !mounted) return;
+    await widget.controller.renameProject(
+      projectId: summary.id,
+      name: nextName,
+    );
   }
 
   Future<void> _confirmDeleteProject(SpecProjectSummary summary) async {
@@ -736,24 +816,74 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                       controller: _queryController,
                       decoration: InputDecoration(
                         isDense: true,
-                        prefixIcon: const Icon(Icons.search_rounded, size: 19),
-                        hintText:
-                            'Rechercher par nom, idée, feature, domaine applicatif ou identifiant…',
+                        prefixIcon: Icon(
+                          _hybridContentSearchEnabled
+                              ? Icons.hub_outlined
+                              : Icons.search_rounded,
+                          size: 19,
+                        ),
+                        hintText: _hybridContentSearchEnabled
+                            ? 'Recherche conceptuelle & contenu (RG, objets, briefs, exigences, UX, QA)…'
+                            : 'Rechercher par nom, idée, feature, domaine applicatif ou identifiant…',
                         border: const OutlineInputBorder(),
-                        suffixIcon: _filters.query.isEmpty
+                        suffixIcon: _queryController.text.isEmpty
                             ? null
                             : IconButton(
                                 tooltip: 'Effacer la recherche',
                                 icon: const Icon(Icons.clear_rounded, size: 17),
                                 onPressed: () {
                                   _queryController.clear();
-                                  _updateFilters(_filters.copyWith(query: ''));
+                                  if (_hybridContentSearchEnabled) {
+                                    _scheduleHybridSearch('');
+                                  } else {
+                                    _updateFilters(_filters.copyWith(query: ''));
+                                  }
                                 },
                               ),
                       ),
-                      onChanged: (value) =>
-                          _updateFilters(_filters.copyWith(query: value)),
+                      onChanged: (value) {
+                        if (_hybridContentSearchEnabled) {
+                          _scheduleHybridSearch(value);
+                        } else {
+                          _updateFilters(_filters.copyWith(query: value));
+                        }
+                      },
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    key: const ValueKey('project-search-hybrid-toggle'),
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(
+                      _hybridSearching
+                          ? Icons.hourglass_top_rounded
+                          : Icons.auto_awesome_rounded,
+                      size: 15,
+                    ),
+                    label: const Text('Contenu & Sémantique'),
+                    tooltip:
+                        'Fouille dans le contenu complet des projets (FTS5 + vecteurs sémantiques)',
+                    selected: _hybridContentSearchEnabled,
+                    onSelected: (enabled) {
+                      setState(() => _hybridContentSearchEnabled = enabled);
+                      final text = _queryController.text;
+                      if (enabled) {
+                        _scheduleHybridSearch(text);
+                      } else {
+                        _hybridDebounce?.cancel();
+                        setState(() {
+                          _hybridResponse = null;
+                          _hybridSearching = false;
+                        });
+                        _updateFilters(
+                          _filters.copyWith(
+                            query: text,
+                            aiMatchedProjectIds: const <String>{},
+                            aiShortlistLabel: '',
+                          ),
+                        );
+                      }
+                    },
                   ),
                   const SizedBox(width: 12),
                   ConstrainedBox(
@@ -1136,6 +1266,15 @@ class _ProjectSearchViewState extends State<ProjectSearchView> {
                           ),
                           icon: const Icon(Icons.account_tree_rounded),
                         ),
+                      IconButton(
+                        key: ValueKey('project-search-rename-${summary.id}'),
+                        tooltip: 'Renommer ${summary.name}',
+                        iconSize: 19,
+                        onPressed: () => _confirmRenameProject(summary),
+                        icon: const Icon(
+                          Icons.drive_file_rename_outline_rounded,
+                        ),
+                      ),
                       IconButton(
                         key: ValueKey('project-search-delete-${summary.id}'),
                         tooltip: 'Supprimer ${summary.name}',

@@ -9,8 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../../ai/frontend_design_ai.dart';
+import '../../../models/collab/workshop_collab_target.dart';
 import '../../../models/domain_catalog.dart';
 import '../../../services/spec_forge_controller.dart';
+import '../../collab/workshop_collab_target_factory.dart';
 import '../../spec_ai_context_dialog.dart';
 import '../../spec_chat_widgets.dart';
 
@@ -353,6 +355,21 @@ class _FrontendDesignChatPaneState extends State<FrontendDesignChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey:
+                'frontend_design:${widget.domain.id}:${widget.mode.name}:${widget.targetApplicationId ?? 'all'}',
+            workshopKind: SpecWorkshopKind.frontendDesign,
+            title: 'Conception Frontend · ${widget.domain.name}',
+            subtitle: widget.mode.name,
+            contextInspectionBuilder: () =>
+                _controller.inspectFrontendDesignAiContext(
+                  domainId: widget.domain.id,
+                  mode: widget.mode,
+                  targetApplicationId: widget.targetApplicationId,
+                ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: prefix,
           sending: busy,
           hintText: widget.mode == FrontendDesignWorkspaceMode.designSystem

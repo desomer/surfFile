@@ -980,6 +980,207 @@ void main() {
         final link = report.byObjectId['obj_vehicule']!.siblingLinks.single;
         expect(link.divergence, isNot(CrossFeatureDivergenceKind.breaking));
       });
+
+      test(
+        'analyzePortfolioAsync (Isolate) produit un résultat identique à analyzePortfolio et le cache est conservé sur selectFeature puis invalidé sur mutation',
+        () async {
+          CrossFeatureObjectAnalyzer.clearPortfolioCache();
+
+          final featMvp = buildValidatedMvpFeature();
+          final extraFeatures = <SpecFeatureSpec>[
+            featMvp,
+            for (var i = 2; i <= 6; i++)
+              SpecFeatureSpec(
+                id: 'feat_lot_$i',
+                code: 'FEAT-0$i',
+                name: 'Feature Lot $i',
+                status: SpecPortfolioStatus.inProgress,
+                businessObjects: <BusinessObjectSpec>[
+                  BusinessObjectSpec(
+                    id: 'obj_vehicule',
+                    name: 'Véhicule',
+                    technicalName: 'Vehicule',
+                    aggregateRoot: true,
+                    attributes: <BusinessAttribute>[
+                      BusinessAttribute(
+                        id: 'attr_immat',
+                        name: 'immatriculation',
+                        type: i == 3
+                            ? BusinessAttributeType.integer
+                            : BusinessAttributeType.string,
+                        required: true,
+                      ),
+                      BusinessAttribute(
+                        id: 'attr_plafond',
+                        name: 'plafondKm',
+                        type: BusinessAttributeType.integer,
+                        required: true,
+                      ),
+                      if (i.isEven)
+                        BusinessAttribute(
+                          id: 'attr_opt_$i',
+                          name: 'badgeLot$i',
+                          type: BusinessAttributeType.string,
+                          required: false,
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+          ];
+
+          final project = buildProjectWithFeatures(
+            features: extraFeatures,
+            activeFeatureId: featMvp.id,
+          );
+
+          // 6 features >= isolateFeatureThreshold (4) => exerce Isolate.run.
+          expect(CrossFeatureObjectAnalyzer.cachedPortfolioFor(project), isNull);
+          final asyncSummary =
+              await CrossFeatureObjectAnalyzer.analyzePortfolioAsync(project);
+          expect(
+            CrossFeatureObjectAnalyzer.cachedPortfolioFor(project),
+            same(asyncSummary),
+          );
+
+          // Changer de feature active ne modifie pas les initiatives => cache hit exact.
+          final switched = project.selectFeature('feat_lot_3');
+          expect(
+            CrossFeatureObjectAnalyzer.cachedPortfolioFor(switched),
+            same(asyncSummary),
+          );
+          expect(
+            CrossFeatureObjectAnalyzer.analyzePortfolio(switched),
+            same(asyncSummary),
+          );
+          expect(
+            CrossFeatureObjectAnalyzer.analyzeFeature(switched),
+            same(asyncSummary.reportForFeature('feat_lot_3')),
+          );
+
+          // Parité stricte avec un calcul synchrone à froid.
+          CrossFeatureObjectAnalyzer.clearPortfolioCache();
+          final syncSummary = CrossFeatureObjectAnalyzer.analyzePortfolio(
+            project,
+          );
+          expect(asyncSummary, syncSummary);
+          expect(
+            syncSummary.reportForFeature('feat_lot_3')?.warningObjectCount,
+            1,
+          );
+
+          // Une mutation sur une feature invalide immédiatement le cache.
+          final mutated = project.updateFeature(
+            extraFeatures[1].copyWith(name: 'Feature Lot 2 modifiée'),
+          );
+          expect(CrossFeatureObjectAnalyzer.cachedPortfolioFor(mutated), isNull);
+        },
+      );
+
+      test(
+        'analyzePortfolioAsync reste rapide sur un gros portefeuille multi-features partagé (30 features)',
+        () async {
+          CrossFeatureObjectAnalyzer.clearPortfolioCache();
+
+          final features = <SpecFeatureSpec>[
+            for (var i = 1; i <= 30; i++)
+              SpecFeatureSpec(
+                id: 'feat_big_$i',
+                code: 'FEAT-${i.toString().padLeft(2, '0')}',
+                name: 'Opération client $i',
+                status: i == 1
+                    ? SpecPortfolioStatus.validated
+                    : SpecPortfolioStatus.inProgress,
+                businessObjects: <BusinessObjectSpec>[
+                  for (var o = 1; o <= 6; o++)
+                    BusinessObjectSpec(
+                      id: 'obj_shared_$o',
+                      name: 'ObjetPartage$o',
+                      technicalName: 'ObjetPartage$o',
+                      aggregateRoot: o == 1,
+                      attributes: <BusinessAttribute>[
+                        BusinessAttribute(
+                          id: 'attr_${o}_id',
+                          name: 'codeClient',
+                          type: (i == 2 && o == 1)
+                              ? BusinessAttributeType.integer
+                              : BusinessAttributeType.string,
+                          required: true,
+                        ),
+                        BusinessAttribute(
+                          id: 'attr_status',
+                          name: 'statutCompte',
+                          type: BusinessAttributeType.string,
+                          required: true,
+                        ),
+                      ],
+                    ),
+                ],
+                businessRules: <BusinessRuleSpec>[
+                  for (var r = 1; r <= 6; r++)
+                    BusinessRuleSpec(
+                      id: 'rg_${i}_$r',
+                      code: 'RG-${r.toString().padLeft(3, '0')}',
+                      title: 'Validation $r sur ObjetPartage1',
+                      targetObjectIds: const <String>['obj_shared_1'],
+                      targetAttributes: const <String>['codeClient'],
+                      condition: 'codeClient != "" && statutCompte == "ACTIF"',
+                      effect: 'Autorise le traitement métier',
+                    ),
+                ],
+                qaSpec: QaForgeSpec(
+                  features: <GherkinFeatureSpec>[
+                    GherkinFeatureSpec(
+                      id: 'gh_$i',
+                      code: 'BDD-$i',
+                      title: 'Traitement ObjetPartage1',
+                      scenarios: <GherkinScenarioSpec>[
+                        GherkinScenarioSpec(
+                          id: 'scn_$i',
+                          code: 'SCN-001',
+                          title: 'Vérifier codeClient sur ObjetPartage1',
+                          businessRuleIds: <String>['rg_${i}_1'],
+                          steps: <GherkinStep>[
+                            GherkinStep(
+                              id: 'step_${i}_1',
+                              keyword: GherkinStepKeyword.given,
+                              text: 'un ObjetPartage1 avec codeClient valide',
+                            ),
+                            GherkinStep(
+                              id: 'step_${i}_2',
+                              keyword: GherkinStepKeyword.then,
+                              text: 'le statutCompte est vérifié',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ];
+
+          final project = buildProjectWithFeatures(
+            features: features,
+            activeFeatureId: features.first.id,
+          );
+
+          final sw = Stopwatch()..start();
+          final summary = await CrossFeatureObjectAnalyzer.analyzePortfolioAsync(
+            project,
+          );
+          sw.stop();
+
+          expect(summary.byFeatureId.length, 30);
+          expect(summary.uniqueCanonicalObjectCount, 6);
+          expect(summary.sharedCanonicalObjectCount, 6);
+          expect(
+            summary.reportForFeature('feat_big_2')?.warningObjectCount,
+            1,
+          );
+          expect(sw.elapsedMilliseconds, lessThan(5000));
+        },
+      );
     },
   );
 }

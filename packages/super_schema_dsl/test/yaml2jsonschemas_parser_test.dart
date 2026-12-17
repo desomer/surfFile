@@ -529,6 +529,20 @@ Payment:
     expect(() => parser.parse('when: {}'), throwsFormatException);
   });
 
+  test('accepts OpenAPI HTTP status range keys such as 4xx and 5XX', () {
+    final roots = parser.parse('''
+200:
+  id: string!
+4xx:
+  errorCode: int
+5XX:
+  message: string!
+''');
+    expect(roots.map((n) => n.name), ['200', '4xx', '5XX']);
+    expect(roots[1].children.single.name, 'errorCode');
+    expect(roots[2].children.single.name, 'message');
+  });
+
   test('reports invalid schemas with their location', () {
     void fails(String yaml, String message) => expect(
       () => parser.parse(yaml),

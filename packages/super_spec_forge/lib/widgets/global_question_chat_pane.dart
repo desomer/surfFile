@@ -8,11 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/collab/workshop_collab_target.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_stage_chat.dart';
 import '../services/spec_forge_controller.dart';
+import 'collab/workshop_collab_launcher_bar.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
+import 'spec_stage_quick_actions.dart';
 import 'workspace/markdown_viewer_dialog.dart';
 
 /// Chat IA dédié aux questions globales sur le projet (lexique, cadrage, cahier d'exigence, objets et règles).
@@ -63,6 +67,7 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
   final _scrollController = ScrollController();
   final List<VibeChatAttachment> _pendingAttachments = [];
   String? _attachmentError;
+  bool _attachBriefDirectly = false;
   int _lastCount = 0;
 
   static const List<String> _suggestedQuestions = [
@@ -197,10 +202,14 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
     return KeyEventResult.handled;
   }
 
-  void _send([String? quickPrompt]) {
+  void _send([String? quickPrompt, bool forceIncludeBrief = false]) {
     if (widget.controller.isSending) return;
+    final hasBrief =
+        widget.controller.project?.briefDocuments.isNotEmpty ?? false;
+    final includeBrief =
+        hasBrief && (forceIncludeBrief || _attachBriefDirectly);
     final text = (quickPrompt ?? _inputController.text).trim();
-    if (text.isEmpty && _pendingAttachments.isEmpty) return;
+    if (text.isEmpty && _pendingAttachments.isEmpty && !includeBrief) return;
     final attachments = List<VibeChatAttachment>.unmodifiable(
       _pendingAttachments,
     );
@@ -210,8 +219,13 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
     setState(() {
       _pendingAttachments.clear();
       _attachmentError = null;
+      _attachBriefDirectly = false;
     });
-    widget.controller.sendGlobalQuestion(text, attachments: attachments);
+    widget.controller.sendGlobalQuestion(
+      text,
+      attachments: attachments,
+      includeBriefDocuments: includeBrief,
+    );
   }
 
   void _openMarkdownPreview(BuildContext context, SpecMarkdownDocument doc) {
@@ -305,6 +319,9 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
           project: project,
           hasMessages: messages.isNotEmpty,
           sending: widget.controller.isSending,
+          attachBriefDirectly: _attachBriefDirectly,
+          onToggleAttachBriefDirectly: (next) =>
+              setState(() => _attachBriefDirectly = next),
           onShowContext: () {
             final inspection = widget.controller
                 .inspectGlobalQuestionAiContext();
@@ -420,6 +437,21 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ],
             ),
           ),
+        if (project.briefDocuments.isNotEmpty)
+          SpecChatQuickActionsBar(
+            barKey: const ValueKey('spec-global-chat-quick-actions'),
+            sending: widget.controller.isSending,
+            actions: [
+              ?buildBriefDirectQuickAction(
+                project: project,
+                actionId: 'spec-global-chat-brief-direct-action',
+                stageDescription: 'répondre en analysant tout le brief',
+                onPressed: () => _send(
+                  'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter l’analyse du projet et signaler les écarts ou compléments utiles.',
+                ),
+              ),
+            ],
+          ),
         if (_pendingAttachments.isNotEmpty)
           Container(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
@@ -438,6 +470,24 @@ class _GlobalQuestionChatPaneState extends State<GlobalQuestionChatPane> {
               ],
             ),
           ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          color: colors.surfaceContainerLow,
+          child: WorkshopCollabLauncherBar(
+            config: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey: 'project:${project.id}:global_question',
+              workshopKind: SpecWorkshopKind.globalQuestion,
+              title: 'Questions transverses — ${project.name}',
+              supportsNativeApply: false,
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectGlobalQuestionAiContext(),
+            ),
+            sending: widget.controller.isSending,
+            keyPrefix: 'spec-global-chat',
+          ),
+        ),
         SpecChatInputBar(
           controller: _inputController,
           sending: widget.controller.isSending,
@@ -474,6 +524,8 @@ class _GlobalChatHeader extends StatelessWidget {
     required this.project,
     required this.hasMessages,
     required this.sending,
+    required this.attachBriefDirectly,
+    required this.onToggleAttachBriefDirectly,
     required this.onShowContext,
     required this.onClear,
   });
@@ -481,6 +533,8 @@ class _GlobalChatHeader extends StatelessWidget {
   final SpecForgeProject project;
   final bool hasMessages;
   final bool sending;
+  final bool attachBriefDirectly;
+  final ValueChanged<bool> onToggleAttachBriefDirectly;
   final VoidCallback onShowContext;
   final VoidCallback onClear;
 
@@ -546,6 +600,16 @@ class _GlobalChatHeader extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (project.briefDocuments.isNotEmpty)
+                SpecBriefDirectToggleChip(
+                  chipKey: const ValueKey(
+                    'spec-global-chat-brief-direct-toggle',
+                  ),
+                  briefDocuments: project.briefDocuments,
+                  selected: attachBriefDirectly,
+                  enabled: !sending,
+                  onChanged: onToggleAttachBriefDirectly,
+                ),
               SpecChatContextButton(
                 keyPrefix: 'spec-global-chat',
                 onPressed: onShowContext,

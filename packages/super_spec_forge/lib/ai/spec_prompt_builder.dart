@@ -21,6 +21,7 @@ import '../models/spec_stage_chat.dart';
 import '../models/value_object_spec.dart';
 import '../services/event_storming_operations.dart';
 import '../services/feature_object_sync_engine.dart';
+import 'brief_documents_tools.dart';
 import 'spec_stage_agent.dart';
 
 /// Assemble les prompts contextuels et consignes de questionnement pour chaque étape.
@@ -661,6 +662,13 @@ abstract final class SpecPromptBuilder {
       ..writeln()
       ..writeln('ÉTAT COURANT DU PROJET (JSON) :')
       ..writeln(contextJson);
+
+    final briefBlock = BriefDocumentsToolExecutor.buildPromptBlock(project);
+    if (briefBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(briefBlock);
+    }
 
     final focusBlock = buildFocusScopeBlock(
       project: project,
@@ -1410,6 +1418,13 @@ abstract final class SpecPromptBuilder {
       ..writeln()
       ..writeln('ÉTAT GLOBAL DU PROJET (JSON) :')
       ..writeln(fullSnapshot);
+
+    final briefBlock = BriefDocumentsToolExecutor.buildPromptBlock(project);
+    if (briefBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(briefBlock);
+    }
 
     if (history.isNotEmpty) {
       buffer

@@ -104,7 +104,7 @@ enum SpecForgeSolutionDestination {
   /// Espace Spec › Glossaire d'entreprise.
   specCompanyGlossary,
 
-  /// Espace Spec › Dictionnaire technique & Modèle.
+  /// Espace Design › Dictionnaire technique & Modèle.
   specModelingDictionary,
 
   /// Espace Spec › Grille TJM & Abaques IT.

@@ -11,10 +11,15 @@ import 'package:shortid/shortid.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
+import 'context_map_filter_bar.dart';
 
-enum _ContextMapViewMode { canvas, matrix }
+enum _ContextMapViewMode { matrix, canvas }
 
 /// Couleur d'accent pour un niveau de criticité.
 Color criticalityColor(
@@ -35,6 +40,7 @@ class ContextMapCanvasTab extends StatefulWidget {
     required this.onCatalogChanged,
     this.selectedBoundedContextId,
     this.onSelectBoundedContext,
+    this.filters,
     this.filterDomainId,
     this.filterStrategicType,
     this.searchQuery = '',
@@ -52,6 +58,9 @@ class ContextMapCanvasTab extends StatefulWidget {
 
   /// Callback lors d'une sélection sur le graphe.
   final ValueChanged<String?>? onSelectBoundedContext;
+
+  /// Filtres transverses globaux.
+  final ContextMapFilterState? filters;
 
   /// Filtre domaine optionnel.
   final String? filterDomainId;
@@ -72,7 +81,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
   static const double _extNodeWidth = 190;
   static const double _extNodeHeight = 76;
 
-  _ContextMapViewMode _mode = _ContextMapViewMode.canvas;
+  _ContextMapViewMode _mode = _ContextMapViewMode.matrix;
   final TransformationController _transformCtrl = TransformationController();
   final Map<String, Offset> _dragOffsets = <String, Offset>{};
 
@@ -82,22 +91,152 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     super.dispose();
   }
 
+  ContextMapFilterState get _effectiveFilters =>
+      widget.filters ??
+      ContextMapFilterState(
+        searchQuery: widget.searchQuery,
+        domainId: widget.filterDomainId,
+        strategicType: widget.filterStrategicType,
+      );
+
+  bool _matchesBcScope(BoundedContext bc, ContextMapFilterState f) {
+    if (f.domainId != null &&
+        f.domainId!.isNotEmpty &&
+        bc.domainId != f.domainId) {
+      return false;
+    }
+    if (f.boundedContextId != null &&
+        f.boundedContextId!.isNotEmpty &&
+        bc.id != f.boundedContextId) {
+      return false;
+    }
+    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+      return false;
+    }
+    if (f.ownerTeam != null &&
+        f.ownerTeam!.isNotEmpty &&
+        bc.ownerTeam.trim().toLowerCase() !=
+            f.ownerTeam!.trim().toLowerCase()) {
+      return false;
+    }
+    return true;
+  }
+
+  List<BoundedContext> get _scopedBcs {
+    final f = _effectiveFilters;
+    return widget.catalog.boundedContexts
+        .where((bc) => _matchesBcScope(bc, f))
+        .toList();
+  }
+
   List<BoundedContext> get _filteredBcs {
-    final q = widget.searchQuery.trim().toLowerCase();
-    return widget.catalog.boundedContexts.where((bc) {
-      if (widget.filterDomainId != null &&
-          widget.filterDomainId!.isNotEmpty &&
-          bc.domainId != widget.filterDomainId) {
-        return false;
-      }
-      if (widget.filterStrategicType != null &&
-          bc.strategicType != widget.filterStrategicType) {
-        return false;
-      }
+    final f = _effectiveFilters;
+    final q = f.searchQuery.trim().toLowerCase();
+    return _scopedBcs.where((bc) {
       if (q.isEmpty) return true;
       return bc.name.toLowerCase().contains(q) ||
           bc.code.toLowerCase().contains(q) ||
-          bc.ownerTeam.toLowerCase().contains(q);
+          bc.ownerTeam.toLowerCase().contains(q) ||
+          bc.description.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  List<ContextMapRelation> _filteredRelations(Set<String> scopedBcIds) {
+    final f = _effectiveFilters;
+    final q = f.searchQuery.trim().toLowerCase();
+    return widget.catalog.contextMapRelations.where((r) {
+      if (f.relationType != null && r.relationType != f.relationType) {
+        return false;
+      }
+      if (f.dependencyMode != null && r.dependencyMode != f.dependencyMode) {
+        return false;
+      }
+      if (f.criticality != null && r.criticality != f.criticality) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !widget.catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.contextMapRelation,
+            r.id,
+          )) {
+        return false;
+      }
+      if (f.hasBoundedContextScopeFilter &&
+          !scopedBcIds.contains(r.upstreamContextId) &&
+          !scopedBcIds.contains(r.downstreamContextId)) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      final up = widget.catalog.boundedContextById(r.upstreamContextId);
+      final down = widget.catalog.boundedContextById(r.downstreamContextId);
+      bool matchesBc(BoundedContext? bc) =>
+          bc != null &&
+          (bc.name.toLowerCase().contains(q) ||
+              bc.code.toLowerCase().contains(q) ||
+              bc.ownerTeam.toLowerCase().contains(q));
+      return matchesBc(up) ||
+          matchesBc(down) ||
+          r.relationType.label.toLowerCase().contains(q) ||
+          r.relationType.shortCode.toLowerCase().contains(q) ||
+          r.dependencyMode.label.toLowerCase().contains(q) ||
+          r.protocol.toLowerCase().contains(q) ||
+          r.description.toLowerCase().contains(q) ||
+          r.consumedApis.any((a) => a.toLowerCase().contains(q)) ||
+          r.consumedEvents.any((e) => e.toLowerCase().contains(q));
+    }).toList();
+  }
+
+  List<ContextDependency> _filteredDependencies(Set<String> scopedBcIds) {
+    final f = _effectiveFilters;
+    final q = f.searchQuery.trim().toLowerCase();
+    return widget.catalog.contextDependencies.where((d) {
+      if (f.dependencyMode != null && d.mode != f.dependencyMode) {
+        return false;
+      }
+      if (f.criticality != null && d.criticality != f.criticality) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !widget.catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.contextDependency,
+            d.id,
+          )) {
+        return false;
+      }
+      if (f.systemKind != null) {
+        final svc = d.targetSystemId != null
+            ? widget.catalog.serviceById(d.targetSystemId)
+            : null;
+        if (svc == null || svc.kind != f.systemKind) return false;
+      }
+      if (f.hasBoundedContextScopeFilter &&
+          !scopedBcIds.contains(d.sourceContextId) &&
+          (d.targetContextId == null ||
+              !scopedBcIds.contains(d.targetContextId))) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      final src = widget.catalog.boundedContextById(d.sourceContextId);
+      final targetBc = d.targetContextId != null
+          ? widget.catalog.boundedContextById(d.targetContextId)
+          : null;
+      final targetSvc = d.targetSystemId != null
+          ? widget.catalog.serviceById(d.targetSystemId)
+          : null;
+      return (src != null &&
+              (src.name.toLowerCase().contains(q) ||
+                  src.code.toLowerCase().contains(q) ||
+                  src.ownerTeam.toLowerCase().contains(q))) ||
+          (targetBc != null &&
+              (targetBc.name.toLowerCase().contains(q) ||
+                  targetBc.code.toLowerCase().contains(q))) ||
+          (targetSvc != null &&
+              (targetSvc.name.toLowerCase().contains(q) ||
+                  targetSvc.serviceCode.toLowerCase().contains(q))) ||
+          d.mode.label.toLowerCase().contains(q) ||
+          d.protocol.toLowerCase().contains(q) ||
+          d.contractOrEvent.toLowerCase().contains(q) ||
+          d.description.toLowerCase().contains(q);
     }).toList();
   }
 
@@ -275,6 +414,15 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final canEdit = prism.canEdit;
+    final showDependencies =
+        prism.infoLevel.isExpert ||
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.contextMapDependencies,
+        );
     final bcs = _filteredBcs;
 
     return Column(
@@ -293,14 +441,14 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                 key: const ValueKey('context-map-mode-toggle'),
                 segments: const [
                   ButtonSegment(
-                    value: _ContextMapViewMode.canvas,
-                    icon: Icon(Icons.hub_outlined, size: 16),
-                    label: Text('Graphe interactif'),
-                  ),
-                  ButtonSegment(
                     value: _ContextMapViewMode.matrix,
                     icon: Icon(Icons.table_rows_outlined, size: 16),
                     label: Text('Relations & Dépendances'),
+                  ),
+                  ButtonSegment(
+                    value: _ContextMapViewMode.canvas,
+                    icon: Icon(Icons.hub_outlined, size: 16),
+                    label: Text('Graphe interactif'),
                   ),
                 ],
                 selected: {_mode},
@@ -311,31 +459,40 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                 runSpacing: 6,
                 children: [
                   if (_mode == _ContextMapViewMode.canvas) ...[
-                    OutlinedButton.icon(
-                      key: const ValueKey('context-map-auto-layout-btn'),
-                      onPressed: bcs.isEmpty ? null : _autoLayout,
-                      icon: const Icon(Icons.auto_fix_high_outlined, size: 16),
-                      label: const Text('Auto-disposition'),
-                    ),
+                    if (canEdit)
+                      OutlinedButton.icon(
+                        key: const ValueKey('context-map-auto-layout-btn'),
+                        onPressed: bcs.isEmpty ? null : _autoLayout,
+                        icon: const Icon(
+                          Icons.auto_fix_high_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('Auto-disposition'),
+                      ),
                     IconButton(
                       tooltip: 'Réinitialiser le zoom',
                       onPressed: () =>
                           _transformCtrl.value = Matrix4.identity(),
-                      icon: const Icon(Icons.center_focus_strong_outlined, size: 18),
+                      icon: const Icon(
+                        Icons.center_focus_strong_outlined,
+                        size: 18,
+                      ),
                     ),
                   ],
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('context-map-add-dependency-btn'),
-                    onPressed: () => _editDependency(),
-                    icon: const Icon(Icons.link_rounded, size: 16),
-                    label: const Text('Dépendance'),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('context-map-add-relation-btn'),
-                    onPressed: () => _editRelation(),
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('Relation DDD'),
-                  ),
+                  if (canEdit && showDependencies)
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('context-map-add-dependency-btn'),
+                      onPressed: () => _editDependency(),
+                      icon: const Icon(Icons.link_rounded, size: 16),
+                      label: const Text('Dépendance'),
+                    ),
+                  if (canEdit)
+                    FilledButton.icon(
+                      key: const ValueKey('context-map-add-relation-btn'),
+                      onPressed: () => _editRelation(),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Relation DDD'),
+                    ),
                 ],
               ),
             ],
@@ -357,7 +514,47 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     ColorScheme colors,
   ) {
     final theme = Theme.of(context);
-    if (bcs.isEmpty) {
+    final f = _effectiveFilters;
+    final scopedIds = _scopedBcs.map((b) => b.id).toSet();
+    final rels = _filteredRelations(scopedIds);
+    final deps = _filteredDependencies(scopedIds);
+
+    final hasEdgeFilter =
+        f.relationType != null ||
+        f.dependencyMode != null ||
+        f.criticality != null ||
+        f.systemKind != null;
+
+    // Inclut les voisins reliés au BC focalisé et filtre par arêtes actives si demandé
+    final List<BoundedContext> canvasBcs;
+    if (f.boundedContextId != null && f.boundedContextId!.isNotEmpty) {
+      final neighborIds = <String>{
+        f.boundedContextId!,
+        for (final r in rels) ...[r.upstreamContextId, r.downstreamContextId],
+        for (final d in deps) ...[
+          d.sourceContextId,
+          if (d.targetContextId != null) d.targetContextId!,
+        ],
+      };
+      canvasBcs = widget.catalog.boundedContexts
+          .where((bc) => neighborIds.contains(bc.id))
+          .toList();
+    } else if (hasEdgeFilter) {
+      final participatingIds = <String>{
+        for (final r in rels) ...[r.upstreamContextId, r.downstreamContextId],
+        for (final d in deps) ...[
+          d.sourceContextId,
+          if (d.targetContextId != null) d.targetContextId!,
+        ],
+      };
+      canvasBcs = widget.catalog.boundedContexts
+          .where((bc) => participatingIds.contains(bc.id))
+          .toList();
+    } else {
+      canvasBcs = bcs;
+    }
+
+    if (canvasBcs.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -384,13 +581,14 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     }
 
     final bcPositions = <String, Offset>{
-      for (var i = 0; i < bcs.length; i++) bcs[i].id: _positionForBc(bcs[i], i),
+      for (var i = 0; i < canvasBcs.length; i++)
+        canvasBcs[i].id: _positionForBc(canvasBcs[i], i),
     };
     final visibleBcIds = bcPositions.keys.toSet();
 
-    // Systèmes externes référencés par des dépendances
+    // Systèmes externes référencés par des dépendances filtrées
     final extIds = <String>{
-      for (final dep in widget.catalog.contextDependencies)
+      for (final dep in deps)
         if (visibleBcIds.contains(dep.sourceContextId) &&
             dep.targetSystemId != null &&
             dep.targetContextId == null)
@@ -422,7 +620,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     );
 
     final edges = <_CanvasEdge>[];
-    for (final rel in widget.catalog.contextMapRelations) {
+    for (final rel in rels) {
       final from = bcPositions[rel.upstreamContextId];
       final to = bcPositions[rel.downstreamContextId];
       if (from == null || to == null) continue;
@@ -438,7 +636,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
         ),
       );
     }
-    for (final dep in widget.catalog.contextDependencies) {
+    for (final dep in deps) {
       final from = bcPositions[dep.sourceContextId];
       if (from == null) continue;
       Offset? to;
@@ -490,7 +688,7 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                     ),
                   ),
                 ),
-                for (final bc in bcs)
+                for (final bc in canvasBcs)
                   _buildDraggableBcNode(
                     context,
                     bc,
@@ -537,7 +735,9 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                       ],
                     ),
                   Text(
-                    'Glisser les cartes pour disposer · Molette pour zoomer',
+                    SpecForgePrismScope.of(context).canEdit
+                        ? 'Glisser les cartes pour disposer · Molette pour zoomer'
+                        : 'Mode Lecteur · Molette pour zoomer',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -558,8 +758,25 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     ColorScheme colors,
   ) {
     final theme = Theme.of(context);
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
+    final showTechCodes =
+        !isLight &&
+        (isExpert ||
+            SpecForgePageVisibilityScope.isNotionVisible(
+              context,
+              descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+              notionId: ContextMapWizardNotions.technicalCodesAndIds,
+            ));
     final accent = strategicTypeColor(bc.strategicType, colors);
     final selected = widget.selectedBoundedContextId == bc.id;
+    final bcMod = widget.catalog.reverseSpecModeration.entryFor(
+      ReverseSpecArtifactKind.boundedContext,
+      bc.id,
+    );
+    final bcModStyle = moderationCardDecoration(bcMod, colors);
     return Positioned(
       left: pos.dx,
       top: pos.dy,
@@ -567,27 +784,33 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
       height: _nodeHeight,
       child: GestureDetector(
         onTap: () => widget.onSelectBoundedContext?.call(bc.id),
-        onPanUpdate: (details) {
-          final current = _dragOffsets[bc.id] ?? pos;
-          setState(() {
-            _dragOffsets[bc.id] = current + details.delta;
-          });
-        },
-        onPanEnd: (_) {
-          final finalPos = _dragOffsets[bc.id];
-          if (finalPos != null) {
-            _commitDragPosition(bc, finalPos);
-          }
-        },
+        onPanUpdate: canEdit
+            ? (details) {
+                final current = _dragOffsets[bc.id] ?? pos;
+                setState(() {
+                  _dragOffsets[bc.id] = current + details.delta;
+                });
+              }
+            : null,
+        onPanEnd: canEdit
+            ? (_) {
+                final finalPos = _dragOffsets[bc.id];
+                if (finalPos != null) {
+                  _commitDragPosition(bc, finalPos);
+                }
+              }
+            : null,
         child: Material(
           key: ValueKey('context-map-node-${bc.id}'),
           elevation: selected ? 4 : 1,
-          color: colors.surface,
+          color: bcModStyle.cardBg ?? colors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
             side: BorderSide(
-              color: selected ? accent : accent.withValues(alpha: 0.65),
-              width: selected ? 2.5 : 1.5,
+              color: selected
+                  ? accent
+                  : (bcModStyle.cardBorder ?? accent.withValues(alpha: 0.65)),
+              width: selected ? 2.5 : (bcModStyle.cardBorder != null ? 2.0 : 1.5),
             ),
           ),
           child: Padding(
@@ -618,20 +841,21 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Expanded(
-                      child: Tooltip(
-                        message: bc.code,
-                        child: Text(
-                          bc.code,
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                    if (showTechCodes)
+                      Expanded(
+                        child: Tooltip(
+                          message: bc.code,
+                          child: Text(
+                            bc.code,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 Text(
@@ -662,15 +886,18 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
                     ),
                   ],
                 ),
-                Text(
-                  '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s) · ${bc.systemIds.length} App.',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w600,
+                if (!isLight)
+                  Text(
+                    isExpert
+                        ? '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Ev. · (${pos.dx.round()},${pos.dy.round()})'
+                        : '${bc.exposedApis.length} API · ${bc.publishedEvents.length} Event(s) · ${bc.systemIds.length} App.',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -733,24 +960,17 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
     ColorScheme colors,
   ) {
     final theme = Theme.of(context);
-    final visibleIds = bcs.map((b) => b.id).toSet();
-    final rels = widget.catalog.contextMapRelations
-        .where(
-          (r) =>
-              visibleIds.isEmpty ||
-              visibleIds.contains(r.upstreamContextId) ||
-              visibleIds.contains(r.downstreamContextId),
-        )
-        .toList();
-    final deps = widget.catalog.contextDependencies
-        .where(
-          (d) =>
-              visibleIds.isEmpty ||
-              visibleIds.contains(d.sourceContextId) ||
-              (d.targetContextId != null &&
-                  visibleIds.contains(d.targetContextId)),
-        )
-        .toList();
+    final prism = SpecForgePrismScope.of(context);
+    final showDependencies =
+        prism.infoLevel.isExpert ||
+        SpecForgePageVisibilityScope.isNotionVisible(
+          context,
+          descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+          notionId: ContextMapWizardNotions.contextMapDependencies,
+        );
+    final scopedIds = _scopedBcs.map((b) => b.id).toSet();
+    final rels = _filteredRelations(scopedIds);
+    final deps = _filteredDependencies(scopedIds);
 
     return SingleChildScrollView(
       key: const ValueKey('context-map-matrix-view'),
@@ -767,7 +987,9 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
           ),
           if (rels.isEmpty)
             Text(
-              'Aucune relation DDD déclarée. Cliquez sur « + Relation DDD » pour modéliser OHS/PL, ACL, Customer-Supplier, Shared Kernel…',
+              prism.canEdit
+                  ? 'Aucune relation DDD déclarée. Cliquez sur « + Relation DDD » pour modéliser OHS/PL, ACL, Customer-Supplier, Shared Kernel…'
+                  : 'Aucune relation DDD déclarée.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -777,123 +999,350 @@ class _ContextMapCanvasTabState extends State<ContextMapCanvasTab> {
               spacing: 8,
               children: [
                 for (final rel in rels)
-                  Card(
-                    key: ValueKey('ddd-relation-${rel.id}'),
-                    elevation: 0,
-                    margin: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: ListTile(
-                      leading: Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(
-                          rel.relationType.shortCode,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                  PrismCardExpertScope(
+                    toggleKey: ValueKey('prism-card-expert-rel-${rel.id}'),
+                    builder: (cardCtx, expertToggle, isLocalExpert) {
+                      final cardPrism = SpecForgePrismScope.of(cardCtx);
+                      final cardIsLight = cardPrism.infoLevel.isLight;
+                      final cardIsExpert = cardPrism.infoLevel.isExpert;
+                      final cardCanEdit = cardPrism.canEdit;
+                      final subtitleText = cardIsLight
+                          ? '${rel.relationType.label} · ${rel.dependencyMode.shortLabel}'
+                          : [
+                              if (cardIsExpert) 'id: ${rel.id}',
+                              rel.relationType.label,
+                              rel.dependencyMode.label,
+                              'Criticité : ${rel.criticality.label}',
+                              if (rel.protocol.isNotEmpty) rel.protocol,
+                              if (rel.consumedApis.isNotEmpty)
+                                'APIs : ${rel.consumedApis.join(', ')}',
+                              if (rel.consumedEvents.isNotEmpty)
+                                'Events : ${rel.consumedEvents.join(', ')}',
+                              if (rel.description.isNotEmpty) rel.description,
+                            ].join(' · ');
+
+                      final upstreamName =
+                          widget.catalog
+                              .boundedContextById(rel.upstreamContextId)
+                              ?.name ??
+                          rel.upstreamContextId;
+                      final downstreamName =
+                          widget.catalog
+                              .boundedContextById(rel.downstreamContextId)
+                              ?.name ??
+                          rel.downstreamContextId;
+
+                      final relMod = widget.catalog.reverseSpecModeration
+                          .entryFor(
+                            ReverseSpecArtifactKind.contextMapRelation,
+                            rel.id,
+                          );
+                      final relModStyle = moderationCardDecoration(
+                        relMod,
+                        colors,
+                      );
+
+                      return Card(
+                        key: ValueKey('ddd-relation-${rel.id}'),
+                        elevation: 0,
+                        margin: EdgeInsets.zero,
+                        color: relModStyle.cardBg,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          side: BorderSide(
+                            color:
+                                relModStyle.cardBorder ?? colors.outlineVariant,
+                            width: relModStyle.borderWidth,
+                          ),
                         ),
-                      ),
-                      title: Text(
-                        '${widget.catalog.boundedContextById(rel.upstreamContextId)?.name ?? rel.upstreamContextId} '
-                        '${rel.relationType.isSymmetric ? '↔' : '→'} '
-                        '${widget.catalog.boundedContextById(rel.downstreamContextId)?.name ?? rel.downstreamContextId}',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        [
-                          rel.relationType.label,
-                          rel.dependencyMode.label,
-                          'Criticité : ${rel.criticality.label}',
-                          if (rel.protocol.isNotEmpty) rel.protocol,
-                          if (rel.consumedApis.isNotEmpty)
-                            'APIs : ${rel.consumedApis.join(', ')}',
-                          if (rel.consumedEvents.isNotEmpty)
-                            'Events : ${rel.consumedEvents.join(', ')}',
-                          if (rel.description.isNotEmpty) rel.description,
-                        ].join(' · '),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => _editRelation(existing: rel),
+                        child: ListTile(
+                          leading: Tooltip(
+                            key: ValueKey('ddd-relation-badge-tooltip-${rel.id}'),
+                            waitDuration: const Duration(milliseconds: 250),
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            message: _relationBadgeTooltip(
+                              rel,
+                              upstreamName: upstreamName,
+                              downstreamName: downstreamName,
+                            ),
+                            child: Chip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                rel.relationType.shortCode,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () => _deleteRelation(rel),
+                          title: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '$upstreamName '
+                                '${rel.relationType.isSymmetric ? '↔' : '→'} '
+                                '$downstreamName',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (relMod != null)
+                                ReverseSpecModerationBadge(
+                                  entry: relMod,
+                                  showQuickApprove: cardCanEdit,
+                                  onModerate: cardCanEdit
+                                      ? (status, {reviewerNote}) async {
+                                          final nextReg = widget
+                                              .catalog
+                                              .reverseSpecModeration
+                                              .withStatus(
+                                                kind: ReverseSpecArtifactKind
+                                                    .contextMapRelation,
+                                                artifactId: rel.id,
+                                                status: status,
+                                                reviewerNote: reviewerNote,
+                                              );
+                                          await widget.onCatalogChanged(
+                                            widget.catalog.copyWith(
+                                              reverseSpecModeration: nextReg,
+                                              updatedAt: DateTime.now().toUtc(),
+                                            ),
+                                          );
+                                        }
+                                      : null,
+                                ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
+                          subtitle: Text(subtitleText),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              expertToggle,
+                              if (cardCanEdit) ...[
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                  onPressed: () =>
+                                      _editRelation(existing: rel),
+                                ),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                  ),
+                                  onPressed: () => _deleteRelation(rel),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
               ],
             ),
-          const Divider(),
-          Text(
-            'Dépendances techniques & externes (${deps.length})',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          if (deps.isEmpty)
+          if (showDependencies) ...[
+            const Divider(),
             Text(
-              'Aucune dépendance technique déclarée.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+              'Dépendances techniques & externes (${deps.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-            )
-          else
-            Column(
-              spacing: 8,
-              children: [
-                for (final dep in deps)
-                  Card(
-                    key: ValueKey('context-dep-${dep.id}'),
-                    elevation: 0,
-                    margin: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: colors.outlineVariant),
-                    ),
-                    child: ListTile(
-                      leading: Chip(
-                        visualDensity: VisualDensity.compact,
-                        label: Text(dep.mode.shortLabel),
-                      ),
-                      title: Text(
-                        '${widget.catalog.boundedContextById(dep.sourceContextId)?.name ?? dep.sourceContextId} → '
-                        '${dep.targetSystemId != null ? (widget.catalog.serviceById(dep.targetSystemId)?.name ?? dep.targetSystemId!) : (widget.catalog.boundedContextById(dep.targetContextId)?.name ?? dep.targetContextId ?? '')}',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        [
-                          'Criticité : ${dep.criticality.label}',
-                          if (dep.protocol.isNotEmpty) dep.protocol,
-                          if (dep.contractOrEvent.isNotEmpty) dep.contractOrEvent,
-                          if (dep.description.isNotEmpty) dep.description,
-                        ].join(' · '),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: () => _editDependency(existing: dep),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline, size: 18),
-                            onPressed: () => _deleteDependency(dep),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
             ),
+            if (deps.isEmpty)
+              Text(
+                'Aucune dépendance technique déclarée.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              )
+            else
+              Column(
+                spacing: 8,
+                children: [
+                  for (final dep in deps)
+                    PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-dep-${dep.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final subtitleText = cardIsLight
+                            ? 'Criticité : ${dep.criticality.label}'
+                            : [
+                                if (cardIsExpert) 'id: ${dep.id}',
+                                'Criticité : ${dep.criticality.label}',
+                                if (dep.protocol.isNotEmpty) dep.protocol,
+                                if (dep.contractOrEvent.isNotEmpty)
+                                  dep.contractOrEvent,
+                                if (dep.description.isNotEmpty) dep.description,
+                              ].join(' · ');
+
+                        final sourceName =
+                            widget.catalog
+                                .boundedContextById(dep.sourceContextId)
+                                ?.name ??
+                            dep.sourceContextId;
+                        final targetName = dep.targetSystemId != null
+                            ? (widget.catalog
+                                      .serviceById(dep.targetSystemId)
+                                      ?.name ??
+                                  dep.targetSystemId!)
+                            : (widget.catalog
+                                      .boundedContextById(dep.targetContextId)
+                                      ?.name ??
+                                  dep.targetContextId ??
+                                  '');
+
+                        final depMod = widget.catalog.reverseSpecModeration
+                            .entryFor(
+                              ReverseSpecArtifactKind.contextDependency,
+                              dep.id,
+                            );
+                        final depModStyle = moderationCardDecoration(
+                          depMod,
+                          colors,
+                        );
+
+                        return Card(
+                          key: ValueKey('context-dep-${dep.id}'),
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: depModStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: BorderSide(
+                              color:
+                                  depModStyle.cardBorder ??
+                                  colors.outlineVariant,
+                              width: depModStyle.borderWidth,
+                            ),
+                          ),
+                          child: ListTile(
+                            leading: Tooltip(
+                              key: ValueKey('context-dep-badge-tooltip-${dep.id}'),
+                              waitDuration: const Duration(milliseconds: 250),
+                              constraints: const BoxConstraints(maxWidth: 440),
+                              message: _dependencyBadgeTooltip(
+                                dep,
+                                sourceName: sourceName,
+                                targetName: targetName,
+                              ),
+                              child: Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(dep.mode.shortLabel),
+                              ),
+                            ),
+                            title: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '$sourceName → $targetName',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (depMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: depMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) async {
+                                            final nextReg = widget
+                                                .catalog
+                                                .reverseSpecModeration
+                                                .withStatus(
+                                                  kind: ReverseSpecArtifactKind
+                                                      .contextDependency,
+                                                  artifactId: dep.id,
+                                                  status: status,
+                                                  reviewerNote: reviewerNote,
+                                                );
+                                            await widget.onCatalogChanged(
+                                              widget.catalog.copyWith(
+                                                reverseSpecModeration: nextReg,
+                                                updatedAt:
+                                                    DateTime.now().toUtc(),
+                                              ),
+                                            );
+                                          }
+                                        : null,
+                                  ),
+                              ],
+                            ),
+                            subtitle: Text(subtitleText),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                expertToggle,
+                                if (cardCanEdit) ...[
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    onPressed: () =>
+                                        _editDependency(existing: dep),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => _deleteDependency(dep),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+          ],
         ],
       ),
     );
+  }
+
+  String _relationBadgeTooltip(
+    ContextMapRelation rel, {
+    required String upstreamName,
+    required String downstreamName,
+  }) {
+    final type = rel.relationType;
+    final directionHint = type.isSymmetric
+        ? 'Relation symétrique (↔) entre « $upstreamName » et « $downstreamName ».'
+        : 'U (Upstream / fournisseur) : « $upstreamName » → D (Downstream / consommateur) : « $downstreamName ».';
+    return '${type.shortCode} — ${type.label}\n${type.description}\n$directionHint';
+  }
+
+  String _dependencyBadgeTooltip(
+    ContextDependency dep, {
+    required String sourceName,
+    required String targetName,
+  }) {
+    final modeHint = switch (dep.mode) {
+      ContextDependencyMode.syncApi =>
+        'Appel API synchrone en temps réel (REST, GraphQL, gRPC ou SOAP).',
+      ContextDependencyMode.asyncEvent =>
+        'Échange asynchrone découplé par événements ou messages (Kafka, RabbitMQ, Pub/Sub…).',
+      ContextDependencyMode.sharedDatabase =>
+        'Couplage fort par accès direct à une base de données partagée.',
+      ContextDependencyMode.batchFile =>
+        'Échange différé par traitement batch, fichier plat ou flux ETL.',
+      ContextDependencyMode.librarySdk =>
+        'Couplage à la compilation via une bibliothèque, un package ou un SDK partagé.',
+    };
+    return '${dep.mode.shortLabel} — ${dep.mode.label}\n$modeHint\nDe « $sourceName » vers « $targetName » (criticité : ${dep.criticality.label}).';
   }
 }
 

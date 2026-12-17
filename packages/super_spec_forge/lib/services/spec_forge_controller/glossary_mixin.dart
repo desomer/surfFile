@@ -1049,6 +1049,8 @@ mixin _SpecForgeGlossaryMixin
           readModelPreferences: () => _modelPreferences,
           readWorkspaceProjects: () => _recentProjects,
           onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: effectiveTools,
@@ -1229,6 +1231,8 @@ mixin _SpecForgeGlossaryMixin
           readModelPreferences: () => _modelPreferences,
           readWorkspaceProjects: () => _recentProjects,
           onLoadWorkspaceProject: (projectId) => _store.loadProject(projectId),
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: effectiveTools,
@@ -1365,6 +1369,7 @@ mixin _SpecForgeGlossaryMixin
     notifyListeners();
     try {
       await _glossaryStore.saveGlossary(glossary);
+      _scheduleSearchIndexGlossarySync(glossary);
     } finally {
       if (gen == _saveGeneration) {
         _isSaving = false;

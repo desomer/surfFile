@@ -4,6 +4,8 @@ library;
 import '../models/cost/cost_coherence_issue.dart';
 import '../models/cost/cost_forge_stage.dart';
 import '../models/cost/cost_run_item_spec.dart';
+import '../models/cost/cost_wbs_item_spec.dart';
+import '../models/enterprise_rate_card.dart';
 import '../models/event_storming_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_coherence_issue.dart';
@@ -247,6 +249,61 @@ abstract final class CostCoherenceAnalyzer {
                 'Créez une entrée dans le registre des risques rattachée au Hotspot ${hs.id} afin d’en chiffrer l’EMV.',
           );
         }
+      }
+    }
+
+    // 6. COST-OBJECT-DUPLICATED : Même objet métier chiffré dans plusieurs lots Data & Modélisation
+    if (cost.wbsItems.length > 1) {
+      final dataLotsByObjectKey = <String, List<CostWbsItemSpec>>{};
+      final objectLabelByKey = <String, String>{};
+      for (final obj in project.businessObjects) {
+        final key = (obj.technicalName.trim().isNotEmpty
+                ? obj.technicalName
+                : obj.id)
+            .trim()
+            .toLowerCase();
+        objectLabelByKey[key] = obj.name;
+      }
+
+      for (final wbs in cost.wbsItems) {
+        if (wbs.discipline != CostDiscipline.dataModel) continue;
+        final seenInThisLot = <String>{};
+        for (final ref in wbs.businessObjectIds) {
+          final norm = ref.trim().toLowerCase();
+          if (norm.isEmpty) continue;
+          final matchedObj = project.findBusinessObject(ref);
+          final key = matchedObj != null
+              ? (matchedObj.technicalName.trim().isNotEmpty
+                        ? matchedObj.technicalName
+                        : matchedObj.id)
+                    .trim()
+                    .toLowerCase()
+              : norm;
+          if (seenInThisLot.add(key)) {
+            (dataLotsByObjectKey[key] ??= <CostWbsItemSpec>[]).add(wbs);
+            objectLabelByKey.putIfAbsent(key, () => matchedObj?.name ?? ref);
+          }
+        }
+      }
+
+      for (final entry in dataLotsByObjectKey.entries) {
+        if (entry.value.length <= 1) continue;
+        final label = objectLabelByKey[entry.key] ?? entry.key;
+        final lotCodes = entry.value
+            .map((w) => w.code.trim().isNotEmpty ? w.code.trim() : w.id)
+            .join(', ');
+        addIssue(
+          id: 'cost_object_duplicated_${entry.key}',
+          severity: CoherenceSeverity.warning,
+          stage: CostForgeStage.buildWbs,
+          code: 'COST-OBJECT-DUPLICATED',
+          title: 'Double comptage potentiel sur l’objet métier « $label »',
+          description:
+              'L’objet métier « $label » est rattaché à ${entry.value.length} lots Data & Modélisation distincts ($lotCodes). En chiffrage projet, un objet mutualisé ne doit être modélisé et persisté qu’une seule fois dans le socle Data.',
+          targetRef: label,
+          suggestion:
+              'Fusionnez la modélisation de « $label » dans un unique lot socle Data (`isSharedCore: true`) ou retirez-le des lots redondants.',
+        );
       }
     }
 

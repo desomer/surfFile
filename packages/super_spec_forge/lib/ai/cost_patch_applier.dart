@@ -11,6 +11,7 @@ import '../models/cost/cost_run_item_spec.dart';
 import '../models/cost/cost_wbs_item_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/spec_forge_project.dart';
+import '../services/cost_project_aggregator.dart';
 import 'spec_delta_recovery.dart';
 import 'spec_patch_applier.dart';
 import 'ux_patch_applier.dart';
@@ -57,18 +58,31 @@ class CostPartialPatchResult {
 /// `"specPatch"` selon le contrat strictement additif (`additive_safe`) via [UxPatchApplier.applyAdditiveSpecPatch].
 abstract final class CostPatchApplier {
   /// Applique [costPatch] et [specPatch] (mode additif sûr) sur [project] sans muter l'existant.
+  ///
+  /// Selon [scopeMode], `"costPatch"` cible soit [SpecForgeProject.projectCostSpec]
+  /// (mode [CostWorkspaceScopeMode.wholeProject] en multi-features), soit
+  /// [SpecForgeProject.costSpec] de la feature active.
   static CostPatchResult apply(
     SpecForgeProject project, {
     Map<String, Object?>? costPatch,
     Map<String, Object?>? specPatch,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
   }) {
     var next = project;
     final summaries = <String>[];
+    final effectiveMode = CostProjectAggregator.effectiveScopeMode(
+      project,
+      scopeMode,
+    );
+    final isProjectScope = effectiveMode == CostWorkspaceScopeMode.wholeProject;
 
     if (costPatch != null && costPatch.isNotEmpty) {
-      final updatedCost = _applyCostPatch(next.costSpec, costPatch, summaries);
-      if (updatedCost != next.costSpec) {
-        next = next.copyWith(costSpec: updatedCost);
+      final currentCost = isProjectScope ? next.projectCostSpec : next.costSpec;
+      final updatedCost = _applyCostPatch(currentCost, costPatch, summaries);
+      if (updatedCost != currentCost) {
+        next = isProjectScope
+            ? next.copyWith(projectCostSpec: updatedCost)
+            : next.copyWith(costSpec: updatedCost);
       }
     }
 
@@ -92,6 +106,7 @@ abstract final class CostPatchApplier {
     SpecForgeProject project, {
     Map<String, Object?>? costPatch,
     Map<String, Object?>? specPatch,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
   }) {
     var current = project;
     final appliedSummaries = <String>[];
@@ -113,6 +128,7 @@ abstract final class CostPatchApplier {
           final res = apply(
             current,
             costPatch: <String, Object?>{scalarKey: costPatch[scalarKey]},
+            scopeMode: scopeMode,
           );
           if (res.project != before) {
             current = res.project;
@@ -140,6 +156,7 @@ abstract final class CostPatchApplier {
             costPatch: <String, Object?>{
               'removeProfileIds': costPatch['removeProfileIds'],
             },
+            scopeMode: scopeMode,
           );
           if (res.project != before) {
             current = res.project;
@@ -176,6 +193,7 @@ abstract final class CostPatchApplier {
                 costPatch: <String, Object?>{
                   'profiles': <Object?>[item],
                 },
+                scopeMode: scopeMode,
               );
               current = res.project;
               count++;
@@ -213,6 +231,7 @@ abstract final class CostPatchApplier {
                 costPatch: <String, Object?>{
                   'tshirtPresets': <Object?>[item],
                 },
+                scopeMode: scopeMode,
               );
               current = res.project;
               count++;
@@ -238,6 +257,7 @@ abstract final class CostPatchApplier {
             costPatch: <String, Object?>{
               'removeWbsItemIds': costPatch['removeWbsItemIds'],
             },
+            scopeMode: scopeMode,
           );
           if (res.project != before) {
             current = res.project;
@@ -274,6 +294,7 @@ abstract final class CostPatchApplier {
                 costPatch: <String, Object?>{
                   'wbsItems': <Object?>[item],
                 },
+                scopeMode: scopeMode,
               );
               current = res.project;
               count++;
@@ -299,6 +320,7 @@ abstract final class CostPatchApplier {
             costPatch: <String, Object?>{
               'removeRunItemIds': costPatch['removeRunItemIds'],
             },
+            scopeMode: scopeMode,
           );
           if (res.project != before) {
             current = res.project;
@@ -335,6 +357,7 @@ abstract final class CostPatchApplier {
                 costPatch: <String, Object?>{
                   'runItems': <Object?>[item],
                 },
+                scopeMode: scopeMode,
               );
               current = res.project;
               count++;
@@ -360,6 +383,7 @@ abstract final class CostPatchApplier {
             costPatch: <String, Object?>{
               'removeRiskItemIds': costPatch['removeRiskItemIds'],
             },
+            scopeMode: scopeMode,
           );
           if (res.project != before) {
             current = res.project;
@@ -396,6 +420,7 @@ abstract final class CostPatchApplier {
                 costPatch: <String, Object?>{
                   'riskItems': <Object?>[item],
                 },
+                scopeMode: scopeMode,
               );
               current = res.project;
               count++;
@@ -445,6 +470,7 @@ abstract final class CostPatchApplier {
               final res = apply(
                 current,
                 costPatch: <String, Object?>{'coherenceIssues': validIssues},
+                scopeMode: scopeMode,
               );
               current = res.project;
               appliedSummaries.add(
@@ -540,6 +566,7 @@ abstract final class CostPatchApplier {
     required String rawResponse,
     Map<String, Object?>? decodedCostPatch,
     Map<String, Object?>? decodedSpecPatch,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
   }) {
     final wasTruncated = decodedCostPatch == null && decodedSpecPatch == null;
     final candidateCost =
@@ -561,6 +588,7 @@ abstract final class CostPatchApplier {
       workingProject,
       costPatch: candidateCost,
       specPatch: candidateSpec,
+      scopeMode: scopeMode,
     );
     final hasCheckpoint = partial.project != workingProject;
     return SpecSalvageOutcome(

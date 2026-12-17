@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/collab/workshop_collab_target.dart';
 import '../models/project_search_filters.dart';
 import '../services/spec_forge_controller.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 
@@ -312,6 +314,18 @@ class _ProjectSearchChatPaneState extends State<ProjectSearchChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'workspace:project_search',
+            workshopKind: SpecWorkshopKind.projectSearch,
+            title: 'Recherche multi-projets',
+            supportsNativeApply: false,
+            contextInspectionBuilder: () =>
+                _controller.inspectProjectSearchAiContext(
+                  activeFilters: widget.activeFilters,
+                  nowProvider: widget.nowProvider,
+                ),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Rechercher un projet, objet, règle RG, domaine…',

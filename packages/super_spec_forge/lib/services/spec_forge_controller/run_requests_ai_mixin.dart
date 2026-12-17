@@ -370,6 +370,8 @@ mixin _SpecForgeRunRequestsAiMixin
           readAdrCatalog: () => _adrCatalog,
           readRunCatalog: () => requestsCatalogFor(scope),
           runRequestsActions: buildRunRequestsToolActions(scope: scope),
+          onHybridSearchWorkspace: hybridSearchWorkspace,
+          onFindSimilarWorkspaceItems: findSimilarWorkspaceItems,
           onUpdateProject: (_) async {},
           onNavigateStage: (_) async {},
           toolNames: allowedTools,

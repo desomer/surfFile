@@ -13,6 +13,7 @@ import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/spec_initiative.dart';
 import '../models/spec_stage_chat.dart';
+import 'brief_documents_tools.dart';
 import 'spec_app_tools.dart';
 
 /// Orchestre les instructions système, prompts et application de patches IA
@@ -22,6 +23,7 @@ abstract final class PortfolioSlicingAiAgent {
   /// (référentiels Design, Business Capabilities, Context Map, ADR, projets
   /// du workspace et spécifications du projet actif).
   static const Set<String> toolNames = <String>{
+    ...SpecForgeToolRegistry.briefDocumentToolNames,
     ...SpecForgeToolRegistry.systemsCapabilitiesToolNames,
     ...SpecForgeToolRegistry.contextMapReadToolNames,
     'list_design_domain_models',
@@ -29,6 +31,7 @@ abstract final class PortfolioSlicingAiAgent {
     'list_workspace_projects',
     'search_across_projects',
     'inspect_workspace_project',
+    'rename_workspace_project',
     'get_lexicon_and_synonyms',
     'get_requirements_summary',
     'get_event_storming',
@@ -79,6 +82,7 @@ Règles strictes :
   static const String patchSchemaGuide = '''
 SCHÉMA "specPatch" POUR INITIATIVES & FEATURES :
 {
+  "projectName": "Nom court et professionnel du projet (optionnel, si l'utilisateur demande de renommer le projet)",
   "replaceDefaultPlaceholder": true,
   "activeFeatureId": "feat_reservations",
   "initiatives": [
@@ -134,15 +138,12 @@ Règles de fusion :
     int maxHistoryEntries = 10,
     SpecForgePrism? prism,
   }) {
+    final briefIndex = BriefDocumentsToolExecutor.buildPromptIndex(project);
     final portfolioSnapshot = <String, Object?>{
       'projectId': project.id,
       'projectName': project.name,
       'initialIdea': project.initialIdea,
-      if (project.briefDocuments.isNotEmpty)
-        'briefDocuments': [
-          for (final doc in project.briefDocuments)
-            <String, Object?>{'name': doc.name, 'mimeType': doc.mimeType},
-        ],
+      'briefDocumentsIndex': ?briefIndex,
       'hasSingleDefaultPlaceholder':
           project.hasSingleDefaultFeature &&
           project.activeFeature.isUntouchedPlaceholder(project.initialIdea),
@@ -564,7 +565,15 @@ Règles de fusion :
           : allFeats.first.id;
     }
 
+    final rawProjectName = patch['projectName'];
+    final nextProjectName =
+        (rawProjectName is String && rawProjectName.trim().isNotEmpty)
+        ? rawProjectName.trim()
+        : current.name;
+    final renamedProject = nextProjectName != current.name;
+
     final nextProject = current.copyWith(
+      name: nextProjectName,
       initiatives: normalizedInitiatives,
       activeFeatureId: resolvedActive,
     );
@@ -575,6 +584,9 @@ Règles de fusion :
     }
 
     final summaryParts = <String>[];
+    if (renamedProject) {
+      summaryParts.add('nom du projet (« $nextProjectName »)');
+    }
     if (addedInitiatives > 0) {
       summaryParts.add('+$addedInitiatives initiative(s)');
     }

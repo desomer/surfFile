@@ -58,21 +58,29 @@ class _MemoryDomainCatalogStore extends DomainCatalogStore {
 
 void main() {
   group('DesignLinksView — sections BFF & Frontend', () {
-    test('expose les 4 sections dans l’ordre attendu avec les identifiants alignés sur Build', () {
+    test('expose les 6 sections dans l’ordre attendu avec les identifiants alignés sur Build et Reverse Design', () {
       final sections = DesignLinksView.defaultSections;
       expect(sections.map((s) => s.id).toList(), <String>[
         'urban_planner_architect',
+        'conventions_governance',
         'backend_designer',
         'frontend_designer',
         'bff_designer',
+        'reverse_design',
       ]);
-      expect(sections[0].showSeparatorAfter, isTrue);
+      expect(sections[0].showSeparatorAfter, isFalse);
       expect(
         sections[0].items.firstWhere((i) => i.id == 'context_map').label,
         'Urbanisme & Cartographie SI',
       );
-      expect(sections[1].showSeparatorAfter, isFalse);
+      expect(sections[1].title, 'Conventions & Gouvernance Glossaire');
+      expect(sections[1].showSeparatorAfter, isTrue);
       expect(sections[1].items.map((i) => i.id).toList(), <String>[
+        'modeling_dictionary',
+        'glossary_governance',
+      ]);
+      expect(sections[2].showSeparatorAfter, isFalse);
+      expect(sections[2].items.map((i) => i.id).toList(), <String>[
         'models_contracts',
         'value_objects',
         'outbound_mapping',
@@ -82,11 +90,11 @@ void main() {
         'openspec',
       ]);
       expect(
-        sections[1].items.firstWhere((i) => i.id == 'openspec').isComingSoon,
+        sections[2].items.firstWhere((i) => i.id == 'openspec').isComingSoon,
         isFalse,
       );
-      expect(sections[2].title, 'Pour le concepteur frontend');
-      expect(sections[2].items.map((i) => i.id).toList(), <String>[
+      expect(sections[3].title, 'Pour le concepteur frontend');
+      expect(sections[3].items.map((i) => i.id).toList(), <String>[
         'front_presentation',
         'front_navigation',
         'front_design_system',
@@ -94,12 +102,17 @@ void main() {
         'front_data',
         'front_platform',
       ]);
-      expect(sections[3].title, 'Pour le concepteur BFF');
-      expect(sections[3].items.map((i) => i.id).toList(), <String>[
+      expect(sections[4].title, 'Pour le concepteur BFF');
+      expect(sections[4].showSeparatorAfter, isTrue);
+      expect(sections[4].items.map((i) => i.id).toList(), <String>[
         'bff_contracts',
         'bff_orchestration',
         'bff_downstream',
         'bff_auth_session',
+      ]);
+      expect(sections[5].title, 'Reverse Design');
+      expect(sections[5].items.map((i) => i.id).toList(), <String>[
+        'reverse_design_backend_api',
       ]);
     });
 
@@ -197,11 +210,14 @@ void main() {
       );
       expect(sections.map((s) => s.title).toList(), <String>[
         'Pour l’urbaniste & architecte',
+        'Conventions & Gouvernance Glossaire',
         'Pour le concepteur backend — Atlas',
         'Pour le concepteur frontend — Atlas',
         'Pour le concepteur BFF — Atlas',
+        'Reverse Design',
       ]);
-      expect(sections.first.showSeparatorAfter, isTrue);
+      expect(sections[0].showSeparatorAfter, isFalse);
+      expect(sections[1].showSeparatorAfter, isTrue);
       final byId = <String, DesignLinkItem>{
         for (final section in sections)
           for (final item in section.items) item.id: item,
@@ -350,8 +366,12 @@ void main() {
           find.text('Pour l’urbaniste & architecte — OmniApp'),
           findsNothing,
         );
+        expect(
+          find.text('Conventions & Gouvernance Glossaire'),
+          findsOneWidget,
+        );
         final separatorFinder = find.byKey(
-          const ValueKey('design-section-separator-urban_planner_architect'),
+          const ValueKey('design-section-separator-conventions_governance'),
         );
         expect(separatorFinder, findsOneWidget);
         expect(
@@ -360,6 +380,28 @@ void main() {
                 find.byKey(
                   const ValueKey(
                     'design-section-header-urban_planner_architect',
+                  ),
+                ),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.byKey(
+                    const ValueKey(
+                      'design-section-header-conventions_governance',
+                    ),
+                  ),
+                )
+                .dy,
+          ),
+        );
+        expect(
+          tester
+              .getTopLeft(
+                find.byKey(
+                  const ValueKey(
+                    'design-section-header-conventions_governance',
                   ),
                 ),
               )
@@ -1040,9 +1082,68 @@ void main() {
         );
         expect(wizardSubtitle.style?.color, expectedPrimary);
 
+        // Section Estimation (nom du projet) en couleur Seed, entre Spécifications et Promouvoir vers Design.
+        final estimationHeader = find.byKey(
+          const ValueKey('spec-section-header-spec_estimation'),
+        );
+        final estimationText = tester.widget<Text>(
+          find.descendant(
+            of: estimationHeader,
+            matching: find.text('Estimation — MobilityHub'),
+          ),
+        );
+        final estimationChildren =
+            (estimationText.textSpan! as TextSpan).children!;
+        expect(estimationChildren, hasLength(2));
+        expect((estimationChildren[0] as TextSpan).text, 'Estimation — ');
+        expect((estimationChildren[1] as TextSpan).text, 'MobilityHub');
+        expect(
+          (estimationChildren[1] as TextSpan).style?.color,
+          expectedPrimary,
+        );
+
+        // Placement des cartes : project_lexicon dans Projets / Évolutions,
+        // project_audit et cost_wizard dans Estimation.
+        final workspaceSep = find.byKey(
+          const ValueKey('spec-section-separator-spec_workspace'),
+        );
+        final estimationSep = find.byKey(
+          const ValueKey('spec-section-separator-spec_estimation'),
+        );
+        expect(workspaceSep, findsOneWidget);
+        expect(estimationSep, findsOneWidget);
+
+        final docPos = tester.getTopLeft(
+          find.byKey(const ValueKey('spec-link-project_documentation')),
+        );
+        final lexiconPos = tester.getTopLeft(
+          find.byKey(const ValueKey('spec-link-project_lexicon')),
+        );
+        final workspaceSepPos = tester.getTopLeft(workspaceSep);
+        expect(lexiconPos.dy, lessThan(workspaceSepPos.dy));
+        expect(lexiconPos.dy, docPos.dy);
+        expect(lexiconPos.dx, greaterThan(docPos.dx));
+
+        final estimationHeaderPos = tester.getTopLeft(estimationHeader);
+        final auditPos = tester.getTopLeft(
+          find.byKey(const ValueKey('spec-link-project_audit')),
+        );
+        final costPos = tester.getTopLeft(
+          find.byKey(const ValueKey('spec-link-cost_wizard')),
+        );
+        final estimationSepPos = tester.getTopLeft(estimationSep);
+        expect(auditPos.dy, greaterThan(estimationHeaderPos.dy));
+        expect(auditPos.dy, lessThan(estimationSepPos.dy));
+        expect(costPos.dy, auditPos.dy);
+        expect(costPos.dx, greaterThan(auditPos.dx));
+
         // Section Promouvoir vers Design (nom du projet) en couleur Seed.
         final promoteHeader = find.byKey(
           const ValueKey('spec-section-header-spec_promote_to_design'),
+        );
+        expect(
+          tester.getTopLeft(promoteHeader).dy,
+          greaterThan(estimationSepPos.dy),
         );
         final promoteText = tester.widget<Text>(
           find.descendant(
@@ -1165,6 +1266,77 @@ void main() {
         expect(
           find.byKey(const ValueKey('spec-forge-spec-menu-view')),
           findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Onglet Design : l’icône d’aide ArchiMate 3.2 dans l’AppBar ouvre le tableau de correspondance et se ferme',
+      (WidgetTester tester) async {
+        await tester.binding.setSurfaceSize(const Size(1400, 950));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final controller = SpecForgeController(
+          store: _MemorySpecProjectStore(),
+          domainCatalogStore: _MemoryDomainCatalogStore(),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          SuperSpecForgeApp(controller: controller, restoreLastProject: false),
+        );
+        await tester.pumpAndSettle();
+
+        // Absent sur l'onglet Spec
+        expect(
+          find.byKey(const ValueKey('design-archimate-help-btn')),
+          findsNothing,
+        );
+
+        // Basculer sur l'onglet Design
+        await tester.tap(find.text('Design'));
+        await tester.pumpAndSettle();
+
+        final helpBtn = find.byKey(const ValueKey('design-archimate-help-btn'));
+        expect(helpBtn, findsOneWidget);
+
+        await tester.tap(helpBtn);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('design-archimate-help-dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('Domaine applicatif'), findsOneWidget);
+        expect(
+          find.textContaining('Grouping («Application Domain»)'),
+          findsAtLeastNWidgets(1),
+        );
+        expect(find.text('Business Capability (L1 / L2)'), findsOneWidget);
+        expect(find.text('Application Component'), findsOneWidget);
+        expect(find.text('Application Function'), findsOneWidget);
+        expect(
+          find.textContaining('Application Interface'),
+          findsAtLeastNWidgets(1),
+        );
+        expect(
+          find.byKey(const ValueKey('design-archimate-dual-approach-card')),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Pourquoi la double approche Urbanisme / DDD et ArchiMate 3.2 ?',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('design-archimate-help-close-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('design-archimate-help-dialog')),
+          findsNothing,
         );
       },
     );

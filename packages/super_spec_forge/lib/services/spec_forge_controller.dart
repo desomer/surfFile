@@ -11,14 +11,17 @@ import 'package:super_container_layout/super_container_layout.dart';
 import 'package:super_schema_dsl/super_schema_dsl.dart' show JsonNode;
 
 import '../ai/adr_architect_ai.dart';
+import '../ai/brief_summarizer_ai.dart';
 import '../ai/company_glossary_ai.dart';
 import '../ai/context_map_ai.dart';
 import '../ai/glossary_governance_ai.dart';
 import '../ai/cost_patch_applier.dart';
 import '../ai/cost_prompt_builder.dart';
 import '../ai/cost_stage_agent.dart';
+import '../ai/domain_contracts_ai.dart';
 import '../ai/domain_layer_ai.dart';
 import '../ai/domain_layer_js_preview_ai.dart';
+import '../ai/domain_management_ai.dart';
 import '../ai/domain_model_ai.dart';
 import '../ai/frontend_design_ai.dart';
 import '../ai/inbound_endpoints_ai.dart';
@@ -35,6 +38,7 @@ import '../ai/run_recurring_tasks_ai.dart';
 import '../ai/run_requests_ai.dart';
 import '../ai/three_amigos_ai.dart';
 import '../ai/user_story_slicing_ai.dart';
+import '../ai/workshop_collab_ai.dart';
 import '../ai/spec_ai_service.dart';
 import '../ai/spec_app_tools.dart';
 import '../ai/spec_delta_recovery.dart';
@@ -51,6 +55,9 @@ import '../ai/ux_prompt_builder.dart';
 import '../ai/ux_stage_agent.dart';
 import '../ai/value_objects_ai.dart';
 import '../models/architecture_decision_record.dart';
+import '../models/collab/elicitation_lens.dart';
+import '../models/collab/workshop_collab_session.dart';
+import '../models/collab/workshop_collab_target.dart';
 import '../models/business_object_model_preferences.dart';
 import '../models/business_object_spec.dart';
 import '../models/business_rule_spec.dart';
@@ -66,6 +73,7 @@ import '../models/domain_layer_spec.dart';
 import '../models/enterprise_rate_card.dart';
 import '../models/front_nocode_bridge_config.dart';
 import '../models/glossary_governance.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/project_search_filters.dart';
 import '../models/frontend_design_spec.dart';
 import '../models/project_audit_spec.dart';
@@ -99,11 +107,14 @@ import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../models/value_object_spec.dart';
 import 'adr_catalog_store.dart';
+import 'brief_document_structure_extractor.dart';
 import 'ai_provider_settings_controller.dart';
 import 'business_object_operations.dart';
 import 'company_glossary_store.dart';
+import 'context_map_moderation_tracker.dart';
 import 'cost_auto_seeder.dart';
 import 'cost_coherence_analyzer.dart';
+import 'cost_project_aggregator.dart';
 import 'design_evolution_analyzer.dart';
 import 'domain_catalog_store.dart';
 import 'enterprise_rate_card_store.dart';
@@ -118,11 +129,16 @@ import 'glossary_governance_analyzer.dart';
 import 'glossary_governance_store.dart';
 import 'impact_analysis_engine.dart';
 import 'local_codebase_links_store.dart';
+import 'local_workshop_collab_store.dart';
 import 'model_dictionary_store.dart';
 import 'project_audit_analyzer.dart';
 import 'qa_coherence_analyzer.dart';
 import 'run_catalog_store.dart';
+import 'search/embedding_provider.dart';
+import 'search/sqlite_hybrid_search_store.dart';
+import 'search/workspace_search_index_service.dart';
 import 'spec_coherence_analyzer.dart';
+import 'spec_design_drift_analyzer.dart';
 import 'spec_design_promoter.dart';
 import 'spec_project_store.dart';
 import 'spec_storage_slug.dart';
@@ -152,7 +168,9 @@ part 'spec_forge_controller/run_tasks_mixin.dart';
 part 'spec_forge_controller/run_requests_mixin.dart';
 part 'spec_forge_controller/run_requests_ai_mixin.dart';
 part 'spec_forge_controller/three_amigos_mixin.dart';
+part 'spec_forge_controller/workshop_collab_mixin.dart';
 part 'spec_forge_controller/ai_inspection_mixin.dart';
+part 'spec_forge_controller/search_index_mixin.dart';
 
 /// État réactif interne et primitives de persistance partagés par les mixins de [SpecForgeController].
 abstract class _SpecForgeControllerBase extends ChangeNotifier {
@@ -168,12 +186,17 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     RunCatalogStore? runCatalogStore,
     RunCatalogStore? buildBacklogStore,
     LocalCodebaseLinksStore? localCodebaseLinksStore,
+    LocalWorkshopCollabStore? localWorkshopCollabStore,
     SpecWorkspaceStore? workspaceStore,
     SpecAiService? aiService,
     VibeAppToolRegistry? toolRegistry,
+    WorkspaceEmbeddingProvider? embeddingProvider,
+    this.useInMemorySearchIndex = false,
+    this.enableAutoSearchIndex = true,
     SpecAiProvider initialAiProvider = SpecAiProvider.gemini,
     SpecAiChatRole initialChatRole = SpecAiChatRole.general,
     SpecAiChatLevel initialChatLevel = SpecAiChatLevel.intermediate,
+    SpecAiProviderSettings? initialAiProviderSettings,
     SpecForgePrism? initialPrism,
     VibeAiSpeedMode initialSpeedMode = VibeAiSpeedMode.fast,
     VibeQuestioningLevel initialQuestioningLevel =
@@ -188,7 +211,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
            adrCatalogStore != null ||
            runCatalogStore != null ||
            buildBacklogStore != null ||
-           localCodebaseLinksStore != null,
+           localCodebaseLinksStore != null ||
+           localWorkshopCollabStore != null,
        _workspaceStore =
            workspaceStore ??
            SpecWorkspaceStore(
@@ -202,7 +226,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
                  adrCatalogStore == null &&
                  runCatalogStore == null &&
                  buildBacklogStore == null &&
-                 localCodebaseLinksStore == null,
+                 localCodebaseLinksStore == null &&
+                 localWorkshopCollabStore == null,
            ),
        _store = store ?? SpecProjectStore(),
        _glossaryStore =
@@ -234,10 +259,21 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
        _localCodebaseLinksStore =
            localCodebaseLinksStore ??
            LocalCodebaseLinksStore((store ?? SpecProjectStore()).rootDirectory),
+       _localWorkshopCollabStore =
+           localWorkshopCollabStore ??
+           LocalWorkshopCollabStore((store ?? SpecProjectStore()).rootDirectory),
        _customToolRegistry = toolRegistry,
-       _aiProvider = initialAiProvider,
-       _chatRole = initialChatRole,
-       _chatLevel = initialChatLevel,
+       _customEmbeddingProvider = embeddingProvider,
+       _aiProvider = initialAiProviderSettings?.provider ?? initialAiProvider,
+       _chatRole = initialAiProviderSettings?.chatRole ?? initialChatRole,
+       _chatLevel = initialAiProviderSettings?.chatLevel ?? initialChatLevel,
+       _aiProviderSettings =
+           initialAiProviderSettings ??
+           SpecAiProviderSettings(
+             provider: initialAiProvider,
+             chatRole: initialChatRole,
+             chatLevel: initialChatLevel,
+           ),
        _prism = initialPrism ?? SpecForgePrism.defaultPrism,
        _speedMode = initialSpeedMode,
        _questioningLevel = initialQuestioningLevel {
@@ -267,8 +303,24 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   RunCatalogStore _buildBacklogStore;
   LocalCodebaseLinksStore _localCodebaseLinksStore;
   LocalCodebaseLinks _localCodebaseLinks = LocalCodebaseLinks.empty;
+  LocalWorkshopCollabStore _localWorkshopCollabStore;
+  List<WorkshopCollabSessionIndexEntry> _workshopCollabIndex =
+      const <WorkshopCollabSessionIndexEntry>[];
+  WorkshopCollabCustomPresets _workshopCollabCustomPresets =
+      WorkshopCollabCustomPresets.empty;
+  final Map<String, WorkshopCollabSession> _workshopCollabSessionsCache =
+      <String, WorkshopCollabSession>{};
   late final SpecAiService _aiService;
   final VibeAppToolRegistry? _customToolRegistry;
+  final WorkspaceEmbeddingProvider? _customEmbeddingProvider;
+
+  /// Indique si l'index hybride utilise SQLite en mémoire (`:memory:`, tests).
+  final bool useInMemorySearchIndex;
+
+  /// Active la synchronisation automatique incrémentale de l'index hybride.
+  final bool enableAutoSearchIndex;
+  SpecAiProviderSettings _aiProviderSettings;
+  WorkspaceSearchIndexService? _searchIndexService;
 
   SpecWorkspaceMetadata? _workspaceMetadata;
   List<SpecWorkspaceEntry> _recentWorkspaces = const <SpecWorkspaceEntry>[];
@@ -366,13 +418,17 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   bool _sendingGlossary = false;
   bool _sendingGlossaryGovernance = false;
   bool _sendingPortfolio = false;
+  bool _summarizingBrief = false;
+  String _briefSummaryStatus = '';
   bool _sendingProjectAudit = false;
   bool _sendingAdr = false;
   bool _sendingArchitectureChat = false;
+  bool _sendingDomainManagementChat = false;
   bool _sendingRun = false;
   bool _sendingRunRequests = false;
   bool _sendingBuildBacklog = false;
   bool _sendingThreeAmigos = false;
+  bool _sendingWorkshopCollab = false;
   bool _sendingProjectSearch = false;
   String? _threeAmigosActiveRequestId;
   String? _threeAmigosActiveSessionId;
@@ -381,6 +437,11 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   String _threeAmigosActiveParticipantRole = '';
   int _threeAmigosCurrentStep = 0;
   int _threeAmigosTotalSteps = 0;
+  String? _workshopCollabActiveSessionId;
+  String _workshopCollabActiveActorName = '';
+  String _workshopCollabActiveActorRole = '';
+  int _workshopCollabCurrentStep = 0;
+  int _workshopCollabTotalSteps = 0;
 
   /// Identifiant de la règle de gestion dont le chat « Règle détaillée » est
   /// en cours de génération IA.
@@ -388,6 +449,9 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
 
   /// `domaine/entrée` du modèle dont le tour IA est en cours.
   String? _sendingDomainModelKey;
+
+  /// Identifiant du domaine dont le chat IA catalogue « Modèles & Contrats » est en cours.
+  String? _sendingDomainContractsDomainId;
   SpecForgeStage? _sendingStage;
   UxForgeStage? _sendingUxStage;
   QaForgeStage? _sendingQaStage;
@@ -411,6 +475,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   UxLayoutZoneName? _focusedScreenZone;
   int _focusedScreenTabIndex = 0;
   UxWorkspaceScopeMode _uxScopeMode = UxWorkspaceScopeMode.activeFeature;
+  CostWorkspaceScopeMode _costScopeMode = CostWorkspaceScopeMode.wholeProject;
   String? _focusedFixtureId;
   String? _focusedFeatureId;
   String? _focusedScenarioId;
@@ -572,6 +637,8 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     if (completer != null && !completer.isCompleted) {
       completer.complete();
     }
+    _searchIndexService?.dispose();
+    _searchIndexService = null;
     _isSavingNotifier.dispose();
     super.dispose();
   }
@@ -886,6 +953,12 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Vrai lorsqu'un tour IA de découpage produit (Initiatives & Features) est en cours.
   bool get isSendingPortfolio => _isSending && _sendingPortfolio;
 
+  /// Vrai lorsqu'un résumé sémantique IA incrémental des documents de brief est en cours.
+  bool get isSummarizingBrief => _isSending && _summarizingBrief;
+
+  /// Statut lisible de la progression du résumé IA du brief.
+  String get briefSummaryStatus => _briefSummaryStatus;
+
   /// Vrai lorsqu'un tour IA de l'étape « Revue & Audit projet » est en cours.
   bool get isSendingProjectAudit => _isSending && _sendingProjectAudit;
 
@@ -978,6 +1051,45 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
   /// Réinitialise les sélections de focus UI liées au projet actif.
   void _clearProjectFocusState();
 
+  /// Ferme et réattache l'index hybride lors d'un changement de dossier workspace.
+  void _rebindSearchIndexForWorkspace();
+
+  /// Lance une synchronisation incrémentale non bloquante du workspace.
+  void _triggerInitialSearchIndexSync();
+
+  /// Planifie la mise à jour incrémentale d'un projet dans l'index hybride.
+  void _scheduleSearchIndexProjectSync(SpecForgeProject project);
+
+  /// Planifie la mise à jour incrémentale du catalogue Design dans l'index hybride.
+  void _scheduleSearchIndexDomainCatalogSync(DomainCatalog catalog);
+
+  /// Planifie la mise à jour incrémentale du registre ADR dans l'index hybride.
+  void _scheduleSearchIndexAdrCatalogSync(AdrCatalog catalog);
+
+  /// Planifie la mise à jour incrémentale du glossaire d'entreprise dans l'index hybride.
+  void _scheduleSearchIndexGlossarySync(CompanyGlossary glossary);
+
+  /// Planifie la mise à jour incrémentale du catalogue Run dans l'index hybride.
+  void _scheduleSearchIndexRunCatalogSync(RunCatalog catalog);
+
+  /// Exécute une recherche hybride (FTS5 + vecteurs RRF) dans tout le workspace.
+  Future<HybridSearchResponse> hybridSearchWorkspace(HybridSearchQuery query);
+
+  /// Recherche les artefacts les plus similaires à une entité ou à un texte libre.
+  Future<HybridSearchResponse> findSimilarWorkspaceItems({
+    HybridEntityKind? entityKind,
+    String? entityId,
+    String? code,
+    String? projectId,
+    String? text,
+    Set<String> scopes = const <String>{},
+    Set<HybridEntityKind> targetEntityKinds = const <HybridEntityKind>{},
+    Set<String> projectIds = const <String>{},
+    Set<String> domainIds = const <String>{},
+    int limit = 10,
+    double minScore = 35.0,
+  });
+
   /// Profil métier actif utilisé pour calibrer les questions des chats IA.
   SpecAiChatRole get chatRole => _chatRole;
 
@@ -1005,6 +1117,61 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     await _persistProject(updated);
   }
 
+  /// Renomme un projet du workspace (le projet actif par défaut si [projectId] est omis).
+  ///
+  /// Retourne `true` si le projet existe et porte désormais [name], ou `false`
+  /// si le nom est vide ou le projet introuvable.
+  Future<bool> renameProject({
+    required String name,
+    String? projectId,
+    bool recordUndo = true,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return false;
+    final targetId = (projectId != null && projectId.trim().isNotEmpty)
+        ? projectId.trim()
+        : _project?.id;
+    if (targetId == null || targetId.isEmpty) return false;
+
+    final current = _project;
+    if (current != null && current.id == targetId) {
+      if (current.name == trimmed) return true;
+      await updateProject(
+        current.copyWith(name: trimmed),
+        recordUndo: recordUndo,
+      );
+      return true;
+    }
+
+    final loaded = await _store.loadProject(targetId);
+    if (loaded == null) return false;
+    if (loaded.name == trimmed) return true;
+
+    final updated = loaded.copyWith(
+      name: trimmed,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _store.saveProject(updated);
+    _workspaceProjectsCache[targetId] = (
+      updatedAt: updated.updatedAt,
+      project: updated,
+    );
+    final existingIdx = _recentProjects.indexWhere((s) => s.id == targetId);
+    if (existingIdx >= 0) {
+      final nextRecent = List<SpecProjectSummary>.from(_recentProjects);
+      nextRecent[existingIdx] = _store.summaryForProject(updated);
+      nextRecent.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      _recentProjects = List<SpecProjectSummary>.unmodifiable(nextRecent);
+      notifyListeners();
+    } else {
+      _recentProjects = await _store.listProjects();
+      final validIds = <String>{for (final s in _recentProjects) s.id};
+      _workspaceProjectsCache.removeWhere((id, _) => !validIds.contains(id));
+      notifyListeners();
+    }
+    return true;
+  }
+
   void _pushUndo(SpecForgeProject snapshot) {
     _undoStack.add(snapshot);
     if (_undoStack.length > 40) {
@@ -1018,6 +1185,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
     _isSavingNotifier.value = true;
     try {
       await _store.saveProject(project);
+      _scheduleSearchIndexProjectSync(project);
       _workspaceProjectsCache[project.id] = (
         updatedAt: project.updatedAt,
         project: project,
@@ -1028,6 +1196,7 @@ abstract class _SpecForgeControllerBase extends ChangeNotifier {
         nextRecent[existingIdx] = _store.summaryForProject(project);
         nextRecent.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
         _recentProjects = List<SpecProjectSummary>.unmodifiable(nextRecent);
+        notifyListeners();
       } else {
         _recentProjects = await _store.listProjects();
         notifyListeners();
@@ -1062,7 +1231,9 @@ class SpecForgeController extends _SpecForgeControllerBase
         _SpecForgeRunRequestsMixin,
         _SpecForgeRunRequestsAiMixin,
         _SpecForgeThreeAmigosMixin,
-        _SpecForgeAiInspectionMixin {
+        _SpecForgeWorkshopCollabMixin,
+        _SpecForgeAiInspectionMixin,
+        _SpecForgeSearchIndexMixin {
   /// Nombre maximal de tentatives automatiques en cas d'exception de parsing ou validation IA.
   static const int maxRecoveryAttempts = 3;
 
@@ -1097,6 +1268,10 @@ class SpecForgeController extends _SpecForgeControllerBase
   /// Clé de persistance de la largeur du panneau liste des ADR.
   static const String adrMasterPanelKey = 'design.adr_master_width';
 
+  /// Clé de persistance de la largeur du panneau liste des domaines applicatifs.
+  static const String domainManagementMasterPanelKey =
+      'design.domain_management_master_width';
+
   /// Clé de cache session pour l'aperçu JavaScript pur d'un Use Case.
   static String pureJsPreviewCacheKeyForUseCase(
     String domainId,
@@ -1129,12 +1304,17 @@ class SpecForgeController extends _SpecForgeControllerBase
     super.runCatalogStore,
     super.buildBacklogStore,
     super.localCodebaseLinksStore,
+    super.localWorkshopCollabStore,
     super.workspaceStore,
     super.aiService,
     super.toolRegistry,
+    super.embeddingProvider,
+    super.useInMemorySearchIndex,
+    super.enableAutoSearchIndex,
     super.initialAiProvider,
     super.initialChatRole,
     super.initialChatLevel,
+    super.initialAiProviderSettings,
     super.initialPrism,
     super.initialSpeedMode,
     super.initialQuestioningLevel,

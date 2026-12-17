@@ -12,15 +12,11 @@ import 'package:super_container_layout/super_container_layout.dart'
     show VibeChatAttachment;
 
 import '../../ai/systems_services_ai.dart';
-import '../../models/architecture_decision_record.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/spec_forge_project.dart';
-import '../../services/event_storming_operations.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_split_handle.dart';
-import '../workspace/event_storming/event_storming_step_column.dart'
-    show EventStormPostItColors;
-import 'adr_management_view.dart' show adrStatusColor;
+import 'applicatif_card.dart';
 import 'design_domain_breadcrumb.dart';
 import 'reverse_engineering_dialog.dart';
 import 'system_capabilities_view.dart';
@@ -32,15 +28,33 @@ final RegExp _kebabCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 /// courant de [SystemsServicesView] pour le bouton retour de l'`AppBar`.
 class SystemsServicesNavigationController extends ChangeNotifier {
   int _level = 0;
+  bool _enteredDirectlyAtCapabilities = false;
+  String? _openServiceId;
   VoidCallback? _backCallback;
   Object? _owner;
 
   /// Niveau courant du fil d'Ariane (`0` = liste systèmes, `1` = capabilities d'un système).
   int get level => _level;
 
-  void _attach(Object owner, int level, VoidCallback backCallback) {
+  /// Indique que la vue a été ouverte directement au niveau 1 (« Fonctions applicatives »)
+  /// via [SystemsServicesView.initialServiceId], sans passer par la liste « Applicatifs ».
+  /// Repasse à `false` dès que l'utilisateur revient au niveau 0.
+  bool get enteredDirectlyAtCapabilities => _enteredDirectlyAtCapabilities;
+
+  /// Identifiant de l'applicatif actuellement ouvert au niveau 1 (`null` au niveau 0).
+  String? get openServiceId => _openServiceId;
+
+  void _attach(
+    Object owner,
+    int level,
+    VoidCallback backCallback, {
+    bool enteredDirectlyAtCapabilities = false,
+    String? openServiceId,
+  }) {
     _owner = owner;
     _level = level;
+    _enteredDirectlyAtCapabilities = level > 0 && enteredDirectlyAtCapabilities;
+    _openServiceId = level > 0 ? openServiceId : null;
     _backCallback = backCallback;
   }
 
@@ -49,17 +63,39 @@ class SystemsServicesNavigationController extends ChangeNotifier {
     _owner = null;
     _backCallback = null;
     _level = 0;
+    _enteredDirectlyAtCapabilities = false;
+    _openServiceId = null;
   }
 
-  void _updateLevel(int level) {
-    if (_level == level) return;
+  void _updateLevel(
+    int level, {
+    bool? enteredDirectlyAtCapabilities,
+    String? openServiceId,
+  }) {
+    final nextDirect = level > 0
+        ? (enteredDirectlyAtCapabilities ?? _enteredDirectlyAtCapabilities)
+        : false;
+    final nextServiceId = level > 0 ? (openServiceId ?? _openServiceId) : null;
+    if (_level == level &&
+        _enteredDirectlyAtCapabilities == nextDirect &&
+        _openServiceId == nextServiceId) {
+      return;
+    }
     _level = level;
+    _enteredDirectlyAtCapabilities = nextDirect;
+    _openServiceId = nextServiceId;
+    notifyListeners();
+  }
+
+  void _notifyLevelChanged() {
     notifyListeners();
   }
 
   /// Réinitialise le niveau mémorisé sans notifier.
   void reset() {
     _level = 0;
+    _enteredDirectlyAtCapabilities = false;
+    _openServiceId = null;
   }
 
   /// Remonte d'un niveau dans [SystemsServicesView], ou revient au menu Design
@@ -68,16 +104,6 @@ class SystemsServicesNavigationController extends ChangeNotifier {
     _backCallback?.call();
   }
 }
-
-IconData _iconForSystemKind(DomainSystemKind kind) => switch (kind) {
-  DomainSystemKind.externalApp => Icons.public_rounded,
-  DomainSystemKind.openSourceTool => Icons.handyman_rounded,
-  DomainSystemKind.webFront => Icons.web_rounded,
-  DomainSystemKind.mobileApp => Icons.smartphone_rounded,
-  DomainSystemKind.bff => Icons.mediation_rounded,
-  DomainSystemKind.microservice => Icons.dns_outlined,
-  DomainSystemKind.monolith => Icons.apartment_rounded,
-};
 
 /// Vue Design « Systèmes & Services » permettant de définir, par domaine, la
 /// liste des applications externes et Tools openSource (aidant l'Event Storming
@@ -90,6 +116,7 @@ class SystemsServicesView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialServiceId,
     this.onDomainChanged,
     this.onOpenEventStorming,
     this.onOpenAdr,
@@ -112,6 +139,10 @@ class SystemsServicesView extends StatefulWidget {
 
   /// Identifiant optionnel du domaine sélectionné à l'ouverture de la vue.
   final String? initialDomainId;
+
+  /// Identifiant optionnel de l'applicatif dont les Fonctions applicatives
+  /// doivent être ouvertes directement à l'affichage de la vue (niveau 1).
+  final String? initialServiceId;
 
   /// Notifie le parent lorsqu'un autre domaine est sélectionné.
   final ValueChanged<String?>? onDomainChanged;
@@ -140,24 +171,54 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
 
   final GlobalKey _splitKey = GlobalKey();
   final TextEditingController _searchCtrl = TextEditingController();
-  final PageController _pages = PageController();
+  late final PageController _pages;
   double _chatFraction = _defaultChatFraction;
   double _dragOffset = SpecSplitHandle.width / 2;
   String? _selectedDomainId;
   String? _openServiceId;
   int _level = 0;
+  bool _enteredDirectlyAtCapabilities = false;
   String _searchQuery = '';
+
+  Microservice? _resolveInitialService(String? serviceId) {
+    if (serviceId == null || serviceId.isEmpty) return null;
+    final match = widget.controller.domainCatalog.microservices
+        .where((s) => s.id == serviceId)
+        .firstOrNull;
+    if (match == null) return null;
+    if (_selectedDomainId != null && match.domainId != _selectedDomainId) {
+      return null;
+    }
+    return match;
+  }
 
   @override
   void initState() {
     super.initState();
     _selectedDomainId = widget.initialDomainId;
-    widget.navigationController?._attach(this, _level, _handleBackFromShell);
+    final initialService = _resolveInitialService(widget.initialServiceId);
+    if (initialService != null) {
+      _selectedDomainId ??= initialService.domainId;
+      _openServiceId = initialService.id;
+      _level = 1;
+      _enteredDirectlyAtCapabilities = true;
+    }
+    _pages = PageController(initialPage: _level);
+    widget.navigationController?._attach(
+      this,
+      _level,
+      _handleBackFromShell,
+      enteredDirectlyAtCapabilities: _enteredDirectlyAtCapabilities,
+      openServiceId: _openServiceId,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final selected = _resolveSelectedDomain();
       if (selected != null) {
         widget.onDomainChanged?.call(selected.id);
+      }
+      if (_level > 0) {
+        widget.navigationController?._notifyLevelChanged();
       }
     });
   }
@@ -167,17 +228,48 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.navigationController != widget.navigationController) {
       oldWidget.navigationController?._detach(this);
-      widget.navigationController?._attach(this, _level, _handleBackFromShell);
+      widget.navigationController?._attach(
+        this,
+        _level,
+        _handleBackFromShell,
+        enteredDirectlyAtCapabilities: _enteredDirectlyAtCapabilities,
+        openServiceId: _openServiceId,
+      );
     }
-    if (widget.initialDomainId != null &&
-        widget.initialDomainId != oldWidget.initialDomainId) {
-      _selectedDomainId = widget.initialDomainId;
-      _level = 0;
-      _openServiceId = null;
-      widget.navigationController?._attach(this, _level, _handleBackFromShell);
-      if (_pages.hasClients) {
-        _pages.jumpToPage(0);
+    final domainChanged =
+        widget.initialDomainId != null &&
+        widget.initialDomainId != oldWidget.initialDomainId;
+    final serviceChanged =
+        widget.initialServiceId != oldWidget.initialServiceId;
+    if (domainChanged || serviceChanged) {
+      if (domainChanged) {
+        _selectedDomainId = widget.initialDomainId;
       }
+      final nextService = _resolveInitialService(widget.initialServiceId);
+      if (nextService != null) {
+        _selectedDomainId ??= nextService.domainId;
+        _level = 1;
+        _openServiceId = nextService.id;
+        _enteredDirectlyAtCapabilities = true;
+      } else {
+        _level = 0;
+        _openServiceId = null;
+        _enteredDirectlyAtCapabilities = false;
+      }
+      widget.navigationController?._attach(
+        this,
+        _level,
+        _handleBackFromShell,
+        enteredDirectlyAtCapabilities: _enteredDirectlyAtCapabilities,
+        openServiceId: _openServiceId,
+      );
+      if (_pages.hasClients) {
+        _pages.jumpToPage(_level);
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        widget.navigationController?._notifyLevelChanged();
+      });
     }
   }
 
@@ -199,11 +291,16 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       _level = level;
       if (level == 0) {
         _openServiceId = null;
+        _enteredDirectlyAtCapabilities = false;
       } else if (serviceId != null) {
         _openServiceId = serviceId;
       }
     });
-    widget.navigationController?._updateLevel(level);
+    widget.navigationController?._updateLevel(
+      level,
+      enteredDirectlyAtCapabilities: _enteredDirectlyAtCapabilities,
+      openServiceId: _openServiceId,
+    );
     if (_pages.hasClients) {
       unawaited(
         _pages.animateToPage(
@@ -240,10 +337,15 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       if (changed) {
         _level = 0;
         _openServiceId = null;
+        _enteredDirectlyAtCapabilities = false;
       }
     });
     if (changed) {
-      widget.navigationController?._updateLevel(0);
+      widget.navigationController?._updateLevel(
+        0,
+        enteredDirectlyAtCapabilities: false,
+        openServiceId: null,
+      );
     }
     widget.controller.setActiveDesignDomainId(domain.id);
     widget.onDomainChanged?.call(domain.id);
@@ -466,7 +568,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                   DesignBreadcrumbSegment(
                     key: const ValueKey('systems-services-service-crumb'),
                     label: openedService.name,
-                    icon: _iconForSystemKind(openedService.kind),
+                    icon: iconForApplicatifKind(openedService.kind),
                     badge: openedService.kind.shortLabel,
                     isParent: true,
                     tooltip: 'Changer d’applicatif',
@@ -477,17 +579,24 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                             'systems-services-crumb-option-${item.id}',
                           ),
                           label: item.name,
-                          icon: _iconForSystemKind(item.kind),
+                          icon: iconForApplicatifKind(item.kind),
                           tooltip: '${item.name} (${item.serviceCode})',
                           selected: item.id == openedService.id,
-                          onSelected: () =>
-                              setState(() => _openServiceId = item.id),
+                          onSelected: () {
+                            setState(() => _openServiceId = item.id);
+                            widget.navigationController?._updateLevel(
+                              _level,
+                              enteredDirectlyAtCapabilities:
+                                  _enteredDirectlyAtCapabilities,
+                              openServiceId: item.id,
+                            );
+                          },
                         ),
                     ],
                   ),
                   const DesignBreadcrumbSegment(
                     key: ValueKey('systems-services-capabilities-crumb'),
-                    label: 'Capabilities',
+                    label: 'Fonctions applicatives',
                     icon: Icons.account_tree_rounded,
                     isAccent: true,
                   ),
@@ -847,7 +956,6 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
     final query = _searchQuery.trim().toLowerCase();
 
     final countByKind = <DomainSystemKind, int>{
@@ -924,7 +1032,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                     FilterChip(
                       key: ValueKey('systems-services-filter-${kind.name}'),
                       visualDensity: VisualDensity.compact,
-                      avatar: Icon(_iconForSystemKind(kind), size: 15),
+                      avatar: Icon(iconForApplicatifKind(kind), size: 15),
                       label: Text(
                         '${kind.shortLabel} (${countByKind[kind] ?? 0})',
                       ),
@@ -974,12 +1082,31 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                         for (final service in filtered.where(
                           (s) => s.kind == kind,
                         ))
-                          _buildSystemCard(
-                            context,
-                            catalog,
-                            domain,
-                            service,
-                            isDark,
+                          ApplicatifCard(
+                            key: ValueKey('systems-services-card-${service.id}'),
+                            catalog: catalog,
+                            domain: domain,
+                            service: service,
+                            adrCatalog: widget.controller.adrCatalog,
+                            keyPrefix: 'systems-services',
+                            variant: ApplicatifCardVariant.compact,
+                            onToggleActive: (val) =>
+                                _toggleActive(catalog, domain, service, val),
+                            onEdit: () => _editSystemService(
+                              context,
+                              catalog,
+                              domain,
+                              existing: service,
+                            ),
+                            onDelete: () => _deleteSystemService(
+                              context,
+                              catalog,
+                              domain,
+                              service,
+                            ),
+                            onOpenCapabilities: () =>
+                                _openServiceCapabilities(service),
+                            onOpenAdr: widget.onOpenAdr,
                           ),
                         const SizedBox(height: 16),
                       ],
@@ -1032,7 +1159,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
                   for (final kind in DomainSystemKind.values)
                     ActionChip(
                       key: ValueKey('systems-services-empty-add-${kind.name}'),
-                      avatar: Icon(_iconForSystemKind(kind), size: 16),
+                      avatar: Icon(iconForApplicatifKind(kind), size: 16),
                       label: Text('+ ${kind.shortLabel}'),
                       onPressed: () => _editSystemService(
                         context,
@@ -1061,7 +1188,7 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
     final colors = theme.colorScheme;
     return Row(
       children: [
-        Icon(_iconForSystemKind(kind), size: 18, color: colors.primary),
+        Icon(iconForApplicatifKind(kind), size: 18, color: colors.primary),
         const SizedBox(width: 8),
         Expanded(
           child: Wrap(
@@ -1102,440 +1229,6 @@ class _SystemsServicesViewState extends State<SystemsServicesView> {
       ],
     );
   }
-
-  Widget _buildSystemCard(
-    BuildContext context,
-    DomainCatalog catalog,
-    FunctionalDomain domain,
-    Microservice service,
-    bool isDark,
-  ) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final stack = catalog.techStackForService(service);
-    final envConfigCount = catalog.configurationEntries
-        .where((c) => c.microserviceId == service.id)
-        .length;
-    final impactingAdrs = widget.controller.adrCatalog
-        .forSystem(service.id)
-        .where(
-          (adr) =>
-              adr.status == AdrStatus.accepted ||
-              adr.status == AdrStatus.proposed,
-        )
-        .toList()
-      ..sort(ArchitectureDecisionRecord.compareNewestFirst);
-    final hasBreakingImpact = impactingAdrs.any(
-      (adr) => adr.systemImpacts.any(
-        (imp) => imp.systemId == service.id && imp.breakingChange,
-      ),
-    );
-    final extPalette = EventStormPostItColors.externalSystem(isDark);
-    final extSuggestedId = service.kind.isOffTheShelf
-        ? EventStormingOperations.nextCatalogId(
-            'EXT',
-            service.name,
-            const <String>{},
-          )
-        : null;
-
-    return Card(
-      key: ValueKey('systems-services-card-${service.id}'),
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 8),
-      color: colors.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: service.kind.isOffTheShelf
-              ? extPalette.border.withValues(alpha: 0.75)
-              : colors.outlineVariant.withValues(alpha: 0.75),
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(
-                _iconForSystemKind(service.kind),
-                size: 20,
-                color: service.isActive ? colors.primary : colors.outline,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 5,
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        service.name,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: service.isActive
-                              ? colors.onSurface
-                              : colors.onSurfaceVariant,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          service.serviceCode,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontFamily: 'monospace',
-                          ),
-                        ),
-                      ),
-                      if (extSuggestedId != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: extPalette.background,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: extPalette.border),
-                          ),
-                          child: Text(
-                            extSuggestedId,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontFamily: 'monospace',
-                              fontWeight: FontWeight.w700,
-                              color: extPalette.foreground,
-                            ),
-                          ),
-                        ),
-                      if (service.vendor.isNotEmpty)
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          avatar: const Icon(Icons.business_rounded, size: 14),
-                          label: Text(service.vendor),
-                          labelStyle: theme.textTheme.labelSmall,
-                        ),
-                      if (stack != null)
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          avatar: const Icon(Icons.layers_rounded, size: 14),
-                          label: Text(stack.name),
-                          labelStyle: theme.textTheme.labelSmall,
-                        ),
-                      if (envConfigCount > 0)
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          avatar: const Icon(Icons.tune_rounded, size: 14),
-                          label: Text('$envConfigCount var.'),
-                          labelStyle: theme.textTheme.labelSmall,
-                        ),
-                      ActionChip(
-                        key: ValueKey(
-                          'systems-services-capabilities-btn-${service.id}',
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        avatar: Icon(
-                          Icons.account_tree_rounded,
-                          size: 14,
-                          color: colors.primary,
-                        ),
-                        backgroundColor: service.capabilities.isEmpty
-                            ? colors.surfaceContainerHighest.withValues(
-                                alpha: 0.7,
-                              )
-                            : colors.tertiaryContainer.withValues(alpha: 0.55),
-                        label: Text(
-                          service.capabilities.isEmpty
-                              ? 'Capabilities'
-                              : (service.totalSubCapabilitiesCount > 0
-                                    ? '${service.capabilities.length} cap. · ${service.totalSubCapabilitiesCount} sous-cap.'
-                                    : '${service.capabilities.length} cap.'),
-                        ),
-                        labelStyle: theme.textTheme.labelSmall?.copyWith(
-                          color: service.capabilities.isEmpty
-                              ? colors.primary
-                              : colors.onTertiaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        tooltip:
-                            'Ouvrir et gérer les Capabilities & Sous-capabilities de ${service.name}',
-                        onPressed: () => _openServiceCapabilities(service),
-                      ),
-                      if (impactingAdrs.isNotEmpty)
-                        ActionChip(
-                          key: ValueKey(
-                            'systems-services-adr-badge-${service.id}',
-                          ),
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          avatar: Icon(
-                            hasBreakingImpact
-                                ? Icons.warning_amber_rounded
-                                : Icons.gavel_rounded,
-                            size: 14,
-                            color: hasBreakingImpact
-                                ? colors.error
-                                : colors.primary,
-                          ),
-                          backgroundColor: hasBreakingImpact
-                              ? colors.errorContainer.withValues(alpha: 0.45)
-                              : colors.primaryContainer.withValues(alpha: 0.45),
-                          label: Text(
-                            '${impactingAdrs.length} ADR'
-                            '${hasBreakingImpact ? ' · Breaking' : ''}',
-                          ),
-                          labelStyle: theme.textTheme.labelSmall?.copyWith(
-                            color: hasBreakingImpact
-                                ? colors.error
-                                : colors.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          tooltip:
-                              'Voir les impacts ADR envisagés sur ${service.name}',
-                          onPressed: () => _showServiceAdrImpactsDialog(
-                            context,
-                            domain,
-                            service,
-                            impactingAdrs,
-                          ),
-                        ),
-                      if (!service.isActive)
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: const Text('Inactif'),
-                          labelStyle: theme.textTheme.labelSmall,
-                        ),
-                    ],
-                  ),
-                  if (service.description.isNotEmpty)
-                    Text(
-                      service.description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Tooltip(
-                  message: service.isActive ? 'Désactiver' : 'Activer',
-                  child: Switch(
-                    key: ValueKey('systems-services-active-${service.id}'),
-                    value: service.isActive,
-                    onChanged: (val) =>
-                        _toggleActive(catalog, domain, service, val),
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey('systems-services-edit-${service.id}'),
-                  tooltip: 'Modifier ${service.name}',
-                  iconSize: 18,
-                  onPressed: () => _editSystemService(
-                    context,
-                    catalog,
-                    domain,
-                    existing: service,
-                  ),
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-                IconButton(
-                  key: ValueKey('systems-services-delete-${service.id}'),
-                  tooltip: 'Supprimer ${service.name}',
-                  iconSize: 18,
-                  onPressed: () => _deleteSystemService(
-                    context,
-                    catalog,
-                    domain,
-                    service,
-                  ),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showServiceAdrImpactsDialog(
-    BuildContext context,
-    FunctionalDomain domain,
-    Microservice service,
-    List<ArchitectureDecisionRecord> adrs,
-  ) => showDialog<void>(
-    context: context,
-    builder: (dialogContext) {
-      final theme = Theme.of(dialogContext);
-      final colors = theme.colorScheme;
-      return AlertDialog(
-        key: ValueKey('systems-services-adr-dialog-${service.id}'),
-        title: Row(
-          spacing: 8,
-          children: [
-            Icon(Icons.gavel_rounded, color: colors.primary),
-            Expanded(
-              child: Text(
-                'Impacts ADR sur « ${service.name} » (${service.serviceCode})',
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.separated(
-            shrinkWrap: true,
-            itemCount: adrs.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (_, index) {
-              final adr = adrs[index];
-              final impact = adr.systemImpacts
-                  .where((i) => i.systemId == service.id)
-                  .firstOrNull;
-              final statusColor = adrStatusColor(adr.status, colors);
-              return Card(
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(
-                    color: impact?.breakingChange == true
-                        ? colors.error.withValues(alpha: 0.7)
-                        : colors.outlineVariant,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${adr.code} · ${adr.title}',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Chip(
-                            backgroundColor: statusColor.withValues(
-                              alpha: 0.14,
-                            ),
-                            label: Text(
-                              adr.status.label,
-                              style: TextStyle(
-                                color: statusColor,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          if (impact != null) ...[
-                            Chip(
-                              label: Text(impact.impactType.label),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            Chip(
-                              label: Text(impact.severity.label),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            if (impact.breakingChange)
-                              Chip(
-                                backgroundColor: colors.errorContainer
-                                    .withValues(alpha: 0.5),
-                                label: Text(
-                                  'Breaking / Indispo',
-                                  style: TextStyle(
-                                    color: colors.error,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                          ],
-                        ],
-                      ),
-                      if (impact != null && impact.summary.isNotEmpty)
-                        Text(impact.summary)
-                      else if (adr.decision.isNotEmpty)
-                        Text(adr.decision),
-                      if (impact != null && impact.requiredActions.isNotEmpty)
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 2,
-                          children: [
-                            const Text(
-                              'Actions requises :',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            for (final action in impact.requiredActions)
-                              Text('• $action'),
-                          ],
-                        ),
-                      if (widget.onOpenAdr != null)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            key: ValueKey(
-                              'systems-services-open-adr-${adr.id}',
-                            ),
-                            onPressed: () {
-                              Navigator.of(dialogContext).pop();
-                              widget.onOpenAdr!(domain.id, adr.id);
-                            },
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Ouvrir dans l’atelier ADR'),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Fermer'),
-          ),
-        ],
-      );
-    },
-  );
 }
 
 class _SystemServiceEditDialog extends StatefulWidget {
@@ -1676,7 +1369,7 @@ class _SystemServiceEditDialogState extends State<_SystemServiceEditDialog> {
                         value: kind,
                         child: Row(
                           children: [
-                            Icon(_iconForSystemKind(kind), size: 17),
+                            Icon(iconForApplicatifKind(kind), size: 17),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(

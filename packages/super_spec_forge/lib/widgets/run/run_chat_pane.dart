@@ -7,8 +7,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/run/run_recurring_task.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -288,6 +290,18 @@ class _RunChatPaneState extends State<RunChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'run_tasks:${widget.selectedTask?.id ?? 'catalog'}',
+            workshopKind: SpecWorkshopKind.runTasks,
+            title: selectedTask != null
+                ? 'Tâche Run ${selectedTask.code} — ${selectedTask.title}'
+                : 'Tâches récurrentes Run & SRE',
+            contextInspectionBuilder: () => _controller.inspectRunAiContext(
+              focusedTaskId: widget.selectedTask?.id,
+            ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: selectedTask != null

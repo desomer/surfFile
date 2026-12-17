@@ -120,6 +120,51 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     );
   }
 
+  /// Portée demandée dans le Wizard Coûts IT (`Tout le projet` par défaut ou `FEAT en cours`).
+  CostWorkspaceScopeMode get costScopeMode => _costScopeMode;
+
+  /// Portée effective dans le Wizard Coûts IT : force `activeFeature` en mono-feature
+  /// sans chiffrage projet distinct, et honore [costScopeMode] en multi-features.
+  CostWorkspaceScopeMode get effectiveCostScopeMode {
+    final current = _project;
+    if (current == null) return _costScopeMode;
+    return CostProjectAggregator.effectiveScopeMode(current, _costScopeMode);
+  }
+
+  /// Modifie la portée d'édition, de calcul et d'IA du Wizard Coûts IT (`Tout le projet` ↔ `FEAT en cours`).
+  void setCostScopeMode(CostWorkspaceScopeMode mode) {
+    if (_costScopeMode == mode) return;
+    _costScopeMode = mode;
+    notifyListeners();
+  }
+
+  /// Spécification FinOps active selon [effectiveCostScopeMode] (`projectCostSpec` ou `activeFeature.costSpec`).
+  CostForgeSpec? get effectiveCostSpec {
+    final current = _project;
+    if (current == null) return null;
+    return CostProjectAggregator.resolveEffectiveCostSpec(
+      current,
+      _costScopeMode,
+    );
+  }
+
+  /// Projet effectif exposé aux ateliers, calculateurs, prompts et exports du Wizard Coûts IT.
+  SpecForgeProject? get effectiveCostProject {
+    final current = _project;
+    if (current == null) return null;
+    return CostProjectAggregator.resolveEffectiveProject(
+      current,
+      _costScopeMode,
+    );
+  }
+
+  /// Rapport de mutualisation des objets métiers et d'état des chiffrages FEAT du projet courant.
+  CostMutualizationReport? get costMutualizationReport {
+    final current = _project;
+    if (current == null) return null;
+    return CostProjectAggregator.buildMutualizationReport(current);
+  }
+
   /// Met à jour la sélection courante dans l'atelier UX (parcours, route, écran, document et/ou zone).
   void focusUxItem({
     String? journeyId,
@@ -653,6 +698,8 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     _runCatalogStore = RunCatalogStore(directory);
     _buildBacklogStore = RunCatalogStore.forBuildBacklog(directory);
     _localCodebaseLinksStore = LocalCodebaseLinksStore(directory);
+    _localWorkshopCollabStore = LocalWorkshopCollabStore(directory);
+    _rebindSearchIndexForWorkspace();
   }
 
   @override
@@ -919,6 +966,19 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
     } catch (_) {
       _localCodebaseLinks = LocalCodebaseLinks.empty;
     }
+    _workshopCollabSessionsCache.clear();
+    try {
+      _workshopCollabIndex = await _localWorkshopCollabStore.loadIndex();
+    } catch (_) {
+      _workshopCollabIndex = const <WorkshopCollabSessionIndexEntry>[];
+    }
+    try {
+      _workshopCollabCustomPresets =
+          await _localWorkshopCollabStore.loadCustomPresets();
+    } catch (_) {
+      _workshopCollabCustomPresets = WorkshopCollabCustomPresets.empty;
+    }
+    _triggerInitialSearchIndexSync();
   }
 
   /// Table locale machine (`.local/codebase_links.json`, hors Git) des
@@ -1055,6 +1115,8 @@ mixin _SpecForgeWorkspaceMixin on _SpecForgeControllerBase {
   void setAiProvider(SpecAiProvider provider) {
     if (_aiProvider == provider) return;
     _aiProvider = provider;
+    _aiProviderSettings = _aiProviderSettings.copyWith(provider: provider);
+    _searchIndexService?.onEmbeddingSettingsChanged();
     notifyListeners();
   }
 

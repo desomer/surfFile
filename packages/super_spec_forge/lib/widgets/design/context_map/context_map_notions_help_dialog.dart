@@ -592,7 +592,7 @@ class _ContextMapNotionsHelpDialogState
               ),
               Text(
                 '• Synchroniser : amorce ou complète de manière non destructive les Capabilities, Bounded Contexts, APIs/Events et conteneurs C4 à partir de vos Domaines, Applicatifs et Specs.\n'
-                '• Filtres (Domaine, Classification DDD, Recherche) : restent synchronisés sur toutes les étapes et sont injectés dans le contexte du chat IA.\n'
+                '• Filtres globaux au-dessus des étapes (Recherche, Domaine, Bounded Context, Classification DDD, Équipe, Maturité, Pattern DDD, Mode d’échange, Criticité, Type d’applicatif, Type C4, Non rattachés) : restent synchronisés sur toutes les étapes et sont injectés dans le contexte du chat IA.\n'
                 '• Aperçu & Export Mermaid : génère à tout moment le dossier complet avec diagrammes Mermaid (Capability Map, Context Map, C4Context & C4Container).',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colors.onSurfaceVariant,
@@ -1008,15 +1008,15 @@ const Map<ContextMapWizardStage, _ContextMapStageGuideData> _stageGuides =
         ],
         notions: <_ContextMapNotionGuide>[
           _ContextMapNotionGuide(
-            title: 'Business Capabilities L1 / L2',
+            title: 'Business Capabilities L1 / L2 (ArchiMate Strategy)',
             icon: Icons.grid_view_rounded,
-            badge: 'Socle métier',
+            badge: 'Couche Strategy',
             definition:
-                'Capacités métier stables organisées sur 2 niveaux (racines L1 et sous-capacités L2), portées par un code kebab-case, une maturité et un Owner Team.',
+                'Savoir-faire métier stables que l’entreprise possède, organisés sur 2 niveaux (racines L1 et sous-capacités L2), indépendants des applications et de la technologie.',
             processImpact:
-                'Reliées aux Domaines et Bounded Contexts, elles structurent le niveau supérieur du Plan en poupées russes et permettent à l’audit de repérer les capacités non couvertes par le SI.',
+                'Reliées aux Domaines, Bounded Contexts et réalisées par les Fonctions applicatives (relation ArchiMate Realization), elles structurent le niveau supérieur du Plan en poupées russes.',
             bestPractice:
-                'Nommez une capability par ce qu’elle permet au métier (ex. « Facturation client ») plutôt que par le nom d’un logiciel.',
+                'Formulez toujours en groupe nominal métier (ex. « Gestion des identités et accès »), jamais par un verbe d’action ou le nom d’un logiciel (ce sont des Application Functions).',
           ),
           _ContextMapNotionGuide(
             title: 'Classification stratégique (Core / Supporting / Generic)',
@@ -1191,15 +1191,15 @@ const Map<ContextMapWizardStage, _ContextMapStageGuideData> _stageGuides =
         ],
         notions: <_ContextMapNotionGuide>[
           _ContextMapNotionGuide(
-            title: 'Typologie des applicatifs',
+            title: 'Applicatifs (Application Components) & Fonctions applicatives',
             icon: Icons.apps_rounded,
-            badge: 'Inventaire SI',
+            badge: 'Couche Application',
             definition:
-                'Classification technique de chaque système : `webFront`, `mobileApp`, `bff`, `microservice`, `worker`, `ossTool` ou `externalApp`.',
+                'Classification de chaque Application Component (`webFront`, `mobileApp`, `bff`, `microservice`, `worker`, `ossTool`, `externalApp`) et de ses Application Functions (fonctions et sous-fonctions internes portées par le composant).',
             processImpact:
-                'Détermine automatiquement le type de conteneur C4 (`webApp`, `bff`, `apiService`, `worker`, `externalSystem`) lors de la synchronisation et sélectionne les ateliers Build/Design applicables.',
+                'Détermine automatiquement le type de conteneur C4 (`webApp`, `bff`, `apiService`, `worker`, `externalSystem`) lors de la synchronisation ; les Application Functions réalisent les Business Capabilities (Realization) sans jamais les remplacer.',
             bestPractice:
-                'Séparez explicitement les BFF des microservices métier pour clarifier la frontière Frontend ↔ Backend.',
+                'Séparez les BFF des microservices métier et décrivez dans chaque applicatif ses Application Functions (ex. « Authentifier un salarié sur le portail CSE ») plutôt que dans la Capability Map.',
           ),
           _ContextMapNotionGuide(
             title: 'Rattachement Applicatifs ↔ Bounded Contexts',

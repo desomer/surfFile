@@ -19,7 +19,9 @@ class CostRiskItemSpec {
     this.mitigation = '',
     this.linkedHotspotId = '',
     List<String> linkedRequirementIds = const <String>[],
-  }) : linkedRequirementIds = List<String>.unmodifiable(linkedRequirementIds);
+    List<String> featureIds = const <String>[],
+  }) : linkedRequirementIds = List<String>.unmodifiable(linkedRequirementIds),
+       featureIds = List<String>.unmodifiable(featureIds);
 
   /// Identifiant technique unique du risque.
   final String id;
@@ -53,6 +55,10 @@ class CostRiskItemSpec {
 
   /// Identifiants ou codes des exigences (`EF-xxx` / `ENF-xxx`) exposées au risque.
   final List<String> linkedRequirementIds;
+
+  /// Identifiants ou codes des features (`SpecFeatureSpec.id` / `FEAT-xx`) exposées
+  /// au risque en chiffrage consolidé projet.
+  final List<String> featureIds;
 
   /// Espérance mathématique de charge pondérée (`impactDays * probabilityPct / 100`).
   double get expectedDays => impactDays * (probabilityPct / 100.0);
@@ -102,6 +108,7 @@ class CostRiskItemSpec {
     String? mitigation,
     String? linkedHotspotId,
     List<String>? linkedRequirementIds,
+    List<String>? featureIds,
   }) => CostRiskItemSpec(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -114,6 +121,7 @@ class CostRiskItemSpec {
     mitigation: mitigation ?? this.mitigation,
     linkedHotspotId: linkedHotspotId ?? this.linkedHotspotId,
     linkedRequirementIds: linkedRequirementIds ?? this.linkedRequirementIds,
+    featureIds: featureIds ?? this.featureIds,
   );
 
   /// Sérialise le risque budgétaire en JSON.
@@ -129,6 +137,7 @@ class CostRiskItemSpec {
     'mitigation': mitigation,
     'linkedHotspotId': linkedHotspotId,
     'linkedRequirementIds': linkedRequirementIds,
+    if (featureIds.isNotEmpty) 'featureIds': featureIds,
   };
 
   /// Désérialise un risque budgétaire depuis JSON avec bornage tolérant.
@@ -165,6 +174,7 @@ class CostRiskItemSpec {
       mitigation: (raw['mitigation'] as String?)?.trim() ?? '',
       linkedHotspotId: (raw['linkedHotspotId'] as String?)?.trim() ?? '',
       linkedRequirementIds: _stringList(raw['linkedRequirementIds']),
+      featureIds: _stringList(raw['featureIds']),
     );
     item.validate();
     return item;
@@ -184,7 +194,8 @@ class CostRiskItemSpec {
           other.profileId == profileId &&
           other.mitigation == mitigation &&
           other.linkedHotspotId == linkedHotspotId &&
-          listEquals(other.linkedRequirementIds, linkedRequirementIds);
+          listEquals(other.linkedRequirementIds, linkedRequirementIds) &&
+          listEquals(other.featureIds, featureIds);
 
   @override
   int get hashCode => Object.hash(
@@ -199,6 +210,7 @@ class CostRiskItemSpec {
     mitigation,
     linkedHotspotId,
     Object.hashAll(linkedRequirementIds),
+    Object.hashAll(featureIds),
   );
 }
 

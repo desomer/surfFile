@@ -20,12 +20,15 @@ import '../../models/spec_forge_stage.dart';
 import '../../models/spec_initiative.dart';
 import '../../models/ux/ux_forge_stage.dart';
 import '../../services/cost_calculator.dart';
+import '../../services/cost_project_aggregator.dart';
 import '../../services/cross_feature_object_analyzer.dart';
 import '../../services/exporters/spec_markdown_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_forge_prism_scope.dart';
 import '../spec_split_handle.dart';
+import '../rename_project_dialog.dart';
+import '../reverse_spec_moderation_badge.dart';
 import '../workspace/markdown_viewer_dialog.dart';
 import 'portfolio_ai_chat_pane.dart';
 import 'portfolio_brief_view.dart';
@@ -58,6 +61,7 @@ class ProjectInitiativesView extends StatefulWidget {
     this.onGenerateUserStories,
     this.pickAttachments,
     this.pasteAttachments,
+    this.pickDirectory,
     this.hasClipboardMedia,
     this.pasteClipboardMedia,
     this.markdownViewerSurfaceBuilder,
@@ -91,6 +95,9 @@ class ProjectInitiativesView extends StatefulWidget {
 
   /// Lecteur optionnel du presse-papiers transmis au chat IA.
   final Future<List<VibeChatAttachment>> Function()? pasteAttachments;
+
+  /// Sélecteur optionnel de dossier transmis à l'étape Brief.
+  final DirectoryPickerCallback? pickDirectory;
 
   /// Prédicat optionnel indiquant la présence d'un média dans le presse-papiers.
   final bool Function()? hasClipboardMedia;
@@ -131,6 +138,25 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
   late SpecPortfolioWizardStep _currentStep;
   late int _lastHandledPortfolioAiRevision;
 
+  PortfolioCrossObjectSummary? _portfolioObjects;
+  List<SpecInitiative>? _portfolioInitiativesSnapshot;
+  String? _portfolioProjectId;
+  bool _analyzingPortfolioObjects = false;
+  int _portfolioAnalysisGeneration = 0;
+
+  static bool _sameInitiativeRefs(
+    List<SpecInitiative>? a,
+    List<SpecInitiative> b,
+  ) {
+    if (a == null) return false;
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -142,6 +168,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
             : SpecPortfolioWizardStep.brief);
     _lastHandledPortfolioAiRevision =
         widget.controller.portfolioAiUpdateRevision;
+    _syncPortfolioObjectsAnalysis(project, triggerSetState: false);
     widget.controller.addListener(_handleControllerChanged);
   }
 
@@ -153,19 +180,116 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
       widget.controller.addListener(_handleControllerChanged);
       _lastHandledPortfolioAiRevision =
           widget.controller.portfolioAiUpdateRevision;
+      _syncPortfolioObjectsAnalysis(
+        widget.controller.project,
+        triggerSetState: false,
+      );
     } else {
       _syncStepFromAiUpdate(triggerSetState: false);
+      _syncPortfolioObjectsAnalysis(
+        widget.controller.project,
+        triggerSetState: false,
+      );
     }
   }
 
   @override
   void dispose() {
+    _portfolioAnalysisGeneration++;
     widget.controller.removeListener(_handleControllerChanged);
     super.dispose();
   }
 
   void _handleControllerChanged() {
     _syncStepFromAiUpdate(triggerSetState: true);
+    _syncPortfolioObjectsAnalysis(
+      widget.controller.project,
+      triggerSetState: true,
+    );
+  }
+
+  void _syncPortfolioObjectsAnalysis(
+    SpecForgeProject? project, {
+    required bool triggerSetState,
+  }) {
+    if (project == null || project.totalFeatureCount <= 1) {
+      final hadState =
+          _portfolioObjects != null ||
+          _analyzingPortfolioObjects ||
+          _portfolioInitiativesSnapshot != null;
+      _portfolioAnalysisGeneration++;
+      _portfolioObjects = null;
+      _portfolioInitiativesSnapshot = null;
+      _portfolioProjectId = project?.id;
+      _analyzingPortfolioObjects = false;
+      if (triggerSetState && hadState && mounted) {
+        setState(() {});
+      }
+      return;
+    }
+
+    final cached = CrossFeatureObjectAnalyzer.cachedPortfolioFor(project);
+    if (cached != null) {
+      final changed =
+          !identical(_portfolioObjects, cached) || _analyzingPortfolioObjects;
+      _portfolioObjects = cached;
+      _portfolioInitiativesSnapshot = project.initiatives;
+      _portfolioProjectId = project.id;
+      _analyzingPortfolioObjects = false;
+      if (triggerSetState && changed && mounted) {
+        setState(() {});
+      }
+      return;
+    }
+
+    if (_analyzingPortfolioObjects &&
+        _portfolioProjectId == project.id &&
+        _sameInitiativeRefs(_portfolioInitiativesSnapshot, project.initiatives)) {
+      return;
+    }
+
+    final initiativesSnapshot = project.initiatives;
+    final projectChanged = _portfolioProjectId != project.id;
+    _portfolioInitiativesSnapshot = initiativesSnapshot;
+    _portfolioProjectId = project.id;
+
+    if (project.totalFeatureCount <
+        CrossFeatureObjectAnalyzer.isolateFeatureThreshold) {
+      _portfolioAnalysisGeneration++;
+      final summary = CrossFeatureObjectAnalyzer.analyzePortfolio(project);
+      _portfolioObjects = summary;
+      _analyzingPortfolioObjects = false;
+      if (triggerSetState && mounted) {
+        setState(() {});
+      }
+      return;
+    }
+
+    final gen = ++_portfolioAnalysisGeneration;
+    if (projectChanged) {
+      _portfolioObjects = null;
+    }
+    _analyzingPortfolioObjects = true;
+    if (triggerSetState && mounted) {
+      setState(() {});
+    }
+
+    unawaited(
+      CrossFeatureObjectAnalyzer.analyzePortfolioAsync(project).then(
+        (summary) {
+          if (!mounted || gen != _portfolioAnalysisGeneration) return;
+          setState(() {
+            _portfolioObjects = summary;
+            _portfolioInitiativesSnapshot = initiativesSnapshot;
+            _analyzingPortfolioObjects = false;
+          });
+        },
+        onError: (Object _, StackTrace _) {
+          if (!mounted || gen != _portfolioAnalysisGeneration) return;
+          setState(() => _analyzingPortfolioObjects = false);
+        },
+      ),
+    );
   }
 
   void _syncStepFromAiUpdate({required bool triggerSetState}) {
@@ -336,6 +460,22 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     }
   }
 
+  Future<void> _showRenameProjectDialog(
+    BuildContext context,
+    SpecForgeProject project,
+  ) async {
+    final nextName = await showRenameProjectDialog(
+      context,
+      currentName: project.name,
+      keyPrefix: 'portfolio-rename-project',
+    );
+    if (nextName == null || !mounted) return;
+    await widget.controller.renameProject(
+      projectId: project.id,
+      name: nextName,
+    );
+  }
+
   Future<void> _showFeatureDialog(
     BuildContext context, {
     SpecFeatureSpec? existing,
@@ -404,8 +544,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
     final inspectedInitiative = _inspectedInitiativeId == null
         ? null
         : project.initiativeById(_inspectedInitiativeId);
-    final portfolioObjects = project.allFeatures.length > 1
-        ? CrossFeatureObjectAnalyzer.analyzePortfolio(project)
+    final portfolioObjects = project.totalFeatureCount > 1
+        ? (CrossFeatureObjectAnalyzer.cachedPortfolioFor(project) ??
+              _portfolioObjects)
         : null;
     bool isVisible(String notionId) =>
         SpecForgePageVisibilityScope.isNotionVisible(
@@ -579,6 +720,7 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                               onEnsureChatVisible: _ensureChatVisible,
                               pickAttachments: widget.pickAttachments,
                               pasteAttachments: widget.pasteAttachments,
+                              pickDirectory: widget.pickDirectory,
                             )
                           : LayoutBuilder(
                               builder: (context, workspaceConstraints) {
@@ -732,6 +874,9 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
         .where((f) => f.effectiveStatus == SpecPortfolioStatus.inProgress)
         .length;
     final macroCost = _computeMacroCost(allFeats);
+    final projectCostSummary = project.hasProjectCostContent
+        ? CostCalculator.compute(project.projectCostSpec)
+        : null;
     final prism = SpecForgePrismScope.of(context);
     final isLight = prism.infoLevel.isLight;
     final canEdit = prism.canEdit;
@@ -768,24 +913,119 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${project.name} — Initiatives & Features',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${project.name} — Initiatives & Features',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (canEdit) ...[
+                            const SizedBox(width: 4),
+                            IconButton(
+                              key: const ValueKey('portfolio-rename-project-btn'),
+                              tooltip: 'Renommer le projet / évolution',
+                              style: IconButton.styleFrom(
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 22,
+                                height: 22,
+                              ),
+                              iconSize: 17,
+                              onPressed: widget.controller.isSending
+                                  ? null
+                                  : () => _showRenameProjectDialog(
+                                      context,
+                                      project,
+                                    ),
+                              icon: const Icon(
+                                Icons.drive_file_rename_outline_rounded,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      Text(
-                        '${project.initiatives.length} initiative(s) · '
-                        '${allFeats.length} feature(s) '
-                        '($validatedCount validée(s), $inProgressCount en cours)'
-                        '${!isLight && macroCost.pricedFeatures > 0 ? ' · Cumul chiffré : ${CostCalculator.formatDays(macroCost.totalDays)} (${macroCost.totalBuildCost.toStringAsFixed(0)} ${macroCost.currencyCode})' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${project.initiatives.length} initiative(s) · '
+                              '${allFeats.length} feature(s) '
+                              '($validatedCount validée(s), $inProgressCount en cours)'
+                              '${!isLight && projectCostSummary != null ? ' · Coût Projet mutualisé : ${CostCalculator.formatDays(projectCostSummary.fullLot.effectiveTotalDays)} (${CostCalculator.formatAmount(projectCostSummary.fullLot.effectiveTotalCost, projectCostSummary.currency)})' : (!isLight && macroCost.pricedFeatures > 0 ? ' · Somme brute FEAT : ${CostCalculator.formatDays(macroCost.totalDays)} (${macroCost.totalBuildCost.toStringAsFixed(0)} ${macroCost.currencyCode} — hors mutualisation)' : '')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (!isLight && project.totalFeatureCount > 1) ...[
+                            const SizedBox(width: 8),
+                            Tooltip(
+                              message:
+                                  'Ouvrir le chiffrage consolidé « Tout le projet » avec déduplication des objets métiers mutualisés',
+                              child: InkWell(
+                                key: const ValueKey(
+                                  'portfolio-project-cost-chip',
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                onTap: widget.controller.isSending
+                                    ? null
+                                    : () {
+                                        widget.controller.setCostScopeMode(
+                                          CostWorkspaceScopeMode.wholeProject,
+                                        );
+                                        widget.onOpenWizard(
+                                          SpecPortfolioWizardTarget.cost,
+                                        );
+                                      },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.primaryContainer.withValues(
+                                      alpha: 0.65,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.euro_rounded,
+                                        size: 13,
+                                        color: colors.onPrimaryContainer,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        projectCostSummary != null
+                                            ? 'Coût Projet (${CostCalculator.formatAmount(projectCostSummary.fullLot.effectiveTotalCost, projectCostSummary.currency, compact: true)})'
+                                            : 'Coûts Projet',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: colors.onPrimaryContainer,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ],
                   ),
@@ -834,6 +1074,18 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
                   onPressed: widget.controller.isSending
                       ? null
                       : widget.onOpenProjectAudit,
+                ),
+              if (project.reverseSpecAuditReport case final auditReport?)
+                ActionChip(
+                  key: const ValueKey('portfolio-reverse-audit-report-chip'),
+                  avatar: const Icon(Icons.manage_search_rounded, size: 16),
+                  tooltip:
+                      'Consulter la couverture d’inspection et les suites recommandées du Reverse Spec',
+                  label: Text(
+                    'Rapport d’audit (${auditReport.coverage.length})',
+                  ),
+                  onPressed: () =>
+                      showReverseSpecAuditReportDialog(context, auditReport),
                 ),
               if (canEdit) ...[
                 OutlinedButton.icon(
@@ -1913,17 +2165,20 @@ class _ProjectInitiativesViewState extends State<ProjectInitiativesView> {
             },
           ),
           if (!isLight &&
-              project.allFeatures.length > 1 &&
+              project.totalFeatureCount > 1 &&
               feature.businessObjects.isNotEmpty) ...[
             const SizedBox(height: 16),
             _FeatureSharedObjectsCard(
               feature: feature,
               featCrossReport:
                   featCrossReport ??
-                  CrossFeatureObjectAnalyzer.analyzeFeature(
-                    project,
-                    featureId: feature.id,
-                  ),
+                  (_analyzingPortfolioObjects
+                      ? null
+                      : CrossFeatureObjectAnalyzer.analyzeFeature(
+                          project,
+                          featureId: feature.id,
+                        )),
+              isAnalyzing: _analyzingPortfolioObjects && featCrossReport == null,
             ),
           ],
           if (!isLight) ...[
@@ -2379,26 +2634,15 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
   const _FeatureSharedObjectsCard({
     required this.feature,
     required this.featCrossReport,
+    this.isAnalyzing = false,
   });
 
   final SpecFeatureSpec feature;
-  final FeatureCrossObjectReport featCrossReport;
+  final FeatureCrossObjectReport? featCrossReport;
+  final bool isAnalyzing;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final warningCount = featCrossReport.warningObjectCount;
-    final ownerLabel = feature.code.isNotEmpty ? feature.code : feature.name;
-
-    final sharedReports = <ObjectCrossFeatureReport>[
-      for (final obj in feature.businessObjects)
-        if (featCrossReport.reportFor(obj.id) case final r?
-            when r.isSharedAcrossFeatures)
-          r,
-    ];
-
     if (!SpecForgePageVisibilityScope.isNotionVisible(
       context,
       descriptor: SpecForgePageVisibilityCatalog.initiatives,
@@ -2406,6 +2650,62 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
     )) {
       return const SizedBox.shrink();
     }
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final report = featCrossReport;
+    if (report == null) {
+      return Card(
+        key: const ValueKey('portfolio-feature-shared-objects-card'),
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(Icons.hub_outlined, size: 18, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Objets métiers & Partage inter-features',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (isAnalyzing) ...[
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Analyse inter-features…',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    final warningCount = report.warningObjectCount;
+    final ownerLabel = feature.code.isNotEmpty ? feature.code : feature.name;
+
+    final sharedReports = <ObjectCrossFeatureReport>[
+      for (final obj in feature.businessObjects)
+        if (report.reportFor(obj.id) case final r?
+            when r.isSharedAcrossFeatures)
+          r,
+    ];
 
     return Card(
       key: const ValueKey('portfolio-feature-shared-objects-card'),
@@ -2459,20 +2759,19 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
                 ),
                 _MetricPill(
                   label:
-                      '${featCrossReport.sharedObjectCount} partagé(s) inter-features',
-                  bg: featCrossReport.sharedObjectCount > 0
+                      '${report.sharedObjectCount} partagé(s) inter-features',
+                  bg: report.sharedObjectCount > 0
                       ? colors.secondaryContainer.withValues(alpha: 0.6)
                       : colors.surfaceContainerLow,
-                  fg: featCrossReport.sharedObjectCount > 0
+                  fg: report.sharedObjectCount > 0
                       ? colors.onSecondaryContainer
                       : colors.onSurfaceVariant,
-                  border: featCrossReport.sharedObjectCount > 0
+                  border: report.sharedObjectCount > 0
                       ? colors.secondary.withValues(alpha: 0.35)
                       : colors.outlineVariant.withValues(alpha: 0.7),
                 ),
                 _MetricPill(
-                  label:
-                      '${featCrossReport.localOnlyObjectCount} propre(s) à $ownerLabel',
+                  label: '${report.localOnlyObjectCount} propre(s) à $ownerLabel',
                   bg: colors.surfaceContainerLow,
                   fg: colors.onSurfaceVariant,
                   border: colors.outlineVariant.withValues(alpha: 0.7),
@@ -2493,7 +2792,7 @@ class _FeatureSharedObjectsCard extends StatelessWidget {
                       context,
                       title:
                           'Alertes vis-à-vis de features Validées — ${feature.displayLabel}',
-                      reports: featCrossReport.warnings,
+                      reports: report.warnings,
                     ),
                   ),
               ],
@@ -2661,25 +2960,40 @@ class _SharedObjectSummaryChip extends StatelessWidget {
         CrossFeatureDivergenceKind.breaking => '⚠ Divergence cassante',
       };
 
+  static const int _maxTooltipLines = 24;
+
   static String _buildTooltip(ObjectCrossFeatureReport report) {
     final lines = <String>[];
+    var omitted = 0;
+
+    void addLine(String line) {
+      if (lines.length < _maxTooltipLines) {
+        lines.add(line);
+      } else {
+        omitted++;
+      }
+    }
+
     for (final link in report.siblingLinks) {
-      lines.add(
+      addLine(
         '${link.featureDisplayLabel} (${link.effectiveStatus.label}) : ${link.divergence.label}',
       );
       for (final diff in link.differenceSummaries) {
-        lines.add('  • $diff');
+        addLine('  • $diff');
       }
       for (final impact in link.downstreamImpacts) {
-        lines.add(
+        addLine(
           '  • [${impact.area.label}] ${impact.artifactRef} : ${impact.summary}',
         );
       }
     }
     for (final selfImpact in report.selfValidatedImpacts) {
-      lines.add(
+      addLine(
         '• [${selfImpact.area.label}] ${selfImpact.artifactRef} : ${selfImpact.summary}',
       );
+    }
+    if (omitted > 0) {
+      lines.add('… (+$omitted autre(s) détail(s) — cliquer pour tout voir)');
     }
     return lines.join('\n');
   }

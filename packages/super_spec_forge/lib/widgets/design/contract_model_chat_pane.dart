@@ -6,7 +6,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -284,6 +286,15 @@ class _ContractModelChatPaneState extends State<ContractModelChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'domain_model:${widget.domainId}:${widget.entryId}',
+            workshopKind: SpecWorkshopKind.domainModel,
+            title: 'Modèle & Contrat · ${widget.modelName}',
+            contextInspectionBuilder: () => _controller
+                .inspectDomainModelAiContext(widget.domainId, widget.entryId),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Demander à modifier ${widget.modelName}…',

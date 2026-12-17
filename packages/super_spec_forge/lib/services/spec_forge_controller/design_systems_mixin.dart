@@ -327,6 +327,7 @@ mixin _SpecForgeDesignSystemsMixin
               .firstOrNull;
           if (currentDomain == null) return;
           var nextCatalog = _domainCatalog;
+          final catalogBeforePatch = nextCatalog;
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
@@ -335,7 +336,13 @@ mixin _SpecForgeDesignSystemsMixin
               domainId: domainId,
               patch: patch,
             );
-            nextCatalog = applied.catalog;
+            nextCatalog = ContextMapModerationTracker.recordCatalogChanges(
+              before: catalogBeforePatch,
+              after: applied.catalog,
+              origin: ReverseSpecModerationOrigin.ai,
+              sourceContext: 'IA · Applicatifs (${currentDomain.name})',
+              assessment: ReverseSpecAssessment.inferred,
+            );
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(
@@ -743,6 +750,7 @@ mixin _SpecForgeDesignSystemsMixin
           parsedResponse = response;
 
           var nextCatalog = _domainCatalog;
+          final catalogBeforePatch = nextCatalog;
           var patchSummary = '';
           final patch = response.specPatch;
           if (patch != null && patch.isNotEmpty) {
@@ -752,7 +760,13 @@ mixin _SpecForgeDesignSystemsMixin
               serviceId: serviceId,
               patch: patch,
             );
-            nextCatalog = applied.catalog;
+            nextCatalog = ContextMapModerationTracker.recordCatalogChanges(
+              before: catalogBeforePatch,
+              after: applied.catalog,
+              origin: ReverseSpecModerationOrigin.ai,
+              sourceContext: 'IA · Fonctions applicatives',
+              assessment: ReverseSpecAssessment.inferred,
+            );
             patchSummary = applied.summary;
           }
           final assistantMessage = SpecChatMessage(

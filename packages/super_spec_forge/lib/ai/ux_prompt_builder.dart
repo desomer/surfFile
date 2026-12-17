@@ -14,6 +14,7 @@ import '../models/spec_stage_chat.dart';
 import '../models/ux/ux_forge_stage.dart';
 import '../models/ux/ux_screen_spec.dart';
 import '../services/ux_project_aggregator.dart';
+import 'brief_documents_tools.dart';
 import 'spec_app_tools.dart';
 import 'spec_prompt_builder.dart';
 import 'spec_stage_agent.dart';
@@ -595,6 +596,13 @@ abstract final class UxPromptBuilder {
       ..writeln()
       ..writeln('ÉTAT COURANT DU VOLET UX (JSON) :')
       ..writeln(uxContextJson);
+
+    final briefBlock = BriefDocumentsToolExecutor.buildPromptBlock(project);
+    if (briefBlock.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(briefBlock);
+    }
 
     final focusBlock = buildUxFocusScopeBlock(
       project: effectiveProject,

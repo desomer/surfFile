@@ -123,7 +123,10 @@ abstract final class EndpointOpenApiExporter {
 
     final responses = <String, Object?>{};
     for (final statusNode in responseSections) {
-      final code = statusNode.name;
+      final rawCode = statusNode.name;
+      final code = RegExp(r'^[1-5][xX]{2}$').hasMatch(rawCode)
+          ? rawCode.toUpperCase()
+          : rawCode;
       final statusMeta =
           details.responsePropertyMeta[statusNode.path] ??
           EndpointPropertyMeta.empty;
@@ -453,6 +456,11 @@ abstract final class EndpointOpenApiExporter {
     '500' => 'Internal Server Error',
     '502' => 'Bad Gateway',
     '503' => 'Service Unavailable',
+    '1XX' => 'Informational',
+    '2XX' => 'Success',
+    '3XX' => 'Redirection',
+    '4XX' => 'Client Error',
+    '5XX' => 'Server Error',
     _ => 'Response $code',
   };
 

@@ -26,6 +26,7 @@ import '../workspace/markdown_viewer_dialog.dart';
 import 'api_contract_native_viewer.dart';
 import 'design_domain_breadcrumb.dart';
 import 'iteration_snapshot_dialogs.dart';
+import 'json_schema_native_viewer.dart';
 
 /// Atelier **Design › Dossier technique & OpenSpec**.
 class OpenSpecSddView extends StatefulWidget {
@@ -1725,6 +1726,9 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
       entry.kind == OpenSpecFileKind.contractAsyncApi ||
       entry.kind == OpenSpecFileKind.contractEvent;
 
+  static bool _isJsonSchemaEntry(OpenSpecFileEntry entry) =>
+      entry.kind == OpenSpecFileKind.domainSchemas;
+
   Widget _buildTreeRightColumn(
     BuildContext context,
     OpenSpecFileEntry entry,
@@ -1732,6 +1736,8 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isContract = _isApiContractEntry(entry);
+    final isJsonSchema = _isJsonSchemaEntry(entry);
+    final hasNativeViewer = isContract || isJsonSchema;
     final lowerPath = entry.relativePath.toLowerCase();
     final isYaml = lowerPath.endsWith('.yaml') || lowerPath.endsWith('.yml');
 
@@ -1801,7 +1807,9 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
                       ButtonSegment<bool>(
                         value: false,
                         icon: const Icon(Icons.visibility_outlined, size: 16),
-                        label: Text(isContract ? 'Visualiseur natif' : 'Aperçu'),
+                        label: Text(
+                          hasNativeViewer ? 'Visualiseur natif' : 'Aperçu',
+                        ),
                       ),
                       ButtonSegment<bool>(
                         value: true,
@@ -1861,13 +1869,21 @@ class _OpenSpecSddViewState extends State<OpenSpecSddView>
                           yamlSource: entry.content,
                           fileLabel: entry.relativePath,
                         )
-                      : MarkdownRulesPreview(
-                          key: ValueKey('openspec-preview-${entry.id}'),
-                          markdown: _previewMarkdownForEntry(entry),
-                          label: entry.relativePath,
-                          onOpenFullViewer: () =>
-                              _openFullViewer(context, entry),
-                        )),
+                      : (isJsonSchema
+                            ? JsonSchemaNativeViewer(
+                                key: ValueKey(
+                                  'openspec-schema-viewer-${entry.id}',
+                                ),
+                                yamlSource: entry.content,
+                                fileLabel: entry.relativePath,
+                              )
+                            : MarkdownRulesPreview(
+                                key: ValueKey('openspec-preview-${entry.id}'),
+                                markdown: _previewMarkdownForEntry(entry),
+                                label: entry.relativePath,
+                                onOpenFullViewer: () =>
+                                    _openFullViewer(context, entry),
+                              ))),
           ),
         ),
       ],

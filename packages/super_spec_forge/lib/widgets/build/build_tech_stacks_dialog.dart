@@ -8,11 +8,15 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
+import 'package:super_container_layout/super_container_layout.dart'
+    show DirectoryPickerCallback;
 
 import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
+import '../../services/exporters/build_tech_stack_claude_skill_exporter.dart';
 import '../../services/spec_forge_controller.dart';
 import '../workspace/markdown_viewer_dialog.dart';
+import 'build_tech_stack_skill_export_dialog.dart';
 import 'markdown_rules_preview.dart';
 
 final RegExp _stackCodePattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
@@ -27,6 +31,8 @@ Future<void> showBuildTechStacksDialog(
   required SpecForgeController controller,
   String? initialStackId,
   BuildTechStackSavedCallback? onStackSaved,
+  DirectoryPickerCallback? pickDirectory,
+  ValueChanged<BuildTechStackClaudeSkillExportResult>? onSkillsExported,
 }) => showDialog<void>(
   context: context,
   builder: (_) => Dialog(
@@ -39,6 +45,8 @@ Future<void> showBuildTechStacksDialog(
         controller: controller,
         initialStackId: initialStackId,
         onStackSaved: onStackSaved,
+        pickDirectory: pickDirectory,
+        onSkillsExported: onSkillsExported,
         showCloseButton: true,
       ),
     ),
@@ -214,6 +222,8 @@ class BuildTechStacksView extends StatefulWidget {
     required this.controller,
     this.initialStackId,
     this.onStackSaved,
+    this.pickDirectory,
+    this.onSkillsExported,
     this.showCloseButton = false,
     super.key,
   });
@@ -226,6 +236,12 @@ class BuildTechStacksView extends StatefulWidget {
 
   /// Callback déclenchée après sauvegarde d'un profil.
   final BuildTechStackSavedCallback? onStackSaved;
+
+  /// Sélecteur natif de dossier injectable (utilisé par l'export de skills Claude).
+  final DirectoryPickerCallback? pickDirectory;
+
+  /// Callback optionnelle notifiée après export réussi des skills Claude.
+  final ValueChanged<BuildTechStackClaudeSkillExportResult>? onSkillsExported;
 
   /// Affiche un bouton de fermeture lorsque le widget est monté en modale.
   final bool showCloseButton;
@@ -263,6 +279,7 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
   bool _isPreviewMode = true;
   bool _saving = false;
   String? _feedback;
+  String? _lastSkillExportDirectory;
 
   List<BuildTechStackSection> get _visibleSections => _stackType.sections;
 
@@ -638,22 +655,10 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
     BuildTechStackSubRole subRole,
   ) => _sectionControllers[(section, subRole)]!.ext.text.trim();
 
-  Future<void> _saveCurrent() async {
-    if (_saving) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    final catalog = widget.controller.domainCatalog;
-    final trimmedCode = _codeCtrl.text.trim();
-    final duplicateCode = catalog.techStacks.any(
-      (s) => s.code == trimmedCode && s.id != _selectedId,
-    );
-    if (duplicateCode) {
-      setState(() {
-        _feedback = 'Une stack avec le code « $trimmedCode » existe déjà.';
-      });
-      return;
-    }
-
+  BuildTechStackProfile _buildDraftProfile({
+    required String id,
+    required String code,
+  }) {
     final extraFolders = <String, String>{};
     final extraExtensions = <String, String>{};
     for (final section in BuildTechStackSection.values) {
@@ -670,9 +675,9 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
       }
     }
 
-    final profile = BuildTechStackProfile(
-      id: _selectedId ?? 'stack_${shortid.generate()}',
-      code: trimmedCode,
+    return BuildTechStackProfile(
+      id: id,
+      code: code,
       name: _nameCtrl.text.trim(),
       stackType: _stackType,
       description: _descCtrl.text.trim(),
@@ -825,6 +830,53 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
       ),
       sectionFolderStructures: Map<String, String>.unmodifiable(extraFolders),
       sectionExtensions: Map<String, String>.unmodifiable(extraExtensions),
+    );
+  }
+
+  Future<void> _exportClaudeSkills() async {
+    if (_saving) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final draft = _buildDraftProfile(
+      id: _selectedId ?? 'stack_export_draft',
+      code: _codeCtrl.text.trim(),
+    );
+    final result = await showBuildTechStackSkillExportDialog(
+      context,
+      profile: draft,
+      initialDirectory: _lastSkillExportDirectory,
+      pickDirectory: widget.pickDirectory,
+    );
+    if (!mounted || result == null) return;
+    widget.onSkillsExported?.call(result);
+    setState(() {
+      _lastSkillExportDirectory = result.outputDirectory.path;
+      _feedback =
+          '${result.plan.skills.length} skill(s) Claude '
+          '(${result.writtenFiles.length} fichier(s)) exporté(s) dans '
+          '${result.outputDirectory.path}.';
+    });
+  }
+
+  Future<void> _saveCurrent() async {
+    if (_saving) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final catalog = widget.controller.domainCatalog;
+    final trimmedCode = _codeCtrl.text.trim();
+    final duplicateCode = catalog.techStacks.any(
+      (s) => s.code == trimmedCode && s.id != _selectedId,
+    );
+    if (duplicateCode) {
+      setState(() {
+        _feedback = 'Une stack avec le code « $trimmedCode » existe déjà.';
+      });
+      return;
+    }
+
+    final profile = _buildDraftProfile(
+      id: _selectedId ?? 'stack_${shortid.generate()}',
+      code: trimmedCode,
     );
 
     setState(() {
@@ -1454,6 +1506,14 @@ class _BuildTechStacksViewState extends State<BuildTechStacksView>
                     icon: const Icon(Icons.restart_alt_rounded, size: 18),
                     label: const Text('Rétablir le preset'),
                   ),
+                TextButton.icon(
+                  key: const ValueKey('tech-stack-export-skill-btn'),
+                  onPressed: _saving
+                      ? null
+                      : () => unawaited(_exportClaudeSkills()),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: const Text('Export skill'),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: _feedback == null

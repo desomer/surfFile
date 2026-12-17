@@ -2,30 +2,61 @@
 library;
 
 import '../../models/cost/cost_coherence_issue.dart';
+import '../../models/enterprise_rate_card.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../models/spec_forge_project.dart';
 import '../cost_calculator.dart';
 import '../cost_coherence_analyzer.dart';
+import '../cost_project_aggregator.dart';
 import '../spec_storage_slug.dart';
 
 /// Génère un rapport exécutif Markdown complet en français couvrant la synthèse TCO 1/3/5 ans,
 /// la grille TJM, le détail WBS Build, le Run OPEX, les risques EMV et les diagnostics FinOps.
 abstract final class CostMarkdownExporter {
   /// Exporte l'intégralité du volet Coûts & TCO de [project] au format Markdown structuré.
-  static String export(SpecForgeProject project) {
+  ///
+  /// Lorsque [scopeMode] vaut [CostWorkspaceScopeMode.wholeProject] (avec [rawProject]
+  /// multi-features), le rapport indique la portée projet, la ventilation « Socle
+  /// mutualisé & Features » et la synthèse des objets métiers mutualisés dédupliqués.
+  static String export(
+    SpecForgeProject project, {
+    SpecForgeProject? rawProject,
+    CostWorkspaceScopeMode scopeMode = CostWorkspaceScopeMode.activeFeature,
+  }) {
+    final sourcePortfolio = rawProject ?? project;
+    final isWholeProject =
+        scopeMode == CostWorkspaceScopeMode.wholeProject &&
+        sourcePortfolio.totalFeatureCount > 1;
     final cost = project.costSpec;
     final summary = CostCalculator.compute(cost);
+    final allocation = isWholeProject
+        ? CostCalculator.computeAllocationBreakdown(cost, sourcePortfolio)
+        : null;
+    final mutualReport = isWholeProject
+        ? CostProjectAggregator.buildMutualizationReport(sourcePortfolio)
+        : null;
 
     final buf = StringBuffer()
       ..writeln('# Dossier FinOps, Chiffrage WBS & TCO — ${project.name}')
       ..writeln()
       ..writeln('> Généré par **SuperSpecForge**')
       ..writeln(
+        isWholeProject
+            ? '> Portée : **Tout le projet** (${mutualReport!.totalScopedFeatures} features consolidées — objets métiers mutualisés dédupliqués)'
+            : '> Portée : **${sourcePortfolio.hasSingleDefaultFeature ? sourcePortfolio.name : sourcePortfolio.activeFeature.displayLabel}**',
+      )
+      ..writeln(
         '> Dernière mise à jour : `${project.updatedAt.toIso8601String()}`',
       )
       ..writeln();
 
-    _writeExecutiveKpis(buf, project, summary);
+    _writeExecutiveKpis(
+      buf,
+      project,
+      summary,
+      allocation: allocation,
+      mutualReport: mutualReport,
+    );
     _writeRateCardAndAssumptions(buf, project);
     _writeBuildWbsSection(buf, project, summary);
     _writeRunOpexSection(buf, project, summary);
@@ -38,8 +69,10 @@ abstract final class CostMarkdownExporter {
   static void _writeExecutiveKpis(
     StringBuffer buf,
     SpecForgeProject project,
-    CostProjectSummary summary,
-  ) {
+    CostProjectSummary summary, {
+    CostProjectAllocationBreakdown? allocation,
+    CostMutualizationReport? mutualReport,
+  }) {
     final cost = project.costSpec;
     final cur = summary.currency;
     final lots = <CostLotSummary>[
@@ -120,6 +153,39 @@ abstract final class CostMarkdownExporter {
       }
       buf.writeln();
     }
+
+    if (allocation != null && allocation.hasItems) {
+      buf
+        ..writeln(
+          '### 1.4 Ventilation Build Cible : Socle Mutualisé & Features',
+        )
+        ..writeln();
+      if (mutualReport != null && mutualReport.mutualizedObjects.isNotEmpty) {
+        buf
+          ..writeln(
+            '> **Mutualisation objets métiers** : ${mutualReport.mutualizedObjects.length} objet(s) partagé(s) dédupliqué(s) (${mutualReport.rawBusinessObjectDeclarations} déclarations → ${mutualReport.canonicalObjects.length} objets uniques : ${mutualReport.mutualizedObjects.map((o) => '`${_esc(o.canonicalObject.name)}`').join(', ')}).',
+          )
+          ..writeln();
+      }
+      buf
+        ..writeln(
+          '| Périmètre | Initiative | Postes WBS | Charge Directe Retenue | Coût Build Alloué | Part (%) |',
+        )
+        ..writeln('|---|---|---|---|---|---|');
+      if (allocation.sharedCore.itemCount > 0) {
+        final s = allocation.sharedCore;
+        buf.writeln(
+          '| **${_esc(s.label)}** | _Transverse_ | ${s.itemCount} | ${CostCalculator.formatDays(s.effectiveDirectDays)} | **${CostCalculator.formatAmount(s.effectiveTotalCost, cur)}** | ${s.sharePct.toStringAsFixed(1)} % |',
+        );
+      }
+      for (final b in allocation.byFeature) {
+        if (b.itemCount <= 0) continue;
+        buf.writeln(
+          '| `${_esc(b.code)}` — ${_esc(b.label)} | ${_esc(b.initiativeCode.isNotEmpty ? b.initiativeCode : b.initiativeName)} | ${b.itemCount} | ${CostCalculator.formatDays(b.effectiveDirectDays)} | ${CostCalculator.formatAmount(b.effectiveTotalCost, cur)} | ${b.sharePct.toStringAsFixed(1)} % |',
+        );
+      }
+      buf.writeln();
+    }
   }
 
   static void _writeRateCardAndAssumptions(
@@ -158,7 +224,8 @@ abstract final class CostMarkdownExporter {
         '| Taille | Optimiste (`O`) | Nominal (`M`) | Pessimiste (`P`) | Espérance PERT |',
       )
       ..writeln('|---|---|---|---|---|');
-    for (final preset in cost.tshirtPresets) {
+    for (final size in CostTShirtSize.standardSizes) {
+      final preset = cost.presetFor(size);
       buf.writeln(
         '| **${_esc(preset.size.code)}** (${_esc(preset.size.label)}) | ${CostCalculator.formatDays(preset.optimisticDays)} | ${CostCalculator.formatDays(preset.mostLikelyDays)} | ${CostCalculator.formatDays(preset.pessimisticDays)} | **${CostCalculator.formatDays(preset.expectedDays)}** |',
       );

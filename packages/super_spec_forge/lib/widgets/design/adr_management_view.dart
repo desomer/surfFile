@@ -17,7 +17,9 @@ import '../../models/build_tech_stack_profile.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/spec_coherence_issue.dart';
 import '../../services/exporters/adr_markdown_exporter.dart';
+import '../../services/search/workspace_similarity_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../workspace/hybrid_similarity_widgets.dart';
 import '../spec_anomaly_dialog.dart';
 import '../spec_split_handle.dart';
 import '../workspace/markdown_viewer_dialog.dart';
@@ -1546,6 +1548,20 @@ class _AdrManagementViewState extends State<AdrManagementView> {
           ),
         ],
         const SizedBox(height: 16),
+        SimilarWorkspaceItemsBanner(
+          itemKey: 'adr:${adr.id}:${adr.updatedAt?.millisecondsSinceEpoch ?? 0}',
+          title: 'ADR similaires ou potentiellement redondants',
+          keyPrefix: 'adr-similar',
+          loader: () => WorkspaceSimilarityAnalyzer.findSimilarAdrs(
+            index: widget.controller.searchIndexService,
+            adr: adr,
+          ),
+          onSelectCandidate: (candidate) {
+            if (adrCatalog.recordById(candidate.entityId) != null) {
+              setState(() => _selectAdrAndSyncPage(candidate.entityId));
+            }
+          },
+        ),
         _sectionCard(
           context,
           title: 'Contexte & problème',

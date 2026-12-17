@@ -297,8 +297,10 @@ class OutboundErrorMappingRule {
     if (externalStatusOrCode.trim().isEmpty) {
       throw const FormatException('Le code d’erreur externe est requis.');
     }
-    if (domainErrorName.trim().isEmpty) {
-      throw const FormatException('Le nom de l’erreur métier du domaine est requis.');
+    if (domainErrorName.trim().isEmpty && fallbackStrategy.trim().isEmpty) {
+      throw const FormatException(
+        'Le nom de l’erreur métier du domaine ou une stratégie de repli est requis.',
+      );
     }
   }
 
@@ -436,11 +438,13 @@ class OutboundResiliencePolicy {
   /// Expression ou champ fournissant la clé d'idempotence (ex. `Order.id` → `Idempotency-Key`).
   final String idempotencyKeySource;
 
-  /// Vérifie les invariants numériques.
+  /// Vérifie les invariants numériques (`timeoutMs == 0` signifie aucun timeout
+  /// explicite configuré ; `failureThreshold == 0` est autorisé lorsque le
+  /// circuit-breaker est désactivé).
   void validate() {
-    if (timeoutMs < 50 || timeoutMs > 600000) {
+    if (timeoutMs != 0 && (timeoutMs < 50 || timeoutMs > 600000)) {
       throw const FormatException(
-        'Le timeout doit être compris entre 50 ms et 600 000 ms.',
+        'Le timeout doit être égal à 0 (non configuré) ou compris entre 50 ms et 600 000 ms.',
       );
     }
     if (maxRetries < 0 || maxRetries > 20) {
@@ -448,9 +452,10 @@ class OutboundResiliencePolicy {
         'Le nombre de retries doit être compris entre 0 et 20.',
       );
     }
-    if (failureThreshold < 1 || failureThreshold > 1000) {
-      throw const FormatException(
-        'Le seuil du circuit-breaker doit être compris entre 1 et 1000.',
+    final minThreshold = circuitBreakerEnabled ? 1 : 0;
+    if (failureThreshold < minThreshold || failureThreshold > 1000) {
+      throw FormatException(
+        'Le seuil du circuit-breaker doit être compris entre $minThreshold et 1000.',
       );
     }
   }

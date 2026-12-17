@@ -41,6 +41,7 @@ mixin _SpecForgeRunTasksMixin
       await _runCatalogStore.saveCatalogForBacklog(active, updated);
     }
     _syncActiveBacklogCache(RequestsBacklogScope.run);
+    _scheduleSearchIndexRunCatalogSync(_runCatalog);
     notifyListeners();
   }
 

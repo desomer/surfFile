@@ -68,12 +68,13 @@ La **dette générée par l’IA agentique** (*Agentic AI Debt*) est l’accumul
 <details>
 <summary><strong>L’illusion des « Skills à tout faire » : pourquoi empiler des règles Markdown ne suffit pas</strong></summary>
 
-Beaucoup d’équipes pensent gouverner l’IA en accumulant des dizaines de fichiers « Skills » génériques censés tout cadrer à la volée. En pratique, piloter un SI critique par une collection de Skills pose quatre problèmes structurels :
+Beaucoup d’équipes pensent gouverner l’IA en accumulant des dizaines de fichiers « Skills » génériques censés tout cadrer à la volée. En pratique, piloter un SI critique par une collection de Skills pose cinq problèmes structurels :
 
 1. **Trop de Skills = saturation & *Skill Confusion*** : empiler des dizaines de fichiers Markdown (architecture, sécurité, front, back, DB, tests, conventions) engorge la fenêtre de contexte du LLM ; les consignes se contredisent et l’attention du modèle se dilue.
 2. **Exécution probabiliste : ils s’exécutent… ou pas** : un Skill reste du texte interprété de façon non déterministe. Sous charge ou sur une tâche complexe, l’agent peut ignorer un skill silencieusement, n’en appliquer que la moitié ou déclencher le mauvais.
 3. **Coût caché de maintenance & *Skill Sprawl*** : chaque évolution de stack, de règle métier ou de contrat oblige à maintenir à la main des dizaines de skills dispersés entre dépôts — qui se désynchronisent du code réel et deviennent une nouvelle documentation morte.
 4. **Aucun validateur d’état ni calcul déterministe** : un Skill *conseille* au LLM quoi faire, mais ne peut ni valider un JSON Schema Draft 2020-12, ni exécuter un audit d’urbanisme, ni calculer un PERT/TCO exact ou vérifier un nommage face au glossaire.
+5. **Charge cognitive & commandes de lancement difficiles à retenir** : multiplier les skills oblige chaque développeur à mémoriser des dizaines de commandes slash, de noms d’invocation ou d’arguments exacts pour déclencher le bon workflow au bon moment — créant une friction mentale permanente, des oublis fréquents et le réflexe de revenir à des prompts approximatifs.
 
 **Pourquoi SpecForge surpasse l’approche par Skills** : au lieu de consignes textuelles probabilistes maintenues à la main, SpecForge orchestre **+20 agents spécialisés par atelier**, **56 outils / MCP internes déterministes** et des **prompts compilés à la demande** par couche et par stack — injectant uniquement le glossaire, les schémas JSON, les ADR *Acceptés* et les Design Patterns exacts requis à l’instant T.
 
@@ -88,6 +89,44 @@ Travailler uniquement en CLI (ligne de commande) avec des retours Markdown qui d
 2. **Lire un JSON Schema complexe à l’œil nu est source d’erreurs** : auditer à la main des schémas JSON Draft 2020-12 imbriqués (sous-objets, tableaux, `$ref`, bornes, regex, `x-enumNames`, `x-database-index`, relations `1:N`) en texte brut épuise l’attention et laisse passer des oublis critiques.
 3. **L’IHM dédiée rend la complexité immédiatement pilotable** : une interface visuelle spécialisée offre un **Arbre & Inspecteur d’objets synchronisé**, un **validateur Seed en direct**, la frise **Event Storming plein écran**, la **Context Map & C4**, l’**Example Mapping 4 couleurs**, le **comparateur Diff 3-voies (`+ / ~ / -`)** et les **matrices Saga/QA**.
 4. **Collaboration multi-profils sans sacrifier les standards ouverts** : grâce au Prisme *Product / Architect / Dev*, un profil métier valide des écrans et règles lisibles sans subir la syntaxe JSON/CLI, tandis que tout reste persisté proprement sous **Git** en JSON/Markdown/**OpenSpec (`specs/`)** pour vos pipelines et agents IDE.
+
+</details>
+
+<details>
+<summary><strong>Pourquoi l’IA peine (et se trompe souvent) face aux décisions d’un SI d’envergure ?</strong></summary>
+
+Développer un système d’information d’entreprise ne se résume pas à produire du code qui compile : c’est prendre en continu des milliers d’arbitrages d’urbanisation, de compromis métier, de conformité, d’exploitation et de TCO. Sur ces choix décisifs, l’IA reste structurellement limitée et choisit fréquemment la mauvaise option :
+
+1. **Optimisation locale par probabilité vs cohérence globale du SI** : un LLM génère la réponse statistiquement la plus plausible à partir de sa fenêtre de contexte immédiate. Il optimise ce qui « compile et répond vite » dans un module isolé, au détriment des invariants transverses, de l’urbanisation entre domaines et de la maintenabilité sur 5 à 10 ans.
+2. **Cécité au contexte organisationnel, politique et réglementaire** : découper des *Bounded Contexts* (loi de Conway), arbitrer entre autonomie des équipes, souveraineté des données, conformité (RGPD, DORA, NIS2) et contraintes contractuelles dépend de réalités humaines et juridiques absentes du code source.
+3. **Compromis irréversibles & coûts cachés invisibles au Jour 1** : choisir entre cohérence forte et *eventual consistency* (Saga), modèle relationnel strict ou événementiel, cache ou recalcul ne se juge pas sur la syntaxe. Sans visibilité sur la volumétrie réelle ni le coût d’une migration à chaud, l’IA opte tantôt pour un raccourci fragile, tantôt pour un *over-engineering* coûteux.
+4. **Lissage silencieux des ambiguïtés et dilemmes métier** : face à deux règles de gestion contradictoires, un cas limite financier ou un arbitrage sécurité/ergonomie (RBAC, audit), l’IA « comble le vide » avec un compromis moyen plausible — là où un expert doit trancher nettement ou dire non.
+5. **Absence d’imputabilité en production (Day 2)** : une IA ne porte ni la responsabilité juridique d’une faille, ni l’astreinte à 3h du matin face à une transaction bloquée. Plus le SI est critique, plus chaque décision structurante (ADR, contrat, schéma, règle `RG-xxx`) doit être posée, comprise et assumée par des humains.
+
+**Avec SpecForge, l’IA ne décide plus à l’aveugle** : vos experts posent et verrouillent les vrais arbitrages (lexique, règles `RG-xxx`, contextes DDD, ADR MADR, contrats et Sagas) avant de déléguer l’exécution répétitive aux agents.
+
+</details>
+
+<details>
+<summary><strong>Pourquoi le développement via IA ne fonctionne-t-il presque jamais du premier coup ? (Limites Front & Back)</strong></summary>
+
+Un agent IA donne l’illusion de livrer 85 à 90 % d’une fonctionnalité en quelques secondes. Pourtant, le code fonctionne très rarement du premier coup en conditions réelles : un LLM prédit une implémentation statistiquement plausible à partir d’un contexte partiel, sans voir l’écran rendu, sans exécuter la base de données ni affronter les contraintes du SI. Les 10 à 15 % restants concentrent l’essentiel des bugs et déclenchent un « effet ping-pong » coûteux en tokens et en régressions — pour des raisons distinctes en **Frontend** et en **Backend** :
+
+**Côté Frontend · UI, UX, États & Rendu**
+1. **Cécité visuelle & ergonomie réelle (« coder sans voir »)** : un LLM écrit du layout (CSS, Flutter, Vue, React) à l’aveugle, sans voir le rendu réel dans le viewport — débordements (*overflow*), alignements instables, hiérarchie visuelle plate, contrastes WCAG non tenus et responsive cassé dès qu’un texte s’allonge.
+2. **Explosion combinatoire des états d’interface** : le premier jet ne couvre que le *happy path* et oublie presque toujours les états critiques : chargement (*skeleton/spinner*), états vides, erreurs réseau partielles, double-clic concurrent, annulation, pagination, filtres combinés et formulaires non enregistrés.
+3. **État client, cycle de vie & effets de bord fragiles** : re-renders en boucle, listeners non libérés, *race conditions* entre appels API asynchrones et désynchronisation entre cache local et état serveur après mutation apparaissent dès les vrais clics utilisateur.
+4. **Dérive du Design System, accessibilité & navigation** : sans tokens, composants atomiques et guards RBAC strictement imposés, l’IA réinvente des styles locaux, duplique des widgets existants, casse la navigation clavier/focus et laisse des impasses de routage.
+5. **Ping-pong de retouches & régressions en cascade** : corriger un écran en langage naturel (« décale ce bouton », « garde la sélection au tri ») fait souvent régresser un autre comportement d’interface — transformant les 10 % restants en longues boucles de retouches.
+
+**Côté Backend · Domaine, Données, Contrats & Production**
+1. **Ambiguïté des règles métier & oubli des cas limites** : sur un prompt générique, l’IA produit une logique nominale plausible mais rate les invariants critiques : arrondis financiers, TVA, fuseaux horaires, droits RBAC par ressource, transitions d’état interdites et règles `Quand / Si / Alors` en conflit.
+2. **Désalignement des contrats, schémas & données réelles** : noms de champs approximatifs ou incohérents entre DTO, OpenAPI, événements AsyncAPI et base de données : nullabilité mal gérée, types laxistes, contraintes d’unicité, relations `1:N`, formats de dates et migrations cassantes.
+3. **Concurrence, transactions & résilience distribuée omises** : dès le premier jet, l’IA omet couramment l’idempotence, le verrouillage optimiste (`__v`), les transactions multi-agrégats, les Sagas avec compensation/rollback, les timeouts/retries et la gestion des échecs partiels sur les APIs externes.
+4. **Performance sous charge & failles de sécurité silencieuses** : un endpoint qui passe avec 5 lignes en base locale cache souvent des requêtes `N+1`, des index manquants, des chargements mémoire non bornés, ou des brèches **BOLA/IDOR**, injections et fuites **PII** dans les logs.
+5. **Tests complaisants & décalage d’environnement** : quand l’IA écrit code et tests dans la même foulée, ses mocks trop permissifs valident ses propres hypothèses erronées (voire des APIs ou versions de librairies obsolètes/hallucinées), reportant les pannes à l’intégration.
+
+**Comment SpecForge maximise la réussite dès le premier jet** : plutôt que de corriger un code deviné à l’aveugle, il verrouille l’amont avant la génération. Côté **Frontend**, il cadre parcours, états d’écran, Design System (`DESIGN.md`, `TOKENS.json`, composants atomiques) et guards RBAC — ou bascule sur le studio No-Code IA **SuperDesigner** quand le code sur-mesure n’est pas requis. Côté **Backend**, il fournit des JSON Schemas stricts, règles `RG-xxx`, contrats OpenAPI/AsyncAPI, Sagas, ADR *Acceptés* et suites BDD/TDD rédigées avant le code — éliminant l’essentiel des allers-retours.
 
 </details>
 

@@ -10,6 +10,7 @@ import '../models/qa/qa_forge_stage.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
 import '../models/ux/ux_forge_stage.dart';
+import 'spec_chat_widgets.dart';
 import 'spec_forge_tooltip.dart';
 
 /// Description immuable d'une action rapide proposée au-dessus de la saisie du chat IA.
@@ -113,9 +114,66 @@ class SpecChatQuickActionsBar extends StatelessWidget {
   }
 }
 
+/// Construit la puce d'action rapide en mode économique (« Compléter avec le brief »)
+/// demandant à l'agent de consulter l'index enrichi et les outils lecture seule
+/// (`list_brief_documents`, `search_brief_documents`, `read_brief_document`)
+/// pour compléter l'étape courante sans injecter les fichiers bruts
+/// (retourne `null` si aucun document de brief n'est importé).
+SpecChatQuickAction? buildBriefDirectQuickAction({
+  required SpecForgeProject project,
+  required String actionId,
+  required String stageDescription,
+  required VoidCallback onPressed,
+}) {
+  final docs = project.briefDocuments;
+  if (docs.isEmpty) return null;
+  final totalBytes = SpecBriefDirectToggleChip.totalBytesOf(docs);
+  final sizeLabel = SpecBriefDirectToggleChip.formatBytes(totalBytes);
+  return SpecChatQuickAction(
+    id: actionId,
+    label: 'Compléter avec le brief (${docs.length})',
+    tooltip:
+        'Mode économique : demande à l’IA de consulter l’index enrichi des '
+        '${docs.length} document(s) de brief ($sizeLabel) et de lire uniquement '
+        'les extraits pertinents via ses outils pour $stageDescription '
+        '(sans envoyer tous les fichiers bruts).',
+    icon: Icons.library_books_outlined,
+    onPressed: onPressed,
+  );
+}
+
 /// Construit les actions rapides contextuelles pour une étape du wizard de
 /// spécification métier ([SpecForgeStage]).
 List<SpecChatQuickAction> buildSpecStageQuickActions({
+  required SpecForgeProject project,
+  required SpecForgeStage stage,
+  required VoidCallback onComplementLexicon,
+  required ValueChanged<String> onSendPrompt,
+  VoidCallback? onAnalyzeWithBriefDirect,
+  AdrCatalog? adrCatalog,
+}) {
+  final briefDirectAction = onAnalyzeWithBriefDirect == null
+      ? null
+      : buildBriefDirectQuickAction(
+          project: project,
+          actionId: 'spec-chat-${stage.name}-brief-direct-action',
+          stageDescription: 'enrichir l’étape « ${stage.title} »',
+          onPressed: onAnalyzeWithBriefDirect,
+        );
+  final base = _buildSpecStageBaseQuickActions(
+    project: project,
+    stage: stage,
+    onComplementLexicon: onComplementLexicon,
+    onSendPrompt: onSendPrompt,
+    adrCatalog: adrCatalog,
+  );
+  return <SpecChatQuickAction>[
+    ...base,
+    ?briefDirectAction,
+  ];
+}
+
+List<SpecChatQuickAction> _buildSpecStageBaseQuickActions({
   required SpecForgeProject project,
   required SpecForgeStage stage,
   required VoidCallback onComplementLexicon,
@@ -548,6 +606,31 @@ List<SpecChatQuickAction> buildUxStageQuickActions({
   required SpecForgeProject project,
   required UxForgeStage stage,
   required ValueChanged<String> onSendPrompt,
+  VoidCallback? onAnalyzeWithBriefDirect,
+}) {
+  final briefDirectAction = onAnalyzeWithBriefDirect == null
+      ? null
+      : buildBriefDirectQuickAction(
+          project: project,
+          actionId: 'ux-chat-${stage.name}-brief-direct-action',
+          stageDescription: 'enrichir l’étape UX « ${stage.title} »',
+          onPressed: onAnalyzeWithBriefDirect,
+        );
+  final base = _buildUxStageBaseQuickActions(
+    project: project,
+    stage: stage,
+    onSendPrompt: onSendPrompt,
+  );
+  return <SpecChatQuickAction>[
+    ...base,
+    ?briefDirectAction,
+  ];
+}
+
+List<SpecChatQuickAction> _buildUxStageBaseQuickActions({
+  required SpecForgeProject project,
+  required UxForgeStage stage,
+  required ValueChanged<String> onSendPrompt,
 }) {
   final ux = project.uxSpec;
   switch (stage) {
@@ -751,6 +834,31 @@ List<SpecChatQuickAction> buildQaStageQuickActions({
   required SpecForgeProject project,
   required QaForgeStage stage,
   required ValueChanged<String> onSendPrompt,
+  VoidCallback? onAnalyzeWithBriefDirect,
+}) {
+  final briefDirectAction = onAnalyzeWithBriefDirect == null
+      ? null
+      : buildBriefDirectQuickAction(
+          project: project,
+          actionId: 'qa-chat-${stage.name}-brief-direct-action',
+          stageDescription: 'enrichir l’étape QA « ${stage.title} »',
+          onPressed: onAnalyzeWithBriefDirect,
+        );
+  final base = _buildQaStageBaseQuickActions(
+    project: project,
+    stage: stage,
+    onSendPrompt: onSendPrompt,
+  );
+  return <SpecChatQuickAction>[
+    ...base,
+    ?briefDirectAction,
+  ];
+}
+
+List<SpecChatQuickAction> _buildQaStageBaseQuickActions({
+  required SpecForgeProject project,
+  required QaForgeStage stage,
+  required ValueChanged<String> onSendPrompt,
 }) {
   final qa = project.qaSpec;
   switch (stage) {
@@ -908,6 +1016,31 @@ List<SpecChatQuickAction> buildQaStageQuickActions({
 /// Construit les actions rapides contextuelles pour une étape du wizard FinOps
 /// & Chiffrage ([CostForgeStage]).
 List<SpecChatQuickAction> buildCostStageQuickActions({
+  required SpecForgeProject project,
+  required CostForgeStage stage,
+  required ValueChanged<String> onSendPrompt,
+  VoidCallback? onAnalyzeWithBriefDirect,
+}) {
+  final briefDirectAction = onAnalyzeWithBriefDirect == null
+      ? null
+      : buildBriefDirectQuickAction(
+          project: project,
+          actionId: 'cost-chat-${stage.name}-brief-direct-action',
+          stageDescription: 'affiner l’étape Coûts « ${stage.title} »',
+          onPressed: onAnalyzeWithBriefDirect,
+        );
+  final base = _buildCostStageBaseQuickActions(
+    project: project,
+    stage: stage,
+    onSendPrompt: onSendPrompt,
+  );
+  return <SpecChatQuickAction>[
+    ...base,
+    ?briefDirectAction,
+  ];
+}
+
+List<SpecChatQuickAction> _buildCostStageBaseQuickActions({
   required SpecForgeProject project,
   required CostForgeStage stage,
   required ValueChanged<String> onSendPrompt,

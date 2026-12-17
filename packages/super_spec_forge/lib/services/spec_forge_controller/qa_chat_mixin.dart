@@ -61,11 +61,19 @@ mixin _SpecForgeQaChatMixin
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty &&
+        !requestsMoreQuestions &&
+        effectiveAttachments.isEmpty) {
       return;
     }
     final stage = current.qaSpec.currentStage;
@@ -78,7 +86,7 @@ mixin _SpecForgeQaChatMixin
       stage: stage,
       userDisplayText: effectiveDisplay,
       promptInput: effectiveDisplay,
-      attachments: attachments,
+      attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
     );

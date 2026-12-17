@@ -660,44 +660,52 @@ void main() {
   });
 
   group('UI — Tuile DesignLinksView, GlossaryGovernanceView & GuardBanner', () {
-    testWidgets('affiche la tuile Gouvernance Glossaire dans Pour l’urbaniste & architecte', (
-      tester,
-    ) async {
-      final catalog = GlossaryGovernanceCatalog(
-        policy: GlossaryGovernancePolicy(
-          enforcementMode: GlossaryEnforcementMode.block,
-        ),
-        rules: <GlossaryToxicSynonymRule>[
-          GlossaryToxicSynonymRule(
-            id: 'gg_amount',
-            canonicalTerm: 'amount',
-            toxicSynonyms: const ['price'],
+    testWidgets(
+      'affiche les tuiles Dictionnaire technique & Modèle et Gouvernance Glossaire dans Conventions & Gouvernance Glossaire',
+      (tester) async {
+        final catalog = GlossaryGovernanceCatalog(
+          policy: GlossaryGovernancePolicy(
+            enforcementMode: GlossaryEnforcementMode.block,
           ),
-        ],
-      );
+          rules: <GlossaryToxicSynonymRule>[
+            GlossaryToxicSynonymRule(
+              id: 'gg_amount',
+              canonicalTerm: 'amount',
+              toxicSynonyms: const ['price'],
+            ),
+          ],
+        );
 
-      DesignLinkItem? tapped;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: DesignLinksView(
-              sections: DesignLinksView.buildDefaultSections(
-                glossaryGovernance: catalog,
+        DesignLinkItem? tapped;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DesignLinksView(
+                sections: DesignLinksView.buildDefaultSections(
+                  glossaryGovernance: catalog,
+                ),
+                onLinkTap: (item) => tapped = item,
               ),
-              onLinkTap: (item) => tapped = item,
             ),
           ),
-        ),
-      );
+        );
 
-      expect(find.text('Gouvernance Glossaire'), findsOneWidget);
-      expect(find.textContaining('1 règle(s)'), findsOneWidget);
-      expect(find.textContaining('Blocage'), findsOneWidget);
+        expect(
+          find.text('Conventions & Gouvernance Glossaire'),
+          findsOneWidget,
+        );
+        expect(find.text('Dictionnaire technique & Modèle'), findsOneWidget);
+        expect(find.text('Gouvernance Glossaire'), findsOneWidget);
+        expect(find.textContaining('1 règle(s)'), findsOneWidget);
+        expect(find.textContaining('Blocage'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('design-link-glossary_governance')));
-      await tester.pumpAndSettle();
-      expect(tapped?.id, 'glossary_governance');
-    });
+        await tester.tap(
+          find.byKey(const ValueKey('design-link-glossary_governance')),
+        );
+        await tester.pumpAndSettle();
+        expect(tapped?.id, 'glossary_governance');
+      },
+    );
 
     testWidgets('GlossaryGovernanceGuardBanner affiche le blocage et applique la suggestion en 1 clic', (
       tester,

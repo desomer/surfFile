@@ -54,11 +54,25 @@ Accessible dans l'onglet **Spec** via la carte **Wizard BDD / Gherkin & TDD** ou
 
 Les données sont stockées dans un **dossier Workspace sélectionnable** (par défaut `~/.super_spec_forge`, ou tout dépôt Git choisi via le sélecteur de workspace dans la barre d'application) :
 
+### Recherche hybride embarquée (SQLite FTS5 + Vecteurs RRF)
+
+Un index local dérivé (`.local/search_index.sqlite`, ignoré par Git) est maintenu automatiquement de façon incrémentale par empreinte de contenu sur l'ensemble du workspace (projets, features, règles `RG-xxx`, exigences, objets métiers, chunks de briefs paginés par lignes, domaines/services/capabilities/modèles Design, Value Objects, ADR, glossaire d'entreprise et catalogue Run). Il combine :
+- **SQLite FTS5 (BM25 + normalisation des accents)** toujours actif localement et hors-ligne ;
+- **Couche vectorielle légère (`Float32List` BLOB + similarité cosinus en `Isolate` + fusion RRF)** configurée en mode `Auto` (Gemini Embeddings ou endpoint OpenAI/local actif), avec override dédié dans **Paramètres → IA & Clés API** (ex. Ollama / `llama.cpp` même sous Claude API/CLI), garde de souveraineté locale et repli transparent sur FTS5 seul.
+
+Cette couche alimente directement :
+1. **Recherche multi-projets** (`ProjectSearchView` en mode *Contenu & Sémantique* + outil IA `search_across_projects`) ;
+2. **Analyse d'impact & similitudes d'architecture** (`ImpactAnalysisEngine.analyzeHybrid`, incluant la détection d'ADR applicables sans mot commun) ;
+3. **Documents de brief** (`search_brief_documents` en mode hybride sur chunks paginés avec numéros de lignes exacts) ;
+4. **Déduplication & synonymes cachés** (`WorkspaceSimilarityAnalyzer` : quasi-doublons dans Run, RG et ADR ; découverte de candidats synonymes sémantiques dans Gouvernance Glossaire avec promotion 1-clic vers les règles morphologiques déterministes) ;
+5. **Serveur MCP local** : outils lecture seule `semantic_search_workspace` et `find_similar_workspace_items` utilisables par VS Code / Copilot, Claude Code et Cursor.
+
 ```text
 <workspace>/
 ├── .gitignore                          # Généré si absent (.local/, exports/, *.tmp.*)
 ├── workspace.json                      # Métadonnées du workspace
 ├── .local/state.json                   # Dernier projet actif sur cette machine (ignoré par Git)
+├── .local/search_index.sqlite          # Index hybride dérivé SQLite FTS5 + vecteurs (ignoré par Git)
 ├── glossary/
 │   ├── glossary.json                   # Conventions & ambiguïtés
 │   ├── chat.json                       # Historique du chat IA du glossaire
@@ -393,6 +407,14 @@ Chaque `SpecFeatureSpec` (`FEAT-01` MVP, `FEAT-02` Lot 2…) conserve sa propre 
 3. **Suivi Build non intrusif (`badge_only`) & Prompts IA Delta (`vN → vN+1`)** :
    - Les 4 indicateurs d'étapes (`Conception`, `Validation`, `Code`, `Livraison`) ne sont jamais rétrogradés automatiquement : des badges explicites (`Nouveau`, `Δ Modifié`, `⇄ Impacté`), un bandeau des artefacts supprimés à décommissionner, un filtre rapide *Évolués* et une sélection en 1 clic signalent les écarts depuis le jalon actif.
    - Dans **Sélection des Prompts IA**, le sélecteur de mode (**Auto selon jalon**, **Delta `vN → vN+1`**, **Complet from scratch**) injecte automatiquement dans les prompts concernés la section **Évolution Inter-Itérations & Consignes de Migration** (changelog structuré, impacts amont, migrations de persistance et adaptation non régressive des tests unitaires).
+
+## Party Mode & Advanced Elicitation transverses (tous ateliers)
+
+Depuis la barre compacte au-dessus du champ de saisie de **tous les chats IA** (Spec 9 étapes, UX, QA, FinOps/Cost, Portfolio, Audit 360°, Règle détaillée `RG-xxx`, ADR, Context Map/C4, Modèles & Contrats, Couche Domain, Use Cases/Sagas, Inbound, Outbound, Value Objects, Conception Frontend, Applicatifs & Services, Capacités, Glossaire & Gouvernance, Run/Backlog et Découpage User Stories), deux déclencheurs ouvrent le dialogue dédié plein écran (`WorkshopCollabDialog`) :
+- **Party Mode** : table ronde multi-personas (2 à N intervenants présélectionnés selon l'atelier + personas personnalisés partagés avec `ThreeAmigosView`, 1 à 3 tours de table, cadre d'élicitation optionnel, questionnaires interactifs `VibeAskUserCard` et synthèse Facilitateur en plan d'actions cochables).
+- **Advanced Elicitation** : challenge ciblé par 1 à 3 lentilles expertes parmi **10 lentilles intégrées** (*Red Team*, *Pre-Mortem J+90*, *Edge-Case Hunter*, *Ambiguity Killer*, *First Principles*, *Avocat du Diable*, *STRIDE / Sécurité & PII*, *Jour 2 / Résilience*, *5 Pourquoi*, *Conflits de parties prenantes*) + lentilles personnalisées, avec constats sourcés par sévérité, enchaînement multi-lentilles (`+ Lentille`) et escalade 1-clic vers **Party Mode**.
+- **Garde-fou lecture seule & Handoff natif** : les agents collaboratifs ne disposent que d'outils strictement en lecture seule (`WorkshopCollabAiEngine.isStrictlyReadOnlyTool`) et n'appliquent aucune mutation directe ; les décisions cochées sont transmises via **Appliquer via l'agent** au chat natif de l'atelier (réutilisant les patchs typés et l'historique Undo/Redo existants).
+- **Persistance locale (`.local/`)** : les sessions et presets personnalisés sont stockés hors Git dans `<workspace>/.local/workshop_collab/` (`LocalWorkshopCollabStore`).
 
 ## Lancement & Validation
 

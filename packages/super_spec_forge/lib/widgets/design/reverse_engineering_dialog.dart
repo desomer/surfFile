@@ -8,6 +8,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +20,7 @@ import 'package:super_container_layout/super_container_layout.dart'
 
 import '../../ai/reverse_engineering_prompt.dart';
 import '../../models/reverse_spec_bundle.dart';
+import '../../models/spec_forge_project.dart';
 import '../../services/reverse_spec_bundle_loader.dart';
 import '../../services/reverse_spec_design_importer.dart';
 import '../../services/reverse_spec_project_importer.dart';
@@ -296,6 +298,7 @@ class _ReverseEngineeringWizardHostState
   String _aiLiveMessage = '';
   String? _aiError;
   bool _importing = false;
+  String _importPhaseLabel = '';
   bool _openInitiativesAfterImport = true;
 
   @override
@@ -546,42 +549,117 @@ class _ReverseEngineeringWizardHostState
     }
   }
 
+  static Future<ReverseSpecImportResult> _buildProjectInIsolate({
+    required ReverseSpecBundle bundle,
+    required ReverseSpecImportPlan plan,
+    required ReverseSpecImportOptions options,
+    required SpecForgeProject? existingProject,
+  }) => Isolate.run(
+    () => ReverseSpecProjectImporter.buildProject(
+      bundle: bundle,
+      plan: plan,
+      options: options,
+      existingProject: existingProject,
+    ),
+  );
+
   Future<void> _executeImport() async {
     final controller = widget.controller;
     final bundle = _bundle;
     final currentPlan = _plan;
     if (controller == null || bundle == null || currentPlan == null) return;
 
+    final stopwatch = Stopwatch()..start();
+    void updateImportPhase(String label) {
+      debugPrint('[ReverseSpecImport] $label (+${stopwatch.elapsedMilliseconds} ms)');
+      if (mounted) {
+        setState(() {
+          _importPhaseLabel = label;
+          _feedbackIsError = false;
+          _feedback = label;
+        });
+      }
+    }
+
     setState(() {
       _importing = true;
-      _feedback = null;
+      _importPhaseLabel = 'Construction du projet…';
+      _feedback = 'Construction du projet (${currentPlan.totalFeaturesCount} feature(s))…';
       _feedbackIsError = false;
     });
+    debugPrint(
+      '[ReverseSpecImport] Démarrage import : ${currentPlan.initiatives.length} initiative(s), '
+      '${currentPlan.totalFeaturesCount} feature(s), '
+      '${currentPlan.selectedBoundedContextIds.length} BC(s).',
+    );
     try {
-      final result = ReverseSpecProjectImporter.buildProject(
-        bundle: bundle,
-        plan: currentPlan,
-        options: _options,
-        existingProject: controller.project,
+      final options = _options;
+      final existingProject = options.createNewProject
+          ? null
+          : controller.project;
+      final result = currentPlan.totalFeaturesCount >= 3
+          ? await _buildProjectInIsolate(
+              bundle: bundle,
+              plan: currentPlan,
+              options: options,
+              existingProject: existingProject,
+            )
+          : ReverseSpecProjectImporter.buildProject(
+              bundle: bundle,
+              plan: currentPlan,
+              options: options,
+              existingProject: existingProject,
+            );
+      final buildMs = stopwatch.elapsedMilliseconds;
+      debugPrint(
+        '[ReverseSpecImport] Projet construit en $buildMs ms : '
+        '${result.stats.initiativesCount} initiative(s), '
+        '${result.stats.featuresCount} feature(s), '
+        '${result.stats.businessObjectsCount} objet(s), '
+        '${result.stats.businessRulesCount} RG, '
+        '${result.stats.requirementsCount} exigence(s), '
+        '${result.stats.gherkinScenariosCount} scénario(s) BDD.',
       );
+
+      updateImportPhase('Sauvegarde du projet sur disque…');
       final persisted = await controller.importReverseSpecProject(
         result.project,
       );
+      debugPrint(
+        '[ReverseSpecImport] Projet « ${persisted.name} » sauvegardé '
+        'en ${stopwatch.elapsedMilliseconds - buildMs} ms.',
+      );
+
       var designAddedSummary = '';
-      if (_options.importDesignCatalog) {
+      if (options.importDesignCatalog) {
+        updateImportPhase('Mise à jour de l’urbanisme Design…');
+        final designStart = stopwatch.elapsedMilliseconds;
         final designResult = ReverseSpecDesignImporter.mergeIntoCatalog(
           existing: controller.domainCatalog,
           bundle: bundle,
           selectedBoundedContextIds: currentPlan.selectedBoundedContextIds,
+          importInboundEndpoints: options.importInboundEndpoints,
         );
         if (designResult.stats.totalAdded > 0) {
           await controller.importReverseSpecDesignCatalog(designResult.catalog);
           designAddedSummary =
-              ' · Urbanisme Design : +${designResult.stats.boundedContextsAdded} BC, '
-              '+${designResult.stats.systemsAdded} applicatif(s), '
-              '+${designResult.stats.c4ContainersAdded} conteneur(s) C4';
+              ' · Urbanisme Design : +${designResult.stats.capabilitiesAdded} Business Capability(s), '
+              '+${designResult.stats.boundedContextsAdded} BC, '
+              '+${designResult.stats.systemsAdded} applicatif(s)'
+              '${designResult.stats.applicationFunctionsAdded > 0 ? ', +${designResult.stats.applicationFunctionsAdded} fonction(s) applicative(s)' : ''}'
+              ', +${designResult.stats.c4ContainersAdded} conteneur(s) C4'
+              '${designResult.stats.exposedApisAdded > 0 ? ', +${designResult.stats.exposedApisAdded} API' : ''}'
+              '${designResult.stats.inboundEndpointsAdded > 0 ? ', +${designResult.stats.inboundEndpointsAdded} route(s) entrante(s)' : ''}';
         }
+        debugPrint(
+          '[ReverseSpecImport] Urbanisme Design traité (+${designResult.stats.totalAdded} actif(s)) '
+          'en ${stopwatch.elapsedMilliseconds - designStart} ms.',
+        );
       }
+
+      debugPrint(
+        '[ReverseSpecImport] Import terminé avec succès en ${stopwatch.elapsedMilliseconds} ms.',
+      );
       if (!mounted) return;
       final finalResult = ReverseSpecImportResult(
         project: persisted,
@@ -603,14 +681,22 @@ class _ReverseEngineeringWizardHostState
         finalResult,
         openInitiatives: _openInitiativesAfterImport,
       );
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      debugPrint(
+        '[ReverseSpecImport] ERREUR après ${stopwatch.elapsedMilliseconds} ms : $error\n$stackTrace',
+      );
       if (!mounted) return;
       setState(() {
         _feedbackIsError = true;
         _feedback = 'Import impossible : $error';
       });
     } finally {
-      if (mounted) setState(() => _importing = false);
+      if (mounted) {
+        setState(() {
+          _importing = false;
+          _importPhaseLabel = '';
+        });
+      }
     }
   }
 
@@ -872,7 +958,9 @@ class _ReverseEngineeringWizardHostState
               : const Icon(Icons.rocket_launch_rounded, size: 18),
           label: Text(
             _importing
-                ? 'Import en cours…'
+                ? (_importPhaseLabel.isNotEmpty
+                      ? _importPhaseLabel
+                      : 'Import en cours…')
                 : 'Importer et initialiser le projet',
           ),
         ),

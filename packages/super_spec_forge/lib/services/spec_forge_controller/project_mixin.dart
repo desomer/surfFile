@@ -121,6 +121,7 @@ mixin _SpecForgeProjectMixin
     nextCatalog.validate();
     _domainCatalog = nextCatalog;
     await _domainCatalogStore.save(nextCatalog);
+    _scheduleSearchIndexDomainCatalogSync(nextCatalog);
     notifyListeners();
     return nextCatalog;
   }
@@ -637,53 +638,116 @@ mixin _SpecForgeProjectMixin
     await updateProject(next, recordUndo: recordUndo);
   }
 
-  /// Valide et met à jour le volet FinOps / Estimation de coût IT du projet actif (avec Undo/Redo et sauvegarde).
+  /// Valide et met à jour le volet FinOps / Estimation de coût IT selon la portée active
+  /// (`projectCostSpec` en mode « Tout le projet », ou `costSpec` de la FEAT active).
   Future<void> updateCostSpec(
     CostForgeSpec updatedCost, {
     bool recordUndo = true,
+    CostWorkspaceScopeMode? scopeModeOverride,
   }) async {
     updatedCost.validate();
     final current = _project;
-    if (current == null || current.costSpec == updatedCost) return;
-    final next = current.copyWith(costSpec: updatedCost);
+    if (current == null) return;
+    final effectiveMode = CostProjectAggregator.effectiveScopeMode(
+      current,
+      scopeModeOverride ?? _costScopeMode,
+    );
+    final isWholeProject = effectiveMode == CostWorkspaceScopeMode.wholeProject;
+    final currentCost = isWholeProject
+        ? current.projectCostSpec
+        : current.costSpec;
+    if (currentCost == updatedCost) return;
+    final next = isWholeProject
+        ? current.copyWith(projectCostSpec: updatedCost)
+        : current.copyWith(costSpec: updatedCost);
     next.validate();
     await updateProject(next, recordUndo: recordUndo);
   }
 
-  /// Pré-remplit en 1 clic de manière non destructive les lots WBS, le socle Run et les risques depuis les artefacts du projet.
+  /// Pré-remplit en 1 clic de manière non destructive les lots WBS, le socle Run et les risques
+  /// depuis les artefacts du projet (dédupliqué tout-projet en mode « Tout le projet », ou sur la FEAT active).
   Future<CostSeedResult> seedCostFromProject() async {
     final current = _project;
     if (current == null) {
       return CostSeedResult(spec: CostForgeSpec.empty);
     }
-    final seeded = CostAutoSeeder.seedFromProject(
+    final effectiveMode = CostProjectAggregator.effectiveScopeMode(
       current,
-      enterpriseRateCard: _enterpriseRateCard,
+      _costScopeMode,
     );
-    if (seeded.spec != current.costSpec) {
-      await updateCostSpec(seeded.spec);
+    final isWholeProject = effectiveMode == CostWorkspaceScopeMode.wholeProject;
+    final seeded = isWholeProject
+        ? CostAutoSeeder.seedWholeProject(
+            current,
+            enterpriseRateCard: _enterpriseRateCard,
+          )
+        : CostAutoSeeder.seedFromProject(
+            current,
+            enterpriseRateCard: _enterpriseRateCard,
+          );
+    final currentCost = isWholeProject
+        ? current.projectCostSpec
+        : current.costSpec;
+    if (seeded.spec != currentCost) {
+      await updateCostSpec(seeded.spec, scopeModeOverride: effectiveMode);
     }
     return seeded;
   }
 
-  /// Applique la grille tarifaire d'entreprise ([enterpriseRateCard] ou [overrideCard]) au projet actif.
+  /// Consolide les chiffrages unitaires déjà saisis sur les features ([SpecFeatureSpec.costSpec])
+  /// vers le chiffrage **Tout le projet** ([SpecForgeProject.projectCostSpec]), en dédupliquant
+  /// les objets métiers mutualisés, les postes Run partagés et les risques redondants.
+  Future<CostConsolidationResult> consolidateFeatureCostsToProject({
+    bool switchToWholeProjectScope = true,
+  }) async {
+    final current = _project;
+    if (current == null) {
+      return CostConsolidationResult(spec: CostForgeSpec.empty);
+    }
+    final result = CostProjectAggregator.consolidateFromFeatures(
+      current,
+      enterpriseRateCard: _enterpriseRateCard,
+    );
+    if (switchToWholeProjectScope &&
+        _costScopeMode != CostWorkspaceScopeMode.wholeProject) {
+      _costScopeMode = CostWorkspaceScopeMode.wholeProject;
+    }
+    if (result.spec != current.projectCostSpec) {
+      final next = current.copyWith(projectCostSpec: result.spec);
+      next.validate();
+      await updateProject(next);
+    } else if (switchToWholeProjectScope) {
+      notifyListeners();
+    }
+    return result;
+  }
+
+  /// Applique la grille tarifaire d'entreprise ([enterpriseRateCard] ou [overrideCard]) à la portée Coûts active.
   Future<bool> applyEnterpriseRateCardToProject([
     EnterpriseRateCard? overrideCard,
   ]) async {
     final current = _project;
     if (current == null) return false;
     final targetCard = overrideCard ?? _enterpriseRateCard;
-    final nextCost = current.costSpec.applyEnterpriseRateCard(targetCard);
-    if (nextCost == current.costSpec) return false;
+    final activeCost = CostProjectAggregator.resolveEffectiveCostSpec(
+      current,
+      _costScopeMode,
+    );
+    final nextCost = activeCost.applyEnterpriseRateCard(targetCard);
+    if (nextCost == activeCost) return false;
     await updateCostSpec(nextCost);
     return true;
   }
 
-  /// Promeut la grille TJM et les abaques du projet actif vers la grille tarifaire d'entreprise partagée.
+  /// Promeut la grille TJM et les abaques de la portée Coûts active vers la grille tarifaire d'entreprise partagée.
   Future<void> promoteProjectRateCardToEnterprise() async {
     final current = _project;
     if (current == null) return;
-    await updateEnterpriseRateCard(current.costSpec.toEnterpriseRateCard());
+    final activeCost = CostProjectAggregator.resolveEffectiveCostSpec(
+      current,
+      _costScopeMode,
+    );
+    await updateEnterpriseRateCard(activeCost.toEnterpriseRateCard());
   }
 
   /// Définit la langue officielle des mots-clés Gherkin (`fr` / `en`) du projet actif (annulable via Undo/Redo).
@@ -751,16 +815,27 @@ mixin _SpecForgeProjectMixin
     );
   }
 
-  /// Exécute la recherche déterministe d'impact et de similitudes d'architecture
-  /// sur les domaines, services, capacités et objets métiers existants, puis
-  /// fusionne le résultat dans le projet actif en préservant les décisions utilisateur.
+  /// Exécute la recherche hybride (déterministe + sémantique FTS5/vecteurs)
+  /// d'impact et de similitudes d'architecture sur les domaines, services,
+  /// capacités, objets métiers existants et ADR, puis fusionne le résultat dans
+  /// le projet actif en préservant les décisions utilisateur.
   Future<ImpactAnalysisScanResult?> runImpactAnalysisScan() async {
     final current = _project;
     if (current == null) return null;
-    final result = ImpactAnalysisEngine.analyze(
-      project: current,
-      domainCatalog: _domainCatalog,
-    );
+    final service = _searchIndexService;
+    final ImpactAnalysisScanResult result;
+    if (service != null && service.isReady) {
+      result = await ImpactAnalysisEngine.analyzeHybrid(
+        project: current,
+        domainCatalog: _domainCatalog,
+        hybridSearch: service.search,
+      );
+    } else {
+      result = ImpactAnalysisEngine.analyze(
+        project: current,
+        domainCatalog: _domainCatalog,
+      );
+    }
     var next = current.copyWith(impactAnalysis: result.spec);
     final stageState = next.stageStateFor(SpecForgeStage.impactAnalysis);
     if (stageState.status == SpecStageStatus.notStarted &&

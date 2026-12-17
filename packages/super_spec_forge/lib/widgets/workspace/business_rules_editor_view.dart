@@ -189,6 +189,12 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                   .approveAllReverseSpecArtifacts(const {
                     ReverseSpecArtifactKind.businessRule,
                   }),
+              onOpenAuditReport: project.reverseSpecAuditReport == null
+                  ? null
+                  : () => showReverseSpecAuditReportDialog(
+                      context,
+                      project.reverseSpecAuditReport!,
+                    ),
             ),
           ),
         const Divider(height: 1),
@@ -275,6 +281,25 @@ class _BusinessRulesEditorViewState extends State<BusinessRulesEditorView> {
                                       label: Text(rule.priority.label),
                                       visualDensity: VisualDensity.compact,
                                     ),
+                                    if (rule.parentRuleCode.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Tooltip(
+                                        message:
+                                            'Règle micro rattachée à la règle macro ${rule.parentRuleCode}',
+                                        child: Chip(
+                                          key: ValueKey(
+                                            'rule-parent-chip-${rule.id}',
+                                          ),
+                                          avatar: const Icon(
+                                            Icons
+                                                .subdirectory_arrow_right_rounded,
+                                            size: 14,
+                                          ),
+                                          label: Text(rule.parentRuleCode),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                      ),
+                                    ],
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(

@@ -95,15 +95,19 @@ class ApplicationSelectorDialog extends StatefulWidget {
   );
 
   /// Ouvre le sélecteur de dossier natif Windows via `FolderBrowserDialog`.
-  static Future<String?> pickDirectoryNative(String? initialDirectory) async {
+  static Future<String?> pickDirectoryNative(
+    String? initialDirectory, {
+    String description = "Sélectionner un dossier d'application",
+  }) async {
     if (!Platform.isWindows) return null;
     final initial = initialDirectory?.trim() ?? '';
     final hasInitial = initial.isNotEmpty && Directory(initial).existsSync();
     final escaped = initial.replaceAll("'", "''");
+    final escapedDescription = description.replaceAll("'", "''");
     final script =
         'Add-Type -AssemblyName System.Windows.Forms; '
         r'$d = New-Object System.Windows.Forms.FolderBrowserDialog; '
-        r"$d.Description = 'Sélectionner un dossier d''application'; "
+        "\$d.Description = '$escapedDescription'; "
         r'$d.ShowNewFolderButton = $true; '
         '${hasInitial ? "\$d.SelectedPath = '$escaped'; " : ''}'
         r'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { '

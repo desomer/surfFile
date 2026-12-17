@@ -237,6 +237,171 @@ void main() {
     );
 
     test(
+      'tolère caractères de contrôle bruts, échappements invalides, BOM et virgules finales',
+      () {
+        const raw = '\uFEFF{\u00A0'
+            '"message": "Ligne 1\nLigne 2\tavec\x07son et l\\\'Outbox (C:\\dev\\users)",\n'
+            '// commentaire de l\'agent\n'
+            '"specPatch": {"records": [{"title": "ADR-1",},],},\n'
+            '}';
+        final resp = SpecAgentResponse.parse(raw);
+        expect(
+          resp.message,
+          "Ligne 1\nLigne 2\tavec\x07son et l'Outbox (C:\\dev\\users)",
+        );
+        expect(resp.specPatch, isNotNull);
+        final records = resp.specPatch!['records'] as List;
+        expect((records.single as Map)['title'], 'ADR-1');
+      },
+    );
+
+    test(
+      'extrait le JSON entouré de prose, de fences Markdown et de ``` imbriqués',
+      () {
+        const raw =
+            'Voici l’analyse pour le contexte {billing} :\n\n'
+            '```json\n'
+            '{\n'
+            '  "message": "Voici le diagramme :\n```mermaid\ngraph TD\n  A-->B\n```",\n'
+            '  "specPatch": {"records": [{"title": "Utiliser Outbox"}]}\n'
+            '}\n'
+            '```\n\n'
+            'Souhaitez-vous passer cet ADR au statut accepté ?';
+        final resp = SpecAgentResponse.parse(raw);
+        expect(resp.message, contains('```mermaid'));
+        expect(resp.specPatch, isNotNull);
+        final records = resp.specPatch!['records'] as List;
+        expect((records.single as Map)['title'], 'Utiliser Outbox');
+      },
+    );
+
+    test(
+      'répare un fence ouvrant sans fence fermant contenant ``` dans le message',
+      () {
+        const raw =
+            '```json\n'
+            '{"message": "Exemple :\\n```yaml\\nkey: value\\n```", "specPatch": null}';
+        final resp = SpecAgentResponse.parse(raw);
+        expect(resp.message, contains('```yaml'));
+        expect(resp.specPatch, isNull);
+      },
+    );
+
+    test(
+      'répare des guillemets doubles non échappés dans une chaîne et des délimiteurs finaux manquants',
+      () {
+        const rawQuoted =
+            '{"message": "Choisir "PostgreSQL", puis migrer l\'écran 15" haute def.", "specPatch": null}';
+        final respQuoted = SpecAgentResponse.parse(rawQuoted);
+        expect(
+          respQuoted.message,
+          'Choisir "PostgreSQL", puis migrer l\'écran 15" haute def.',
+        );
+
+        const rawMissingBrace =
+            '{"message": "ADR créé.", "specPatch": {"records": [{"title": "ADR-1"}]';
+        final respMissingBrace = SpecAgentResponse.parse(rawMissingBrace);
+        expect(respMissingBrace.message, 'ADR créé.');
+        final records = respMissingBrace.specPatch!['records'] as List;
+        expect((records.single as Map)['title'], 'ADR-1');
+      },
+    );
+
+    test(
+      'conserve FormatException sur troncature mid-string, texte libre ou JSON non-objet',
+      () {
+        expect(
+          () => SpecAgentResponse.parse('{"message": "Réponse tronquée'),
+          throwsFormatException,
+        );
+        expect(
+          () => SpecAgentResponse.parse(
+            'Je recommande Kafka avec par exemple {"topic": "orders"} en prod.',
+          ),
+          throwsFormatException,
+        );
+        expect(
+          () => SpecAgentResponse.parse('[1, 2, 3]'),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test(
+      'SpecDeltaRecovery.trySalvageObjectField récupère un patch tronqué avec sauts de ligne bruts',
+      () {
+        const truncated =
+            '{"message": "Début", "specPatch": {"records": [{"title": "ADR\nLigne 2"}], "extra": "tron';
+        final salvaged = SpecDeltaRecovery.trySalvageObjectField(
+          truncated,
+          'specPatch',
+        );
+        expect(salvaged, isNotNull);
+        final records = salvaged!['records'] as List;
+        expect((records.single as Map)['title'], 'ADR\nLigne 2');
+      },
+    );
+
+    test(
+      'répare un mermaidDiagram multiligne contenant des nœuds ["..."], losanges {"..."} et citations "A", "B"',
+      () {
+        const raw =
+            '{"message": "Options "A", "B" et "C" comparées (https://example.com/adr).", '
+            '"specPatch": {"records": [{"title": "ADR-1", '
+            '"mermaidDiagram": "flowchart TD\n'
+            '  A["Service A"] --> B{"Décision OK?"}\n'
+            '  B -->|"Oui"| C["Base PostgreSQL"]\n'
+            '  B -->|"Non"| D{"Fallback"}",'
+            '"enforcementRules": ["Toujours valider A["Service A"]"]}]}}';
+        final resp = SpecAgentResponse.parse(raw);
+        expect(
+          resp.message,
+          'Options "A", "B" et "C" comparées (https://example.com/adr).',
+        );
+        final record = (resp.specPatch!['records'] as List).single as Map;
+        expect(record['mermaidDiagram'], contains('B{"Décision OK?"}'));
+        expect(record['mermaidDiagram'], contains('B -->|"Oui"| C["Base PostgreSQL"]'));
+        expect(
+          (record['enforcementRules'] as List).single,
+          'Toujours valider A["Service A"]',
+        );
+      },
+    );
+
+    test(
+      'enrichit le FormatException avec offset, caractère, clé probable, extrait et l’injecte dans le prompt de reprise',
+      () {
+        final padding = 'x' * 950;
+        final broken =
+            '{"message": "$padding", "specPatch": {"records": [{"mermaidDiagram": @invalide}]}}';
+        FormatException? caught;
+        try {
+          SpecAgentResponse.parse(broken);
+        } on FormatException catch (error) {
+          caught = error;
+        }
+        expect(caught, isNotNull);
+        expect(caught!.message, contains('à offset '));
+        expect(caught.message, contains("'@' (U+0040)"));
+        expect(caught.message, contains('clé probable : "mermaidDiagram"'));
+        expect(caught.message, contains('▶@invalide'));
+
+        final retryPrompt = SpecDeltaRecovery.buildDeltaRetryPrompt(
+          refreshedTurnPrompt: 'Contexte ADR',
+          priorCauses: <String>['Tentative 1 (FormatException) : ${caught.message}'],
+          salvage: SpecSalvageOutcome.none(
+            SpecForgeProject.fromIdea(idea: 'ADR', name: 'ADR', id: 'adr_t'),
+            wasTruncated: true,
+          ),
+          rawFailedResponse: broken,
+        );
+        expect(retryPrompt, contains('Zone exacte de l’erreur'));
+        expect(retryPrompt, contains('mermaidDiagram'));
+        expect(retryPrompt, contains('▶@invalide'));
+      },
+    );
+
+    test(
       'fusionne incrémentalement et supprime par ID via SpecPatchApplier',
       () {
         final project = SpecForgeProject.fromIdea(
@@ -682,6 +847,26 @@ void main() {
         expect(filterRes.isError, isFalse);
         expect(appliedFilter, 'numero');
         expect(filterRes.data['matchingObjectCount'], 1);
+
+        final renameRes = await registry.execute(
+          VibeToolCall(
+            id: '12',
+            name: 'rename_workspace_project',
+            arguments: const {'newName': 'Facturation B2B'},
+          ),
+        );
+        expect(renameRes.isError, isFalse);
+        expect(renameRes.data['newName'], 'Facturation B2B');
+        expect(current.name, 'Facturation B2B');
+
+        final renameEmptyRes = await registry.execute(
+          VibeToolCall(
+            id: '13',
+            name: 'rename_workspace_project',
+            arguments: const {'newName': '   '},
+          ),
+        );
+        expect(renameEmptyRes.isError, isTrue);
       },
     );
 

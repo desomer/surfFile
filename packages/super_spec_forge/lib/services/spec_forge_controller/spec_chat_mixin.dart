@@ -137,12 +137,20 @@ mixin _SpecForgeSpecChatMixin
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
     SpecForgeStage? stageOverride,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty &&
+        !requestsMoreQuestions &&
+        effectiveAttachments.isEmpty) {
       return;
     }
     final stage = stageOverride ?? current.currentStage;
@@ -155,7 +163,7 @@ mixin _SpecForgeSpecChatMixin
       stage: stage,
       userDisplayText: effectiveDisplay,
       promptInput: effectiveDisplay,
-      attachments: attachments,
+      attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
     );
@@ -325,18 +333,24 @@ mixin _SpecForgeSpecChatMixin
   Future<void> sendGlobalQuestion(
     String text, {
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && attachments.isEmpty) return;
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty && effectiveAttachments.isEmpty) return;
     final effectiveText = trimmed.isNotEmpty
         ? trimmed
         : 'Analyse les pièces jointes au regard de l’ensemble du projet.';
     await _runGlobalQuestionTurn(
       userDisplayText: effectiveText,
       questionInput: effectiveText,
-      attachments: attachments,
+      attachments: effectiveAttachments,
     );
   }
 

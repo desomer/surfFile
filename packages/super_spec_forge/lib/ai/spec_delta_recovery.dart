@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show immutable;
 
@@ -9,6 +10,7 @@ import '../models/domain_catalog.dart';
 import '../models/spec_forge_project.dart';
 import 'cost_patch_applier.dart';
 import 'spec_patch_applier.dart';
+import 'spec_stream_parser.dart';
 
 /// Résultat immuable d'une tentative de récupération partielle après échec IA.
 @immutable
@@ -104,12 +106,14 @@ abstract final class SpecDeltaRecovery {
   );
 
   /// Construit le prompt de relance delta incluant le contexte actualisé,
-  /// les causes précédentes et les entrées à corriger ou compléter.
+  /// les causes précédentes, la zone exacte de l'erreur (si un offset est connu)
+  /// et les entrées à corriger ou compléter.
   static String buildDeltaRetryPrompt({
     required String refreshedTurnPrompt,
     required List<String> priorCauses,
     required SpecSalvageOutcome salvage,
     String? rawFailedResponse,
+    int? errorOffset,
   }) {
     final buf = StringBuffer(refreshedTurnPrompt)
       ..writeln()
@@ -131,7 +135,9 @@ abstract final class SpecDeltaRecovery {
     if (salvage.wasTruncated) {
       buf.writeln(
         '- La réponse précédente était tronquée ou mal formée en JSON : '
-        'renvoie un objet JSON complet, compact et strictement valide.',
+        'renvoie un objet JSON complet, compact et strictement valide '
+        '(échappe impérativement les retours à la ligne \\n et les guillemets \\" '
+        'dans les champs texte / mermaidDiagram / markdown).',
       );
     }
 
@@ -142,22 +148,49 @@ abstract final class SpecDeltaRecovery {
       }
     }
 
-    if (!salvage.hasCheckpoint &&
-        rawFailedResponse != null &&
-        rawFailedResponse.trim().isNotEmpty) {
+    if (rawFailedResponse != null && rawFailedResponse.trim().isNotEmpty) {
       final excerpt = rawFailedResponse.trim();
-      final clipped = excerpt.length > 800
-          ? '${excerpt.substring(0, 800)}…'
-          : excerpt;
-      buf
-        ..writeln('- Extrait de la réponse rejetée :')
-        ..writeln(clipped);
+      final resolvedOffset =
+          errorOffset ?? _extractLastErrorOffset(priorCauses);
+      if (resolvedOffset != null) {
+        final safeOffset = resolvedOffset.clamp(0, excerpt.length);
+        final start = math.max(0, safeOffset - 200);
+        final end = math.min(excerpt.length, safeOffset + 200);
+        final before = excerpt.substring(start, safeOffset);
+        final after = excerpt.substring(safeOffset, end);
+        buf
+          ..writeln(
+            '- Zone exacte de l’erreur dans la réponse rejetée '
+            '(autour de l’offset $resolvedOffset, marqueur ▶) :',
+          )
+          ..writeln(
+            '${start > 0 ? '…' : ''}$before▶$after${end < excerpt.length ? '…' : ''}',
+          );
+      } else if (!salvage.hasCheckpoint) {
+        final clipped = excerpt.length > 800
+            ? '${excerpt.substring(0, 800)}…'
+            : excerpt;
+        buf
+          ..writeln('- Extrait de la réponse rejetée :')
+          ..writeln(clipped);
+      }
     }
 
     buf.writeln(
       'Corrige uniquement les points en erreur ou manquants et renvoie un JSON valide conforme au schéma.',
     );
     return buf.toString();
+  }
+
+  static int? _extractLastErrorOffset(List<String> priorCauses) {
+    final pattern = RegExp(r'\boffset\s+(\d+)\b');
+    for (var i = priorCauses.length - 1; i >= 0; i--) {
+      final match = pattern.firstMatch(priorCauses[i]);
+      if (match != null) {
+        return int.tryParse(match.group(1)!);
+      }
+    }
+    return null;
   }
 
   /// Tente d'extraire et équilibrer un champ objet JSON racine (`"specPatch"`,
@@ -175,16 +208,21 @@ abstract final class SpecDeltaRecovery {
     // Essaie d'abord de fermer les accolades/crochets ouverts pour décoder le préfixe sain.
     final balanced = _closeOpenJsonContainers(slice);
     if (balanced == null) return null;
-    try {
-      final decoded = jsonDecode(balanced);
-      if (decoded is Map) {
-        return <String, Object?>{
-          for (final entry in decoded.entries)
-            if (entry.key is String) entry.key as String: entry.value,
-        };
+    for (final candidate in <String>[
+      balanced,
+      SpecAgentResponse.sanitizeJson(balanced),
+    ]) {
+      try {
+        final decoded = jsonDecode(candidate);
+        if (decoded is Map) {
+          return <String, Object?>{
+            for (final entry in decoded.entries)
+              if (entry.key is String) entry.key as String: entry.value,
+          };
+        }
+      } catch (_) {
+        // Tente la variante assainie.
       }
-    } catch (_) {
-      return null;
     }
     return null;
   }
@@ -209,7 +247,7 @@ abstract final class SpecDeltaRecovery {
           escaped = true;
         } else if (ch == '"') {
           inString = false;
-          if (stack.length <= 2) {
+          if (stack.length <= 2 && !_isFollowedByColon(input, i + 1)) {
             lastSafeIndex = i + 1;
           }
         }
@@ -266,5 +304,16 @@ abstract final class SpecDeltaRecovery {
     }
     if (str) return null;
     return '$prefix${closing.reversed.join()}';
+  }
+
+  static bool _isFollowedByColon(String input, int start) {
+    for (var i = start; i < input.length; i++) {
+      final unit = input.codeUnitAt(i);
+      if (unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D) {
+        continue;
+      }
+      return unit == 0x3A;
+    }
+    return false;
   }
 }

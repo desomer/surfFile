@@ -197,14 +197,16 @@ class ReverseSpecCoverageEntry {
 @immutable
 class ReverseSpecExposedApi {
   /// Construit une API exposée.
-  const ReverseSpecExposedApi({
+  ReverseSpecExposedApi({
     required this.id,
     required this.name,
     this.protocol = 'REST',
     this.endpoint = '',
     this.systemId = '',
     this.description = '',
-  });
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant (`api-...`).
   final String id;
@@ -224,6 +226,12 @@ class ReverseSpecExposedApi {
   /// Description éventuelle.
   final String description;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecExposedApi.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
@@ -242,6 +250,10 @@ class ReverseSpecExposedApi {
       endpoint: endpoint,
       systemId: _str(map['systemId']),
       description: _str(map['description']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
@@ -839,9 +851,12 @@ class ReverseSpecFeature {
     List<String> domainIds = const <String>[],
     List<String> personaIds = const <String>[],
     List<String> capabilityIds = const <String>[],
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
   }) : domainIds = List<String>.unmodifiable(domainIds),
        personaIds = List<String>.unmodifiable(personaIds),
-       capabilityIds = List<String>.unmodifiable(capabilityIds);
+       capabilityIds = List<String>.unmodifiable(capabilityIds),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant stable (`feat-...`).
   final String id;
@@ -864,6 +879,12 @@ class ReverseSpecFeature {
   /// Capacités macro associées.
   final List<String> capabilityIds;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecFeature.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
@@ -876,6 +897,10 @@ class ReverseSpecFeature {
       domainIds: _strList(map['domainIds']),
       personaIds: _strList(map['personaIds']),
       capabilityIds: _strList(map['capabilityIds']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
@@ -891,9 +916,12 @@ class ReverseSpecPersona {
     List<String> roleIds = const <String>[],
     List<String> goals = const <String>[],
     List<String> painPoints = const <String>[],
+    this.assessment = 'inferred',
+    List<String> evidenceIds = const <String>[],
   }) : roleIds = List<String>.unmodifiable(roleIds),
        goals = List<String>.unmodifiable(goals),
-       painPoints = List<String>.unmodifiable(painPoints);
+       painPoints = List<String>.unmodifiable(painPoints),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant stable (`persona-...`).
   final String id;
@@ -913,6 +941,12 @@ class ReverseSpecPersona {
   /// Difficultés constatées.
   final List<String> painPoints;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecPersona.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
@@ -926,6 +960,10 @@ class ReverseSpecPersona {
       roleIds: _strList(map['roleIds']),
       goals: _strList(map['goals']),
       painPoints: _strList(map['painPoints']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'inferred'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
@@ -939,7 +977,10 @@ class ReverseSpecRole {
     required this.name,
     this.description = '',
     List<String> permissions = const <String>[],
-  }) : permissions = List<String>.unmodifiable(permissions);
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : permissions = List<String>.unmodifiable(permissions),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant stable (`role-...`).
   final String id;
@@ -953,6 +994,12 @@ class ReverseSpecRole {
   /// Permissions observées.
   final List<String> permissions;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecRole.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
@@ -962,31 +1009,54 @@ class ReverseSpecRole {
       name: name.isEmpty ? 'Rôle' : name,
       description: _str(map['description']),
       permissions: _strList(map['permissions']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
 
-/// Capacité macro identifiée dans l'audit.
+/// Business Capability macro (couche Strategy ArchiMate, L1/L2) identifiée dans `index.json`.
 @immutable
 class ReverseSpecCapability {
-  /// Construit une capacité auditée.
+  /// Construit une Business Capability auditée.
   ReverseSpecCapability({
     required this.id,
     required this.name,
+    this.code = '',
     this.description = '',
+    this.parentCapabilityId,
+    this.strategicType = '',
+    this.ownerTeam = '',
     List<String> domainIds = const <String>[],
     List<String> boundedContextIds = const <String>[],
+    this.assessment = 'inferred',
+    List<String> evidenceIds = const <String>[],
   }) : domainIds = List<String>.unmodifiable(domainIds),
-       boundedContextIds = List<String>.unmodifiable(boundedContextIds);
+       boundedContextIds = List<String>.unmodifiable(boundedContextIds),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant stable (`cap-...`).
   final String id;
 
-  /// Nom de la capacité.
+  /// Code canonique optionnel en kebab-case.
+  final String code;
+
+  /// Nom nominal de la Business Capability (sans verbe d'action ni nom d'app).
   final String name;
 
   /// Description métier.
   final String description;
+
+  /// Identifiant de la Business Capability parente L1 (null pour une L1).
+  final String? parentCapabilityId;
+
+  /// Classification stratégique DDD (`core`, `supporting`, `generic` ou vide).
+  final String strategicType;
+
+  /// Équipe propriétaire si prouvée (vide si non renseignée).
+  final String ownerTeam;
 
   /// Domaines rattachés.
   final List<String> domainIds;
@@ -994,16 +1064,165 @@ class ReverseSpecCapability {
   /// Bounded Contexts rattachés.
   final List<String> boundedContextIds;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecCapability.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
     final name = _str(map['name']);
+    final rawParent = _str(map['parentCapabilityId']);
     return ReverseSpecCapability(
       id: _str(map['id']).isEmpty ? 'cap_${name.hashCode.abs()}' : _str(map['id']),
-      name: name.isEmpty ? 'Capacité' : name,
+      code: _str(map['code']),
+      name: name.isEmpty ? 'Business Capability' : name,
       description: _str(map['description']),
+      parentCapabilityId: rawParent.isEmpty ? null : rawParent,
+      strategicType: _str(map['strategicType']),
+      ownerTeam: _str(map['ownerTeam']),
       domainIds: _strList(map['domainIds']),
       boundedContextIds: _strList(map['boundedContextIds']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'inferred'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
+    );
+  }
+}
+
+/// Sous-fonction applicative (ArchiMate Application Function L2) portée par un applicatif.
+@immutable
+class ReverseSpecApplicationSubFunction {
+  /// Construit une sous-fonction applicative auditée.
+  ReverseSpecApplicationSubFunction({
+    required this.id,
+    required this.name,
+    this.code = '',
+    this.description = '',
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : evidenceIds = List<String>.unmodifiable(evidenceIds);
+
+  /// Identifiant stable (`appfn-...`).
+  final String id;
+
+  /// Code kebab-case optionnel.
+  final String code;
+
+  /// Libellé de la sous-fonction applicative.
+  final String name;
+
+  /// Description technique / fonctionnelle observée dans le code.
+  final String description;
+
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecApplicationSubFunction.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final name = _str(map['name']);
+    return ReverseSpecApplicationSubFunction(
+      id: _str(map['id']).isEmpty
+          ? 'appfn_sub_${name.hashCode.abs()}'
+          : _str(map['id']),
+      code: _str(map['code']),
+      name: name.isEmpty ? 'Sous-fonction applicative' : name,
+      description: _str(map['description']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
+    );
+  }
+}
+
+/// Fonction applicative (ArchiMate Application Function L1) portée par un
+/// `Application Component` (`systemId`) et réalisant une ou plusieurs Business Capabilities.
+@immutable
+class ReverseSpecApplicationFunction {
+  /// Construit une fonction applicative auditée.
+  ReverseSpecApplicationFunction({
+    required this.id,
+    required this.name,
+    this.code = '',
+    this.description = '',
+    this.systemId = '',
+    this.parentFunctionId,
+    List<String> realizedCapabilityIds = const <String>[],
+    List<ReverseSpecApplicationSubFunction> subFunctions =
+        const <ReverseSpecApplicationSubFunction>[],
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : realizedCapabilityIds = List<String>.unmodifiable(realizedCapabilityIds),
+       subFunctions = List<ReverseSpecApplicationSubFunction>.unmodifiable(
+         subFunctions,
+       ),
+       evidenceIds = List<String>.unmodifiable(evidenceIds);
+
+  /// Identifiant stable (`appfn-...`).
+  final String id;
+
+  /// Code kebab-case optionnel.
+  final String code;
+
+  /// Nom de la fonction applicative.
+  final String name;
+
+  /// Description fonctionnelle / technique dans l'applicatif.
+  final String description;
+
+  /// Identifiant de l'applicatif porteur (`sys-...`).
+  final String systemId;
+
+  /// Identifiant optionnel d'une fonction applicative parente (L1) si déclarée à plat.
+  final String? parentFunctionId;
+
+  /// Identifiants des Business Capabilities réalisées (relation ArchiMate Realization).
+  final List<String> realizedCapabilityIds;
+
+  /// Sous-fonctions applicatives imbriquées (L2).
+  final List<ReverseSpecApplicationSubFunction> subFunctions;
+
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecApplicationFunction.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final name = _str(map['name']);
+    final rawParent = _str(map['parentFunctionId']);
+    final realized = <String>[
+      ..._strList(map['realizedCapabilityIds']),
+      if (_str(map['capabilityId']).isNotEmpty) _str(map['capabilityId']),
+    ];
+    return ReverseSpecApplicationFunction(
+      id: _str(map['id']).isEmpty
+          ? 'appfn_${name.hashCode.abs()}'
+          : _str(map['id']),
+      code: _str(map['code']),
+      name: name.isEmpty ? 'Fonction applicative' : name,
+      description: _str(map['description']),
+      systemId: _str(map['systemId']),
+      parentFunctionId: rawParent.isEmpty ? null : rawParent,
+      realizedCapabilityIds: realized,
+      subFunctions: _parseList(
+        map['subFunctions'],
+        ReverseSpecApplicationSubFunction.fromJson,
+      ),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
@@ -1799,12 +2018,14 @@ class ReverseSpecEventStormFlow {
 @immutable
 class ReverseSpecSystem {
   /// Construit un système audité.
-  const ReverseSpecSystem({
+  ReverseSpecSystem({
     required this.id,
     required this.name,
     this.kind = '',
     this.description = '',
-  });
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : evidenceIds = List<String>.unmodifiable(evidenceIds);
 
   /// Identifiant stable (`sys-...`).
   final String id;
@@ -1818,6 +2039,12 @@ class ReverseSpecSystem {
   /// Description de la responsabilité.
   final String description;
 
+  /// Certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
   /// Désérialise depuis JSON.
   factory ReverseSpecSystem.fromJson(Object? raw) {
     final map = raw is Map ? raw : const <Object?, Object?>{};
@@ -1827,6 +2054,10 @@ class ReverseSpecSystem {
       name: name.isEmpty ? 'Système' : name,
       kind: _str(map['kind']),
       description: _str(map['description']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
     );
   }
 }
@@ -1900,6 +2131,8 @@ class ReverseSpecContextFile {
     List<ReverseSpecPersona> personas = const <ReverseSpecPersona>[],
     List<ReverseSpecRole> roles = const <ReverseSpecRole>[],
     List<ReverseSpecCapability> capabilities = const <ReverseSpecCapability>[],
+    List<ReverseSpecApplicationFunction> applicationFunctions =
+        const <ReverseSpecApplicationFunction>[],
     List<ReverseSpecBusinessObject> businessObjects =
         const <ReverseSpecBusinessObject>[],
     List<ReverseSpecBusinessRule> businessRules =
@@ -1920,6 +2153,9 @@ class ReverseSpecContextFile {
        personas = List<ReverseSpecPersona>.unmodifiable(personas),
        roles = List<ReverseSpecRole>.unmodifiable(roles),
        capabilities = List<ReverseSpecCapability>.unmodifiable(capabilities),
+       applicationFunctions = List<ReverseSpecApplicationFunction>.unmodifiable(
+         applicationFunctions,
+       ),
        businessObjects = List<ReverseSpecBusinessObject>.unmodifiable(
          businessObjects,
        ),
@@ -1968,8 +2204,11 @@ class ReverseSpecContextFile {
   /// Rôles d'habilitation.
   final List<ReverseSpecRole> roles;
 
-  /// Capacités macro.
+  /// Business Capabilities référencées (si présentes dans le contexte).
   final List<ReverseSpecCapability> capabilities;
+
+  /// Fonctions applicatives (ArchiMate Application Functions) portées par les applicatifs du contexte.
+  final List<ReverseSpecApplicationFunction> applicationFunctions;
 
   /// Objets métier nommés.
   final List<ReverseSpecBusinessObject> businessObjects;
@@ -2047,6 +2286,10 @@ class ReverseSpecContextFile {
       capabilities: _parseList(
         map['capabilities'],
         ReverseSpecCapability.fromJson,
+      ),
+      applicationFunctions: _parseList(
+        map['applicationFunctions'],
+        ReverseSpecApplicationFunction.fromJson,
       ),
       businessObjects: _parseList(
         map['businessObjects'],
@@ -2519,6 +2762,8 @@ class ReverseSpecBundle {
     List<ReverseSpecContextMapRelation> contextMapRelations =
         const <ReverseSpecContextMapRelation>[],
     List<ReverseSpecDependency> dependencies = const <ReverseSpecDependency>[],
+    List<ReverseSpecCrossContextFlow> crossContextFlows =
+        const <ReverseSpecCrossContextFlow>[],
     ReverseSpecC4Model? c4Model,
     List<String> warnings = const <String>[],
   }) : domains = List<ReverseSpecDomain>.unmodifiable(domains),
@@ -2555,6 +2800,9 @@ class ReverseSpecBundle {
          contextMapRelations,
        ),
        dependencies = List<ReverseSpecDependency>.unmodifiable(dependencies),
+       crossContextFlows = List<ReverseSpecCrossContextFlow>.unmodifiable(
+         crossContextFlows,
+       ),
        c4Model = c4Model ?? ReverseSpecC4Model.empty,
        warnings = List<String>.unmodifiable(warnings);
 
@@ -2618,6 +2866,9 @@ class ReverseSpecBundle {
   /// Dépendances techniques (`index.json -> dependencies`).
   final List<ReverseSpecDependency> dependencies;
 
+  /// Flux Event Storming / couplages inter-contextes (`index.json -> crossContextFlows`).
+  final List<ReverseSpecCrossContextFlow> crossContextFlows;
+
   /// Modèle C4 global (`index.json -> c4Model`).
   final ReverseSpecC4Model c4Model;
 
@@ -2649,6 +2900,18 @@ class ReverseSpecBundle {
           knownBcIds.contains(rel.upstreamContextId) &&
           !selectedBcIds.contains(rel.upstreamContextId)) {
         missing.add(rel.upstreamContextId);
+      }
+    }
+    for (final flow in crossContextFlows) {
+      if (selectedBcIds.contains(flow.sourceContextId) &&
+          knownBcIds.contains(flow.targetContextId) &&
+          !selectedBcIds.contains(flow.targetContextId)) {
+        missing.add(flow.targetContextId);
+      }
+      if (selectedBcIds.contains(flow.targetContextId) &&
+          knownBcIds.contains(flow.sourceContextId) &&
+          !selectedBcIds.contains(flow.sourceContextId)) {
+        missing.add(flow.sourceContextId);
       }
     }
     for (final bcId in selectedBcIds) {
@@ -2733,11 +2996,83 @@ class ReverseSpecBundle {
   }
 }
 
+/// Flux ou couplage inter-contextes issu de `index.json -> crossContextFlows`.
+@immutable
+class ReverseSpecCrossContextFlow {
+  /// Construit un flux inter-contextes audité.
+  ReverseSpecCrossContextFlow({
+    required this.id,
+    required this.name,
+    this.sourceContextId = '',
+    this.triggerEventId = '',
+    this.targetContextId = '',
+    this.targetCommand = '',
+    this.policy = '',
+    this.description = '',
+    this.assessment = 'observed',
+    List<String> evidenceIds = const <String>[],
+  }) : evidenceIds = List<String>.unmodifiable(evidenceIds);
+
+  /// Identifiant stable (`ccflow-...`).
+  final String id;
+
+  /// Libellé métier du flux inter-contextes.
+  final String name;
+
+  /// Identifiant du Bounded Context source.
+  final String sourceContextId;
+
+  /// Identifiant de l'événement déclencheur éventuel.
+  final String triggerEventId;
+
+  /// Identifiant du Bounded Context cible.
+  final String targetContextId;
+
+  /// Commande ou action exécutée côté cible.
+  final String targetCommand;
+
+  /// Politique métier / règle d'intégration liant source et cible.
+  final String policy;
+
+  /// Description explicative du couplage.
+  final String description;
+
+  /// Niveau de certitude (`observed`, `inferred`, `documentedOnly`).
+  final String assessment;
+
+  /// Preuves source associées (`ev-...`).
+  final List<String> evidenceIds;
+
+  /// Désérialise un flux inter-contextes depuis JSON.
+  factory ReverseSpecCrossContextFlow.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    final name = _str(map['name']);
+    final id = _str(map['id']).isNotEmpty
+        ? _str(map['id'])
+        : 'ccflow-${name.hashCode.abs()}';
+    return ReverseSpecCrossContextFlow(
+      id: id,
+      name: name.isNotEmpty ? name : id,
+      sourceContextId: _str(map['sourceContextId']),
+      triggerEventId: _str(map['triggerEventId']),
+      targetContextId: _str(map['targetContextId']),
+      targetCommand: _str(map['targetCommand']),
+      policy: _str(map['policy']),
+      description: _str(map['description']),
+      assessment: _str(map['assessment']).isEmpty
+          ? 'observed'
+          : _str(map['assessment']),
+      evidenceIds: _strList(map['evidenceIds']),
+    );
+  }
+}
+
 /// Options contrôlant quels ateliers d'initialisation du projet sont alimentés
 /// lors de l'import Reverse Spec.
 @immutable
 class ReverseSpecImportOptions {
-  /// Construit les options d'import (tous les ateliers actifs par défaut).
+  /// Construit les options d'import (tous les ateliers actifs par défaut,
+  /// sauf [importInboundEndpoints] qui reste opt-in).
   const ReverseSpecImportOptions({
     this.createNewProject = true,
     this.importVision = true,
@@ -2751,6 +3086,7 @@ class ReverseSpecImportOptions {
     this.importQaFixtures = true,
     this.importBddGherkin = true,
     this.importDesignCatalog = true,
+    this.importInboundEndpoints = false,
   });
 
   /// Si `true`, crée un nouveau projet ; sinon fusionne dans le projet actif.
@@ -2792,6 +3128,11 @@ class ReverseSpecImportOptions {
   /// le Catalogue Design (`DomainCatalog`).
   final bool importDesignCatalog;
 
+  /// Pré-remplir de manière opt-in l'éditeur « Endpoints entrants »
+  /// (`DomainInboundEndpoints`) à partir des routes REST recensées dans
+  /// `exposedApis` (décoché par défaut ; ne remplace jamais une route existante).
+  final bool importInboundEndpoints;
+
   /// Retourne une copie modifiée.
   ReverseSpecImportOptions copyWith({
     bool? createNewProject,
@@ -2806,6 +3147,7 @@ class ReverseSpecImportOptions {
     bool? importQaFixtures,
     bool? importBddGherkin,
     bool? importDesignCatalog,
+    bool? importInboundEndpoints,
   }) => ReverseSpecImportOptions(
     createNewProject: createNewProject ?? this.createNewProject,
     importVision: importVision ?? this.importVision,
@@ -2819,6 +3161,8 @@ class ReverseSpecImportOptions {
     importQaFixtures: importQaFixtures ?? this.importQaFixtures,
     importBddGherkin: importBddGherkin ?? this.importBddGherkin,
     importDesignCatalog: importDesignCatalog ?? this.importDesignCatalog,
+    importInboundEndpoints:
+        importInboundEndpoints ?? this.importInboundEndpoints,
   );
 }
 

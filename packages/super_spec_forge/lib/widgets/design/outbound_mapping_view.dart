@@ -71,6 +71,8 @@ class OutboundMappingView extends StatefulWidget {
     required this.onBack,
     required this.onManageDomains,
     this.initialDomainId,
+    this.initialSearchQuery,
+    this.initialProtocolFilter,
     this.onOpenCallChanged,
     this.navigationController,
     this.pickAttachments,
@@ -91,6 +93,12 @@ class OutboundMappingView extends StatefulWidget {
 
   /// Domaine initial sélectionné.
   final String? initialDomainId;
+
+  /// Requête de recherche initiale appliquée dans la barre de filtres.
+  final String? initialSearchQuery;
+
+  /// Filtre de protocole initial (`'all'`, `'rest'` ou `'asyncapi'`).
+  final String? initialProtocolFilter;
 
   /// Notifie le shell de l'appel ouvert (ou du retour à la liste).
   final void Function(String? domainId, String? callId)? onOpenCallChanged;
@@ -334,6 +342,8 @@ class _OutboundMappingViewState extends State<OutboundMappingView> {
             externalTypes: _externalTypesFor(selected),
             backendServices: backendServices,
             selectedServiceId: selectedServiceId,
+            initialSearchQuery: widget.initialSearchQuery,
+            initialProtocolFilter: widget.initialProtocolFilter,
             onOpen: (id) => _goTo(1, domainId: selected.id, callId: id),
             onSave: (next) =>
                 widget.controller.updateDomainOutboundMappings(selected.id, next),

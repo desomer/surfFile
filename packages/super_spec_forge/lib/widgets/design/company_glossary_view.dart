@@ -10,11 +10,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shortid/shortid.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/company_glossary.dart';
 import '../../models/spec_forge_project.dart';
 import '../../services/exporters/company_glossary_codec.dart';
 import '../../services/lexicon_usage_analyzer.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_launcher_bar.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_forge_prism_scope.dart';
@@ -1971,6 +1974,25 @@ class _GlossaryAiChatPaneState extends State<_GlossaryAiChatPane> {
               ],
             ),
           ),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: WorkshopCollabLauncherBar(
+            config: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey: 'workspace:company_glossary',
+              workshopKind: SpecWorkshopKind.glossary,
+              title: 'Glossaire d’entreprise',
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectGlossaryAiContext(),
+              onApplyToNativeAgent: (prompt) =>
+                  widget.controller.sendGlossaryMessage(prompt),
+            ),
+            sending: widget.controller.isSending,
+            keyPrefix: 'company-glossary-chat',
+          ),
+        ),
         SpecChatInputBar(
           controller: _inputCtrl,
           sending: widget.controller.isSending,

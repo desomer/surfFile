@@ -8,8 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
 import '../../models/architecture_decision_record.dart';
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -438,6 +440,30 @@ class _AdrChatPaneState extends State<AdrChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey:
+                'adr:${widget.selectedAdr?.id ?? widget.focusedDomain?.id ?? 'workspace'}',
+            workshopKind: SpecWorkshopKind.adr,
+            title: widget.selectedAdr != null
+                ? '${widget.selectedAdr!.code} — ${widget.selectedAdr!.title}'
+                : 'Décisions d’architecture (ADR)',
+            subtitle: scopeSubtitle,
+            contextInspectionBuilder: () => _controller.inspectAdrAiContext(
+              focusedDomainId: widget.focusedDomain?.id,
+              focusedAdrId: widget.selectedAdr?.id,
+              activeScopeFilter: widget.activeScopeFilter,
+              hasExplicitScopeFilter: widget.hasExplicitScopeFilter,
+              activeKindFilter: widget.activeKindFilter,
+              hasExplicitKindFilter: widget.hasExplicitKindFilter,
+              activeStatusFilter: widget.activeStatusFilter,
+              hasExplicitStatusFilter: widget.hasExplicitStatusFilter,
+              activeCategoryFilter: widget.activeCategoryFilter,
+              hasExplicitCategoryFilter: widget.hasExplicitCategoryFilter,
+              activeSearchQuery: widget.activeSearchQuery,
+            ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: 'Arbitrer ou rédiger un ADR ($scopeSubtitle)…',

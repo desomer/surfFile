@@ -8,6 +8,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -55,11 +56,16 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
   final TextEditingController _commitMessageController =
       TextEditingController();
 
+  static const double _changeItemExtent = 56;
+
+  final ScrollController _changesScrollController = ScrollController();
+
   bool _initEnsureGitignore = true;
   bool _initCreateFirstCommit = true;
 
   GitWorkspaceStatus? _status;
   bool _loading = true;
+  bool _refreshing = false;
   bool _busy = false;
   bool _suggestingCommit = false;
   String? _busyLabel;
@@ -69,7 +75,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
 
   _GitDetailTab _detailTab = _GitDetailTab.diff;
   String? _selectedFilePath;
-  String? _selectedDiff;
+  List<String> _selectedDiffLines = const <String>[];
   bool _loadingDiff = false;
   String _trackedWorkspacePath = '';
   int _refreshToken = 0;
@@ -101,6 +107,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
     widget.controller.isSavingListenable.removeListener(_onSavingChanged);
+    _changesScrollController.dispose();
     _initBranchController.dispose();
     _initRemoteController.dispose();
     _initCommitMessageController.dispose();
@@ -122,10 +129,13 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     if (currentPath != _trackedWorkspacePath) {
       _trackedWorkspacePath = currentPath;
       _selectedFilePath = null;
-      _selectedDiff = null;
+      _selectedDiffLines = const <String>[];
       _errorTitle = null;
       _errorDetails = null;
       _infoMessage = null;
+      if (_changesScrollController.hasClients) {
+        _changesScrollController.jumpTo(0);
+      }
       unawaited(_refreshStatus());
     }
   }
@@ -135,6 +145,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     if (mounted) {
       setState(() {
         _loading = _status == null;
+        _refreshing = true;
         if (!keepFeedback) {
           _errorTitle = null;
           _errorDetails = null;
@@ -144,32 +155,37 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     try {
       final status = await _gitService.inspect(_workspaceDir);
       if (!mounted || token != _refreshToken) return;
-      String? nextSelectedPath = _selectedFilePath;
-      if (status.changes.isEmpty) {
-        nextSelectedPath = null;
-      } else if (nextSelectedPath == null ||
-          !status.changes.any((c) => c.path == nextSelectedPath)) {
-        nextSelectedPath = status.changes.first.path;
+      GitFileStatus? selectedFile;
+      if (status.changes.isNotEmpty) {
+        if (_selectedFilePath != null) {
+          for (final change in status.changes) {
+            if (change.path == _selectedFilePath) {
+              selectedFile = change;
+              break;
+            }
+          }
+        }
+        selectedFile ??= status.changes.first;
       }
+      final nextSelectedPath = selectedFile?.path;
       setState(() {
         _status = status;
         _loading = false;
+        _refreshing = false;
         _selectedFilePath = nextSelectedPath;
         if (nextSelectedPath == null) {
-          _selectedDiff = null;
+          _selectedDiffLines = const <String>[];
         }
       });
       widget.onStatusChanged?.call(status);
-      if (nextSelectedPath != null) {
-        final selectedFile = status.changes.firstWhere(
-          (c) => c.path == nextSelectedPath,
-        );
+      if (selectedFile != null) {
         unawaited(_loadDiffFor(selectedFile));
       }
     } catch (e) {
       if (!mounted || token != _refreshToken) return;
       setState(() {
         _loading = false;
+        _refreshing = false;
         _errorTitle = 'Impossible d’inspecter le dépôt Git.';
         _errorDetails = e.toString();
       });
@@ -183,8 +199,9 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     });
     final diff = await _gitService.getFileDiff(_workspaceDir, file);
     if (!mounted || _selectedFilePath != file.path) return;
+    final lines = LineSplitter.split(diff).toList(growable: false);
     setState(() {
-      _selectedDiff = diff;
+      _selectedDiffLines = lines;
       _loadingDiff = false;
     });
   }
@@ -237,13 +254,13 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
         });
       }
     } finally {
+      await _refreshStatus(keepFeedback: true);
       if (mounted) {
         setState(() {
           _busy = false;
           _busyLabel = null;
         });
       }
-      await _refreshStatus(keepFeedback: true);
     }
     return succeeded;
   }
@@ -344,8 +361,13 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     }
     final stageAll = status.stagedCount == 0;
     final remote = status.originRemote;
+    final count = stageAll ? status.changes.length : status.stagedCount;
     final ok = await _runAction(
-      label: pushAfter ? 'Commit et Push…' : 'Création du commit…',
+      label: pushAfter
+          ? 'Commit et Push ($count fichier${count > 1 ? 's' : ''})…'
+          : stageAll
+          ? 'Indexation et commit de $count fichier${count > 1 ? 's' : ''}…'
+          : 'Création du commit ($count fichier${count > 1 ? 's' : ''})…',
       action: () async {
         await _gitService.commit(
           _workspaceDir,
@@ -609,10 +631,40 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
       key: const ValueKey('git-workspace-view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_busy)
+        if (_busy || _refreshing)
           LinearProgressIndicator(
             minHeight: 3,
             color: colors.primary,
+          ),
+        if (_busy && _busyLabel != null)
+          Material(
+            key: const ValueKey('git-busy-banner'),
+            color: colors.primaryContainer.withValues(alpha: 0.45),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _busyLabel!,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colors.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         if (_errorTitle != null) _buildErrorBanner(context),
         if (_infoMessage != null) _buildInfoBanner(context),
@@ -1327,16 +1379,9 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
           IconButton(
             key: const ValueKey('git-refresh-btn'),
             tooltip: 'Actualiser l’état Git',
-            onPressed: _busy ? null : _refreshStatus,
+            onPressed: (_busy || _refreshing) ? null : _refreshStatus,
             icon: const Icon(Icons.refresh_rounded, size: 20),
           ),
-          if (_busyLabel != null)
-            Text(
-              _busyLabel!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.primary,
-              ),
-            ),
         ],
       ),
     );
@@ -1414,7 +1459,13 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
                     onPressed: (_busy || !hasChanges || status.hasConflicts)
                         ? null
                         : () => _handleCommit(),
-                    icon: const Icon(Icons.check_rounded, size: 16),
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.check_rounded, size: 16),
                     label: Text(commitBtnLabel),
                   ),
                   if (remote != null)
@@ -1528,126 +1579,160 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
                     ),
                   ),
                 )
-              : ListView.separated(
+              : ListView.builder(
                   key: const ValueKey('git-changes-list'),
+                  controller: _changesScrollController,
+                  itemExtent: _changeItemExtent,
                   itemCount: status.changes.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final file = status.changes[index];
                     final selected = file.path == _selectedFilePath;
                     final badgeColor = _badgeColorFor(file, colors);
-                    return ListTile(
+                    final subtitleText = file.isStaged && file.hasUnstagedChanges
+                        ? '${file.label} · indexé + modifié'
+                        : file.isStaged
+                        ? '${file.label} · indexé'
+                        : file.label;
+                    return Material(
                       key: ValueKey('git-change-item-${file.path}'),
-                      dense: true,
-                      selected: selected,
-                      selectedTileColor: colors.secondaryContainer.withValues(
-                        alpha: 0.45,
-                      ),
-                      onTap: () {
-                        setState(() => _detailTab = _GitDetailTab.diff);
-                        unawaited(_loadDiffFor(file));
-                      },
-                      leading: Container(
-                        width: 26,
-                        height: 24,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: badgeColor.withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Text(
-                          file.shortCode,
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: badgeColor,
-                          ),
-                        ),
-                      ),
-                      title: Text(
-                        file.path,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
-                          fontWeight: file.isStaged
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      subtitle: Text(
-                        file.isStaged && file.hasUnstagedChanges
-                            ? '${file.label} · indexé + modifié'
-                            : file.isStaged
-                            ? '${file.label} · indexé'
-                            : file.label,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (file.isStaged && !file.hasUnstagedChanges)
-                            IconButton(
-                              key: ValueKey('git-unstage-${file.path}'),
-                              tooltip: 'Retirer de l’index',
-                              visualDensity: VisualDensity.compact,
-                              iconSize: 18,
-                              icon: const Icon(Icons.remove_circle_outline),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _runAction(
-                                      label: 'Désindexation…',
-                                      action: () async {
-                                        await _gitService.unstageFile(
-                                          _workspaceDir,
-                                          file.path,
-                                        );
-                                        return null;
-                                      },
-                                    ),
-                            )
-                          else
-                            IconButton(
-                              key: ValueKey('git-stage-${file.path}'),
-                              tooltip: 'Indexer (stage)',
-                              visualDensity: VisualDensity.compact,
-                              iconSize: 18,
-                              icon: const Icon(Icons.add_circle_outline),
-                              onPressed: _busy
-                                  ? null
-                                  : () => _runAction(
-                                      label: 'Indexation…',
-                                      action: () async {
-                                        await _gitService.stageFile(
-                                          _workspaceDir,
-                                          file.path,
-                                        );
-                                        return null;
-                                      },
-                                    ),
+                      color: selected
+                          ? colors.secondaryContainer.withValues(alpha: 0.45)
+                          : Colors.transparent,
+                      child: InkWell(
+                        onTap: () {
+                          setState(() => _detailTab = _GitDetailTab.diff);
+                          unawaited(_loadDiffFor(file));
+                        },
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: Theme.of(context).dividerColor,
+                              ),
                             ),
-                          IconButton(
-                            key: ValueKey('git-discard-${file.path}'),
-                            tooltip: file.isUntracked
-                                ? 'Supprimer le fichier non suivi'
-                                : 'Annuler les modifications',
-                            visualDensity: VisualDensity.compact,
-                            iconSize: 18,
-                            icon: Icon(
-                              Icons.undo_rounded,
-                              color: colors.error,
-                            ),
-                            onPressed: (_busy || _workspaceLocked)
-                                ? null
-                                : () => _handleDiscardFile(file),
                           ),
-                        ],
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 26,
+                                  height: 24,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: badgeColor.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: badgeColor.withValues(alpha: 0.5),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    file.shortCode,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: badgeColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        file.path,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                              fontWeight: file.isStaged
+                                                  ? FontWeight.w600
+                                                  : FontWeight.normal,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        subtitleText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                if (file.isStaged && !file.hasUnstagedChanges)
+                                  IconButton(
+                                    key: ValueKey('git-unstage-${file.path}'),
+                                    tooltip: 'Retirer de l’index',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                    ),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _runAction(
+                                            label: 'Désindexation…',
+                                            action: () async {
+                                              await _gitService.unstageFile(
+                                                _workspaceDir,
+                                                file.path,
+                                              );
+                                              return null;
+                                            },
+                                          ),
+                                  )
+                                else
+                                  IconButton(
+                                    key: ValueKey('git-stage-${file.path}'),
+                                    tooltip: 'Indexer (stage)',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    icon: const Icon(Icons.add_circle_outline),
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _runAction(
+                                            label: 'Indexation…',
+                                            action: () async {
+                                              await _gitService.stageFile(
+                                                _workspaceDir,
+                                                file.path,
+                                              );
+                                              return null;
+                                            },
+                                          ),
+                                  ),
+                                IconButton(
+                                  key: ValueKey('git-discard-${file.path}'),
+                                  tooltip: file.isUntracked
+                                      ? 'Supprimer le fichier non suivi'
+                                      : 'Annuler les modifications',
+                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 18,
+                                  icon: Icon(
+                                    Icons.undo_rounded,
+                                    color: colors.error,
+                                  ),
+                                  onPressed: (_busy || _workspaceLocked)
+                                      ? null
+                                      : () => _handleDiscardFile(file),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   },
@@ -1739,8 +1824,7 @@ class _GitWorkspaceViewState extends State<GitWorkspaceView> {
     if (_loadingDiff) {
       return const Center(child: CircularProgressIndicator());
     }
-    final diffText = _selectedDiff ?? '';
-    final lines = diffText.split(RegExp(r'\r?\n'));
+    final lines = _selectedDiffLines;
     return Column(
       key: const ValueKey('git-diff-viewer'),
       crossAxisAlignment: CrossAxisAlignment.stretch,

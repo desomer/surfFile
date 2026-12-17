@@ -1,21 +1,89 @@
-/// Modèles immuables de provenance et de modération des éléments générés par
-/// un import Reverse Spec ([ReverseSpecModerationRegistry],
-/// [ReverseSpecModerationEntry], [ReverseSpecModerationStatus],
-/// [ReverseSpecAssessment], [ReverseSpecArtifactKind]).
+/// Modèles immuables de provenance et de modération des éléments générés ou
+/// modifiés par un import Reverse Spec, un import Reverse Design ou l'IA
+/// ([ReverseSpecModerationRegistry], [ReverseSpecModerationEntry],
+/// [ReverseSpecModerationStatus], [ReverseSpecModerationOrigin],
+/// [ReverseSpecChangeKind], [ReverseSpecAssessment], [ReverseSpecArtifactKind]).
 library;
 
 import 'package:flutter/foundation.dart';
 
-/// Statut de revue / modération humaine d'un artefact importé depuis un Reverse Spec.
+/// Origine d'un ajout ou d'une modification suivi en modération.
+enum ReverseSpecModerationOrigin {
+  /// Artefact importé ou enrichi depuis un audit Reverse Spec.
+  reverseSpec('Reverse Spec', 'Reverse'),
+
+  /// Artefact importé ou enrichi depuis un import Reverse Design.
+  reverseDesign('Reverse Design', 'Reverse Design'),
+
+  /// Artefact ajouté ou modifié par un assistant IA.
+  ai('IA', 'IA');
+
+  /// Construit une origine de modération.
+  const ReverseSpecModerationOrigin(this.label, this.shortLabel);
+
+  /// Libellé complet (ex. `Reverse Spec`, `Reverse Design`, `IA`).
+  final String label;
+
+  /// Préfixe court affiché dans les badges compacts.
+  final String shortLabel;
+
+  /// Désérialise depuis JSON avec repli sur [reverseSpec] (rétrocompatibilité).
+  static ReverseSpecModerationOrigin fromJson(Object? raw) {
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      for (final value in values) {
+        if (value.name.toLowerCase() == norm) return value;
+      }
+      if (norm == 'reverse_design' || norm == 'reversedesign') {
+        return ReverseSpecModerationOrigin.reverseDesign;
+      }
+      if (norm == 'ia' || norm == 'ai') {
+        return ReverseSpecModerationOrigin.ai;
+      }
+    }
+    return ReverseSpecModerationOrigin.reverseSpec;
+  }
+}
+
+/// Nature du changement ayant placé l'artefact en attente de validation.
+enum ReverseSpecChangeKind {
+  /// Nouvel artefact créé.
+  added('Ajouté', 'Ajouté'),
+
+  /// Artefact existant modifié / enrichi.
+  modified('Modifié', 'Modifié');
+
+  /// Construit une nature de changement.
+  const ReverseSpecChangeKind(this.label, this.shortLabel);
+
+  /// Libellé lisible.
+  final String label;
+
+  /// Libellé court pour badge.
+  final String shortLabel;
+
+  /// Désérialise depuis JSON avec repli sur [added] (rétrocompatibilité).
+  static ReverseSpecChangeKind fromJson(Object? raw) {
+    if (raw is String) {
+      final norm = raw.trim().toLowerCase();
+      if (norm == 'modified' || norm == 'modifie' || norm == 'updated') {
+        return ReverseSpecChangeKind.modified;
+      }
+    }
+    return ReverseSpecChangeKind.added;
+  }
+}
+
+/// Statut de revue / modération humaine d'un artefact importé ou généré par IA.
 enum ReverseSpecModerationStatus {
-  /// Artefact fraîchement importé en attente de revue métier/technique.
-  pendingReview('À modérer', 'Importé depuis Reverse Spec — à vérifier'),
+  /// Artefact fraîchement ajouté ou modifié en attente de revue métier/technique.
+  pendingReview('À modérer', 'À vérifier et valider'),
 
   /// Artefact validé après relecture.
-  approved('Validé', 'Vérifié et confirmé après Reverse Spec'),
+  approved('Validé', 'Vérifié et confirmé'),
 
   /// Artefact signalé comme inexact ou à reprendre/supprimer.
-  rejected('Rejeté', 'Écarté ou à corriger après Reverse Spec');
+  rejected('Rejeté', 'Écarté ou à corriger');
 
   /// Construit un statut de modération.
   const ReverseSpecModerationStatus(this.label, this.description);
@@ -123,14 +191,50 @@ enum ReverseSpecArtifactKind {
   /// Applicatif / système dans `DomainCatalog`.
   system('Applicatif'),
 
-  /// Capacité d'entreprise dans `DomainCatalog`.
-  capability('Capacité'),
+  /// Business Capability d'entreprise dans `DomainCatalog` (ArchiMate Strategy).
+  capability('Business Capability'),
+
+  /// Fonction métier dans `DomainCatalog` (`BusinessFunctionSpec`).
+  businessFunction('Fonction métier'),
+
+  /// Produit métier dans `DomainCatalog` (`ProductSpec`).
+  product('Produit'),
+
+  /// Chaîne de valeur dans `DomainCatalog` (`ValueStreamSpec`).
+  valueStream('Chaîne de valeur'),
+
+  /// Processus métier dans `DomainCatalog` (`BusinessProcessSpec`).
+  businessProcess('Processus métier'),
+
+  /// Fonction applicative portée par un applicatif (`Microservice.capabilities`, ArchiMate Application Function).
+  applicationFunction('Fonction applicative'),
 
   /// Relation Context Map DDD dans `DomainCatalog`.
   contextMapRelation('Relation DDD'),
 
+  /// Dépendance technique ou externe dans `DomainCatalog` (`ContextDependency`).
+  contextDependency('Dépendance technique'),
+
+  /// Acteur C4 dans `DomainCatalog` (`C4Actor`).
+  c4Actor('Acteur C4'),
+
   /// Conteneur C4 dans `DomainCatalog`.
-  c4Container('Conteneur C4');
+  c4Container('Conteneur C4'),
+
+  /// Composant C4 L3 dans `DomainCatalog` (`C4ComponentNode`).
+  c4Component('Composant C4'),
+
+  /// Flux / interaction C4 dans `DomainCatalog` (`C4Relation`).
+  c4Relation('Flux C4'),
+
+  /// API exposée d'un Bounded Context (`BoundedContext.exposedApis`).
+  exposedApi('API exposée'),
+
+  /// Événement métier publié d'un Bounded Context (`BoundedContext.publishedEvents`).
+  publishedEvent('Événement publié'),
+
+  /// Endpoint entrant pré-rempli dans `DomainInboundEndpoints`.
+  inboundEndpoint('Endpoint entrant');
 
   /// Construit une catégorie d'artefact.
   const ReverseSpecArtifactKind(this.label);
@@ -150,7 +254,8 @@ enum ReverseSpecArtifactKind {
   }
 }
 
-/// Fiche immuable de provenance et de modération d'un artefact importé depuis Reverse Spec.
+/// Fiche immuable de provenance et de modération d'un artefact importé (Reverse
+/// Spec / Reverse Design) ou modifié par l'IA.
 @immutable
 class ReverseSpecModerationEntry {
   /// Construit une entrée de modération.
@@ -158,6 +263,8 @@ class ReverseSpecModerationEntry {
     required this.artifactKind,
     required this.artifactId,
     this.status = ReverseSpecModerationStatus.pendingReview,
+    this.origin = ReverseSpecModerationOrigin.reverseSpec,
+    this.changeKind = ReverseSpecChangeKind.added,
     this.assessment = ReverseSpecAssessment.observed,
     this.sourceContext = '',
     List<String> evidenceRefs = const <String>[],
@@ -174,10 +281,16 @@ class ReverseSpecModerationEntry {
   /// Statut courant de modération.
   final ReverseSpecModerationStatus status;
 
+  /// Origine de l'ajout ou de la modification (`reverseSpec`, `reverseDesign`, `ai`).
+  final ReverseSpecModerationOrigin origin;
+
+  /// Nature du changement (`added` ou `modified`).
+  final ReverseSpecChangeKind changeKind;
+
   /// Niveau de certitude de l'audit source.
   final ReverseSpecAssessment assessment;
 
-  /// Bounded Context d'origine (nom ou slug).
+  /// Bounded Context d'origine (nom ou slug) ou étape IA source.
   final String sourceContext;
 
   /// Références concises aux preuves source (`fichier:lignes (symbole)`).
@@ -196,6 +309,8 @@ class ReverseSpecModerationEntry {
   /// Retourne une copie modifiée.
   ReverseSpecModerationEntry copyWith({
     ReverseSpecModerationStatus? status,
+    ReverseSpecModerationOrigin? origin,
+    ReverseSpecChangeKind? changeKind,
     ReverseSpecAssessment? assessment,
     String? sourceContext,
     List<String>? evidenceRefs,
@@ -206,6 +321,8 @@ class ReverseSpecModerationEntry {
     artifactKind: artifactKind,
     artifactId: artifactId,
     status: status ?? this.status,
+    origin: origin ?? this.origin,
+    changeKind: changeKind ?? this.changeKind,
     assessment: assessment ?? this.assessment,
     sourceContext: sourceContext ?? this.sourceContext,
     evidenceRefs: evidenceRefs ?? this.evidenceRefs,
@@ -218,6 +335,10 @@ class ReverseSpecModerationEntry {
     'artifactKind': artifactKind.name,
     'artifactId': artifactId,
     'status': status.name,
+    if (origin != ReverseSpecModerationOrigin.reverseSpec)
+      'origin': origin.name,
+    if (changeKind != ReverseSpecChangeKind.added)
+      'changeKind': changeKind.name,
     'assessment': assessment.name,
     if (sourceContext.isNotEmpty) 'sourceContext': sourceContext,
     if (evidenceRefs.isNotEmpty) 'evidenceRefs': evidenceRefs,
@@ -238,6 +359,8 @@ class ReverseSpecModerationEntry {
       artifactKind: ReverseSpecArtifactKind.fromJson(raw['artifactKind']),
       artifactId: (raw['artifactId'] as String?)?.trim() ?? '',
       status: ReverseSpecModerationStatus.fromJson(raw['status']),
+      origin: ReverseSpecModerationOrigin.fromJson(raw['origin']),
+      changeKind: ReverseSpecChangeKind.fromJson(raw['changeKind']),
       assessment: ReverseSpecAssessment.fromJson(raw['assessment']),
       sourceContext: (raw['sourceContext'] as String?)?.trim() ?? '',
       evidenceRefs: [
@@ -257,6 +380,8 @@ class ReverseSpecModerationEntry {
           other.artifactKind == artifactKind &&
           other.artifactId == artifactId &&
           other.status == status &&
+          other.origin == origin &&
+          other.changeKind == changeKind &&
           other.assessment == assessment &&
           other.sourceContext == sourceContext &&
           listEquals(other.evidenceRefs, evidenceRefs) &&
@@ -268,6 +393,8 @@ class ReverseSpecModerationEntry {
     artifactKind,
     artifactId,
     status,
+    origin,
+    changeKind,
     assessment,
     sourceContext,
     Object.hashAll(evidenceRefs),
@@ -345,6 +472,11 @@ class ReverseSpecModerationRegistry {
       if (kinds.contains(e.artifactKind)) e,
   ];
 
+  /// Indique si ([kind], [artifactId]) possède une entrée en attente de modération.
+  bool hasPendingFor(ReverseSpecArtifactKind kind, String artifactId) =>
+      entryFor(kind, artifactId)?.status ==
+      ReverseSpecModerationStatus.pendingReview;
+
   /// Compte les entrées en attente de modération pour [kinds].
   int pendingCountForKinds(Set<ReverseSpecArtifactKind> kinds) => entries.values
       .where(
@@ -362,6 +494,34 @@ class ReverseSpecModerationRegistry {
           entry.compositeKey: entry,
         },
       );
+
+  /// Supprime l'entrée associée à ([kind], [artifactId]), le cas échéant.
+  ReverseSpecModerationRegistry withoutEntry(
+    ReverseSpecArtifactKind kind,
+    String artifactId,
+  ) {
+    final key = keyFor(kind, artifactId);
+    if (!entries.containsKey(key)) return this;
+    final next = Map<String, ReverseSpecModerationEntry>.from(entries)
+      ..remove(key);
+    return ReverseSpecModerationRegistry(entries: next);
+  }
+
+  /// Retourne une copie filtrée ne conservant que les entrées satisfaisant [test].
+  ReverseSpecModerationRegistry whereEntries(
+    bool Function(ReverseSpecModerationEntry entry) test,
+  ) {
+    var removed = false;
+    final next = <String, ReverseSpecModerationEntry>{};
+    for (final item in entries.entries) {
+      if (test(item.value)) {
+        next[item.key] = item.value;
+      } else {
+        removed = true;
+      }
+    }
+    return removed ? ReverseSpecModerationRegistry(entries: next) : this;
+  }
 
   /// Met à jour le statut (et optionnellement la note) de ([kind], [artifactId]).
   ReverseSpecModerationRegistry withStatus({
@@ -421,6 +581,22 @@ class ReverseSpecModerationRegistry {
     return ReverseSpecModerationRegistry(entries: merged);
   }
 
+  /// Fusionne [other] en remplaçant systématiquement les entrées présentes dans
+  /// [other] (réouvre donc en `pendingReview` un élément déjà validé lorsqu'il
+  /// est modifié par l'IA ou par un nouvel import Reverse).
+  ReverseSpecModerationRegistry mergeOverwriting(
+    ReverseSpecModerationRegistry other,
+  ) {
+    if (other.isEmpty) return this;
+    if (isEmpty) return other;
+    return ReverseSpecModerationRegistry(
+      entries: <String, ReverseSpecModerationEntry>{
+        ...entries,
+        ...other.entries,
+      },
+    );
+  }
+
   /// Sérialise en JSON (`entries` triées par clé pour des diffs stables).
   Map<String, Object?> toJson() {
     final sortedKeys = entries.keys.toList()..sort();
@@ -448,5 +624,246 @@ class ReverseSpecModerationRegistry {
   @override
   int get hashCode => Object.hashAllUnordered(
     entries.entries.map((e) => Object.hash(e.key, e.value)),
+  );
+}
+
+/// Entrée de couverture persistée dans un [ReverseSpecAuditReport].
+@immutable
+class ReverseSpecAuditCoverageItem {
+  /// Construit une entrée de couverture d'audit.
+  const ReverseSpecAuditCoverageItem({
+    required this.path,
+    this.status = 'inspected',
+    this.reason = '',
+    this.boundedContextId = '',
+  });
+
+  /// Chemin relatif inspecté, partiellement inspecté, non inspecté ou exclu.
+  final String path;
+
+  /// Statut (`inspected`, `partial`, `notInspected`, `excluded`).
+  final String status;
+
+  /// Justification ou périmètre inspecté.
+  final String reason;
+
+  /// Bounded Context associé (si connu).
+  final String boundedContextId;
+
+  /// Sérialise l'entrée en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    'path': path,
+    'status': status,
+    if (reason.isNotEmpty) 'reason': reason,
+    if (boundedContextId.isNotEmpty) 'boundedContextId': boundedContextId,
+  };
+
+  /// Désérialise depuis JSON.
+  factory ReverseSpecAuditCoverageItem.fromJson(Object? raw) {
+    final map = raw is Map ? raw : const <Object?, Object?>{};
+    return ReverseSpecAuditCoverageItem(
+      path: (map['path'] as String?)?.trim() ?? '',
+      status: ((map['status'] as String?)?.trim() ?? '').isEmpty
+          ? 'inspected'
+          : (map['status'] as String).trim(),
+      reason: (map['reason'] as String?)?.trim() ?? '',
+      boundedContextId: (map['boundedContextId'] as String?)?.trim() ?? '',
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReverseSpecAuditCoverageItem &&
+          other.path == path &&
+          other.status == status &&
+          other.reason == reason &&
+          other.boundedContextId == boundedContextId;
+
+  @override
+  int get hashCode => Object.hash(path, status, reason, boundedContextId);
+}
+
+/// Rapport d'audit Reverse Spec persisté au niveau du projet (couverture
+/// d'inspection, suites recommandées et compteurs de synthèse).
+@immutable
+class ReverseSpecAuditReport {
+  /// Construit un rapport d'audit Reverse Spec immuable.
+  ReverseSpecAuditReport({
+    this.repository = '',
+    this.revision = '',
+    this.status = 'complete',
+    this.executionMode = 'multiAgent',
+    this.summary = '',
+    this.importedAt,
+    List<ReverseSpecAuditCoverageItem> coverage =
+        const <ReverseSpecAuditCoverageItem>[],
+    List<String> nextSteps = const <String>[],
+    this.crossContextFlowsCount = 0,
+    this.exposedApisCount = 0,
+  }) : coverage = List<ReverseSpecAuditCoverageItem>.unmodifiable(coverage),
+       nextSteps = List<String>.unmodifiable(nextSteps);
+
+  /// Dépôt audité.
+  final String repository;
+
+  /// Branche ou commit inspecté (si connu).
+  final String revision;
+
+  /// Statut d'audit (`complete`, `partial`, `blocked`).
+  final String status;
+
+  /// Mode d'exécution (`multiAgent`, `sequential`).
+  final String executionMode;
+
+  /// Synthèse métier globale de l'audit.
+  final String summary;
+
+  /// Date UTC d'import dans SuperSpecForge.
+  final DateTime? importedAt;
+
+  /// Zones inspectées / non inspectées / exclues issues de `index.json`.
+  final List<ReverseSpecAuditCoverageItem> coverage;
+
+  /// Prochaines étapes recommandées par l'audit (`audit.nextSteps`).
+  final List<String> nextSteps;
+
+  /// Nombre de flux inter-contextes recensés lors de l'import.
+  final int crossContextFlowsCount;
+
+  /// Nombre de routes / APIs exposées recensées sur les contextes importés.
+  final int exposedApisCount;
+
+  /// Nombre de zones entièrement inspectées.
+  int get inspectedCount =>
+      coverage.where((c) => c.status == 'inspected').length;
+
+  /// Nombre de zones partiellement inspectées.
+  int get partialCount => coverage.where((c) => c.status == 'partial').length;
+
+  /// Nombre de zones non inspectées.
+  int get notInspectedCount => coverage
+      .where((c) => c.status == 'notInspected' || c.status == 'not_inspected')
+      .length;
+
+  /// Nombre de zones exclues.
+  int get excludedCount => coverage.where((c) => c.status == 'excluded').length;
+
+  /// Indique si le rapport porte des informations utiles à afficher.
+  bool get hasContent =>
+      summary.trim().isNotEmpty ||
+      coverage.isNotEmpty ||
+      nextSteps.isNotEmpty ||
+      repository.trim().isNotEmpty;
+
+  /// Fusionne un nouvel import [other] dans ce rapport sans perdre la couverture
+  /// ou les suites précédentes.
+  ReverseSpecAuditReport merge(ReverseSpecAuditReport other) {
+    final coverageByPath = <String, ReverseSpecAuditCoverageItem>{
+      for (final c in coverage) '${c.path}::${c.boundedContextId}': c,
+      for (final c in other.coverage) '${c.path}::${c.boundedContextId}': c,
+    };
+    final mergedNextSteps = <String>[
+      ...nextSteps,
+      for (final step in other.nextSteps)
+        if (!nextSteps.contains(step)) step,
+    ];
+    return ReverseSpecAuditReport(
+      repository: other.repository.isNotEmpty ? other.repository : repository,
+      revision: other.revision.isNotEmpty ? other.revision : revision,
+      status: other.status.isNotEmpty ? other.status : status,
+      executionMode: other.executionMode.isNotEmpty
+          ? other.executionMode
+          : executionMode,
+      summary: other.summary.isNotEmpty ? other.summary : summary,
+      importedAt: other.importedAt ?? importedAt,
+      coverage: coverageByPath.values.toList(growable: false),
+      nextSteps: mergedNextSteps,
+      crossContextFlowsCount: other.crossContextFlowsCount > 0
+          ? other.crossContextFlowsCount
+          : crossContextFlowsCount,
+      exposedApisCount: other.exposedApisCount > 0
+          ? other.exposedApisCount
+          : exposedApisCount,
+    );
+  }
+
+  /// Sérialise en JSON.
+  Map<String, Object?> toJson() => <String, Object?>{
+    if (repository.isNotEmpty) 'repository': repository,
+    if (revision.isNotEmpty) 'revision': revision,
+    'status': status,
+    if (executionMode.isNotEmpty) 'executionMode': executionMode,
+    if (summary.isNotEmpty) 'summary': summary,
+    if (importedAt != null) 'importedAt': importedAt!.toUtc().toIso8601String(),
+    if (coverage.isNotEmpty)
+      'coverage': [for (final c in coverage) c.toJson()],
+    if (nextSteps.isNotEmpty) 'nextSteps': nextSteps,
+    if (crossContextFlowsCount > 0)
+      'crossContextFlowsCount': crossContextFlowsCount,
+    if (exposedApisCount > 0) 'exposedApisCount': exposedApisCount,
+  };
+
+  /// Désérialise depuis JSON (`null` si absent ou invalide).
+  static ReverseSpecAuditReport? fromJsonOrNull(Object? raw) {
+    if (raw is! Map) return null;
+    final rawCoverage = raw['coverage'];
+    final rawNextSteps = raw['nextSteps'];
+    final importedAtRaw = raw['importedAt'] as String?;
+    final report = ReverseSpecAuditReport(
+      repository: (raw['repository'] as String?)?.trim() ?? '',
+      revision: (raw['revision'] as String?)?.trim() ?? '',
+      status: ((raw['status'] as String?)?.trim() ?? '').isEmpty
+          ? 'complete'
+          : (raw['status'] as String).trim(),
+      executionMode: (raw['executionMode'] as String?)?.trim() ?? '',
+      summary: (raw['summary'] as String?)?.trim() ?? '',
+      importedAt: importedAtRaw == null
+          ? null
+          : DateTime.tryParse(importedAtRaw)?.toUtc(),
+      coverage: [
+        if (rawCoverage is List)
+          for (final item in rawCoverage)
+            ReverseSpecAuditCoverageItem.fromJson(item),
+      ],
+      nextSteps: [
+        if (rawNextSteps is List)
+          for (final item in rawNextSteps)
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+      ],
+      crossContextFlowsCount:
+          (raw['crossContextFlowsCount'] as num?)?.toInt() ?? 0,
+      exposedApisCount: (raw['exposedApisCount'] as num?)?.toInt() ?? 0,
+    );
+    return report.hasContent ? report : null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReverseSpecAuditReport &&
+          other.repository == repository &&
+          other.revision == revision &&
+          other.status == status &&
+          other.executionMode == executionMode &&
+          other.summary == summary &&
+          other.importedAt == importedAt &&
+          listEquals(other.coverage, coverage) &&
+          listEquals(other.nextSteps, nextSteps) &&
+          other.crossContextFlowsCount == crossContextFlowsCount &&
+          other.exposedApisCount == exposedApisCount;
+
+  @override
+  int get hashCode => Object.hash(
+    repository,
+    revision,
+    status,
+    executionMode,
+    summary,
+    importedAt,
+    Object.hashAll(coverage),
+    Object.hashAll(nextSteps),
+    crossContextFlowsCount,
+    exposedApisCount,
   );
 }

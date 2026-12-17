@@ -15,6 +15,7 @@ import '../models/qa/tdd_suite_spec.dart';
 import '../models/spec_cahier_des_charges.dart';
 import '../models/spec_forge_project.dart';
 import '../models/ux/ux_screen_spec.dart';
+import 'cost_project_aggregator.dart';
 
 /// Résultat immuable d'un amorçage automatique FinOps sur un [SpecForgeProject].
 @immutable
@@ -180,10 +181,33 @@ abstract final class CostAutoSeeder {
     caseSensitive: false,
   );
 
+  /// Pré-remplit de manière idempotente et non destructive le chiffrage consolidé
+  /// **Tout le projet** ([SpecForgeProject.projectCostSpec]) en dédupliquant les
+  /// objets métiers mutualisés (`isSharedCore: true`, 1 seul lot Data par objet
+  /// canonique) et en taguant les `featureIds` sur chaque lot WBS et risque.
+  static CostSeedResult seedWholeProject(
+    SpecForgeProject project, {
+    EnterpriseRateCard? enterpriseRateCard,
+  }) {
+    final projection = CostProjectAggregator
+        .buildWholeProjectProjectionWithReport(project);
+    return seedFromProject(
+      projection.projectedProject,
+      enterpriseRateCard: enterpriseRateCard,
+      mutualizationReport: projection.report,
+    );
+  }
+
   /// Génère les postes WBS, Run et Risques manquants depuis [project] sans écraser l'existant.
+  ///
+  /// Lorsque [mutualizationReport] est fourni (mode **Tout le projet**), chaque
+  /// objet métier mutualisé est chiffré une seule fois en socle Data (`isSharedCore: true`)
+  /// avec la liste complète de ses `featureIds`, et chaque lot spécifique porte la
+  /// ou les features d'origine dans `featureIds`.
   static CostSeedResult seedFromProject(
     SpecForgeProject project, {
     EnterpriseRateCard? enterpriseRateCard,
+    CostMutualizationReport? mutualizationReport,
   }) {
     var workingSpec = project.costSpec;
     if (workingSpec.wbsItems.isEmpty &&
@@ -241,6 +265,8 @@ abstract final class CostAutoSeeder {
       List<String> uxScreenIds = const <String>[],
       List<String> qaFeatureIds = const <String>[],
       List<String> tddSuiteIds = const <String>[],
+      List<String> featureIds = const <String>[],
+      bool isSharedCore = false,
     }) {
       String code;
       do {
@@ -270,6 +296,8 @@ abstract final class CostAutoSeeder {
         uxScreenIds: uxScreenIds,
         qaFeatureIds: qaFeatureIds,
         tddSuiteIds: tddSuiteIds,
+        featureIds: featureIds,
+        isSharedCore: isSharedCore,
         origin: 'seed',
       );
     }
@@ -279,6 +307,9 @@ abstract final class CostAutoSeeder {
       if (_isRequirementCovered(req, coveredReqRefs)) continue;
       final size = _sizeForFunctionalRequirement(req);
       final refCode = req.code.trim().isNotEmpty ? req.code.trim() : req.id;
+      final featIds =
+          mutualizationReport?.requirementFeatureIds[req.id] ??
+          const <String>[];
       final title = req.code.trim().isNotEmpty
           ? '${req.code.trim()} — ${req.title}'
           : req.title;
@@ -294,6 +325,8 @@ abstract final class CostAutoSeeder {
           size: size,
           moduleId: req.moduleId,
           requirementIds: <String>[refCode],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1,
         ),
       );
       coveredReqRefs.add(req.id.toLowerCase());
@@ -303,27 +336,48 @@ abstract final class CostAutoSeeder {
       addedWbs++;
     }
 
-    // 2. Objets métiers -> lots Data & Modélisation
+    // 2. Objets métiers -> lots Data & Modélisation (1 seul lot par objet canonique)
     for (final obj in project.businessObjects) {
-      if (_isBusinessObjectCovered(obj, coveredObjRefs)) continue;
+      final mutualInfo = mutualizationReport?.findCanonicalObject(obj.id) ??
+          mutualizationReport?.findCanonicalObject(obj.technicalName);
+      if (_isBusinessObjectCovered(obj, coveredObjRefs) ||
+          (mutualInfo != null &&
+              mutualInfo.sourceObjectIds.any(
+                (srcId) => coveredObjRefs.contains(srcId.toLowerCase()),
+              ))) {
+        continue;
+      }
       final size = _sizeForBusinessObject(obj);
+      final featIds = mutualInfo?.featureIds ?? const <String>[];
+      final isMutualized = mutualInfo?.isMutualized ?? false;
+      final baseDesc = obj.description.isNotEmpty
+          ? obj.description
+          : 'Schéma de données, contraintes et persistance de l’entité ${obj.technicalName}.';
+      final mutualSuffix = isMutualized
+          ? ' [Objet métier mutualisé entre ${mutualInfo!.featureCodes.join(', ')} — chiffré 1 fois en socle]'
+          : '';
       nextWbsList.add(
         buildSeededWbs(
           idHint: obj.id,
           title: 'Modèle & persistance — ${obj.name}',
-          description: obj.description.isNotEmpty
-              ? obj.description
-              : 'Schéma de données, contraintes et persistance de l’entité ${obj.technicalName}.',
+          description: '$baseDesc$mutualSuffix',
           discipline: CostDiscipline.dataModel,
           priority: RequirementPriority.must,
           size: size,
           businessObjectIds: <String>[obj.id],
+          featureIds: featIds,
+          isSharedCore: isMutualized,
         ),
       );
       coveredObjRefs
         ..add(obj.id.toLowerCase())
         ..add(obj.technicalName.toLowerCase())
         ..add(obj.name.toLowerCase());
+      if (mutualInfo != null) {
+        for (final srcId in mutualInfo.sourceObjectIds) {
+          coveredObjRefs.add(srcId.toLowerCase());
+        }
+      }
       addedWbs++;
     }
 
@@ -343,6 +397,8 @@ abstract final class CostAutoSeeder {
         screen.requirementIds,
         fallback: RequirementPriority.must,
       );
+      final featIds =
+          mutualizationReport?.screenFeatureIds[screen.id] ?? const <String>[];
       final title = screen.code.trim().isNotEmpty
           ? 'Écran ${screen.code.trim()} — ${screen.name}'
           : 'Écran — ${screen.name}';
@@ -358,6 +414,8 @@ abstract final class CostAutoSeeder {
           size: size,
           moduleId: routeModuleId,
           uxScreenIds: <String>[refCode],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1,
         ),
       );
       coveredScreenRefs.add(screen.id.toLowerCase());
@@ -382,6 +440,8 @@ abstract final class CostAutoSeeder {
         scenarioReqIds,
         fallback: RequirementPriority.must,
       );
+      final featIds =
+          mutualizationReport?.qaFeatureIdsMap[feature.id] ?? const <String>[];
       final title = feature.code.trim().isNotEmpty
           ? 'Tests BDD ${feature.code.trim()} — ${feature.title}'
           : 'Tests BDD — ${feature.title}';
@@ -396,6 +456,8 @@ abstract final class CostAutoSeeder {
           size: size,
           moduleId: feature.moduleId,
           qaFeatureIds: <String>[refCode],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1,
         ),
       );
       coveredFeatureRefs.add(feature.id.toLowerCase());
@@ -420,6 +482,8 @@ abstract final class CostAutoSeeder {
         caseReqIds,
         fallback: RequirementPriority.must,
       );
+      final featIds =
+          mutualizationReport?.tddSuiteFeatureIds[suite.id] ?? const <String>[];
       final title = suite.code.trim().isNotEmpty
           ? 'Suite TDD ${suite.code.trim()} — ${suite.name}'
           : 'Suite TDD — ${suite.name}';
@@ -435,6 +499,8 @@ abstract final class CostAutoSeeder {
           size: size,
           moduleId: suite.moduleId,
           tddSuiteIds: <String>[refCode],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1,
         ),
       );
       coveredTddRefs.add(suite.id.toLowerCase());
@@ -458,6 +524,8 @@ abstract final class CostAutoSeeder {
               enf.description.trim().length > 80)
           ? CostTShirtSize.m
           : CostTShirtSize.s;
+      final featIds =
+          mutualizationReport?.nfrFeatureIds[enf.id] ?? const <String>[];
       final title = enf.code.trim().isNotEmpty
           ? '${enf.code.trim()} (${enf.category.label}) — ${enf.title}'
           : '${enf.category.label} — ${enf.title}';
@@ -473,6 +541,8 @@ abstract final class CostAutoSeeder {
           priority: RequirementPriority.must,
           size: size,
           requirementIds: <String>[refCode],
+          featureIds: featIds,
+          isSharedCore: featIds.length > 1 || mutualizationReport != null,
         ),
       );
       coveredReqRefs.add(enf.id.toLowerCase());
@@ -658,6 +728,9 @@ abstract final class CostAutoSeeder {
               : 'Atelier de cadrage ciblé${hs.owner.isEmpty ? '' : ' avec ${hs.owner}'}.',
           linkedHotspotId: hs.id,
           linkedRequirementIds: reqRefs,
+          featureIds:
+              mutualizationReport?.hotspotFeatureIds[hs.id.trim()] ??
+              const <String>[],
         ),
       );
       coveredHotspots.add(idLower);

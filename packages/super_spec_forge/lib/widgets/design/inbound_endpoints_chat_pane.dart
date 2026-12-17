@@ -7,9 +7,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/domain_catalog.dart';
 import '../../models/domain_inbound_endpoints.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 
@@ -337,6 +339,18 @@ class _InboundEndpointsChatPaneState extends State<InboundEndpointsChatPane> {
         ),
         SpecChatComposer(
           conversationUsages: messages.map((m) => m.usage),
+          workshopCollab: WorkshopCollabTargetFactory.build(
+            controller: _controller,
+            scopeKey: 'inbound_endpoints:${widget.domain.id}',
+            workshopKind: SpecWorkshopKind.inboundEndpoints,
+            title: 'Points d’entrée entrants · ${widget.domain.name}',
+            contextInspectionBuilder: () =>
+                _controller.inspectInboundEndpointsAiContext(
+                  widget.domain.id,
+                  focusedEndpointId: widget.focusedEndpointId,
+                ),
+            onApplyToNativeAgent: (prompt) async => _send(prompt),
+          ),
           keyPrefix: _keyPrefix,
           sending: busy,
           hintText: focused != null

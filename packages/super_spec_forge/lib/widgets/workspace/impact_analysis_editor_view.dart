@@ -36,6 +36,7 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
   String _searchQuery = '';
   String _lastSyncedSummary = '';
   bool _applyingObjects = false;
+  bool _scanningImpact = false;
 
   @override
   void dispose() {
@@ -61,6 +62,31 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
     await widget.controller.updateProject(
       project.copyWith(impactAnalysis: nextImpact),
     );
+  }
+
+  Future<void> _runHybridImpactScan(BuildContext context) async {
+    if (_scanningImpact) return;
+    setState(() => _scanningImpact = true);
+    try {
+      final result = await widget.controller.runImpactAnalysisScan();
+      if (!context.mounted || result == null) return;
+      final idxStatus = widget.controller.searchIndexStatus.value;
+      final modeLabel = idxStatus.vectorsActive
+          ? 'Hybride FTS5+Vecteurs'
+          : 'Déterministe + FTS5';
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Analyse ($modeLabel) : ${result.spec.findings.length} impact(s), '
+              '${result.spec.similarities.length} similitude(s) / ADR.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _scanningImpact = false);
+    }
   }
 
   Future<void> _applyAcceptedObjectsToStage6(BuildContext context) async {
@@ -299,6 +325,26 @@ class _ImpactAnalysisEditorViewState extends State<ImpactAnalysisEditorView> {
                   children: [
                     const SpecForgeNotionsHelpButton(
                       stage: SpecForgeStage.impactAnalysis,
+                    ),
+                    Tooltip(
+                      message:
+                          'Lancer l’analyse d’impact hybride (déterministe + FTS5/vecteurs, incluant les ADR applicables)',
+                      child: FilledButton.tonalIcon(
+                        key: const ValueKey('impact-hybrid-scan-btn'),
+                        onPressed: _scanningImpact
+                            ? null
+                            : () => _runHybridImpactScan(context),
+                        icon: _scanningImpact
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.radar_rounded, size: 16),
+                        label: const Text('Scanner (Hybride)'),
+                      ),
                     ),
                     Tooltip(
                       message: eligibleObjectsCount > 0

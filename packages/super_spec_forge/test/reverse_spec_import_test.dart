@@ -683,6 +683,19 @@ void main() {
       aiResult.plan.initiatives.single.features.single.sourceFeatureIds,
       ['feat-submit-order'],
     );
+
+    final aiPrompt = ReverseSpecImportAiAgent.buildPrompt(
+      bundle: bundle,
+      currentPlan: initialPlan,
+    );
+    expect(
+      ReverseSpecImportAiAgent.systemInstruction,
+      contains('Consolidation N-vers-1 obligatoire'),
+    );
+    expect(aiPrompt, contains('"rulesCount"'));
+    expect(aiPrompt, contains('"eventsCount"'));
+    expect(aiPrompt, contains('"flowsCount"'));
+    expect(aiPrompt, contains('via sourceFeatureIds'));
   });
 
   testWidgets(
@@ -844,6 +857,395 @@ void main() {
       expect(controller.project!.qaSpec.totalScenarioCount, 2);
       expect(store.projects.containsKey(controller.project!.id), isTrue);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'multi-feature BC import strictly scopes BDD capabilities, use cases, fixtures, objects, rules and round-trips via Isolate bulk save',
+    () async {
+      final files = <String, String>{
+        'index.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': {
+            'repository': 'multi-feat-repo',
+            'status': 'complete',
+            'summary': 'BC multi-features.',
+          },
+          'manifest': {
+            'indexFile': 'index.json',
+            'boundedContextFiles': [
+              {
+                'boundedContextId': 'bc-crm',
+                'slug': 'crm',
+                'name': 'CRM',
+                'path': 'bounded-contexts/crm.json',
+                'bddPath': 'bdd/crm.bdd.json',
+                'status': 'complete',
+              },
+            ],
+            'bddFiles': {
+              'stepCatalogPath': 'bdd/step-catalog.json',
+            },
+          },
+          'boundedContexts': [
+            {
+              'id': 'bc-crm',
+              'slug': 'crm',
+              'name': 'CRM',
+              'description': 'Gestion des profils.',
+            },
+          ],
+          'initiatives': [
+            {'id': 'init-crm', 'name': 'Socle CRM'},
+          ],
+        }),
+        'bounded-contexts/crm.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': {'boundedContextId': 'bc-crm', 'slug': 'crm'},
+          'features': [
+            {'id': 'feat-a', 'initiativeId': 'init-crm', 'name': 'Créer profil'},
+            {'id': 'feat-b', 'initiativeId': 'init-crm', 'name': 'Archiver profil'},
+            {'id': 'feat-c', 'initiativeId': 'init-crm', 'name': 'Exporter audit'},
+          ],
+          'businessObjects': [
+            {'id': 'obj-profile', 'name': 'Profil', 'technicalNames': ['Profile']},
+            {'id': 'obj-archive', 'name': 'Archive', 'technicalNames': ['Archive']},
+            {'id': 'obj-export', 'name': 'Export', 'technicalNames': ['Export']},
+          ],
+          'businessRules': [
+            {
+              'id': 'rg-a',
+              'title': 'Email unique',
+              'targetObjectIds': ['obj-profile'],
+              'featureIds': ['feat-a'],
+            },
+            {
+              'id': 'rg-b',
+              'title': 'Motif archivage obligatoire',
+              'targetObjectIds': ['obj-archive'],
+              'featureIds': ['feat-b'],
+            },
+          ],
+          'openQuestions': [
+            {'id': 'q-a', 'question': 'Format email ?', 'relatedIds': ['obj-profile']},
+            {'id': 'q-b', 'question': 'Durée rétention ?', 'relatedIds': ['obj-archive']},
+          ],
+        }),
+        'bdd/step-catalog.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.bdd_step_catalog',
+          'schemaVersion': 1,
+          'steps': [
+            {'id': 'step-a', 'keyword': 'WHEN', 'pattern': 'création profil "{email}"'},
+            {'id': 'step-b', 'keyword': 'WHEN', 'pattern': 'archivage profil "{id}"'},
+          ],
+        }),
+        'bdd/crm.bdd.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.bdd',
+          'schemaVersion': 1,
+          'audit': {'boundedContextId': 'bc-crm', 'slug': 'crm'},
+          'capabilities': [
+            {
+              'id': 'cap-create',
+              'name': 'Création profil',
+              'requirements': [
+                {
+                  'id': 'req-a',
+                  'name': 'Créer un profil valide',
+                  'statement': 'Création nominale.',
+                  'featureIds': ['feat-a'],
+                  'businessObjectIds': ['obj-profile'],
+                  'businessRuleIds': ['rg-a'],
+                  'scenarios': [
+                    {
+                      'id': 'scn-a',
+                      'name': 'Profil créé',
+                      'category': 'nominal',
+                      'steps': [
+                        {
+                          'keyword': 'WHEN',
+                          'stepCatalogId': 'step-a',
+                          'text': 'création profil "a@b.fr"',
+                          'arguments': {'email': 'a@b.fr'},
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              'id': 'cap-archive',
+              'name': 'Archivage profil',
+              'requirements': [
+                {
+                  'id': 'req-b',
+                  'name': 'Archiver un profil',
+                  'statement': 'Archivage nominal.',
+                  'featureIds': ['feat-b'],
+                  'businessObjectIds': ['obj-archive'],
+                  'businessRuleIds': ['rg-b'],
+                  'scenarios': [
+                    {
+                      'id': 'scn-b',
+                      'name': 'Profil archivé',
+                      'category': 'nominal',
+                      'steps': [
+                        {
+                          'keyword': 'WHEN',
+                          'stepCatalogId': 'step-b',
+                          'text': 'archivage profil "P-1"',
+                          'arguments': {'id': 'P-1'},
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      };
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-crm'},
+      );
+      final result = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: const ReverseSpecImportOptions(),
+      );
+
+      final features = result.project.initiatives.single.features;
+      expect(features, hasLength(3));
+
+      final featA = features.firstWhere((f) => f.name == 'Créer profil');
+      final featB = features.firstWhere((f) => f.name == 'Archiver profil');
+      final featC = features.firstWhere((f) => f.name == 'Exporter audit');
+
+      // Chaque feature ne reçoit que sa propre capability BDD, ses propres UC,
+      // fixtures, RG, objets métier et entrées du step-catalog.
+      expect(featA.businessObjects.map((o) => o.name), ['Profil']);
+      expect(featA.businessRules.map((r) => r.title), ['Email unique']);
+      expect(featA.cahierDesCharges.functionalRequirements, hasLength(1));
+      expect(featA.cahierDesCharges.useCases.map((u) => u.title), [
+        'Créer un profil valide',
+      ]);
+      expect(featA.qaSpec.features, hasLength(1));
+      expect(featA.qaSpec.totalScenarioCount, 1);
+      expect(featA.qaSpec.fixtures, hasLength(1));
+      expect(featA.qaSpec.stepCatalog.map((s) => s.id), ['step-a']);
+      expect(featA.exampleMappings.single.questions, hasLength(1));
+
+      expect(featB.businessObjects.map((o) => o.name), ['Archive']);
+      expect(featB.businessRules.map((r) => r.title), [
+        'Motif archivage obligatoire',
+      ]);
+      expect(featB.qaSpec.features, hasLength(1));
+      expect(featB.qaSpec.stepCatalog.map((s) => s.id), ['step-b']);
+
+      // feat-c n'a aucune exigence BDD taguée : ne doit PAS hériter des
+      // capabilities BDD explicitement rattachées à feat-a / feat-b.
+      expect(featC.qaSpec.features, isEmpty);
+      expect(featC.qaSpec.fixtures, isEmpty);
+      expect(featC.businessRules, isEmpty);
+
+      // Persistance multi-features (3 features => Isolate + écriture en lot) et rechargement fidèle.
+      final tempDir = await Directory.systemTemp.createTemp('ssf_rev_bulk_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final store = SpecProjectStore(tempDir);
+      await store.saveProject(result.project);
+      final reloaded = await SpecProjectStore(tempDir).loadProject(
+        result.project.id,
+      );
+      expect(reloaded, isNotNull);
+      expect(reloaded!.totalFeatureCount, 3);
+      final reloadedA = reloaded.allFeatures.firstWhere(
+        (f) => f.name == 'Créer profil',
+      );
+      expect(reloadedA.businessObjects.map((o) => o.name), ['Profil']);
+      expect(reloadedA.qaSpec.totalScenarioCount, 1);
+      expect(reloadedA.qaSpec.fixtures, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'ReverseEngineeringView executes >=3-feature import via Isolate without capturing widget state',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 960);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final files = <String, String>{
+        'index.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.index',
+          'schemaVersion': 2,
+          'audit': {
+            'repository': 'isolate-widget-repo',
+            'status': 'complete',
+            'summary': 'Audit 3 features.',
+          },
+          'manifest': {
+            'indexFile': 'index.json',
+            'boundedContextFiles': [
+              {
+                'boundedContextId': 'bc-core',
+                'slug': 'core',
+                'name': 'Core',
+                'path': 'bounded-contexts/core.json',
+                'status': 'complete',
+              },
+            ],
+          },
+          'boundedContexts': [
+            {'id': 'bc-core', 'slug': 'core', 'name': 'Core'},
+          ],
+          'initiatives': [
+            {'id': 'init-core', 'name': 'Socle Core'},
+          ],
+        }),
+        'bounded-contexts/core.json': jsonEncode({
+          'format': 'super_spec_forge.reverse_engineering.context',
+          'schemaVersion': 2,
+          'audit': {'boundedContextId': 'bc-core', 'slug': 'core'},
+          'features': [
+            {'id': 'f1', 'initiativeId': 'init-core', 'name': 'Feature 1'},
+            {'id': 'f2', 'initiativeId': 'init-core', 'name': 'Feature 2'},
+            {'id': 'f3', 'initiativeId': 'init-core', 'name': 'Feature 3'},
+          ],
+          'businessObjects': [
+            {'id': 'obj-1', 'name': 'Objet 1'},
+          ],
+          'businessRules': [],
+        }),
+      };
+
+      final tempDir = await Directory.systemTemp.createTemp('ssf_iso_widget_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      final store = SpecProjectStore(tempDir);
+      final controller = SpecForgeController(
+        store: store,
+        domainCatalogStore: DomainCatalogStore(tempDir),
+      );
+      addTearDown(controller.dispose);
+
+      ReverseSpecImportResult? importedResult;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReverseEngineeringView(
+              controller: controller,
+              initialBundle: bundle,
+              onProjectImported: (res, {required openInitiatives}) {
+                importedResult = res;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Aller à l'étape 2 puis 3
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-engineering-next-to-import')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reverse-engineering-next-to-mapping')),
+      );
+      await tester.pumpAndSettle();
+
+      // Lancer l'import réel (3 features => Isolate.run dans le widget + Isolate.run dans SpecProjectStore)
+      await tester.runAsync(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('reverse-engineering-execute-import')),
+        );
+        await tester.pump();
+        for (var i = 0; i < 40 && importedResult == null; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await tester.pump();
+        }
+      });
+
+      expect(importedResult, isNotNull);
+      expect(importedResult!.project.totalFeatureCount, 3);
+      expect(controller.project?.totalFeatureCount, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'synthesizes missing stepCatalog entries when reverse-spec omits them and persists stepCatalog cleanly',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'reverse_spec_step_synth_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final files = Map<String, String>.from(_sampleMultiFileAudit())
+        ..remove('bdd/step-catalog.json');
+      final bundle = ReverseSpecBundleLoader.loadFromInMemoryFiles(files);
+      expect(bundle.stepCatalogEntries, isEmpty);
+
+      final plan = ReverseSpecProjectImporter.buildDefaultPlan(
+        bundle,
+        selectedBoundedContextIds: const {'bc-ordering'},
+      );
+      final imported = ReverseSpecProjectImporter.buildProject(
+        bundle: bundle,
+        plan: plan,
+        options: const ReverseSpecImportOptions(),
+      );
+
+      final qa = imported.project.qaSpec;
+      expect(
+        qa.stepCatalog.map((e) => e.id).toSet(),
+        containsAll(<String>{
+          'step-given-draft',
+          'step-when-submit',
+          'step-then-status',
+        }),
+      );
+      expect(
+        QaCoherenceAnalyzer.analyze(
+          imported.project,
+        ).where((i) => i.code == 'COH-QA-BDD-004'),
+        isEmpty,
+      );
+
+      // Persistance + rechargement complet via SpecProjectStore : toujours 0 COH-QA-BDD-004.
+      final store = SpecProjectStore(tempDir);
+      await store.saveProject(imported.project);
+      final reloaded = await SpecProjectStore(
+        tempDir,
+      ).loadProject(imported.project.id);
+      expect(reloaded, isNotNull);
+      expect(reloaded!.qaSpec.stepCatalog, equals(qa.stepCatalog));
+      expect(
+        QaCoherenceAnalyzer.analyze(
+          reloaded,
+        ).where((i) => i.code == 'COH-QA-BDD-004'),
+        isEmpty,
+      );
     },
   );
 }

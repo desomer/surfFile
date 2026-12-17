@@ -6,6 +6,24 @@ mixin _SpecForgeCostChatMixin
         _SpecForgeControllerBase,
         _SpecForgeWorkspaceMixin,
         _SpecForgeAiCoreMixin {
+  CostWorkspaceScopeMode _effectiveCostModeFor(SpecForgeProject project) =>
+      CostProjectAggregator.effectiveScopeMode(project, _costScopeMode);
+
+  CostForgeSpec _readScopedCostSpec(
+    SpecForgeProject project,
+    CostWorkspaceScopeMode mode,
+  ) => mode == CostWorkspaceScopeMode.wholeProject
+      ? project.projectCostSpec
+      : project.costSpec;
+
+  SpecForgeProject _writeScopedCostSpec(
+    SpecForgeProject project,
+    CostWorkspaceScopeMode mode,
+    CostForgeSpec updatedCost,
+  ) => mode == CostWorkspaceScopeMode.wholeProject
+      ? project.copyWith(projectCostSpec: updatedCost)
+      : project.copyWith(costSpec: updatedCost);
+
   /// Navigue vers l'étape Coûts [targetStage], valide optionnellement l'étape courante
   /// et amorce l'agent spécialisé de [targetStage] si [autoKickoffIfEmpty] vaut `true`.
   Future<void> goToCostStage(
@@ -15,18 +33,23 @@ mixin _SpecForgeCostChatMixin
   }) async {
     final current = _project;
     if (current == null) return;
-    final movedCost = current.costSpec.moveToStage(
+    final mode = _effectiveCostModeFor(current);
+    final currentCost = _readScopedCostSpec(current, mode);
+    final movedCost = currentCost.moveToStage(
       targetStage,
       validateCurrentStage: validateCurrent,
     );
     var effectiveProject = current;
-    if (movedCost != current.costSpec) {
-      effectiveProject = current.copyWith(costSpec: movedCost);
+    if (movedCost != currentCost) {
+      effectiveProject = _writeScopedCostSpec(current, mode, movedCost);
       await updateProject(effectiveProject, recordUndo: false);
     }
     if (autoKickoffIfEmpty &&
         !_isSending &&
-        effectiveProject.costSpec.stageStateFor(targetStage).messages.isEmpty) {
+        _readScopedCostSpec(
+          effectiveProject,
+          mode,
+        ).stageStateFor(targetStage).messages.isEmpty) {
       await kickoffCostStageIfEmpty(targetStage);
     }
   }
@@ -35,12 +58,16 @@ mixin _SpecForgeCostChatMixin
   Future<void> kickoffCostStageIfEmpty(CostForgeStage stage) async {
     final current = _project;
     if (current == null || _isSending) return;
-    if (current.costSpec.stageStateFor(stage).messages.isNotEmpty) return;
+    final mode = _effectiveCostModeFor(current);
+    if (_readScopedCostSpec(current, mode).stageStateFor(stage).messages.isNotEmpty) {
+      return;
+    }
     final kickoffPrompt = CostPromptBuilder.buildStageKickoffPrompt(
       current,
       stage,
       enterpriseRateCard: _enterpriseRateCard,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: mode,
     );
     await _runCostAgentTurn(
       stage: stage,
@@ -61,14 +88,23 @@ mixin _SpecForgeCostChatMixin
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty &&
+        !requestsMoreQuestions &&
+        effectiveAttachments.isEmpty) {
       return;
     }
-    final stage = current.costSpec.currentStage;
+    final mode = _effectiveCostModeFor(current);
+    final stage = _readScopedCostSpec(current, mode).currentStage;
     final effectiveDisplay = trimmed.isNotEmpty
         ? trimmed
         : (requestsMoreQuestions
@@ -78,7 +114,7 @@ mixin _SpecForgeCostChatMixin
       stage: stage,
       userDisplayText: effectiveDisplay,
       promptInput: effectiveDisplay,
-      attachments: attachments,
+      attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
     );
@@ -93,8 +129,10 @@ mixin _SpecForgeCostChatMixin
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
-    final stage = current.costSpec.currentStage;
-    final stageState = current.costSpec.stageStateFor(stage);
+    final mode = _effectiveCostModeFor(current);
+    final currentCost = _readScopedCostSpec(current, mode);
+    final stage = currentCost.currentStage;
+    final stageState = currentCost.stageStateFor(stage);
     final idx = stageState.messages.indexWhere((m) => m.id == messageId);
     if (idx < 0) return;
     final targetMsg = stageState.messages[idx];
@@ -108,10 +146,10 @@ mixin _SpecForgeCostChatMixin
     );
     final updatedMessages = List<SpecChatMessage>.from(stageState.messages)
       ..[idx] = updatedMsg;
-    _project = current.copyWith(
-      costSpec: current.costSpec.withStageState(
-        stageState.copyWith(messages: updatedMessages),
-      ),
+    _project = _writeScopedCostSpec(
+      current,
+      mode,
+      currentCost.withStageState(stageState.copyWith(messages: updatedMessages)),
     );
     notifyListeners();
 
@@ -134,8 +172,10 @@ mixin _SpecForgeCostChatMixin
   Future<void> skipCostAskUser(String messageId) async {
     final current = _project;
     if (current == null || _isSending) return;
-    final stage = current.costSpec.currentStage;
-    final stageState = current.costSpec.stageStateFor(stage);
+    final mode = _effectiveCostModeFor(current);
+    final currentCost = _readScopedCostSpec(current, mode);
+    final stage = currentCost.currentStage;
+    final stageState = currentCost.stageStateFor(stage);
     final idx = stageState.messages.indexWhere((m) => m.id == messageId);
     if (idx < 0) return;
     final targetMsg = stageState.messages[idx];
@@ -149,10 +189,10 @@ mixin _SpecForgeCostChatMixin
         askUserUsedDefaults: true,
         askUserDismissed: true,
       );
-    _project = current.copyWith(
-      costSpec: current.costSpec.withStageState(
-        stageState.copyWith(messages: updatedMessages),
-      ),
+    _project = _writeScopedCostSpec(
+      current,
+      mode,
+      currentCost.withStageState(stageState.copyWith(messages: updatedMessages)),
     );
     notifyListeners();
 
@@ -171,8 +211,10 @@ mixin _SpecForgeCostChatMixin
   Future<void> retryLastFailedCostTurn() async {
     final current = _project;
     if (current == null || _isSending) return;
-    final stage = current.costSpec.currentStage;
-    final messages = current.costSpec.stageStateFor(stage).messages;
+    final mode = _effectiveCostModeFor(current);
+    final currentCost = _readScopedCostSpec(current, mode);
+    final stage = currentCost.currentStage;
+    final messages = currentCost.stageStateFor(stage).messages;
     String retryInput =
         'La tentative précédente a échoué. Corrige le format JSON et applique la mise à jour du chiffrage IT demandée.';
     List<VibeChatAttachment> lastAttachments = const <VibeChatAttachment>[];
@@ -199,11 +241,15 @@ mixin _SpecForgeCostChatMixin
   Future<void> clearCostStageChat([CostForgeStage? stage]) async {
     final current = _project;
     if (current == null || _isSending) return;
-    final targetStage = stage ?? current.costSpec.currentStage;
-    final stageState = current.costSpec.stageStateFor(targetStage);
+    final mode = _effectiveCostModeFor(current);
+    final currentCost = _readScopedCostSpec(current, mode);
+    final targetStage = stage ?? currentCost.currentStage;
+    final stageState = currentCost.stageStateFor(targetStage);
     if (stageState.messages.isEmpty && !stageState.readyToAdvance) return;
-    final cleared = current.copyWith(
-      costSpec: current.costSpec.withStageState(
+    final cleared = _writeScopedCostSpec(
+      current,
+      mode,
+      currentCost.withStageState(
         stageState.copyWith(
           messages: const <SpecChatMessage>[],
           readyToAdvance: false,
@@ -226,6 +272,8 @@ mixin _SpecForgeCostChatMixin
   }) async {
     final initialProject = _project;
     if (initialProject == null) return;
+    final turnScopeMode = _effectiveCostModeFor(initialProject);
+    final initialCost = _readScopedCostSpec(initialProject, turnScopeMode);
 
     final userMessage = SpecChatMessage(
       id: 'costmsg_${shortid.generate()}',
@@ -236,9 +284,11 @@ mixin _SpecForgeCostChatMixin
       requestsMoreQuestions: forceFollowUpQuestions,
     );
 
-    final initialStageState = initialProject.costSpec.stageStateFor(stage);
-    final withUserMsg = initialProject.copyWith(
-      costSpec: initialProject.costSpec.withStageState(
+    final initialStageState = initialCost.stageStateFor(stage);
+    final withUserMsg = _writeScopedCostSpec(
+      initialProject,
+      turnScopeMode,
+      initialCost.withStageState(
         initialStageState.copyWith(
           status: initialStageState.status == SpecStageStatus.notStarted
               ? SpecStageStatus.inProgress
@@ -276,6 +326,7 @@ mixin _SpecForgeCostChatMixin
       enterpriseRateCard: _enterpriseRateCard,
       companyGlossary: _companyGlossary,
       modelPreferencesOverride: _modelPreferences,
+      scopeMode: turnScopeMode,
       focusedProfileId: _focusedCostProfileId,
       focusedWbsItemId: _focusedWbsItemId,
       focusedRunItemId: _focusedRunItemId,
@@ -289,8 +340,24 @@ mixin _SpecForgeCostChatMixin
     var recovered = false;
 
     final registry = _buildProjectToolRegistry(
-      readWorkingProject: () => workingProject,
-      writeWorkingProject: (next) => workingProject = next,
+      readWorkingProject: () =>
+          turnScopeMode == CostWorkspaceScopeMode.wholeProject
+          ? CostProjectAggregator.resolveEffectiveProject(
+              workingProject,
+              turnScopeMode,
+            )
+          : workingProject,
+      writeWorkingProject: (next) {
+        if (turnScopeMode == CostWorkspaceScopeMode.wholeProject) {
+          workingProject = workingProject.copyWith(
+            projectCostSpec: next.costSpec,
+          );
+          _project = workingProject;
+        } else {
+          workingProject = next;
+          _project = next;
+        }
+      },
       toolNames: SpecForgeToolRegistry.costStageToolNames,
     );
 
@@ -303,7 +370,7 @@ mixin _SpecForgeCostChatMixin
         if (_stopRequested) break;
         debugPrint(
           '[SpecForge Cost IA] Tentative ${attempt + 1}/${SpecForgeController.maxRecoveryAttempts} '
-          '(${stage.agentTitle}) — prompt ${currentPrompt.length} car., '
+          '(${stage.agentTitle}, portée: ${turnScopeMode.name}) — prompt ${currentPrompt.length} car., '
           'pièces jointes: ${attachments.length}…',
         );
         if (attempt > 0) {
@@ -329,7 +396,9 @@ mixin _SpecForgeCostChatMixin
             staticGuideOverride: staticGuide,
             allowedToolNames: SpecForgeToolRegistry.costStageToolNames,
             contextScopeKey: _costStageContextKey(stage),
-            contextTitle: '${stage.agentTitle} · Étape Chiffrage',
+            contextTitle: turnScopeMode == CostWorkspaceScopeMode.wholeProject
+                ? '${stage.agentTitle} · Chiffrage Projet'
+                : '${stage.agentTitle} · Étape Chiffrage',
           );
           if (response == null) {
             final partialText = parser.snapshot().message?.trim() ?? '';
@@ -346,11 +415,15 @@ mixin _SpecForgeCostChatMixin
               toolTraces: List<VibeToolTrace>.unmodifiable(turnToolTraces),
               appliedPatchSummary: checkpointSummaries.join(', '),
             );
-            final currentStageState = workingProject.costSpec.stageStateFor(
-              stage,
+            final workingCost = _readScopedCostSpec(
+              workingProject,
+              turnScopeMode,
             );
-            _project = workingProject.copyWith(
-              costSpec: workingProject.costSpec.withStageState(
+            final currentStageState = workingCost.stageStateFor(stage);
+            _project = _writeScopedCostSpec(
+              workingProject,
+              turnScopeMode,
+              workingCost.withStageState(
                 currentStageState.copyWith(
                   messages: [...currentStageState.messages, stoppedMessage],
                 ),
@@ -374,6 +447,7 @@ mixin _SpecForgeCostChatMixin
               workingProject,
               costPatch: response.costPatch,
               specPatch: response.specPatch,
+              scopeMode: turnScopeMode,
             );
             final didMutate = applied.project != workingProject;
             if (didMutate || checkpointSummaries.isNotEmpty) {
@@ -400,11 +474,15 @@ mixin _SpecForgeCostChatMixin
             stageReadyToAdvance: response.stageReadyToAdvance,
           );
 
-          final currentStageState = updatedProject.costSpec.stageStateFor(
-            stage,
+          final updatedCost = _readScopedCostSpec(
+            updatedProject,
+            turnScopeMode,
           );
-          updatedProject = updatedProject.copyWith(
-            costSpec: updatedProject.costSpec.withStageState(
+          final currentStageState = updatedCost.stageStateFor(stage);
+          updatedProject = _writeScopedCostSpec(
+            updatedProject,
+            turnScopeMode,
+            updatedCost.withStageState(
               currentStageState.copyWith(
                 messages: [...currentStageState.messages, assistantMessage],
                 stageSummary: response.stageSummary.isNotEmpty
@@ -446,6 +524,7 @@ mixin _SpecForgeCostChatMixin
             rawResponse: parser.rawText,
             decodedCostPatch: parsedResponse?.costPatch,
             decodedSpecPatch: parsedResponse?.specPatch,
+            scopeMode: turnScopeMode,
           );
           if (salvage.hasCheckpoint) {
             workingProject = salvage.checkpointProject;
@@ -468,6 +547,7 @@ mixin _SpecForgeCostChatMixin
               enterpriseRateCard: _enterpriseRateCard,
               companyGlossary: _companyGlossary,
               modelPreferencesOverride: _modelPreferences,
+              scopeMode: turnScopeMode,
               focusedProfileId: _focusedCostProfileId,
               focusedWbsItemId: _focusedWbsItemId,
               focusedRunItemId: _focusedRunItemId,
@@ -501,11 +581,15 @@ mixin _SpecForgeCostChatMixin
             appliedPatchSummary: checkpointSummaries.join(', '),
             failedResponse: parser.rawText.isEmpty ? null : parser.rawText,
           );
-          final currentStageState = workingProject.costSpec.stageStateFor(
-            stage,
+          final workingCost = _readScopedCostSpec(
+            workingProject,
+            turnScopeMode,
           );
-          _project = workingProject.copyWith(
-            costSpec: workingProject.costSpec.withStageState(
+          final currentStageState = workingCost.stageStateFor(stage);
+          _project = _writeScopedCostSpec(
+            workingProject,
+            turnScopeMode,
+            workingCost.withStageState(
               currentStageState.copyWith(
                 messages: [...currentStageState.messages, errMessage],
               ),

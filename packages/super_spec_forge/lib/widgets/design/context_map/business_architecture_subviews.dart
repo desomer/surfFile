@@ -8,8 +8,14 @@ import 'package:shortid/shortid.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
+import 'context_map_filter_bar.dart';
+import 'value_stream_process_visual_editor.dart';
 
 final RegExp _codeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 
@@ -33,6 +39,7 @@ class FunctionsAndProductsSubView extends StatelessWidget {
   const FunctionsAndProductsSubView({
     required this.catalog,
     required this.onCatalogChanged,
+    this.filters,
     this.searchQuery = '',
     super.key,
   });
@@ -42,6 +49,9 @@ class FunctionsAndProductsSubView extends StatelessWidget {
 
   /// Callback de sauvegarde.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
+
+  /// Filtres transverses globaux.
+  final ContextMapFilterState? filters;
 
   /// Filtre textuel.
   final String searchQuery;
@@ -123,20 +133,111 @@ class FunctionsAndProductsSubView extends StatelessWidget {
     );
   }
 
+  Future<void> _moderate(
+    ReverseSpecArtifactKind kind,
+    String artifactId,
+    ReverseSpecModerationStatus status, {
+    String? reviewerNote,
+  }) async {
+    final nextReg = catalog.reverseSpecModeration.withStatus(
+      kind: kind,
+      artifactId: artifactId,
+      status: status,
+      reviewerNote: reviewerNote,
+    );
+    if (nextReg == catalog.reverseSpecModeration) return;
+    await onCatalogChanged(
+      catalog.copyWith(
+        reverseSpecModeration: nextReg,
+        updatedAt: DateTime.now().toUtc(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final q = searchQuery.trim().toLowerCase();
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    final f = filters ?? ContextMapFilterState(searchQuery: searchQuery);
+    final q = f.searchQuery.trim().toLowerCase();
+    final teamFilter = f.ownerTeam?.trim().toLowerCase();
 
-    final functions = catalog.businessFunctions.where((f) {
+    final functions = catalog.businessFunctions.where((fn) {
+      if (teamFilter != null &&
+          teamFilter.isNotEmpty &&
+          fn.ownerTeam.trim().toLowerCase() != teamFilter) {
+        return false;
+      }
+      if (f.unlinkedOnly &&
+          fn.capabilityId != null &&
+          fn.linkedBoundedContextIds.isNotEmpty) {
+        return false;
+      }
+      if (f.domainId != null && f.domainId!.isNotEmpty) {
+        final matchesDomain =
+            fn.linkedDomainIds.contains(f.domainId) ||
+            fn.linkedBoundedContextIds.any(
+              (bcId) =>
+                  catalog.boundedContextById(bcId)?.domainId == f.domainId,
+            );
+        if (!matchesDomain) return false;
+      }
+      if (f.boundedContextId != null &&
+          f.boundedContextId!.isNotEmpty &&
+          !fn.linkedBoundedContextIds.contains(f.boundedContextId)) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.businessFunction,
+            fn.id,
+          )) {
+        return false;
+      }
       if (q.isEmpty) return true;
-      return f.name.toLowerCase().contains(q) ||
-          f.code.toLowerCase().contains(q) ||
-          f.ownerTeam.toLowerCase().contains(q);
+      return fn.name.toLowerCase().contains(q) ||
+          fn.code.toLowerCase().contains(q) ||
+          fn.ownerTeam.toLowerCase().contains(q);
     }).toList();
 
     final products = catalog.products.where((p) {
+      if (f.strategicType != null && p.strategicType != f.strategicType) {
+        return false;
+      }
+      if (f.maturity != null && p.maturity != f.maturity) {
+        return false;
+      }
+      if (f.domainId != null && f.domainId!.isNotEmpty) {
+        final matchesDomain =
+            p.linkedBoundedContextIds.any(
+              (bcId) =>
+                  catalog.boundedContextById(bcId)?.domainId == f.domainId,
+            ) ||
+            p.linkedSystemIds.any(
+              (svcId) => catalog.serviceById(svcId)?.domainId == f.domainId,
+            );
+        if (!matchesDomain) return false;
+      }
+      if (f.boundedContextId != null &&
+          f.boundedContextId!.isNotEmpty &&
+          !p.linkedBoundedContextIds.contains(f.boundedContextId)) {
+        return false;
+      }
+      if (f.unlinkedOnly &&
+          (p.linkedBoundedContextIds.isNotEmpty ||
+              p.linkedSystemIds.isNotEmpty)) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.product,
+            p.id,
+          )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return p.name.toLowerCase().contains(q) ||
           p.code.toLowerCase().contains(q) ||
@@ -163,21 +264,23 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      'Regroupements organisationnels entre Business Capabilities et Produits.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (!isLight)
+                      Text(
+                        'Regroupements organisationnels entre Business Capabilities et Produits.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('add-business-function-btn'),
-                onPressed: () => _editFunction(context),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Nouvelle fonction'),
-              ),
+              if (canEdit)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('add-business-function-btn'),
+                  onPressed: () => _editFunction(context),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Nouvelle fonction'),
+                ),
             ],
           ),
           if (functions.isEmpty)
@@ -195,62 +298,128 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                 for (final fn in functions)
                   SizedBox(
                     width: 300,
-                    child: Card(
-                      key: ValueKey('business-function-${fn.id}'),
-                      elevation: 0,
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 6,
-                          children: [
-                            Row(
+                    child: PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-fn-${fn.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final showTechCodes =
+                            !cardIsLight &&
+                            (isLocalExpert ||
+                                cardIsExpert ||
+                                SpecForgePageVisibilityScope.isNotionVisible(
+                                  cardCtx,
+                                  descriptor: SpecForgePageVisibilityCatalog
+                                      .contextMapWizard,
+                                  notionId:
+                                      ContextMapWizardNotions.technicalCodesAndIds,
+                                ));
+                        final metaParts = <String>[
+                          if (showTechCodes) fn.code,
+                          if (fn.ownerTeam.isNotEmpty) fn.ownerTeam,
+                        ];
+                        final fnMod = catalog.reverseSpecModeration.entryFor(
+                          ReverseSpecArtifactKind.businessFunction,
+                          fn.id,
+                        );
+                        final fnStyle = moderationCardDecoration(fnMod, colors);
+                        return Card(
+                          key: ValueKey('business-function-${fn.id}'),
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: fnStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: fnStyle.cardBorder ?? colors.outlineVariant,
+                              width: fnStyle.borderWidth,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    fn.name,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        fn.name,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                    if (cardCanEdit) ...[
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                        ),
+                                        onPressed: () =>
+                                            _editFunction(context, existing: fn),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _deleteFunction(fn),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (fnMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: fnMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) => _moderate(
+                                            ReverseSpecArtifactKind
+                                                .businessFunction,
+                                            fn.id,
+                                            status,
+                                            reviewerNote: reviewerNote,
+                                          )
+                                        : null,
+                                  ),
+                                if (metaParts.isNotEmpty)
+                                  Text(
+                                    metaParts.join(' · '),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
                                     ),
                                   ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
-                                  onPressed: () =>
-                                      _editFunction(context, existing: fn),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 16,
+                                if (cardIsExpert)
+                                  Text(
+                                    'id: ${fn.id} · code: ${fn.code} · ${fn.linkedBoundedContextIds.length} BC',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
-                                  onPressed: () => _deleteFunction(fn),
-                                ),
+                                if (fn.description.isNotEmpty)
+                                  Text(
+                                    fn.description,
+                                    maxLines: cardIsExpert ? null : 2,
+                                    overflow: cardIsExpert
+                                        ? TextOverflow.visible
+                                        : TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
                               ],
                             ),
-                            Text(
-                              '${fn.code}${fn.ownerTeam.isEmpty ? '' : ' · ${fn.ownerTeam}'}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            if (fn.description.isNotEmpty)
-                              Text(
-                                fn.description,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
@@ -271,21 +440,23 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      'Produits numériques assemblant Bounded Contexts et applicatifs.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (!isLight)
+                      Text(
+                        'Produits numériques assemblant Bounded Contexts et applicatifs.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              FilledButton.icon(
-                key: const ValueKey('add-product-btn'),
-                onPressed: () => _editProduct(context),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Nouveau produit'),
-              ),
+              if (canEdit)
+                FilledButton.icon(
+                  key: const ValueKey('add-product-btn'),
+                  onPressed: () => _editProduct(context),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Nouveau produit'),
+                ),
             ],
           ),
           if (products.isEmpty)
@@ -303,72 +474,130 @@ class FunctionsAndProductsSubView extends StatelessWidget {
                 for (final prod in products)
                   SizedBox(
                     width: 310,
-                    child: Card(
-                      key: ValueKey('enterprise-product-${prod.id}'),
-                      elevation: 0,
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(
-                          color: strategicTypeColor(prod.strategicType, colors),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 6,
-                          children: [
-                            Row(
+                    child: PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-prod-${prod.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final prodMod = catalog.reverseSpecModeration.entryFor(
+                          ReverseSpecArtifactKind.product,
+                          prod.id,
+                        );
+                        final prodStyle = moderationCardDecoration(
+                          prodMod,
+                          colors,
+                        );
+                        return Card(
+                          key: ValueKey('enterprise-product-${prod.id}'),
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: prodStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color:
+                                  prodStyle.cardBorder ??
+                                  strategicTypeColor(
+                                    prod.strategicType,
+                                    colors,
+                                  ),
+                              width: prodStyle.borderWidth,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    prod.name,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        prod.name,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                    if (cardCanEdit) ...[
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _editProduct(
+                                          context,
+                                          existing: prod,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _deleteProduct(prod),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (prodMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: prodMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) => _moderate(
+                                            ReverseSpecArtifactKind.product,
+                                            prod.id,
+                                            status,
+                                            reviewerNote: reviewerNote,
+                                          )
+                                        : null,
+                                  ),
+                                Text(
+                                  '${prod.strategicType.label} · ${prod.maturity.shortLabel}'
+                                  '${prod.productOwner.isEmpty ? '' : ' · PO : ${prod.productOwner}'}',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (cardIsExpert)
+                                  Text(
+                                    'id: ${prod.id} · code: ${prod.code}',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      color: colors.onSurfaceVariant,
                                     ),
                                   ),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
-                                  onPressed: () =>
-                                      _editProduct(context, existing: prod),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 16,
+                                if (prod.description.isNotEmpty)
+                                  Text(
+                                    prod.description,
+                                    maxLines: cardIsExpert ? null : 2,
+                                    overflow: cardIsExpert
+                                        ? TextOverflow.visible
+                                        : TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
                                   ),
-                                  onPressed: () => _deleteProduct(prod),
-                                ),
+                                if (!cardIsLight)
+                                  Text(
+                                    '${prod.linkedBoundedContextIds.length} BC · '
+                                    '${prod.linkedSystemIds.length} applicatif(s)',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.primary,
+                                    ),
+                                  ),
                               ],
                             ),
-                            Text(
-                              '${prod.strategicType.label} · ${prod.maturity.shortLabel}'
-                              '${prod.productOwner.isEmpty ? '' : ' · PO : ${prod.productOwner}'}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            if (prod.description.isNotEmpty)
-                              Text(
-                                prod.description,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            Text(
-                              '${prod.linkedBoundedContextIds.length} BC · '
-                              '${prod.linkedSystemIds.length} applicatif(s)',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.primary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
@@ -385,6 +614,7 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
   const ValueStreamsAndProcessesSubView({
     required this.catalog,
     required this.onCatalogChanged,
+    this.filters,
     this.searchQuery = '',
     super.key,
   });
@@ -395,18 +625,13 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
   /// Callback de sauvegarde.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
 
+  /// Filtres transverses globaux.
+  final ContextMapFilterState? filters;
+
   /// Filtre textuel.
   final String searchQuery;
 
-  Future<void> _editValueStream(
-    BuildContext context, {
-    ValueStreamSpec? existing,
-  }) async {
-    final res = await showDialog<ValueStreamSpec>(
-      context: context,
-      builder: (_) => _ValueStreamDialog(catalog: catalog, existing: existing),
-    );
-    if (res == null) return;
+  Future<void> _saveValueStream(ValueStreamSpec res) async {
     final list = List<ValueStreamSpec>.from(catalog.valueStreams);
     final idx = list.indexWhere((v) => v.id == res.id);
     if (idx >= 0) {
@@ -420,6 +645,33 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
+  }
+
+  Future<void> _editValueStream(
+    BuildContext context, {
+    ValueStreamSpec? existing,
+  }) async {
+    final res = await showDialog<ValueStreamSpec>(
+      context: context,
+      builder: (_) => _ValueStreamDialog(catalog: catalog, existing: existing),
+    );
+    if (res == null) return;
+    await _saveValueStream(res);
+  }
+
+  Future<void> _openVisualValueStream(
+    BuildContext context, {
+    ValueStreamSpec? existing,
+    bool readOnly = false,
+  }) async {
+    final res = await showValueStreamVisualEditor(
+      context,
+      catalog: catalog,
+      existing: existing,
+      readOnly: readOnly,
+    );
+    if (res == null || readOnly) return;
+    await _saveValueStream(res);
   }
 
   Future<void> _deleteValueStream(ValueStreamSpec vs) async {
@@ -437,16 +689,7 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
     );
   }
 
-  Future<void> _editProcess(
-    BuildContext context, {
-    BusinessProcessSpec? existing,
-  }) async {
-    final res = await showDialog<BusinessProcessSpec>(
-      context: context,
-      builder: (_) =>
-          _BusinessProcessDialog(catalog: catalog, existing: existing),
-    );
-    if (res == null) return;
+  Future<void> _saveProcess(BusinessProcessSpec res) async {
     final list = List<BusinessProcessSpec>.from(catalog.businessProcesses);
     final idx = list.indexWhere((p) => p.id == res.id);
     if (idx >= 0) {
@@ -460,6 +703,34 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
         updatedAt: DateTime.now().toUtc(),
       ),
     );
+  }
+
+  Future<void> _editProcess(
+    BuildContext context, {
+    BusinessProcessSpec? existing,
+  }) async {
+    final res = await showDialog<BusinessProcessSpec>(
+      context: context,
+      builder: (_) =>
+          _BusinessProcessDialog(catalog: catalog, existing: existing),
+    );
+    if (res == null) return;
+    await _saveProcess(res);
+  }
+
+  Future<void> _openVisualProcess(
+    BuildContext context, {
+    BusinessProcessSpec? existing,
+    bool readOnly = false,
+  }) async {
+    final res = await showBusinessProcessVisualEditor(
+      context,
+      catalog: catalog,
+      existing: existing,
+      readOnly: readOnly,
+    );
+    if (res == null || readOnly) return;
+    await _saveProcess(res);
   }
 
   Future<void> _deleteProcess(BusinessProcessSpec proc) async {
@@ -477,16 +748,76 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final q = searchQuery.trim().toLowerCase();
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final canEdit = prism.canEdit;
+    final f = filters ?? ContextMapFilterState(searchQuery: searchQuery);
+    final q = f.searchQuery.trim().toLowerCase();
+    final teamFilter = f.ownerTeam?.trim().toLowerCase();
 
     final streams = catalog.valueStreams.where((v) {
+      if (teamFilter != null &&
+          teamFilter.isNotEmpty &&
+          v.ownerTeam.trim().toLowerCase() != teamFilter) {
+        return false;
+      }
+      if (f.domainId != null && f.domainId!.isNotEmpty) {
+        final matchesDomain = v.linkedBoundedContextIds.any(
+          (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
+        );
+        if (!matchesDomain) return false;
+      }
+      if (f.boundedContextId != null &&
+          f.boundedContextId!.isNotEmpty &&
+          !v.linkedBoundedContextIds.contains(f.boundedContextId)) {
+        return false;
+      }
+      if (f.unlinkedOnly &&
+          (v.linkedCapabilityIds.isNotEmpty ||
+              v.linkedBoundedContextIds.isNotEmpty)) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.valueStream,
+            v.id,
+          )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return v.name.toLowerCase().contains(q) ||
           v.code.toLowerCase().contains(q) ||
-          v.customerSegment.toLowerCase().contains(q);
+          v.customerSegment.toLowerCase().contains(q) ||
+          v.ownerTeam.toLowerCase().contains(q);
     }).toList();
 
     final processes = catalog.businessProcesses.where((p) {
+      if (teamFilter != null &&
+          teamFilter.isNotEmpty &&
+          p.ownerTeam.trim().toLowerCase() != teamFilter) {
+        return false;
+      }
+      if (f.domainId != null && f.domainId!.isNotEmpty) {
+        final matchesDomain = p.linkedBoundedContextIds.any(
+          (bcId) => catalog.boundedContextById(bcId)?.domainId == f.domainId,
+        );
+        if (!matchesDomain) return false;
+      }
+      if (f.boundedContextId != null &&
+          f.boundedContextId!.isNotEmpty &&
+          !p.linkedBoundedContextIds.contains(f.boundedContextId)) {
+        return false;
+      }
+      if (f.unlinkedOnly && p.linkedBoundedContextIds.isNotEmpty) {
+        return false;
+      }
+      if (f.onlyPendingModeration &&
+          !catalog.reverseSpecModeration.hasPendingFor(
+            ReverseSpecArtifactKind.businessProcess,
+            p.id,
+          )) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return p.name.toLowerCase().contains(q) ||
           p.code.toLowerCase().contains(q) ||
@@ -513,21 +844,23 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      'Chaînes de valeur transverses activables comme calques dans le Plan.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (!isLight)
+                      Text(
+                        'Chaînes de valeur transverses activables comme calques dans le Plan.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              FilledButton.tonalIcon(
-                key: const ValueKey('add-value-stream-btn'),
-                onPressed: () => _editValueStream(context),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Nouveau Value Stream'),
-              ),
+              if (canEdit)
+                FilledButton.tonalIcon(
+                  key: const ValueKey('add-value-stream-btn'),
+                  onPressed: () => _editValueStream(context),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Nouveau Value Stream'),
+                ),
             ],
           ),
           if (streams.isEmpty)
@@ -545,63 +878,206 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                 for (final vs in streams)
                   SizedBox(
                     width: 320,
-                    child: Card(
-                      key: ValueKey('value-stream-${vs.id}'),
-                      elevation: 0,
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 6,
-                          children: [
-                            Row(
+                    child: PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-vs-${vs.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final showTechCodes =
+                            !cardIsLight &&
+                            (isLocalExpert ||
+                                cardIsExpert ||
+                                SpecForgePageVisibilityScope.isNotionVisible(
+                                  cardCtx,
+                                  descriptor: SpecForgePageVisibilityCatalog
+                                      .contextMapWizard,
+                                  notionId:
+                                      ContextMapWizardNotions.technicalCodesAndIds,
+                                ));
+                        final metaParts = <String>[
+                          if (showTechCodes) vs.code,
+                          if (vs.customerSegment.isNotEmpty) vs.customerSegment,
+                        ];
+                        final vsMod = catalog.reverseSpecModeration.entryFor(
+                          ReverseSpecArtifactKind.valueStream,
+                          vs.id,
+                        );
+                        final vsStyle = moderationCardDecoration(vsMod, colors);
+                        return Card(
+                          key: ValueKey('value-stream-${vs.id}'),
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: vsStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color: vsStyle.cardBorder ?? colors.outlineVariant,
+                              width: vsStyle.borderWidth,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    vs.name,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        vs.name,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                    if (cardCanEdit) ...[
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _editValueStream(
+                                          context,
+                                          existing: vs,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                        ),
+                                        onPressed: () =>
+                                            _deleteValueStream(vs),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (vsMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: vsMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) async {
+                                            final nextReg = catalog
+                                                .reverseSpecModeration
+                                                .withStatus(
+                                                  kind: ReverseSpecArtifactKind
+                                                      .valueStream,
+                                                  artifactId: vs.id,
+                                                  status: status,
+                                                  reviewerNote: reviewerNote,
+                                                );
+                                            if (nextReg ==
+                                                catalog.reverseSpecModeration) {
+                                              return;
+                                            }
+                                            await onCatalogChanged(
+                                              catalog.copyWith(
+                                                reverseSpecModeration: nextReg,
+                                                updatedAt:
+                                                    DateTime.now().toUtc(),
+                                              ),
+                                            );
+                                          }
+                                        : null,
+                                  ),
+                                if (metaParts.isNotEmpty)
+                                  Text(
+                                    metaParts.join(' · '),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (cardIsExpert)
+                                  Text(
+                                    'id: ${vs.id} · code: ${vs.code} · ${vs.linkedCapabilityIds.length} cap. · ${vs.linkedBoundedContextIds.length} BC',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (vs.steps.isNotEmpty)
+                                  InkWell(
+                                    onTap: () => _openVisualValueStream(
+                                      cardCtx,
+                                      existing: vs,
+                                      readOnly: !cardCanEdit,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(
+                                          alpha: 0.06,
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: colors.primary.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        vs.steps.map((s) => s.name).join(' → '),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 2),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: OutlinedButton.icon(
+                                    key: ValueKey(
+                                      'vs-visual-editor-btn-${vs.id}',
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      textStyle: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    onPressed: () => _openVisualValueStream(
+                                      cardCtx,
+                                      existing: vs,
+                                      readOnly: !cardCanEdit,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.view_timeline_outlined,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      cardCanEdit
+                                          ? 'Éditeur visuel (${vs.steps.length})'
+                                          : 'Aperçu visuel (${vs.steps.length})',
                                     ),
                                   ),
                                 ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
-                                  onPressed: () =>
-                                      _editValueStream(context, existing: vs),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 16,
-                                  ),
-                                  onPressed: () => _deleteValueStream(vs),
-                                ),
                               ],
                             ),
-                            Text(
-                              '${vs.code}${vs.customerSegment.isEmpty ? '' : ' · ${vs.customerSegment}'}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            if (vs.steps.isNotEmpty)
-                              Text(
-                                vs.steps.map((s) => s.name).join(' → '),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
@@ -622,21 +1098,23 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    Text(
-                      'Processus de bout en bout traversant Bounded Contexts et applicatifs.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
+                    if (!isLight)
+                      Text(
+                        'Processus de bout en bout traversant Bounded Contexts et applicatifs.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
-              FilledButton.icon(
-                key: const ValueKey('add-business-process-btn'),
-                onPressed: () => _editProcess(context),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text('Nouveau processus'),
-              ),
+              if (canEdit)
+                FilledButton.icon(
+                  key: const ValueKey('add-business-process-btn'),
+                  onPressed: () => _editProcess(context),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Nouveau processus'),
+                ),
             ],
           ),
           if (processes.isEmpty)
@@ -654,63 +1132,211 @@ class ValueStreamsAndProcessesSubView extends StatelessWidget {
                 for (final proc in processes)
                   SizedBox(
                     width: 320,
-                    child: Card(
-                      key: ValueKey('business-process-${proc.id}'),
-                      elevation: 0,
-                      margin: EdgeInsets.zero,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: colors.outlineVariant),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 6,
-                          children: [
-                            Row(
+                    child: PrismCardExpertScope(
+                      toggleKey: ValueKey('prism-card-expert-proc-${proc.id}'),
+                      builder: (cardCtx, expertToggle, isLocalExpert) {
+                        final cardPrism = SpecForgePrismScope.of(cardCtx);
+                        final cardIsLight = cardPrism.infoLevel.isLight;
+                        final cardIsExpert = cardPrism.infoLevel.isExpert;
+                        final cardCanEdit = cardPrism.canEdit;
+                        final showTechCodes =
+                            !cardIsLight &&
+                            (isLocalExpert ||
+                                cardIsExpert ||
+                                SpecForgePageVisibilityScope.isNotionVisible(
+                                  cardCtx,
+                                  descriptor: SpecForgePageVisibilityCatalog
+                                      .contextMapWizard,
+                                  notionId:
+                                      ContextMapWizardNotions.technicalCodesAndIds,
+                                ));
+                        final metaParts = <String>[
+                          if (showTechCodes) proc.code,
+                          if (proc.trigger.isNotEmpty) proc.trigger,
+                        ];
+                        final procMod = catalog.reverseSpecModeration.entryFor(
+                          ReverseSpecArtifactKind.businessProcess,
+                          proc.id,
+                        );
+                        final procStyle = moderationCardDecoration(
+                          procMod,
+                          colors,
+                        );
+                        return Card(
+                          key: ValueKey('business-process-${proc.id}'),
+                          elevation: 0,
+                          margin: EdgeInsets.zero,
+                          color: procStyle.cardBg,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide(
+                              color:
+                                  procStyle.cardBorder ?? colors.outlineVariant,
+                              width: procStyle.borderWidth,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    proc.name,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        proc.name,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    expertToggle,
+                                    if (cardCanEdit) ...[
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _editProcess(
+                                          context,
+                                          existing: proc,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.delete_outline,
+                                          size: 16,
+                                        ),
+                                        onPressed: () => _deleteProcess(proc),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (procMod != null)
+                                  ReverseSpecModerationBadge(
+                                    entry: procMod,
+                                    showQuickApprove: cardCanEdit,
+                                    onModerate: cardCanEdit
+                                        ? (status, {reviewerNote}) async {
+                                            final nextReg = catalog
+                                                .reverseSpecModeration
+                                                .withStatus(
+                                                  kind: ReverseSpecArtifactKind
+                                                      .businessProcess,
+                                                  artifactId: proc.id,
+                                                  status: status,
+                                                  reviewerNote: reviewerNote,
+                                                );
+                                            if (nextReg ==
+                                                catalog.reverseSpecModeration) {
+                                              return;
+                                            }
+                                            await onCatalogChanged(
+                                              catalog.copyWith(
+                                                reverseSpecModeration: nextReg,
+                                                updatedAt:
+                                                    DateTime.now().toUtc(),
+                                              ),
+                                            );
+                                          }
+                                        : null,
+                                  ),
+                                if (metaParts.isNotEmpty)
+                                  Text(
+                                    metaParts.join(' · '),
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (cardIsExpert)
+                                  Text(
+                                    'id: ${proc.id} · code: ${proc.code} · ${proc.linkedBoundedContextIds.length} BC',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      fontSize: 10,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (proc.steps.isNotEmpty)
+                                  InkWell(
+                                    onTap: () => _openVisualProcess(
+                                      cardCtx,
+                                      existing: proc,
+                                      readOnly: !cardCanEdit,
+                                    ),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.tertiary.withValues(
+                                          alpha: 0.06,
+                                        ),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: colors.tertiary.withValues(
+                                            alpha: 0.18,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        proc.steps
+                                            .map((s) => s.name)
+                                            .join(' → '),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: colors.tertiary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 2),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: OutlinedButton.icon(
+                                    key: ValueKey(
+                                      'proc-visual-editor-btn-${proc.id}',
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      textStyle: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    onPressed: () => _openVisualProcess(
+                                      cardCtx,
+                                      existing: proc,
+                                      readOnly: !cardCanEdit,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.schema_outlined,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      cardCanEdit
+                                          ? 'Éditeur visuel (${proc.steps.length})'
+                                          : 'Aperçu visuel (${proc.steps.length})',
                                     ),
                                   ),
                                 ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.edit_outlined, size: 16),
-                                  onPressed: () =>
-                                      _editProcess(context, existing: proc),
-                                ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    size: 16,
-                                  ),
-                                  onPressed: () => _deleteProcess(proc),
-                                ),
                               ],
                             ),
-                            Text(
-                              '${proc.code}${proc.trigger.isEmpty ? '' : ' · ${proc.trigger}'}',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                            if (proc.steps.isNotEmpty)
-                              Text(
-                                proc.steps.map((s) => s.name).join(' → '),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.tertiary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],

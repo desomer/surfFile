@@ -195,20 +195,39 @@ abstract final class SpecStorageIo {
   /// Écrit atomiquement [content] dans [target] uniquement si le contenu diffère.
   ///
   /// Retourne `true` si une écriture disque a effectivement eu lieu.
+  /// - [flush] : force un `FlushFileBuffers`/`fsync` par fichier (`true` par
+  ///   défaut ; mettre `false` pour les sauvegardes en lot afin d'éviter la
+  ///   contention disque sur Windows/NTFS).
+  /// - [skipExistsCheck] : évite la lecture préalable lorsque [target] est créé
+  ///   dans un répertoire neuf.
+  /// - [createParentDir] : met à `false` si le dossier parent est déjà garanti.
+  /// - [directWrite] : écrit directement dans [target] sans fichier `.tmp` ni
+  ///   `rename` (réservé à la création initiale en lot dans un dossier neuf,
+  ///   le manifeste `project.json` étant écrit atomiquement en dernier).
   static Future<bool> writeTextAtomicallyIfChanged(
     File target,
     String content, {
     required int Function() nextTmpId,
+    bool flush = true,
+    bool skipExistsCheck = false,
+    bool createParentDir = true,
+    bool directWrite = false,
   }) async {
-    if (await target.exists()) {
+    if (!skipExistsCheck && await target.exists()) {
       try {
         final existing = await target.readAsString();
         if (existing == content) return false;
       } catch (_) {}
     }
-    await target.parent.create(recursive: true);
+    if (createParentDir) {
+      await target.parent.create(recursive: true);
+    }
+    if (directWrite) {
+      await target.writeAsString(content, flush: flush);
+      return true;
+    }
     final tmp = File('${target.path}.tmp.${nextTmpId()}');
-    await tmp.writeAsString(content, flush: true);
+    await tmp.writeAsString(content, flush: flush);
     await tmp.rename(target.path);
     return true;
   }
@@ -218,10 +237,18 @@ abstract final class SpecStorageIo {
     File target,
     Object? payload, {
     required int Function() nextTmpId,
+    bool flush = true,
+    bool skipExistsCheck = false,
+    bool createParentDir = true,
+    bool directWrite = false,
   }) => writeTextAtomicallyIfChanged(
     target,
     encodePrettyJson(payload),
     nextTmpId: nextTmpId,
+    flush: flush,
+    skipExistsCheck: skipExistsCheck,
+    createParentDir: createParentDir,
+    directWrite: directWrite,
   );
 
   /// Écrit atomiquement des octets bruts dans [target].
@@ -229,10 +256,14 @@ abstract final class SpecStorageIo {
     File target,
     Uint8List bytes, {
     required int Function() nextTmpId,
+    bool flush = true,
+    bool createParentDir = true,
   }) async {
-    await target.parent.create(recursive: true);
+    if (createParentDir) {
+      await target.parent.create(recursive: true);
+    }
     final tmp = File('${target.path}.tmp.${nextTmpId()}');
-    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.writeAsBytes(bytes, flush: flush);
     await tmp.rename(target.path);
   }
 

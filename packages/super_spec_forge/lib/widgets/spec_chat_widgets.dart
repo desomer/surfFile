@@ -12,6 +12,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../ai/spec_ai_service.dart';
 import '../models/spec_stage_chat.dart';
+import 'collab/workshop_collab_launcher_bar.dart';
 import 'spec_ask_user_explain_dialog.dart';
 
 /// Préfixe des clés de widgets du chat des étapes de la spec.
@@ -492,6 +493,11 @@ class SpecChatComposer extends StatefulWidget {
     required this.onStop,
     this.keyPrefix = specChatKeyPrefix,
     this.conversationUsages,
+    this.briefDocuments = const <VibeChatAttachment>[],
+    this.attachBriefDirectly = false,
+    this.onClearAttachBriefDirectly,
+    this.onSendWithBrief,
+    this.workshopCollab,
     this.pickAttachments,
     this.pasteAttachments,
     this.hasClipboardMedia,
@@ -508,6 +514,15 @@ class SpecChatComposer extends StatefulWidget {
   /// Envoi du message saisi et des pièces jointes en attente.
   final void Function(String text, List<VibeChatAttachment> attachments) onSend;
 
+  /// Callback optionnel recevant le drapeau one-shot `includeBriefDocuments`
+  /// lorsque le toggle « Brief direct » est activé dans l'en-tête du chat.
+  final void Function(
+    String text,
+    List<VibeChatAttachment> attachments,
+    bool includeBriefDocuments,
+  )?
+  onSendWithBrief;
+
   /// Arrêt de la génération en cours.
   final VoidCallback onStop;
 
@@ -516,6 +531,19 @@ class SpecChatComposer extends StatefulWidget {
 
   /// Métriques d'usage de la conversation pour afficher le coût cumulé en € dans le pied.
   final Iterable<AiUsageMetrics?>? conversationUsages;
+
+  /// Documents de brief disponibles sur le projet pour l'envoi direct one-shot.
+  final List<VibeChatAttachment> briefDocuments;
+
+  /// Indique si le toggle « Brief direct » de l'en-tête est armé pour le prochain envoi.
+  final bool attachBriefDirectly;
+
+  /// Callback appelé juste après l'envoi pour réinitialiser le toggle one-shot de l'en-tête.
+  final VoidCallback? onClearAttachBriefDirectly;
+
+  /// Configuration optionnelle activant les déclencheurs **Party Mode** et
+  /// **Advanced Elicitation** dans la barre compacte au-dessus de la saisie.
+  final WorkshopCollabLauncherConfig? workshopCollab;
 
   /// Sélecteur optionnel de fichiers (remplace [VibeChatAttachment.pickFiles] en test).
   final Future<List<VibeChatAttachment>> Function()? pickAttachments;
@@ -668,7 +696,9 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
   void _send() {
     if (widget.sending) return;
     final text = _inputController.text.trim();
-    if (text.isEmpty && _pendingAttachments.isEmpty) return;
+    final includeBrief =
+        widget.attachBriefDirectly && widget.briefDocuments.isNotEmpty;
+    if (text.isEmpty && _pendingAttachments.isEmpty && !includeBrief) return;
     final attachments = List<VibeChatAttachment>.unmodifiable(
       _pendingAttachments,
     );
@@ -677,7 +707,19 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
       _pendingAttachments.clear();
       _attachmentError = null;
     });
-    widget.onSend(text, attachments);
+    if (includeBrief) {
+      widget.onClearAttachBriefDirectly?.call();
+    }
+    if (widget.onSendWithBrief != null) {
+      widget.onSendWithBrief!(text, attachments, includeBrief);
+    } else if (includeBrief) {
+      widget.onSend(text, <VibeChatAttachment>[
+        ...widget.briefDocuments,
+        ...attachments,
+      ]);
+    } else {
+      widget.onSend(text, attachments);
+    }
   }
 
   @override
@@ -729,6 +771,17 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
               ],
             ),
           ),
+        if (widget.workshopCollab != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            color: colors.surfaceContainerLow,
+            child: WorkshopCollabLauncherBar(
+              config: widget.workshopCollab!,
+              sending: widget.sending,
+              keyPrefix: prefix,
+            ),
+          ),
         if (_pendingAttachments.isNotEmpty)
           Container(
             width: double.infinity,
@@ -776,6 +829,106 @@ class _SpecChatComposerState extends State<SpecChatComposer> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Puce toggle one-shot « Brief direct (N · X Ko) » permettant d'envoyer
+/// directement tous les documents de brief sur le prochain message libre saisi
+/// (puis de revenir automatiquement au mode économique par outils).
+class SpecBriefDirectToggleChip extends StatelessWidget {
+  /// Crée une puce toggle pour [briefDocuments].
+  const SpecBriefDirectToggleChip({
+    required this.briefDocuments,
+    required this.selected,
+    required this.enabled,
+    required this.onChanged,
+    this.chipKey,
+    super.key,
+  });
+
+  /// Seuil d'alerte volume cumulé (2 Mo) ou nombre de fichiers (25).
+  static const int heavyVolumeBytesThreshold = 2 * 1024 * 1024;
+
+  /// Seuil d'alerte nombre de fichiers.
+  static const int heavyCountThreshold = 25;
+
+  /// Documents de brief du projet.
+  final List<VibeChatAttachment> briefDocuments;
+
+  /// Indique si le mode d'envoi direct est armé pour le prochain message.
+  final bool selected;
+
+  /// Désactivé pendant un tour IA en cours.
+  final bool enabled;
+
+  /// Callback de bascule.
+  final ValueChanged<bool> onChanged;
+
+  /// Clé de test optionnelle.
+  final Key? chipKey;
+
+  /// Volume total estimé en octets de [docs].
+  static int totalBytesOf(List<VibeChatAttachment> docs) {
+    var total = 0;
+    for (final doc in docs) {
+      total += doc.bytes.isNotEmpty
+          ? doc.bytes.length
+          : (doc.textContent?.length ?? 0);
+    }
+    return total;
+  }
+
+  /// Formate un volume d'octets de façon concise en français.
+  static String formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes o';
+    if (bytes < 1024 * 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} Ko';
+    }
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} Mo';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (briefDocuments.isEmpty) return const SizedBox.shrink();
+    final colors = Theme.of(context).colorScheme;
+    final count = briefDocuments.length;
+    final totalBytes = totalBytesOf(briefDocuments);
+    final isHeavy =
+        count > heavyCountThreshold || totalBytes > heavyVolumeBytesThreshold;
+    final sizeLabel = formatBytes(totalBytes);
+    final tooltip = selected
+        ? 'Actif pour le prochain envoi : les $count document(s) de brief ($sizeLabel) '
+              'seront joints directement à votre message, puis le mode économique sera rétabli.'
+              '${isHeavy ? ' Attention : volume élevé en tokens.' : ''}'
+        : 'Mode économique actif par défaut (l’IA consulte l’index et lit à la demande). '
+              'Activez cette option pour joindre directement les $count document(s) de brief ($sizeLabel) '
+              'au prochain message.${isHeavy ? ' Attention : volume élevé en tokens.' : ''}';
+
+    return Tooltip(
+      message: tooltip,
+      child: FilterChip(
+        key: chipKey,
+        selected: selected,
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        avatar: Icon(
+          isHeavy && selected
+              ? Icons.warning_amber_rounded
+              : Icons.folder_copy_outlined,
+          size: 15,
+          color: selected
+              ? (isHeavy ? colors.error : colors.onSecondaryContainer)
+              : colors.onSurfaceVariant,
+        ),
+        label: Text(
+          'Brief direct ($count · $sizeLabel)',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        onSelected: enabled ? onChanged : null,
+      ),
     );
   }
 }

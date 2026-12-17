@@ -39,7 +39,7 @@ class DomainContractsEditor extends StatefulWidget {
   });
 
   /// Part initiale du volet DSL, rétablie par double-clic sur la poignée.
-  static const defaultCodeFraction = 0.30;
+  static const defaultCodeFraction = 0.22;
 
   final DomainContracts document;
 
@@ -151,6 +151,24 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
         oldWidget.selectedServiceId != widget.selectedServiceId ||
         !listEquals(oldWidget.backendServices, widget.backendServices)) {
       unawaited(_store.replaceArray(_repo, 'nodes', _tree()));
+      if (oldWidget.document.source != widget.document.source) {
+        unawaited(_syncExternalSource(widget.document.source));
+      }
+    }
+  }
+
+  Future<void> _syncExternalSource(String nextSource) async {
+    final currentDraft = (await _store.readAttribute(_source)).text;
+    if (!mounted || currentDraft == nextSource) return;
+    _suppressSourceSync = true;
+    try {
+      await _store.writeAttribute(
+        _source,
+        nextSource,
+        expectedValue: currentDraft,
+      );
+    } finally {
+      _suppressSourceSync = false;
     }
   }
 
@@ -312,7 +330,7 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
             builder: (context, bounds) => SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: SizedBox(
-                width: math.max(1100, bounds.maxWidth),
+                width: math.max(960, bounds.maxWidth),
                 child: SuperTreeView(
                   id: 'domain-contracts-tree',
                   config: SuperTreeViewConfig(
@@ -320,8 +338,8 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                       repositoryId: _repo,
                       path: 'nodes',
                     ),
-                    headerSize: (bounds.maxWidth * 0.36)
-                        .clamp(280.0, 380.0)
+                    headerSize: (bounds.maxWidth * 0.30)
+                        .clamp(220.0, 340.0)
                         .toDouble(),
                     rowHeight: 28,
                     emptyText: 'Ajoutez une rubrique dans le DSL.',
@@ -538,19 +556,53 @@ class _DomainContractsEditorState extends State<DomainContractsEditor> {
                                 detail,
                                 canEdit: rowCanEdit,
                               ),
-                              for (final stage in ContractStage.values)
-                                Tooltip(
-                                  message:
-                                      '${contractStageLabels[stage]} : ${contractStatusLabels[detail.states[stage] ?? ContractStatus.pending]}',
-                                  child: Icon(
-                                    contractStageIcons[stage],
-                                    size: 15,
-                                    color: contractStatusColor(
-                                      detail.states[stage],
-                                      theme.colorScheme,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 2,
+                                children: [
+                                  for (final stage in ContractStage.values)
+                                    Tooltip(
+                                      message: rowCanEdit
+                                          ? '${contractStageLabels[stage]} : ${contractStatusLabels[detail.states[stage] ?? ContractStatus.pending]} — cliquer pour changer l’état'
+                                          : '${contractStageLabels[stage]} : ${contractStatusLabels[detail.states[stage] ?? ContractStatus.pending]}',
+                                      child: InkResponse(
+                                        key: ValueKey(
+                                          'state-${node.path}-${stage.name}',
+                                        ),
+                                        radius: 12,
+                                        onTap: (_saving || !rowCanEdit)
+                                            ? null
+                                            : () {
+                                                final nextStatus =
+                                                    nextContractStatus(
+                                                      detail.states[stage],
+                                                    );
+                                                _commit(
+                                                  node,
+                                                  node.type,
+                                                  detail.copyWith(
+                                                    states: {
+                                                      ...detail.states,
+                                                      stage: nextStatus,
+                                                    },
+                                                  ),
+                                                );
+                                              },
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(2),
+                                          child: Icon(
+                                            contractStageIcons[stage],
+                                            size: 15,
+                                            color: contractStatusColor(
+                                              detail.states[stage],
+                                              theme.colorScheme,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                                ],
+                              ),
                               Text(detail.version),
                               if (rowCanEdit)
                                 const Icon(Icons.edit_outlined, size: 14),

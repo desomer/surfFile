@@ -875,20 +875,14 @@ abstract final class QaPatchApplier {
             mergedSuite.validate();
             mergedSuites[idx] = mergedSuite;
           } else {
-            var candidate = localRemoveCases.isEmpty
-                ? incoming
-                : incoming.copyWith(
-                    cases: [
-                      for (final c in incoming.cases)
-                        if (!_matchesRemove(
-                          c.id,
-                          c.code,
-                          'TC',
-                          localRemoveCases,
-                        ))
-                          c,
-                    ],
-                  );
+            var candidate = incoming.copyWith(
+              cases: [
+                for (final c in incoming.cases)
+                  if (localRemoveCases.isEmpty ||
+                      !_matchesRemove(c.id, c.code, 'TC', localRemoveCases))
+                    _normalizeTddCase(c),
+              ],
+            );
             final usedIds = <String>{
               for (final s in mergedSuites) s.id.toLowerCase(),
             };
@@ -1072,45 +1066,58 @@ abstract final class QaPatchApplier {
 
       if (idx >= 0) {
         final prev = merged[idx];
-        final updated = TddTestCaseSpec(
-          id: hasExplicitId ? incoming.id : prev.id,
-          code: map.containsKey('code') ? incoming.code : prev.code,
-          order: hasExplicitOrder ? incoming.order : prev.order,
-          title:
-              ((map['title'] is String &&
-                      (map['title'] as String).trim().isNotEmpty) ||
-                  (map['name'] is String &&
-                      (map['name'] as String).trim().isNotEmpty))
-              ? incoming.title
-              : prev.title,
-          fixtureId: map.containsKey('fixtureId')
-              ? incoming.fixtureId
-              : prev.fixtureId,
-          arrange: map.containsKey('arrange') ? incoming.arrange : prev.arrange,
-          act: map.containsKey('act') ? incoming.act : prev.act,
-          outcomeKind: map.containsKey('outcomeKind')
-              ? incoming.outcomeKind
-              : prev.outcomeKind,
-          assertExpected: map.containsKey('assertExpected')
-              ? incoming.assertExpected
-              : prev.assertExpected,
-          expectedErrorMessage: map.containsKey('expectedErrorMessage')
-              ? incoming.expectedErrorMessage
-              : prev.expectedErrorMessage,
-          businessRuleIds: map.containsKey('businessRuleIds')
-              ? incoming.businessRuleIds
-              : prev.businessRuleIds,
-          requirementIds: map.containsKey('requirementIds')
-              ? incoming.requirementIds
-              : prev.requirementIds,
-          screenIds: map.containsKey('screenIds')
-              ? incoming.screenIds
-              : prev.screenIds,
+        final hasAssertKey =
+            map.containsKey('assertExpected') ||
+            map.containsKey('assert') ||
+            map.containsKey('expected') ||
+            map.containsKey('expectedResult') ||
+            map.containsKey('expectedOutcome') ||
+            map.containsKey('assertResult');
+        final hasExpectedErrorKey =
+            map.containsKey('expectedErrorMessage') ||
+            map.containsKey('errorMessage') ||
+            map.containsKey('expectedError');
+        final updated = _normalizeTddCase(
+          TddTestCaseSpec(
+            id: hasExplicitId ? incoming.id : prev.id,
+            code: map.containsKey('code') ? incoming.code : prev.code,
+            order: hasExplicitOrder ? incoming.order : prev.order,
+            title:
+                ((map['title'] is String &&
+                        (map['title'] as String).trim().isNotEmpty) ||
+                    (map['name'] is String &&
+                        (map['name'] as String).trim().isNotEmpty))
+                ? incoming.title
+                : prev.title,
+            fixtureId: map.containsKey('fixtureId')
+                ? incoming.fixtureId
+                : prev.fixtureId,
+            arrange: map.containsKey('arrange') ? incoming.arrange : prev.arrange,
+            act: map.containsKey('act') ? incoming.act : prev.act,
+            outcomeKind: map.containsKey('outcomeKind')
+                ? incoming.outcomeKind
+                : prev.outcomeKind,
+            assertExpected: hasAssertKey
+                ? incoming.assertExpected
+                : prev.assertExpected,
+            expectedErrorMessage: hasExpectedErrorKey
+                ? incoming.expectedErrorMessage
+                : prev.expectedErrorMessage,
+            businessRuleIds: map.containsKey('businessRuleIds')
+                ? incoming.businessRuleIds
+                : prev.businessRuleIds,
+            requirementIds: map.containsKey('requirementIds')
+                ? incoming.requirementIds
+                : prev.requirementIds,
+            screenIds: map.containsKey('screenIds')
+                ? incoming.screenIds
+                : prev.screenIds,
+          ),
         );
         updated.validate();
         merged[idx] = updated;
       } else {
-        var candidate = incoming;
+        var candidate = _normalizeTddCase(incoming);
         final usedIds = <String>{for (final c in merged) c.id.toLowerCase()};
         if (usedIds.contains(candidate.id.toLowerCase())) {
           var suffix = 2;
@@ -1124,6 +1131,36 @@ abstract final class QaPatchApplier {
       }
     }
     return merged;
+  }
+
+  /// Garantit qu'un cas TDD appliqué par patch IA ne laisse jamais `assertExpected`
+  /// et `expectedErrorMessage` tous deux vides (évite `COH-QA-TDD-001`).
+  static TddTestCaseSpec _normalizeTddCase(TddTestCaseSpec testCase) {
+    final hasAssert = testCase.assertExpected.trim().isNotEmpty;
+    final hasError = testCase.expectedErrorMessage.trim().isNotEmpty;
+    if (hasAssert || hasError) return testCase;
+
+    final subject = testCase.title.trim();
+    if (testCase.outcomeKind == TddExpectedOutcomeKind.rejectsWithError) {
+      return testCase.copyWith(
+        assertExpected: 'L’opération est rejetée conformément à : $subject.',
+        expectedErrorMessage: 'Erreur attendue : $subject',
+      );
+    }
+    return testCase.copyWith(
+      assertExpected: switch (testCase.outcomeKind) {
+        TddExpectedOutcomeKind.returnsValue =>
+          'Retourne la valeur conforme attendue ($subject).',
+        TddExpectedOutcomeKind.mutatesState =>
+          'L’état cible est mis à jour conformément à : $subject.',
+        TddExpectedOutcomeKind.allowsAction =>
+          'L’action est autorisée conformément à : $subject.',
+        TddExpectedOutcomeKind.deniesAction =>
+          'L’action est refusée conformément à : $subject.',
+        TddExpectedOutcomeKind.rejectsWithError =>
+          'L’opération est rejetée conformément à : $subject.',
+      },
+    );
   }
 
   static SpecForgeProject _salvageFeatureByScenario(

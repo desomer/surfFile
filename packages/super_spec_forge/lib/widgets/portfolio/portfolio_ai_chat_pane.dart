@@ -4,11 +4,14 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../../models/collab/workshop_collab_target.dart';
 import '../../models/spec_forge_page_visibility.dart';
 import '../../services/spec_forge_controller.dart';
+import '../collab/workshop_collab_target_factory.dart';
 import '../spec_ai_context_dialog.dart';
 import '../spec_chat_widgets.dart';
 import '../spec_forge_prism_scope.dart';
+import '../spec_stage_quick_actions.dart';
 
 /// Préfixe des clés de widgets du chat IA de portefeuille.
 const String portfolioChatKeyPrefix = 'portfolio-chat';
@@ -51,6 +54,7 @@ class PortfolioAiChatPane extends StatefulWidget {
 class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
   final ScrollController _scrollController = ScrollController();
   int _lastRenderedMessageCount = 0;
+  bool _attachBriefDirectly = false;
 
   @override
   void dispose() {
@@ -178,7 +182,8 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     ),
                   ],
                 ),
-                if (showContextInspector) ...[
+                if (showContextInspector ||
+                    project.briefDocuments.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
@@ -186,19 +191,31 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      SpecChatContextButton(
-                        keyPrefix: portfolioChatKeyPrefix,
-                        onPressed: () {
-                          final inspection = widget.controller
-                              .inspectPortfolioAiContext(prism: prism);
-                          if (inspection != null) {
-                            showSpecAiContextDialog(
-                              context,
-                              inspection: inspection,
-                            );
-                          }
-                        },
-                      ),
+                      if (project.briefDocuments.isNotEmpty)
+                        SpecBriefDirectToggleChip(
+                          chipKey: const ValueKey(
+                            '$portfolioChatKeyPrefix-brief-direct-toggle',
+                          ),
+                          briefDocuments: project.briefDocuments,
+                          selected: _attachBriefDirectly,
+                          enabled: !sending,
+                          onChanged: (next) =>
+                              setState(() => _attachBriefDirectly = next),
+                        ),
+                      if (showContextInspector)
+                        SpecChatContextButton(
+                          keyPrefix: portfolioChatKeyPrefix,
+                          onPressed: () {
+                            final inspection = widget.controller
+                                .inspectPortfolioAiContext(prism: prism);
+                            if (inspection != null) {
+                              showSpecAiContextDialog(
+                                context,
+                                inspection: inspection,
+                              );
+                            }
+                          },
+                        ),
                     ],
                   ),
                 ],
@@ -254,8 +271,39 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                     },
                   ),
           ),
+          if (project.briefDocuments.isNotEmpty)
+            SpecChatQuickActionsBar(
+              barKey: const ValueKey('$portfolioChatKeyPrefix-quick-actions'),
+              sending: sending,
+              actions: [
+                ?buildBriefDirectQuickAction(
+                  project: project,
+                  actionId: '$portfolioChatKeyPrefix-brief-direct-action',
+                  stageDescription:
+                      'analyser le brief et structurer Initiatives & Features',
+                  onPressed: () => widget.controller.sendPortfolioMessage(
+                    'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour compléter ou affiner le découpage en Initiatives et Features.',
+                    prism: prism,
+                  ),
+                ),
+              ],
+            ),
           SpecChatComposer(
             conversationUsages: messages.map((m) => m.usage),
+            briefDocuments: project.briefDocuments,
+            attachBriefDirectly: _attachBriefDirectly,
+            onClearAttachBriefDirectly: () =>
+                setState(() => _attachBriefDirectly = false),
+            workshopCollab: WorkshopCollabTargetFactory.build(
+              controller: widget.controller,
+              scopeKey: 'portfolio:${project.id}',
+              workshopKind: SpecWorkshopKind.portfolio,
+              title: 'Portfolio & Découpage — ${project.name}',
+              contextInspectionBuilder: () =>
+                  widget.controller.inspectPortfolioAiContext(prism: prism),
+              onApplyToNativeAgent: (prompt) =>
+                  widget.controller.sendPortfolioMessage(prompt, prism: prism),
+            ),
             keyPrefix: portfolioChatKeyPrefix,
             sending: sending,
             hintText:
@@ -264,6 +312,14 @@ class _PortfolioAiChatPaneState extends State<PortfolioAiChatPane> {
                 .sendPortfolioMessage(
                   text,
                   attachments: attachments,
+                  prism: prism,
+                ),
+            onSendWithBrief: (text, attachments, includeBrief) => widget
+                .controller
+                .sendPortfolioMessage(
+                  text,
+                  attachments: attachments,
+                  includeBriefDocuments: includeBrief,
                   prism: prism,
                 ),
             onStop: widget.controller.stopAiGeneration,

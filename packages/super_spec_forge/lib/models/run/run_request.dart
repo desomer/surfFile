@@ -1280,7 +1280,7 @@ enum SpecForgeTaskTarget {
   specModelingDictionary(
     label: 'Dictionnaire technique & Modèle',
     shortLabel: 'Dico. tech.',
-    space: SpecForgeTaskSpace.spec,
+    space: SpecForgeTaskSpace.design,
     description:
         'Définir les conventions techniques globales (Id, Ref, Code, dates, booléens).',
   ),

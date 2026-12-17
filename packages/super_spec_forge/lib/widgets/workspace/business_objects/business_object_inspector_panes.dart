@@ -27,10 +27,12 @@ class BusinessObjectInspectorPane extends StatelessWidget {
     required this.project,
     required this.object,
     required this.controller,
-    required this.onEditMeta,
-    required this.onAddAttribute,
-    required this.onEditAttribute,
-    required this.onDeleteAttribute,
+    this.onEditMeta,
+    this.onAddAttribute,
+    this.onEditAttribute,
+    this.onDeleteAttribute,
+    this.onSelectAttribute,
+    this.readOnly = false,
     this.diffBundle,
     this.onOpenDiffDialog,
     super.key,
@@ -46,16 +48,22 @@ class BusinessObjectInspectorPane extends StatelessWidget {
   final SpecForgeController controller;
 
   /// Action d'édition des métadonnées de l'objet.
-  final VoidCallback onEditMeta;
+  final VoidCallback? onEditMeta;
 
   /// Action d'ajout d'un attribut racine.
-  final VoidCallback onAddAttribute;
+  final VoidCallback? onAddAttribute;
 
   /// Action d'édition d'un attribut.
-  final ValueChanged<BusinessAttribute> onEditAttribute;
+  final ValueChanged<BusinessAttribute>? onEditAttribute;
 
   /// Action de suppression d'un attribut.
-  final ValueChanged<BusinessAttribute> onDeleteAttribute;
+  final ValueChanged<BusinessAttribute>? onDeleteAttribute;
+
+  /// Action optionnelle lors du clic sur un attribut racine pour l'inspecter.
+  final ValueChanged<BusinessAttribute>? onSelectAttribute;
+
+  /// Si vrai, masque toutes les actions de mutation (mode consultation).
+  final bool readOnly;
 
   /// Agrégat optionnel de comparaison multi-sources de l'objet métier.
   final ObjectMultiSourceDiffBundle? diffBundle;
@@ -73,7 +81,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
         final prism = SpecForgePrismScope.of(cardCtx);
         final isLight = prism.infoLevel.isLight;
         final isExpert = prism.infoLevel.isExpert;
-        final canEdit = prism.canEdit;
+        final canEdit = !readOnly && prism.canEdit;
         final showTechnicalDetails =
             !isLight &&
             SpecForgePageVisibilityScope.isNotionVisible(
@@ -134,16 +142,23 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                             color: colors.onSurfaceVariant,
                           ),
                         ),
+                      _ObjectDesignOriginRow(
+                        project: project,
+                        object: object,
+                        controller: controller,
+                        diffBundle: diffBundle,
+                      ),
                     ],
                   ),
                 ),
                 expertToggle,
                 if (canEdit) ...[
-              IconButton(
-                tooltip: 'Modifier l’objet',
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: onEditMeta,
-              ),
+              if (onEditMeta != null)
+                IconButton(
+                  tooltip: 'Modifier l’objet',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: onEditMeta,
+                ),
               IconButton(
                 tooltip: 'Supprimer l’objet',
                 icon: const Icon(Icons.delete_outline_rounded),
@@ -277,7 +292,7 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            if (canEdit)
+            if (canEdit && onAddAttribute != null)
               OutlinedButton.icon(
                 key: const ValueKey('spec-objects-add-attr'),
                 onPressed: onAddAttribute,
@@ -318,6 +333,9 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                   color: colors.surfaceContainerLow,
                   child: ListTile(
                     dense: true,
+                    onTap: onSelectAttribute != null
+                        ? () => onSelectAttribute!(attr)
+                        : null,
                     title: Wrap(
                       spacing: 6,
                       runSpacing: 4,
@@ -392,21 +410,37 @@ class BusinessObjectInspectorPane extends StatelessWidget {
                                 ),
                             ],
                           ),
-                    trailing: canEdit
+                    trailing: canEdit &&
+                            (onEditAttribute != null ||
+                                onDeleteAttribute != null)
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 16),
-                                onPressed: () => onEditAttribute(attr),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded, size: 16),
-                                onPressed: () => onDeleteAttribute(attr),
-                              ),
+                              if (onEditAttribute != null)
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 16,
+                                  ),
+                                  onPressed: () => onEditAttribute!(attr),
+                                ),
+                              if (onDeleteAttribute != null)
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                  ),
+                                  onPressed: () => onDeleteAttribute!(attr),
+                                ),
                             ],
                           )
-                        : null,
+                        : (onSelectAttribute != null
+                              ? Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant,
+                                )
+                              : null),
                   ),
                 );
               },
@@ -492,6 +526,154 @@ class BusinessObjectInspectorPane extends StatelessWidget {
   }
 }
 
+class _ObjectDesignOriginRow extends StatelessWidget {
+  const _ObjectDesignOriginRow({
+    required this.project,
+    required this.object,
+    required this.controller,
+    this.diffBundle,
+  });
+
+  final SpecForgeProject project;
+  final BusinessObjectSpec object;
+  final SpecForgeController controller;
+  final ObjectMultiSourceDiffBundle? diffBundle;
+
+  @override
+  Widget build(BuildContext context) {
+    final catalog = controller.domainCatalog;
+    final syncBase = project.activeFeature.syncBaselineFor(object.id);
+    final target = diffBundle?.primaryReport?.target;
+
+    String? domainId;
+    String? domainName;
+
+    if (syncBase != null &&
+        syncBase.sourceKind == ObjectSyncSourceKind.designDomain) {
+      domainId = syncBase.sourceDomainId.trim();
+      domainName = syncBase.sourceDomainName.trim();
+    } else if (target != null && target.domainId != null) {
+      domainId = target.domainId!.trim();
+      domainName = target.domainName?.trim();
+    } else {
+      for (final f in project.activeFeature.impactAnalysis.findings) {
+        if (f.targetKind.name == 'businessObject' &&
+            (f.targetId == object.id ||
+                f.targetCode == object.technicalName ||
+                f.targetName == object.name)) {
+          if (f.targetDomainId.trim().isNotEmpty) {
+            domainId = f.targetDomainId.trim();
+          }
+          if (f.targetDomainName.trim().isNotEmpty) {
+            domainName = f.targetDomainName.trim();
+          }
+          break;
+        }
+      }
+    }
+
+    if ((domainName == null || domainName.isEmpty) &&
+        domainId != null &&
+        domainId.isNotEmpty) {
+      for (final d in catalog.domains) {
+        if (d.id == domainId) {
+          domainName = d.name.trim();
+          break;
+        }
+      }
+    }
+
+    final serviceNames = <String>[];
+    if (domainId != null && domainId.isNotEmpty) {
+      for (final s in catalog.microservices) {
+        if (s.domainId == domainId && s.name.trim().isNotEmpty) {
+          serviceNames.add(s.name.trim());
+        }
+      }
+    }
+
+    final hasDomain = domainName != null && domainName.isNotEmpty;
+    final hasServices = serviceNames.isNotEmpty;
+    if (!hasDomain && !hasServices) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (hasDomain)
+            _OriginBadge(
+              icon: Icons.domain_rounded,
+              label: 'Domaine : $domainName',
+              colors: colors,
+              theme: theme,
+            ),
+          if (hasServices)
+            _OriginBadge(
+              icon: Icons.dns_outlined,
+              label:
+                  'Applicatif${serviceNames.length > 1 ? 's' : ''} : ${serviceNames.join(', ')}',
+              colors: colors,
+              theme: theme,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OriginBadge extends StatelessWidget {
+  const _OriginBadge({
+    required this.icon,
+    required this.label,
+    required this.colors,
+    required this.theme,
+  });
+
+  final IconData icon;
+  final String label;
+  final ColorScheme colors;
+  final ThemeData theme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: colors.primary),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Panneau inspecteur détaillé d'un [BusinessAttribute].
 class AttributeInspectorPane extends StatelessWidget {
   /// Construit le panneau inspecteur d'attribut.
@@ -501,10 +683,12 @@ class AttributeInspectorPane extends StatelessWidget {
     required this.attribute,
     required this.attributePath,
     required this.onBackToObject,
-    required this.onEditAttribute,
-    required this.onAddChildAttribute,
-    required this.onDeleteAttribute,
-    required this.onExtractToSeparateObject,
+    this.onEditAttribute,
+    this.onAddChildAttribute,
+    this.onDeleteAttribute,
+    this.onExtractToSeparateObject,
+    this.onSelectChildAttribute,
+    this.readOnly = false,
     this.availableValueObjects = const <ResolvedValueObject>[],
     this.onPromoteToValueObject,
     this.attributeDiffEntry,
@@ -529,16 +713,22 @@ class AttributeInspectorPane extends StatelessWidget {
   final VoidCallback onBackToObject;
 
   /// Ouvre le dialogue d'édition de l'attribut.
-  final VoidCallback onEditAttribute;
+  final VoidCallback? onEditAttribute;
 
   /// Ajoute un sous-attribut (si type `object`).
   final VoidCallback? onAddChildAttribute;
 
   /// Supprime l'attribut.
-  final VoidCallback onDeleteAttribute;
+  final VoidCallback? onDeleteAttribute;
 
   /// Extrait un tableau > 200 lignes vers un objet séparé.
   final VoidCallback? onExtractToSeparateObject;
+
+  /// Action optionnelle lors du clic sur un sous-attribut pour l'inspecter.
+  final ValueChanged<BusinessAttribute>? onSelectChildAttribute;
+
+  /// Si vrai, masque toutes les actions de mutation (mode consultation).
+  final bool readOnly;
 
   /// Value Objects visibles dans le contexte (Domaine + Shared Kernel).
   final List<ResolvedValueObject> availableValueObjects;
@@ -567,7 +757,7 @@ class AttributeInspectorPane extends StatelessWidget {
         final prism = SpecForgePrismScope.of(cardCtx);
         final isLight = prism.infoLevel.isLight;
         final isExpert = prism.infoLevel.isExpert;
-        final canEdit = prism.canEdit;
+        final canEdit = !readOnly && prism.canEdit;
         final showTechnicalDetails =
             !isLight &&
             SpecForgePageVisibilityScope.isNotionVisible(
@@ -608,16 +798,18 @@ class AttributeInspectorPane extends StatelessWidget {
                 ),
                 expertToggle,
                 if (canEdit) ...[
-                  IconButton(
-                    tooltip: 'Modifier',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: onEditAttribute,
-                  ),
-                  IconButton(
-                    tooltip: 'Supprimer',
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    onPressed: onDeleteAttribute,
-                  ),
+                  if (onEditAttribute != null)
+                    IconButton(
+                      tooltip: 'Modifier',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: onEditAttribute,
+                    ),
+                  if (onDeleteAttribute != null)
+                    IconButton(
+                      tooltip: 'Supprimer',
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: onDeleteAttribute,
+                    ),
                 ],
               ],
             ),
@@ -915,6 +1107,9 @@ class AttributeInspectorPane extends StatelessWidget {
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
                           dense: true,
+                          onTap: onSelectChildAttribute != null
+                              ? () => onSelectChildAttribute!(child)
+                              : null,
                           title: Wrap(
                             spacing: 6,
                             runSpacing: 4,
@@ -933,6 +1128,13 @@ class AttributeInspectorPane extends StatelessWidget {
                           subtitle: child.description.isEmpty
                               ? null
                               : Text(child.description),
+                          trailing: onSelectChildAttribute != null
+                              ? Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: colors.onSurfaceVariant,
+                                )
+                              : null,
                         ),
                       );
                     },

@@ -67,11 +67,19 @@ mixin _SpecForgeUxChatMixin
     String text, {
     bool requestsMoreQuestions = false,
     List<VibeChatAttachment> attachments = const <VibeChatAttachment>[],
+    bool includeBriefDocuments = false,
   }) async {
     final current = _project;
     if (current == null || _isSending) return;
     final trimmed = text.trim();
-    if (trimmed.isEmpty && !requestsMoreQuestions && attachments.isEmpty) {
+    final effectiveAttachments = _mergeBriefDocumentsIfRequested(
+      current,
+      attachments,
+      includeBriefDocuments,
+    );
+    if (trimmed.isEmpty &&
+        !requestsMoreQuestions &&
+        effectiveAttachments.isEmpty) {
       return;
     }
     final stage = current.uxSpec.currentStage;
@@ -84,7 +92,7 @@ mixin _SpecForgeUxChatMixin
       stage: stage,
       userDisplayText: effectiveDisplay,
       promptInput: effectiveDisplay,
-      attachments: attachments,
+      attachments: effectiveAttachments,
       afterAskUserReply: false,
       forceFollowUpQuestions: requestsMoreQuestions,
     );
@@ -308,10 +316,13 @@ mixin _SpecForgeUxChatMixin
       writeWorkingProject: (next) {
         if (turnScopeMode == UxWorkspaceScopeMode.wholeProject &&
             workingProject.totalFeatureCount > 1) {
-          workingProject = UxProjectAggregator.applyConsolidatedUxSpecToProject(
+          final merged = UxProjectAggregator.applyConsolidatedUxSpecToProject(
             originalProject: workingProject,
             updatedConsolidatedUx: next.uxSpec,
           );
+          workingProject = next.name != workingProject.name
+              ? merged.copyWith(name: next.name)
+              : merged;
         } else {
           workingProject = next;
         }

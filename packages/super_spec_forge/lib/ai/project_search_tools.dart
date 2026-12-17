@@ -7,6 +7,7 @@ import 'package:super_container_layout/super_container_layout.dart';
 
 import '../models/business_object_spec.dart';
 import '../models/domain_catalog.dart';
+import '../models/hybrid_search_models.dart';
 import '../models/project_search_filters.dart';
 import '../models/spec_forge_project.dart';
 import '../models/spec_forge_stage.dart';
@@ -122,20 +123,22 @@ abstract final class ProjectSearchToolExecutor {
     );
   }
 
-  /// Exécute l'outil `search_across_projects` (recherche plein texte et structurée
-  /// dans le contenu complet de tous les projets du workspace).
+  /// Exécute l'outil `search_across_projects` (recherche hybride FTS5 + vecteurs
+  /// prioritaire avec repli automatique sur scan complet des projets du workspace).
   static Future<VibeToolResult> executeSearchAcrossProjects({
     required VibeToolCall call,
     required List<SpecProjectSummary> projects,
     required DomainCatalog catalog,
     required SpecForgeProject? activeProject,
     required Future<SpecForgeProject?> Function(String projectId) loadProject,
+    Future<HybridSearchResponse> Function(HybridSearchQuery query)? hybridSearch,
   }) async {
     final rawQuery = (call.arguments['query'] as String?)?.trim() ?? '';
     final rawKeywords = _stringList(call.arguments['keywords']);
     final matchAllKeywords = call.arguments['matchAllKeywords'] == true;
     final rawScopes = _stringList(call.arguments['scopes']);
     final rawProjectIds = _stringList(call.arguments['projectIds']);
+    final rawMode = (call.arguments['mode'] as String?)?.trim();
     final rawMax = call.arguments['maxMatchesPerProject'];
     final maxMatchesPerProject = rawMax is num
         ? rawMax.toInt().clamp(1, 25)
@@ -177,6 +180,108 @@ abstract final class ProjectSearchToolExecutor {
     final candidateSummaries = allowedProjectIds == null
         ? projects
         : projects.where((p) => allowedProjectIds.contains(p.id)).toList();
+
+    // Passe rapide hybride (SQLite FTS5 + vecteurs RRF) si disponible et non restreinte à matchAllKeywords strict.
+    if (hybridSearch != null && !matchAllKeywords) {
+      final summaryById = <String, SpecProjectSummary>{
+        for (final s in candidateSummaries) s.id: s,
+      };
+      final hybridScopes = <String>{
+        ...effectiveScopes,
+        if (rawScopes.isEmpty) 'briefs',
+      };
+      final hybridResponse = await hybridSearch(
+        HybridSearchQuery(
+          query: searchTerms.join(' '),
+          scopes: hybridScopes,
+          projectIds: allowedProjectIds ?? const <String>{},
+          mode: HybridSearchMode.fromId(rawMode),
+          limit: (candidateSummaries.length * maxMatchesPerProject).clamp(
+            24,
+            160,
+          ),
+          minScore: 18.0,
+        ),
+      );
+      if (hybridResponse.hits.isNotEmpty) {
+        final grouped = <String, List<HybridSearchHit>>{};
+        for (final hit in hybridResponse.hits) {
+          if (hit.projectId.isEmpty) continue;
+          if (!summaryById.containsKey(hit.projectId)) continue;
+          grouped
+              .putIfAbsent(hit.projectId, () => <HybridSearchHit>[])
+              .add(hit);
+        }
+        if (grouped.isNotEmpty) {
+          final hybridMatches = <Map<String, Object?>>[];
+          var totalHits = 0;
+          for (final entry in grouped.entries) {
+            final summary = summaryById[entry.key]!;
+            final domainIds = impactedByProject[summary.id] ?? const <String>{};
+            final hits = entry.value;
+            totalHits += hits.length;
+            final topScore = hits.first.score;
+            hybridMatches.add(<String, Object?>{
+              'projectId': summary.id,
+              'projectName': summary.name,
+              'isActive': activeProject?.id == summary.id,
+              'currentStage': summary.currentStage.name,
+              'currentStageTitle': summary.currentStage.title,
+              'updatedAt': summary.updatedAt.toUtc().toIso8601String(),
+              'impactedDomains': <Object?>[
+                for (final id in domainIds)
+                  if (domainById[id] != null)
+                    <String, Object?>{
+                      'id': id,
+                      'domainCode': domainById[id]!.domainCode,
+                      'name': domainById[id]!.name,
+                    },
+              ],
+              'hitCount': hits.length,
+              'topScore': double.parse(topScore.toStringAsFixed(1)),
+              'snippets': <Object?>[
+                for (final h in hits.take(maxMatchesPerProject))
+                  <String, Object?>{
+                    'scope': h.scope,
+                    'entityKind': h.entityKind.id,
+                    if (h.featureName.isNotEmpty) 'feature': h.featureName,
+                    if (h.code.isNotEmpty) 'codeOrId': h.code,
+                    if (h.title.isNotEmpty) 'title': h.title,
+                    'matchKind': h.matchKind.id,
+                    'score': double.parse(h.score.toStringAsFixed(1)),
+                    'excerpt': h.snippet,
+                  },
+              ],
+            });
+          }
+          hybridMatches.sort((a, b) {
+            final sc = (b['topScore'] as num).compareTo(a['topScore'] as num);
+            if (sc != 0) return sc;
+            return (b['hitCount'] as int).compareTo(a['hitCount'] as int);
+          });
+          return VibeToolResult(
+            callId: call.id,
+            name: call.name,
+            data: <String, Object?>{
+              'query': rawQuery,
+              if (rawKeywords.isNotEmpty) 'keywords': rawKeywords,
+              'searchEngine': 'sqlite_hybrid',
+              'effectiveMode': hybridResponse.effectiveMode.id,
+              'usedVectors': hybridResponse.usedVectors,
+              'durationMs': hybridResponse.durationMs,
+              'scopes': hybridScopes.toList(),
+              'scannedProjectCount': candidateSummaries.length,
+              'matchedProjectCount': hybridMatches.length,
+              'totalHitCount': totalHits,
+              'matchedProjectIds': <String>[
+                for (final m in hybridMatches) m['projectId'] as String,
+              ],
+              'matches': hybridMatches,
+            },
+          );
+        }
+      }
+    }
 
     final loadedById = <String, SpecForgeProject?>{};
     for (final summary in candidateSummaries) {
@@ -1148,6 +1253,110 @@ abstract final class ProjectSearchToolExecutor {
         'projectName': target.name,
         'destination': destination,
         'destinationLabel': destinationLabel,
+      },
+    );
+  }
+
+  /// Exécute l'outil `rename_workspace_project` pour renommer un projet.
+  static Future<VibeToolResult> executeRenameWorkspaceProject({
+    required VibeToolCall call,
+    required List<SpecProjectSummary> projects,
+    required SpecForgeProject? activeProject,
+    required Future<
+      ({
+        bool renamed,
+        String previousName,
+        String newName,
+        String projectId,
+      })
+    >
+    Function({String? projectId, required String newName})
+    onRenameProject,
+  }) async {
+    final newName = (call.arguments['newName'] as String?)?.trim() ?? '';
+    if (newName.isEmpty) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Le paramètre "newName" est obligatoire et ne peut pas être vide.',
+      );
+    }
+
+    final targetQuery =
+        (call.arguments['projectIdOrName'] as String?)?.trim() ?? '';
+    String? resolvedId;
+    String previousName = '';
+
+    if (targetQuery.isEmpty) {
+      if (activeProject == null) {
+        final available = projects
+            .take(20)
+            .map((p) => '${p.name} (${p.id})')
+            .join(', ');
+        return VibeToolResult.error(
+          callId: call.id,
+          name: call.name,
+          message:
+              'Aucun projet actif : précisez "projectIdOrName". '
+              '${available.isEmpty ? 'Aucun projet dans le workspace.' : 'Disponibles : $available.'}',
+        );
+      }
+      resolvedId = activeProject.id;
+      previousName = activeProject.name;
+    } else {
+      if (activeProject != null &&
+          (activeProject.id == targetQuery ||
+              _fold(activeProject.name) == _fold(targetQuery))) {
+        resolvedId = activeProject.id;
+        previousName = activeProject.name;
+      } else {
+        final target = _resolveSingleProject(targetQuery, projects);
+        if (target == null) {
+          final available = projects
+              .take(20)
+              .map((p) => '${p.name} (${p.id})')
+              .join(', ');
+          return VibeToolResult.error(
+            callId: call.id,
+            name: call.name,
+            message:
+                'Projet introuvable pour "$targetQuery". '
+                '${available.isEmpty ? 'Aucun projet dans le workspace.' : 'Disponibles : $available.'}',
+          );
+        }
+        resolvedId = target.id;
+        previousName = target.name;
+      }
+    }
+
+    final outcome = await onRenameProject(
+      projectId: resolvedId,
+      newName: newName,
+    );
+    if (!outcome.renamed) {
+      return VibeToolResult.error(
+        callId: call.id,
+        name: call.name,
+        message: 'Impossible de renommer le projet en « $newName ».',
+      );
+    }
+
+    final effectivePrevious = outcome.previousName.isNotEmpty
+        ? outcome.previousName
+        : previousName;
+    final effectiveNew = outcome.newName.isNotEmpty ? outcome.newName : newName;
+
+    return VibeToolResult(
+      callId: call.id,
+      name: call.name,
+      data: <String, Object?>{
+        'renamed': true,
+        'projectId': outcome.projectId.isNotEmpty
+            ? outcome.projectId
+            : resolvedId,
+        'previousName': effectivePrevious,
+        'newName': effectiveNew,
+        'unchanged': effectivePrevious == effectiveNew,
       },
     );
   }

@@ -4,8 +4,11 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:super_container_layout/super_container_layout.dart';
 
+import '../models/collab/workshop_collab_target.dart';
 import '../models/cost/cost_forge_stage.dart';
+import '../services/cost_project_aggregator.dart';
 import '../services/spec_forge_controller.dart';
+import 'collab/workshop_collab_target_factory.dart';
 import 'spec_ai_context_dialog.dart';
 import 'spec_chat_widgets.dart';
 import 'spec_stage_quick_actions.dart';
@@ -57,6 +60,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
   final _scrollController = ScrollController();
   CostForgeStage? _lastStage;
   int _lastMessageCount = 0;
+  bool _attachBriefDirectly = false;
 
   @override
   void dispose() {
@@ -80,7 +84,7 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final project = widget.controller.project;
+        final project = widget.controller.effectiveCostProject;
         if (project == null) return const SizedBox.shrink();
 
         final stage = project.costSpec.currentStage;
@@ -91,6 +95,19 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
           _lastMessageCount = messages.length;
           _scrollToBottom();
         }
+
+        final isWholeProject =
+            widget.controller.effectiveCostScopeMode ==
+            CostWorkspaceScopeMode.wholeProject;
+        final scopeBadgeLabel = isWholeProject
+            ? 'Tout le projet (${CostProjectAggregator.scopedFeatures(widget.controller.project!).length} FEAT)'
+            : (widget.controller.project!.totalFeatureCount > 1
+                  ? (widget.controller.project!.activeFeature.code
+                            .trim()
+                            .isNotEmpty
+                        ? widget.controller.project!.activeFeature.code.trim()
+                        : widget.controller.project!.activeFeature.name)
+                  : null);
 
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
@@ -105,7 +122,13 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
             _CostAgentHeader(
               stage: stage,
               stageState: stageState,
+              scopeBadgeLabel: scopeBadgeLabel,
+              isWholeProject: isWholeProject,
               isSending: widget.controller.isSending,
+              briefDocuments: project.briefDocuments,
+              attachBriefDirectly: _attachBriefDirectly,
+              onToggleAttachBriefDirectly: (next) =>
+                  setState(() => _attachBriefDirectly = next),
               chatWidthFraction: widget.chatWidthFraction,
               onCycleChatSize: widget.onCycleChatSize,
               onClearChat: widget.controller.clearCostStageChat,
@@ -242,10 +265,30 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                 stage: stage,
                 onSendPrompt: (prompt) =>
                     widget.controller.sendCostUserMessage(prompt),
+                onAnalyzeWithBriefDirect: () =>
+                    widget.controller.sendCostUserMessage(
+                      'Consulte l’index des documents de brief puis utilise search_brief_documents et read_brief_document sur les sections pertinentes pour affiner l’étape Coûts « ${stage.title} ».',
+                    ),
               ),
             ),
             SpecChatComposer(
               conversationUsages: messages.map((m) => m.usage),
+              briefDocuments: project.briefDocuments,
+              attachBriefDirectly: _attachBriefDirectly,
+              onClearAttachBriefDirectly: () =>
+                  setState(() => _attachBriefDirectly = false),
+              workshopCollab: WorkshopCollabTargetFactory.build(
+                controller: widget.controller,
+                scopeKey:
+                    'cost:${project.id}:${project.activeFeatureId}:${stage.name}',
+                workshopKind: SpecWorkshopKind.cost,
+                title: 'FinOps · ${stage.title} — ${project.name}',
+                subtitle: project.activeFeature.name,
+                contextInspectionBuilder: () =>
+                    widget.controller.inspectCostStageAiContext(stage),
+                onApplyToNativeAgent: (prompt) =>
+                    widget.controller.sendCostUserMessage(prompt),
+              ),
               keyPrefix: costChatKeyPrefix,
               sending: widget.controller.isSending,
               hintText:
@@ -254,6 +297,12 @@ class _CostStageAiChatPaneState extends State<CostStageAiChatPane> {
                   widget.controller.sendCostUserMessage(
                     text,
                     attachments: attachments,
+                  ),
+              onSendWithBrief: (text, attachments, includeBrief) =>
+                  widget.controller.sendCostUserMessage(
+                    text,
+                    attachments: attachments,
+                    includeBriefDocuments: includeBrief,
                   ),
               onStop: widget.controller.stopAiGeneration,
               pickAttachments: widget.pickAttachments,
@@ -273,23 +322,33 @@ class _CostAgentHeader extends StatelessWidget {
     required this.stage,
     required this.stageState,
     required this.isSending,
+    required this.briefDocuments,
+    required this.attachBriefDirectly,
+    required this.onToggleAttachBriefDirectly,
     required this.chatWidthFraction,
     required this.onCycleChatSize,
     required this.onClearChat,
     required this.onShowContext,
     required this.onAskMore,
     required this.onAdvanceStage,
+    this.scopeBadgeLabel,
+    this.isWholeProject = false,
   });
 
   final CostForgeStage stage;
   final CostStageState stageState;
   final bool isSending;
+  final List<VibeChatAttachment> briefDocuments;
+  final bool attachBriefDirectly;
+  final ValueChanged<bool> onToggleAttachBriefDirectly;
   final double? chatWidthFraction;
   final VoidCallback? onCycleChatSize;
   final VoidCallback onClearChat;
   final VoidCallback onShowContext;
   final VoidCallback onAskMore;
   final VoidCallback? onAdvanceStage;
+  final String? scopeBadgeLabel;
+  final bool isWholeProject;
 
   @override
   Widget build(BuildContext context) {
@@ -339,6 +398,33 @@ class _CostAgentHeader extends StatelessWidget {
                         color: colors.onSurfaceVariant,
                       ),
                     ),
+                    if (scopeBadgeLabel != null) ...[
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isWholeProject
+                              ? colors.primaryContainer.withValues(alpha: 0.75)
+                              : colors.secondaryContainer.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          isWholeProject
+                              ? 'Portée : $scopeBadgeLabel'
+                              : 'Portée FEAT : $scopeBadgeLabel',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: isWholeProject
+                                ? colors.onPrimaryContainer
+                                : colors.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -373,6 +459,16 @@ class _CostAgentHeader extends StatelessWidget {
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (briefDocuments.isNotEmpty)
+                SpecBriefDirectToggleChip(
+                  chipKey: const ValueKey(
+                    '$costChatKeyPrefix-brief-direct-toggle',
+                  ),
+                  briefDocuments: briefDocuments,
+                  selected: attachBriefDirectly,
+                  enabled: !isSending,
+                  onChanged: onToggleAttachBriefDirectly,
+                ),
               SpecChatContextButton(
                 keyPrefix: costChatKeyPrefix,
                 onPressed: onShowContext,

@@ -10,12 +10,37 @@ import 'package:shortid/shortid.dart';
 
 import '../../../models/context_map_spec.dart';
 import '../../../models/domain_catalog.dart';
+import '../../../models/domain_inbound_endpoints.dart';
+import '../../../models/domain_outbound_mappings.dart';
 import '../../../models/reverse_spec_moderation.dart';
+import '../../../models/spec_forge_page_visibility.dart';
 import '../../../models/system_capability.dart';
+import '../../../services/context_map_moderation_tracker.dart';
 import '../../reverse_spec_moderation_badge.dart';
+import '../../spec_forge_prism_scope.dart';
 import 'capability_map_tab.dart' show strategicTypeColor;
+import 'context_map_filter_bar.dart';
 
 final RegExp _bcCodeRegex = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
+final RegExp _httpMethodPrefixRegex = RegExp(
+  r'^(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)(?:\s*/\s*(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS))*)\s+',
+  caseSensitive: false,
+);
+final RegExp _genericSegmentRegex = RegExp(
+  r'^(?:v\d+|api|rest|http|https)$',
+  caseSensitive: false,
+);
+
+/// Callback ouvrant une page Design (« Points d’entrée entrants » ou
+/// « Mapping sortant ») contextualisée sur un domaine, un applicatif backend
+/// optionnel et des filtres initiaux (recherche texte et protocole).
+typedef BoundedContextDesignPageCallback =
+    void Function(
+      String domainId,
+      String? serviceId, {
+      String? searchQuery,
+      String? protocolFilter,
+    });
 
 /// Vue maître-détail des [BoundedContext] du workspace.
 class BoundedContextsTab extends StatelessWidget {
@@ -25,10 +50,13 @@ class BoundedContextsTab extends StatelessWidget {
     required this.selectedBoundedContextId,
     required this.onSelectBoundedContext,
     required this.onCatalogChanged,
+    this.filters,
     this.filterDomainId,
     this.filterStrategicType,
     this.searchQuery = '',
     this.onOpenSystemsServices,
+    this.onOpenInboundEntryPoints,
+    this.onOpenOutboundMapping,
     this.onOpenContextMapTab,
     this.onManageDomains,
     super.key,
@@ -46,6 +74,9 @@ class BoundedContextsTab extends StatelessWidget {
   /// Callback de persistance du catalogue mis à jour.
   final Future<void> Function(DomainCatalog next) onCatalogChanged;
 
+  /// Filtres transverses globaux.
+  final ContextMapFilterState? filters;
+
   /// Filtre domaine optionnel.
   final String? filterDomainId;
 
@@ -58,28 +89,73 @@ class BoundedContextsTab extends StatelessWidget {
   /// Raccourci vers la page Design « Applicatifs » pour un domaine donné.
   final ValueChanged<String>? onOpenSystemsServices;
 
+  /// Raccourci vers la page Design « Points d’entrée entrants » contextualisée
+  /// sur un domaine, un applicatif backend optionnel et les filtres initiaux.
+  final BoundedContextDesignPageCallback? onOpenInboundEntryPoints;
+
+  /// Raccourci vers la page Design « Mapping sortant » contextualisée sur un
+  /// domaine, un applicatif backend optionnel et les filtres initiaux.
+  final BoundedContextDesignPageCallback? onOpenOutboundMapping;
+
   /// Raccourci vers l'onglet Context Map (relations DDD & dépendances).
   final VoidCallback? onOpenContextMapTab;
 
   /// Raccourci vers « Gestion des domaines applicatifs ».
   final VoidCallback? onManageDomains;
 
+  ContextMapFilterState get _effectiveFilters =>
+      filters ??
+      ContextMapFilterState(
+        searchQuery: searchQuery,
+        domainId: filterDomainId,
+        strategicType: filterStrategicType,
+      );
+
   bool _matches(BoundedContext bc) {
-    if (filterDomainId != null &&
-        filterDomainId!.isNotEmpty &&
-        bc.domainId != filterDomainId) {
+    final f = _effectiveFilters;
+    if (f.domainId != null &&
+        f.domainId!.isNotEmpty &&
+        bc.domainId != f.domainId) {
       return false;
     }
-    if (filterStrategicType != null &&
-        bc.strategicType != filterStrategicType) {
+    if (f.boundedContextId != null &&
+        f.boundedContextId!.isNotEmpty &&
+        bc.id != f.boundedContextId) {
       return false;
     }
-    final q = searchQuery.trim().toLowerCase();
+    if (f.strategicType != null && bc.strategicType != f.strategicType) {
+      return false;
+    }
+    if (f.ownerTeam != null &&
+        f.ownerTeam!.isNotEmpty &&
+        bc.ownerTeam.trim().toLowerCase() !=
+            f.ownerTeam!.trim().toLowerCase()) {
+      return false;
+    }
+    if (f.systemKind != null) {
+      final hasMatchingKind = bc.systemIds.any(
+        (id) => catalog.serviceById(id)?.kind == f.systemKind,
+      );
+      if (!hasMatchingKind) return false;
+    }
+    if (f.unlinkedOnly && bc.systemIds.isNotEmpty) {
+      return false;
+    }
+    if (f.onlyPendingModeration &&
+        !ContextMapModerationTracker.isBoundedContextOrNestedPending(
+          catalog.reverseSpecModeration,
+          bc,
+        )) {
+      return false;
+    }
+    final q = f.searchQuery.trim().toLowerCase();
     if (q.isEmpty) return true;
     return bc.name.toLowerCase().contains(q) ||
         bc.code.toLowerCase().contains(q) ||
         bc.ownerTeam.toLowerCase().contains(q) ||
-        bc.description.toLowerCase().contains(q);
+        bc.description.toLowerCase().contains(q) ||
+        bc.exposedApis.any((a) => a.name.toLowerCase().contains(q)) ||
+        bc.publishedEvents.any((e) => e.name.toLowerCase().contains(q));
   }
 
   Future<void> _editBoundedContext(
@@ -104,7 +180,7 @@ class BoundedContextsTab extends StatelessWidget {
       builder: (_) => _BoundedContextEditDialog(
         catalog: catalog,
         existing: existing,
-        initialDomainId: filterDomainId,
+        initialDomainId: _effectiveFilters.domainId,
       ),
     );
     if (result == null) return;
@@ -240,6 +316,10 @@ class BoundedContextsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prism = SpecForgePrismScope.of(context);
+    final isLight = prism.infoLevel.isLight;
+    final isExpert = prism.infoLevel.isExpert;
+    final canEdit = prism.canEdit;
     final filtered = catalog.boundedContexts.where(_matches).toList();
     final selected = filtered
             .where((bc) => bc.id == selectedBoundedContextId)
@@ -260,7 +340,7 @@ class BoundedContextsTab extends StatelessWidget {
                 'Aucun domaine applicatif défini dans ce workspace.',
                 style: theme.textTheme.titleSmall,
               ),
-              if (onManageDomains != null)
+              if (onManageDomains != null && canEdit)
                 FilledButton.icon(
                   onPressed: onManageDomains,
                   icon: const Icon(Icons.domain_rounded, size: 18),
@@ -295,12 +375,13 @@ class BoundedContextsTab extends StatelessWidget {
                           ),
                         ),
                       ),
-                      IconButton(
-                        key: const ValueKey('bounded-context-add-btn'),
-                        tooltip: 'Nouveau Bounded Context',
-                        onPressed: () => _editBoundedContext(context),
-                        icon: const Icon(Icons.add_rounded),
-                      ),
+                      if (canEdit)
+                        IconButton(
+                          key: const ValueKey('bounded-context-add-btn'),
+                          tooltip: 'Nouveau Bounded Context',
+                          onPressed: () => _editBoundedContext(context),
+                          icon: const Icon(Icons.add_rounded),
+                        ),
                     ],
                   ),
                 ),
@@ -311,7 +392,9 @@ class BoundedContextsTab extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.all(16),
                             child: Text(
-                              'Aucun Bounded Context.\nAjoutez-en un ou cliquez sur « Synchroniser ».',
+                              canEdit
+                                  ? 'Aucun Bounded Context.\nAjoutez-en un ou cliquez sur « Synchroniser ».'
+                                  : 'Aucun Bounded Context.',
                               textAlign: TextAlign.center,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
@@ -332,19 +415,42 @@ class BoundedContextsTab extends StatelessWidget {
                             final domain = catalog.domains
                                 .where((d) => d.id == bc.domainId)
                                 .firstOrNull;
+                            final bcMod = catalog.reverseSpecModeration
+                                .entryFor(
+                                  ReverseSpecArtifactKind.boundedContext,
+                                  bc.id,
+                                );
+                            final nestedPendingCount =
+                                ContextMapModerationTracker.pendingCountForBoundedContext(
+                                  catalog.reverseSpecModeration,
+                                  bc,
+                                );
+                            final bcModStyle = moderationCardDecoration(
+                              bcMod,
+                              colors,
+                            );
+                            final hasPendingMod = nestedPendingCount > 0;
+                            final pendingBorder =
+                                bcModStyle.cardBorder ??
+                                (hasPendingMod
+                                    ? Colors.amber.withValues(alpha: 0.65)
+                                    : null);
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Material(
                                 color: isSelected
                                     ? colors.secondaryContainer
-                                    : colors.surface,
+                                    : (bcModStyle.cardBg ?? colors.surface),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   side: BorderSide(
                                     color: isSelected
                                         ? accent
-                                        : colors.outlineVariant,
-                                    width: isSelected ? 1.5 : 1,
+                                        : (pendingBorder ??
+                                              colors.outlineVariant),
+                                    width: isSelected
+                                        ? 1.5
+                                        : (pendingBorder != null ? 1.5 : 1),
                                   ),
                                 ),
                                 child: InkWell(
@@ -374,6 +480,60 @@ class BoundedContextsTab extends StatelessWidget {
                                                     ),
                                               ),
                                             ),
+                                            if (hasPendingMod) ...[
+                                              const SizedBox(width: 4),
+                                              Tooltip(
+                                                message:
+                                                    '$nestedPendingCount élément(s) à valider sur ce Bounded Context',
+                                                child: Container(
+                                                  key: ValueKey(
+                                                    'bc-list-pending-${bc.id}',
+                                                  ),
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 2,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        theme.brightness ==
+                                                            Brightness.dark
+                                                        ? const Color(
+                                                            0xFF4A3208,
+                                                          )
+                                                        : const Color(
+                                                            0xFFFFF3CD,
+                                                          ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          6,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    '$nestedPendingCount à valider',
+                                                    style: theme
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color:
+                                                              theme.brightness ==
+                                                                  Brightness
+                                                                      .dark
+                                                              ? const Color(
+                                                                  0xFFFFD54F,
+                                                                )
+                                                              : const Color(
+                                                                  0xFF8A5300,
+                                                                ),
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                            const SizedBox(width: 4),
                                             Container(
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -411,15 +571,30 @@ class BoundedContextsTab extends StatelessWidget {
                                                 color: colors.onSurfaceVariant,
                                               ),
                                         ),
-                                        Text(
-                                          '${bc.exposedApis.length} API · '
-                                          '${bc.publishedEvents.length} Event(s) · '
-                                          '${bc.systemIds.length} App.',
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                                color: colors.onSurfaceVariant,
-                                              ),
-                                        ),
+                                        if (isExpert)
+                                          Text(
+                                            '${bc.code} · id:${bc.id}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  fontFamily: 'monospace',
+                                                  fontSize: 10,
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
+                                          ),
+                                        if (!isLight)
+                                          Text(
+                                            '${bc.exposedApis.length} API · '
+                                            '${bc.publishedEvents.length} Event(s) · '
+                                            '${bc.systemIds.length} App.',
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(
+                                                  color:
+                                                      colors.onSurfaceVariant,
+                                                ),
+                                          ),
                                       ],
                                     ),
                                   ),
@@ -438,7 +613,9 @@ class BoundedContextsTab extends StatelessWidget {
           child: selected == null
               ? Center(
                   child: Text(
-                    'Sélectionnez ou créez un Bounded Context.',
+                    canEdit
+                        ? 'Sélectionnez ou créez un Bounded Context.'
+                        : 'Sélectionnez un Bounded Context.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -467,330 +644,1333 @@ class BoundedContextsTab extends StatelessWidget {
         .where((d) => d.sourceContextId == bc.id || d.targetContextId == bc.id)
         .toList();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 16,
-        children: [
-          // En-tête fiche Bounded Context
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return PrismCardExpertScope(
+      toggleKey: ValueKey('prism-card-expert-bc-${bc.id}'),
+      builder: (cardCtx, expertToggle, isLocalExpert) {
+        final cardPrism = SpecForgePrismScope.of(cardCtx);
+        final cardIsLight = cardPrism.infoLevel.isLight;
+        final cardIsExpert = cardPrism.infoLevel.isExpert;
+        final cardRoleExpert = cardPrism.roleLevel.isExpert;
+        final cardCanEdit = cardPrism.canEdit;
+        final showTechCodes =
+            !cardIsLight &&
+            (isLocalExpert ||
+                cardIsExpert ||
+                SpecForgePageVisibilityScope.isNotionVisible(
+                  cardCtx,
+                  descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+                  notionId: ContextMapWizardNotions.technicalCodesAndIds,
+                ));
+        final showApisAndEvents =
+            isLocalExpert ||
+            cardIsExpert ||
+            SpecForgePageVisibilityScope.isNotionVisible(
+              cardCtx,
+              descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+              notionId: ContextMapWizardNotions.bcApisAndEvents,
+            );
+        final showRelationsSummary =
+            !cardIsLight &&
+            (isLocalExpert ||
+                cardIsExpert ||
+                SpecForgePageVisibilityScope.isNotionVisible(
+                  cardCtx,
+                  descriptor: SpecForgePageVisibilityCatalog.contextMapWizard,
+                  notionId: ContextMapWizardNotions.bcRelationsSummary,
+                ));
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 6,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+              // En-tête fiche Bounded Context
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 6,
                       children: [
-                        Text(
-                          bc.name,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: accent.withValues(alpha: 0.14),
-                          label: Text(
-                            bc.strategicType.label,
-                            style: TextStyle(
-                              color: accent,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        Chip(
-                          visualDensity: VisualDensity.compact,
-                          avatar: const Icon(Icons.groups_outlined, size: 16),
-                          label: Text(
-                            bc.ownerTeam.isEmpty
-                                ? 'Owner Team non assignée'
-                                : 'Owner Team : ${bc.ownerTeam}',
-                          ),
-                        ),
-                        ReverseSpecModerationBadge(
-                          entry: catalog.reverseSpecModeration.entryFor(
-                            ReverseSpecArtifactKind.boundedContext,
-                            bc.id,
-                          ),
-                          onModerate: (status, {reviewerNote}) async {
-                            final nextReg = catalog.reverseSpecModeration
-                                .withStatus(
-                                  kind: ReverseSpecArtifactKind.boundedContext,
-                                  artifactId: bc.id,
-                                  status: status,
-                                  reviewerNote: reviewerNote,
-                                );
-                            await onCatalogChanged(
-                              catalog.copyWith(reverseSpecModeration: nextReg),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    Text(
-                      'Code : ${bc.code} · Domaine applicatif : ${domain?.name ?? bc.domainId}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                    if (bc.description.trim().isNotEmpty)
-                      Text(bc.description, style: theme.textTheme.bodyMedium),
-                    if (bc.ubiquitousLanguageSummary.trim().isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
+                        Wrap(
                           spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Icon(
-                              Icons.menu_book_outlined,
-                              size: 16,
-                              color: colors.primary,
-                            ),
-                            Expanded(
-                              child: Text(
-                                'Langage ubiquitaire : ${bc.ubiquitousLanguageSummary}',
-                                style: theme.textTheme.bodySmall,
+                            Text(
+                              bc.name,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
+                            ),
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: accent.withValues(alpha: 0.14),
+                              label: Text(
+                                bc.strategicType.label,
+                                style: TextStyle(
+                                  color: accent,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (!cardIsLight || bc.ownerTeam.isNotEmpty)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor:
+                                    (cardRoleExpert || cardIsExpert) &&
+                                        bc.ownerTeam.isEmpty
+                                    ? colors.errorContainer.withValues(
+                                        alpha: 0.65,
+                                      )
+                                    : null,
+                                avatar: const Icon(
+                                  Icons.groups_outlined,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  bc.ownerTeam.isEmpty
+                                      ? 'Owner Team non assignée'
+                                      : 'Owner Team : ${bc.ownerTeam}',
+                                ),
+                              ),
+                            ReverseSpecModerationBadge(
+                              entry: catalog.reverseSpecModeration.entryFor(
+                                ReverseSpecArtifactKind.boundedContext,
+                                bc.id,
+                              ),
+                              showQuickApprove: cardCanEdit,
+                              onModerate: cardCanEdit
+                                  ? (status, {reviewerNote}) async {
+                                      final nextReg = catalog
+                                          .reverseSpecModeration
+                                          .withStatus(
+                                            kind: ReverseSpecArtifactKind
+                                                .boundedContext,
+                                            artifactId: bc.id,
+                                            status: status,
+                                            reviewerNote: reviewerNote,
+                                          );
+                                      await onCatalogChanged(
+                                        catalog.copyWith(
+                                          reverseSpecModeration: nextReg,
+                                        ),
+                                      );
+                                    }
+                                  : null,
                             ),
                           ],
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('bc-detail-edit-btn'),
-                    onPressed: () => _editBoundedContext(context, existing: bc),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('Modifier'),
+                        Text(
+                          showTechCodes
+                              ? 'Code : ${bc.code} · Domaine applicatif : ${domain?.name ?? bc.domainId}'
+                              : 'Domaine applicatif : ${domain?.name ?? bc.domainId}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                        if (cardIsExpert)
+                          Text(
+                            'id: ${bc.id} · domainId: ${bc.domainId} · ${bc.capabilityIds.length} capability(s) · ${bc.systemIds.length} applicatif(s)',
+                            key: ValueKey('bc-expert-meta-${bc.id}'),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontSize: 10,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        if (bc.description.trim().isNotEmpty)
+                          Text(
+                            bc.description,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        if (!cardIsLight &&
+                            bc.ubiquitousLanguageSummary.trim().isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              spacing: 8,
+                              children: [
+                                Icon(
+                                  Icons.menu_book_outlined,
+                                  size: 16,
+                                  color: colors.primary,
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    'Langage ubiquitaire : ${bc.ubiquitousLanguageSummary}',
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'Supprimer ce Bounded Context',
-                    onPressed: () => _deleteBoundedContext(context, bc),
-                    icon: Icon(Icons.delete_outline, color: colors.error),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      expertToggle,
+                      if (cardCanEdit) ...[
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          key: const ValueKey('bc-detail-edit-btn'),
+                          onPressed: () =>
+                              _editBoundedContext(context, existing: bc),
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('Modifier'),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: 'Supprimer ce Bounded Context',
+                          onPressed: () => _deleteBoundedContext(context, bc),
+                          icon: Icon(Icons.delete_outline, color: colors.error),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
+
+              // Applicatifs & Capabilities rattachés
+              _sectionCard(
+                context,
+                title: 'Applicatifs / Microservices (${bc.systemIds.length})',
+                icon: Icons.apps_rounded,
+                action: onOpenSystemsServices == null
+                    ? null
+                    : TextButton.icon(
+                        onPressed: () => onOpenSystemsServices!(bc.domainId),
+                        icon: const Icon(Icons.open_in_new, size: 15),
+                        label: const Text('Ouvrir Applicatifs'),
+                      ),
+                child: bc.systemIds.isEmpty
+                    ? Text(
+                        cardCanEdit
+                            ? 'Aucun applicatif rattaché. Modifiez ce Bounded Context pour associer ses services.'
+                            : 'Aucun applicatif rattaché.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      )
+                    : Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final sysId in bc.systemIds)
+                            Chip(
+                              avatar: const Icon(Icons.dns_outlined, size: 15),
+                              label: Text(
+                                () {
+                                  final s = catalog.serviceById(sysId);
+                                  if (s == null) return sysId;
+                                  if (cardIsLight) return s.name;
+                                  if (cardIsExpert) {
+                                    return '${s.name} (${s.kind.shortLabel} · ${s.serviceCode})';
+                                  }
+                                  return '${s.name} (${s.kind.shortLabel})';
+                                }(),
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+
+              // API exposées
+              if (showApisAndEvents)
+                _sectionCard(
+                  context,
+                  title: 'API exposées (${bc.exposedApis.length})',
+                  icon: Icons.api_rounded,
+                  action: cardCanEdit
+                      ? FilledButton.tonalIcon(
+                          key: const ValueKey('bc-add-api-btn'),
+                          onPressed: () => _editApi(context, bc),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Ajouter une API'),
+                        )
+                      : null,
+                  child: bc.exposedApis.isEmpty
+                      ? Text(
+                          'Aucune API exposée déclarée.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        )
+                      : Column(
+                          spacing: 8,
+                          children: [
+                            for (final api in bc.exposedApis)
+                              Builder(
+                                builder: (context) {
+                                  final apiModEntry = catalog
+                                      .reverseSpecModeration
+                                      .entryFor(
+                                        ReverseSpecArtifactKind.exposedApi,
+                                        api.id,
+                                      );
+                                  final apiModStyle = moderationCardDecoration(
+                                    apiModEntry,
+                                    colors,
+                                  );
+                                  final tile = ListTile(
+                                    dense: true,
+                                    contentPadding: apiModStyle.cardBg != null
+                                        ? const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          )
+                                        : EdgeInsets.zero,
+                                    leading: Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(api.protocol),
+                                    ),
+                                    title: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          api.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (apiModEntry != null)
+                                          ReverseSpecModerationBadge(
+                                            entry: apiModEntry,
+                                            compact: true,
+                                            showQuickApprove: cardCanEdit,
+                                            onModerate: cardCanEdit
+                                                ? (
+                                                    status, {
+                                                    reviewerNote,
+                                                  }) async {
+                                                    final nextReg = catalog
+                                                        .reverseSpecModeration
+                                                        .withStatus(
+                                                          kind:
+                                                              ReverseSpecArtifactKind
+                                                                  .exposedApi,
+                                                          artifactId: api.id,
+                                                          status: status,
+                                                          reviewerNote:
+                                                              reviewerNote,
+                                                        );
+                                                    await onCatalogChanged(
+                                                      catalog.copyWith(
+                                                        reverseSpecModeration:
+                                                            nextReg,
+                                                      ),
+                                                    );
+                                                  }
+                                                : null,
+                                          ),
+                                      ],
+                                    ),
+                                    subtitle: cardIsLight
+                                        ? null
+                                        : Text(
+                                            [
+                                              if (cardIsExpert) 'id: ${api.id}',
+                                              if (api.endpoint.isNotEmpty)
+                                                api.endpoint,
+                                              if (api.sla.isNotEmpty)
+                                                'SLA: ${api.sla}',
+                                              if (api.description.isNotEmpty)
+                                                api.description,
+                                            ].join(' · '),
+                                          ),
+                                    trailing: () {
+                                      final linkWidget = _buildApiDesignLink(
+                                        context,
+                                        bc,
+                                        api,
+                                      );
+                                      if (linkWidget == null && !cardCanEdit) {
+                                        return null;
+                                      }
+                                      return Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          ?linkWidget,
+                                          if (linkWidget != null && cardCanEdit)
+                                            const SizedBox(width: 4),
+                                          if (cardCanEdit) ...[
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 17,
+                                              ),
+                                              onPressed: () => _editApi(
+                                                context,
+                                                bc,
+                                                existing: api,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 17,
+                                              ),
+                                              onPressed: () =>
+                                                  _deleteApi(bc, api),
+                                            ),
+                                          ],
+                                        ],
+                                      );
+                                    }(),
+                                  );
+                                  if (apiModStyle.cardBg == null &&
+                                      apiModStyle.cardBorder == null) {
+                                    return tile;
+                                  }
+                                  return Container(
+                                    decoration: BoxDecoration(
+                                      color: apiModStyle.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: apiModStyle.cardBorder != null
+                                          ? Border.all(
+                                              color: apiModStyle.cardBorder!,
+                                              width: apiModStyle.borderWidth,
+                                            )
+                                          : null,
+                                    ),
+                                    child: tile,
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                ),
+
+              // Events publiés
+              if (showApisAndEvents)
+                _sectionCard(
+                  context,
+                  title: 'Events publiés (${bc.publishedEvents.length})',
+                  icon: Icons.bolt_rounded,
+                  action: cardCanEdit
+                      ? FilledButton.tonalIcon(
+                          key: const ValueKey('bc-add-event-btn'),
+                          onPressed: () => _editEvent(context, bc),
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text('Ajouter un Event'),
+                        )
+                      : null,
+                  child: bc.publishedEvents.isEmpty
+                      ? Text(
+                          'Aucun événement publié déclaré.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        )
+                      : Column(
+                          spacing: 8,
+                          children: [
+                            for (final ev in bc.publishedEvents)
+                              Builder(
+                                builder: (context) {
+                                  final evModEntry = catalog
+                                      .reverseSpecModeration
+                                      .entryFor(
+                                        ReverseSpecArtifactKind.publishedEvent,
+                                        ev.id,
+                                      );
+                                  final evModStyle = moderationCardDecoration(
+                                    evModEntry,
+                                    colors,
+                                  );
+                                  final tile = ListTile(
+                                    dense: true,
+                                    contentPadding: evModStyle.cardBg != null
+                                        ? const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          )
+                                        : EdgeInsets.zero,
+                                    leading: Icon(
+                                      Icons.campaign_outlined,
+                                      color: Colors.deepOrange.shade700,
+                                    ),
+                                    title: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          ev.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        if (evModEntry != null)
+                                          ReverseSpecModerationBadge(
+                                            entry: evModEntry,
+                                            compact: true,
+                                            showQuickApprove: cardCanEdit,
+                                            onModerate: cardCanEdit
+                                                ? (
+                                                    status, {
+                                                    reviewerNote,
+                                                  }) async {
+                                                    final nextReg = catalog
+                                                        .reverseSpecModeration
+                                                        .withStatus(
+                                                          kind:
+                                                              ReverseSpecArtifactKind
+                                                                  .publishedEvent,
+                                                          artifactId: ev.id,
+                                                          status: status,
+                                                          reviewerNote:
+                                                              reviewerNote,
+                                                        );
+                                                    await onCatalogChanged(
+                                                      catalog.copyWith(
+                                                        reverseSpecModeration:
+                                                            nextReg,
+                                                      ),
+                                                    );
+                                                  }
+                                                : null,
+                                          ),
+                                      ],
+                                    ),
+                                    subtitle: cardIsLight
+                                        ? null
+                                        : Text(
+                                            [
+                                              if (cardIsExpert) 'id: ${ev.id}',
+                                              if (ev.channel.isNotEmpty)
+                                                'Canal: ${ev.channel}',
+                                              if (ev.payloadSummary.isNotEmpty)
+                                                'Payload: ${ev.payloadSummary.join(', ')}',
+                                              if (ev.description.isNotEmpty)
+                                                ev.description,
+                                            ].join(' · '),
+                                          ),
+                                    trailing: () {
+                                      final linkWidget = _buildEventDesignLink(
+                                        context,
+                                        bc,
+                                        ev,
+                                      );
+                                      if (linkWidget == null && !cardCanEdit) {
+                                        return null;
+                                      }
+                                      return Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          ?linkWidget,
+                                          if (linkWidget != null && cardCanEdit)
+                                            const SizedBox(width: 4),
+                                          if (cardCanEdit) ...[
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.edit_outlined,
+                                                size: 17,
+                                              ),
+                                              onPressed: () => _editEvent(
+                                                context,
+                                                bc,
+                                                existing: ev,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                size: 17,
+                                              ),
+                                              onPressed: () =>
+                                                  _deleteEvent(bc, ev),
+                                            ),
+                                          ],
+                                        ],
+                                      );
+                                    }(),
+                                  );
+                                  if (evModStyle.cardBg == null &&
+                                      evModStyle.cardBorder == null) {
+                                    return tile;
+                                  }
+                                  return Container(
+                                    decoration: BoxDecoration(
+                                      color: evModStyle.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: evModStyle.cardBorder != null
+                                          ? Border.all(
+                                              color: evModStyle.cardBorder!,
+                                              width: evModStyle.borderWidth,
+                                            )
+                                          : null,
+                                    ),
+                                    child: tile,
+                                  );
+                                },
+                              ),
+                          ],
+                        ),
+                ),
+
+              // Relations DDD & Dépendances résumées
+              if (showRelationsSummary)
+                _sectionCard(
+                  context,
+                  title:
+                      'Relations DDD (${relations.length}) & Dépendances (${dependencies.length})',
+                  icon: Icons.hub_outlined,
+                  action: onOpenContextMapTab == null
+                      ? null
+                      : TextButton.icon(
+                          onPressed: onOpenContextMapTab,
+                          icon: const Icon(
+                            Icons.account_tree_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('Voir dans le Context Map'),
+                        ),
+                  child: (relations.isEmpty && dependencies.isEmpty)
+                      ? Text(
+                          'Aucune relation DDD ou dépendance connectée à ce Bounded Context.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 6,
+                          children: [
+                            for (final rel in relations)
+                              Text(
+                                '• [DDD ${rel.relationType.shortCode}] '
+                                '${catalog.boundedContextById(rel.upstreamContextId)?.name ?? rel.upstreamContextId} '
+                                '${rel.relationType.isSymmetric ? '↔' : '→'} '
+                                '${catalog.boundedContextById(rel.downstreamContextId)?.name ?? rel.downstreamContextId} '
+                                '(${rel.dependencyMode.shortLabel})',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            for (final dep in dependencies)
+                              Text(
+                                '• [Dépendance ${dep.mode.shortLabel} · ${dep.criticality.label}] '
+                                '${catalog.boundedContextById(dep.sourceContextId)?.name ?? dep.sourceContextId} → '
+                                '${dep.targetSystemId != null ? (catalog.serviceById(dep.targetSystemId)?.name ?? dep.targetSystemId!) : (catalog.boundedContextById(dep.targetContextId)?.name ?? dep.targetContextId ?? '')}'
+                                '${dep.contractOrEvent.isEmpty ? '' : ' (${dep.contractOrEvent})'}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                          ],
+                        ),
+                ),
             ],
           ),
+        );
+      },
+    );
+  }
 
-          // Applicatifs & Capabilities rattachés
-          _sectionCard(
-            context,
-            title: 'Applicatifs / Microservices (${bc.systemIds.length})',
-            icon: Icons.apps_rounded,
-            action: onOpenSystemsServices == null
-                ? null
-                : TextButton.icon(
-                    onPressed: () => onOpenSystemsServices!(bc.domainId),
-                    icon: const Icon(Icons.open_in_new, size: 15),
-                    label: const Text('Ouvrir Applicatifs'),
-                  ),
-            child: bc.systemIds.isEmpty
-                ? Text(
-                    'Aucun applicatif rattaché. Modifiez ce Bounded Context pour associer ses services.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  )
-                : Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final sysId in bc.systemIds)
-                        Chip(
-                          avatar: const Icon(Icons.dns_outlined, size: 15),
-                          label: Text(
-                            () {
-                              final s = catalog.serviceById(sysId);
-                              return s == null
-                                  ? sysId
-                                  : '${s.name} (${s.kind.shortLabel})';
-                            }(),
-                          ),
-                        ),
-                    ],
-                  ),
+  String _domainName(String domainId) =>
+      catalog.domains
+          .where((d) => d.id == domainId)
+          .map((d) => d.name)
+          .firstOrNull ??
+      domainId;
+
+  List<_DesignPageTarget> _fallbackTargetsForBc(
+    BoundedContext bc, {
+    String? preferredDomainId,
+  }) {
+    final backendServices = <Microservice>[
+      for (final sysId in bc.systemIds)
+        if (catalog.serviceById(sysId) case final s?
+            when s.kind.isBackend &&
+                (preferredDomainId == null || s.domainId == preferredDomainId))
+          s,
+    ];
+    if (backendServices.isNotEmpty) {
+      return [
+        for (final s in backendServices)
+          _DesignPageTarget(
+            domainId: s.domainId,
+            serviceId: s.id,
+            serviceName: s.name,
+            domainName: _domainName(s.domainId),
           ),
+      ];
+    }
+    final targetDomainId = preferredDomainId ?? bc.domainId;
+    final domain = catalog.domains
+        .where((d) => d.id == targetDomainId)
+        .firstOrNull;
+    if (domain != null) {
+      return [
+        _DesignPageTarget(
+          domainId: domain.id,
+          domainName: domain.name,
+        ),
+      ];
+    }
+    return const <_DesignPageTarget>[];
+  }
 
-          // API exposées
-          _sectionCard(
-            context,
-            title: 'API exposées (${bc.exposedApis.length})',
-            icon: Icons.api_rounded,
-            action: FilledButton.tonalIcon(
-              key: const ValueKey('bc-add-api-btn'),
-              onPressed: () => _editApi(context, bc),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Ajouter une API'),
-            ),
-            child: bc.exposedApis.isEmpty
-                ? Text(
-                    'Aucune API exposée déclarée.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  )
-                : Column(
-                    spacing: 8,
-                    children: [
-                      for (final api in bc.exposedApis)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(api.protocol),
-                          ),
-                          title: Text(
-                            api.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            [
-                              if (api.endpoint.isNotEmpty) api.endpoint,
-                              if (api.sla.isNotEmpty) 'SLA: ${api.sla}',
-                              if (api.description.isNotEmpty) api.description,
-                            ].join(' · '),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 17),
-                                onPressed: () =>
-                                    _editApi(context, bc, existing: api),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 17),
-                                onPressed: () => _deleteApi(bc, api),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-          ),
+  List<_DesignPageTarget> _resolveTargetsForApi(
+    BoundedContext bc,
+    ExposedApiSpec api,
+  ) {
+    final ownerSvc = catalog.serviceById(api.ownerServiceId);
+    if (ownerSvc != null) {
+      return [
+        _DesignPageTarget(
+          domainId: ownerSvc.domainId,
+          serviceId: ownerSvc.kind.isBackend ? ownerSvc.id : null,
+          serviceName: ownerSvc.name,
+          domainName: _domainName(ownerSvc.domainId),
+        ),
+      ];
+    }
+    final linkedId = api.linkedInboundEndpointName?.trim();
+    if (linkedId != null && linkedId.isNotEmpty) {
+      final orderedDomains = [
+        ...catalog.domains.where((d) => d.id == bc.domainId),
+        ...catalog.domains.where((d) => d.id != bc.domainId),
+      ];
+      for (final domain in orderedDomains) {
+        final inbound = domain.inboundEndpoints;
+        final ep = inbound?.endpointById(linkedId);
+        if (ep != null) {
+          final svc = catalog.serviceById(inbound!.detailsFor(ep.id).serviceId);
+          if (svc != null) {
+            return [
+              _DesignPageTarget(
+                domainId: svc.domainId,
+                serviceId: svc.kind.isBackend ? svc.id : null,
+                serviceName: svc.name,
+                domainName: _domainName(svc.domainId),
+              ),
+            ];
+          }
+          return _fallbackTargetsForBc(bc, preferredDomainId: domain.id);
+        }
+      }
+    }
+    return _fallbackTargetsForBc(bc);
+  }
 
-          // Events publiés
-          _sectionCard(
-            context,
-            title: 'Events publiés (${bc.publishedEvents.length})',
-            icon: Icons.bolt_rounded,
-            action: FilledButton.tonalIcon(
-              key: const ValueKey('bc-add-event-btn'),
-              onPressed: () => _editEvent(context, bc),
-              icon: const Icon(Icons.add_rounded, size: 16),
-              label: const Text('Ajouter un Event'),
-            ),
-            child: bc.publishedEvents.isEmpty
-                ? Text(
-                    'Aucun événement publié déclaré.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  )
-                : Column(
-                    spacing: 8,
-                    children: [
-                      for (final ev in bc.publishedEvents)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            Icons.campaign_outlined,
-                            color: Colors.deepOrange.shade700,
-                          ),
-                          title: Text(
-                            ev.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            [
-                              if (ev.channel.isNotEmpty) 'Canal: ${ev.channel}',
-                              if (ev.payloadSummary.isNotEmpty)
-                                'Payload: ${ev.payloadSummary.join(', ')}',
-                              if (ev.description.isNotEmpty) ev.description,
-                            ].join(' · '),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 17),
-                                onPressed: () =>
-                                    _editEvent(context, bc, existing: ev),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 17),
-                                onPressed: () => _deleteEvent(bc, ev),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-          ),
+  ({bool isInbound, List<_DesignPageTarget> targets}) _resolveTargetsForEvent(
+    BoundedContext bc,
+    PublishedEventSpec ev,
+  ) {
+    final sourceRef = ev.linkedSourceRef?.trim();
+    var isInbound = false;
+    String? refDomainId;
+    String? refEntryId;
+    if (sourceRef != null && sourceRef.isNotEmpty) {
+      final parts = sourceRef.split(':');
+      if (parts.length >= 3) {
+        final kind = parts[0];
+        final domId = parts[1];
+        final entryId = parts.sublist(2).join(':');
+        if (catalog.domains.any((d) => d.id == domId)) {
+          if (kind == 'inbound') {
+            isInbound = true;
+            refDomainId = domId;
+            refEntryId = entryId;
+          } else if (kind == 'outbound') {
+            refDomainId = domId;
+            refEntryId = entryId;
+          }
+        }
+      }
+    }
 
-          // Relations DDD & Dépendances résumées
-          _sectionCard(
-            context,
-            title:
-                'Relations DDD (${relations.length}) & Dépendances (${dependencies.length})',
-            icon: Icons.hub_outlined,
-            action: onOpenContextMapTab == null
-                ? null
-                : TextButton.icon(
-                    onPressed: onOpenContextMapTab,
-                    icon: const Icon(Icons.account_tree_outlined, size: 16),
-                    label: const Text('Voir dans le Context Map'),
-                  ),
-            child: (relations.isEmpty && dependencies.isEmpty)
-                ? Text(
-                    'Aucune relation DDD ou dépendance connectée à ce Bounded Context.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 6,
-                    children: [
-                      for (final rel in relations)
-                        Text(
-                          '• [DDD ${rel.relationType.shortCode}] '
-                          '${catalog.boundedContextById(rel.upstreamContextId)?.name ?? rel.upstreamContextId} '
-                          '${rel.relationType.isSymmetric ? '↔' : '→'} '
-                          '${catalog.boundedContextById(rel.downstreamContextId)?.name ?? rel.downstreamContextId} '
-                          '(${rel.dependencyMode.shortLabel})',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      for (final dep in dependencies)
-                        Text(
-                          '• [Dépendance ${dep.mode.shortLabel} · ${dep.criticality.label}] '
-                          '${catalog.boundedContextById(dep.sourceContextId)?.name ?? dep.sourceContextId} → '
-                          '${dep.targetSystemId != null ? (catalog.serviceById(dep.targetSystemId)?.name ?? dep.targetSystemId!) : (catalog.boundedContextById(dep.targetContextId)?.name ?? dep.targetContextId ?? '')}'
-                          '${dep.contractOrEvent.isEmpty ? '' : ' (${dep.contractOrEvent})'}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                    ],
-                  ),
+    final ownerSvc = catalog.serviceById(ev.ownerServiceId);
+    if (ownerSvc != null) {
+      return (
+        isInbound: isInbound,
+        targets: [
+          _DesignPageTarget(
+            domainId: ownerSvc.domainId,
+            serviceId: ownerSvc.kind.isBackend ? ownerSvc.id : null,
+            serviceName: ownerSvc.name,
+            domainName: _domainName(ownerSvc.domainId),
           ),
         ],
+      );
+    }
+
+    if (refDomainId != null && refEntryId != null) {
+      final domain = catalog.domains
+          .where((d) => d.id == refDomainId)
+          .firstOrNull;
+      if (domain != null) {
+        String? refServiceId;
+        if (isInbound) {
+          final inbound = domain.inboundEndpoints;
+          if (inbound?.endpointById(refEntryId) != null) {
+            refServiceId = inbound!.detailsFor(refEntryId).serviceId;
+          }
+        } else {
+          final outbound = domain.outboundMappings;
+          if (outbound?.callById(refEntryId) != null) {
+            refServiceId = outbound!.detailsFor(refEntryId).serviceId;
+          }
+        }
+        final svc = catalog.serviceById(refServiceId);
+        if (svc != null) {
+          return (
+            isInbound: isInbound,
+            targets: [
+              _DesignPageTarget(
+                domainId: svc.domainId,
+                serviceId: svc.kind.isBackend ? svc.id : null,
+                serviceName: svc.name,
+                domainName: _domainName(svc.domainId),
+              ),
+            ],
+          );
+        }
+        return (
+          isInbound: isInbound,
+          targets: _fallbackTargetsForBc(bc, preferredDomainId: domain.id),
+        );
+      }
+    }
+
+    return (isInbound: isInbound, targets: _fallbackTargetsForBc(bc));
+  }
+
+  static String _protocolFilterForApi(ExposedApiSpec api) {
+    final proto = api.protocol.trim().toLowerCase();
+    if (proto == 'rest' || proto == 'http' || proto == 'https') {
+      return 'rest';
+    }
+    if (proto.contains('async') ||
+        proto.contains('kafka') ||
+        proto.contains('pubsub') ||
+        proto.contains('pub/sub') ||
+        proto.contains('amqp') ||
+        proto.contains('rabbit') ||
+        proto.contains('mqtt') ||
+        proto.contains('nats') ||
+        proto == 'event') {
+      return 'asyncapi';
+    }
+    return 'all';
+  }
+
+  static List<String> _apiSearchCandidates(
+    ExposedApiSpec api, {
+    String? linkedEndpointPath,
+  }) {
+    final candidates = <String>[];
+    final seen = <String>{};
+    void addCandidate(String? raw) {
+      final cleaned = raw?.trim();
+      if (cleaned == null || cleaned.length < 2) return;
+      final key = cleaned.toLowerCase();
+      if (seen.add(key)) candidates.add(cleaned);
+    }
+
+    addCandidate(linkedEndpointPath);
+
+    final rawEndpoint = api.endpoint.trim();
+    if (rawEndpoint.isNotEmpty) {
+      final specificSuffixes = <String>[];
+      final prefixes = <String>[];
+      final fallbackSegments = <String>[];
+
+      for (final part in rawEndpoint.split(RegExp(r'[,;\n]+'))) {
+        final route = part
+            .trim()
+            .replaceFirst(_httpMethodPrefixRegex, '')
+            .trim();
+        if (route.isEmpty) continue;
+        final hasPatternChars = route.contains(RegExp(r'[*|:{]'));
+        if (!hasPatternChars) {
+          addCandidate(route);
+        } else {
+          final beforeAlt = route.split('|').first.trim();
+          final withoutWildcard = beforeAlt.replaceAll('*', '').trim();
+          final paramIdx = withoutWildcard.indexOf(RegExp(r'[:{]'));
+          if (paramIdx >= 0) {
+            final prefix = withoutWildcard
+                .substring(0, paramIdx)
+                .replaceAll(RegExp(r'/+$'), '')
+                .trim();
+            if (prefix.length >= 3 &&
+                !_genericSegmentRegex.hasMatch(
+                  prefix.replaceAll('/', ''),
+                )) {
+              prefixes.add(prefix);
+            }
+            final segments = withoutWildcard
+                .split('/')
+                .where((s) => s.isNotEmpty)
+                .toList();
+            final lastParamSegIdx = segments.lastIndexWhere(
+              (s) => s.startsWith(':') || s.startsWith('{'),
+            );
+            if (lastParamSegIdx >= 0 && lastParamSegIdx < segments.length - 1) {
+              final tail = segments.sublist(lastParamSegIdx + 1).join('/');
+              if (tail.length >= 3 && !_genericSegmentRegex.hasMatch(tail)) {
+                specificSuffixes.add('/$tail');
+              }
+            }
+          } else if (withoutWildcard.length >= 3) {
+            prefixes.add(withoutWildcard.replaceAll(RegExp(r'/+$'), ''));
+          }
+        }
+        for (final rawSeg in route.split(RegExp(r'[/|*?&\s]+'))) {
+          final seg = rawSeg.trim();
+          if (seg.length < 4 ||
+              seg.startsWith(':') ||
+              seg.startsWith('{') ||
+              _genericSegmentRegex.hasMatch(seg)) {
+            continue;
+          }
+          fallbackSegments.add(seg);
+        }
+      }
+
+      for (final s in specificSuffixes) {
+        addCandidate(s);
+      }
+      for (final p in prefixes) {
+        addCandidate(p);
+      }
+      for (final seg in fallbackSegments) {
+        addCandidate(seg);
+      }
+    }
+
+    addCandidate(api.name);
+    return candidates;
+  }
+
+  static List<String> _eventSearchCandidates(
+    PublishedEventSpec ev, {
+    String? linkedPath,
+  }) {
+    final candidates = <String>[];
+    final seen = <String>{};
+    void addCandidate(String? raw) {
+      final cleaned = raw?.trim();
+      if (cleaned == null || cleaned.length < 2) return;
+      final key = cleaned.toLowerCase();
+      if (seen.add(key)) candidates.add(cleaned);
+    }
+
+    addCandidate(linkedPath);
+    addCandidate(ev.name);
+    addCandidate(ev.channel);
+    final channel = ev.channel.trim();
+    if (channel.contains(RegExp(r'[*:{]'))) {
+      final staticPrefix = channel
+          .split(RegExp(r'[*:{]'))
+          .first
+          .replaceAll(RegExp(r'[./]+$'), '')
+          .trim();
+      if (staticPrefix.length >= 3) {
+        addCandidate(staticPrefix);
+      }
+    }
+    return candidates;
+  }
+
+  bool _inboundDocumentMatchesQuery({
+    required FunctionalDomain domain,
+    required String? serviceId,
+    required String protocolFilter,
+    required String query,
+  }) {
+    final doc = domain.inboundEndpoints;
+    if (doc == null || doc.endpoints.isEmpty) return false;
+    final q = query.trim().toLowerCase();
+    for (final root in doc.roots) {
+      final groupName = DomainInboundEndpoints.isEndpoint(root)
+          ? null
+          : root.name;
+      final endpoints = DomainInboundEndpoints.isEndpoint(root)
+          ? [root]
+          : root.children.where(DomainInboundEndpoints.isEndpoint);
+      for (final ep in endpoints) {
+        final detail = doc.detailsFor(ep.id);
+        if (!detail.matchesService(serviceId)) continue;
+        final isAsync = DomainInboundEndpoints.isAsyncEndpoint(ep);
+        if (protocolFilter == 'rest' && isAsync) continue;
+        if (protocolFilter == 'asyncapi' && !isAsync) continue;
+        if (DomainInboundEndpoints.pathOf(ep).toLowerCase().contains(q) ||
+            DomainInboundEndpoints.openApiPathOf(ep)
+                .toLowerCase()
+                .contains(q) ||
+            (groupName ?? '').toLowerCase().contains(q) ||
+            detail.title.toLowerCase().contains(q) ||
+            detail.operationId.toLowerCase().contains(q) ||
+            detail.messageName.toLowerCase().contains(q) ||
+            detail.asyncProtocol.toLowerCase().contains(q) ||
+            detail.tags.any((t) => t.toLowerCase().contains(q))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  bool _outboundDocumentMatchesQuery({
+    required FunctionalDomain domain,
+    required String? serviceId,
+    required String protocolFilter,
+    required String query,
+  }) {
+    final doc = domain.outboundMappings;
+    if (doc == null || doc.calls.isEmpty) return false;
+    final q = query.trim().toLowerCase();
+    for (final root in doc.roots) {
+      final groupName = DomainOutboundMappings.isCall(root) ? null : root.name;
+      final calls = DomainOutboundMappings.isCall(root)
+          ? [root]
+          : root.children.where(DomainOutboundMappings.isCall);
+      for (final call in calls) {
+        final detail = doc.detailsFor(call.id);
+        if (!detail.matchesService(serviceId)) continue;
+        final isAsync = DomainOutboundMappings.isAsyncCall(call);
+        if (protocolFilter == 'rest' && isAsync) continue;
+        if (protocolFilter == 'asyncapi' && !isAsync) continue;
+        final targetSvc = catalog.serviceById(detail.targetServiceId);
+        if (DomainOutboundMappings.pathOf(call).toLowerCase().contains(q) ||
+            (groupName ?? '').toLowerCase().contains(q) ||
+            (targetSvc?.name ?? '').toLowerCase().contains(q) ||
+            detail.title.toLowerCase().contains(q) ||
+            detail.messageName.toLowerCase().contains(q) ||
+            detail.asyncProtocol.toLowerCase().contains(q) ||
+            detail.portSignature.toLowerCase().contains(q)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  ({String? searchQuery, String protocolFilter}) _resolveApiFilters(
+    ExposedApiSpec api,
+    _DesignPageTarget target,
+  ) {
+    final protocolFilter = _protocolFilterForApi(api);
+    final domain = catalog.domains
+        .where((d) => d.id == target.domainId)
+        .firstOrNull;
+    String? linkedPath;
+    final linkedId = api.linkedInboundEndpointName?.trim();
+    if (domain != null && linkedId != null && linkedId.isNotEmpty) {
+      final ep = domain.inboundEndpoints?.endpointById(linkedId);
+      if (ep != null) {
+        linkedPath = DomainInboundEndpoints.openApiPathOf(ep);
+      }
+    }
+    final candidates = _apiSearchCandidates(
+      api,
+      linkedEndpointPath: linkedPath,
+    );
+    if (domain != null &&
+        (domain.inboundEndpoints?.endpoints.isNotEmpty ?? false)) {
+      for (final candidate in candidates) {
+        if (_inboundDocumentMatchesQuery(
+          domain: domain,
+          serviceId: target.serviceId,
+          protocolFilter: protocolFilter,
+          query: candidate,
+        )) {
+          return (searchQuery: candidate, protocolFilter: protocolFilter);
+        }
+      }
+    }
+    return (
+      searchQuery: candidates.firstOrNull,
+      protocolFilter: protocolFilter,
+    );
+  }
+
+  ({String? searchQuery, String protocolFilter}) _resolveEventFilters(
+    PublishedEventSpec ev,
+    _DesignPageTarget target, {
+    required bool isInbound,
+  }) {
+    const protocolFilter = 'asyncapi';
+    final domain = catalog.domains
+        .where((d) => d.id == target.domainId)
+        .firstOrNull;
+    String? linkedPath;
+    final sourceRef = ev.linkedSourceRef?.trim();
+    if (domain != null && sourceRef != null && sourceRef.isNotEmpty) {
+      final parts = sourceRef.split(':');
+      if (parts.length >= 3 && parts[1] == domain.id) {
+        final entryId = parts.sublist(2).join(':');
+        if (isInbound) {
+          final ep = domain.inboundEndpoints?.endpointById(entryId);
+          if (ep != null) linkedPath = DomainInboundEndpoints.pathOf(ep);
+        } else {
+          final call = domain.outboundMappings?.callById(entryId);
+          if (call != null) linkedPath = DomainOutboundMappings.pathOf(call);
+        }
+      }
+    }
+    final candidates = _eventSearchCandidates(ev, linkedPath: linkedPath);
+    if (domain != null) {
+      final hasItems = isInbound
+          ? (domain.inboundEndpoints?.endpoints.isNotEmpty ?? false)
+          : (domain.outboundMappings?.calls.isNotEmpty ?? false);
+      if (hasItems) {
+        for (final candidate in candidates) {
+          final matched = isInbound
+              ? _inboundDocumentMatchesQuery(
+                  domain: domain,
+                  serviceId: target.serviceId,
+                  protocolFilter: protocolFilter,
+                  query: candidate,
+                )
+              : _outboundDocumentMatchesQuery(
+                  domain: domain,
+                  serviceId: target.serviceId,
+                  protocolFilter: protocolFilter,
+                  query: candidate,
+                );
+          if (matched) {
+            return (searchQuery: candidate, protocolFilter: protocolFilter);
+          }
+        }
+      }
+    }
+    final fallback = ev.channel.trim().isNotEmpty
+        ? ev.channel.trim()
+        : candidates.firstOrNull;
+    return (searchQuery: fallback, protocolFilter: protocolFilter);
+  }
+
+  Widget? _buildApiDesignLink(
+    BuildContext context,
+    BoundedContext bc,
+    ExposedApiSpec api,
+  ) {
+    final callback = onOpenInboundEntryPoints;
+    if (callback == null) return null;
+    final targets = _resolveTargetsForApi(bc, api);
+    if (targets.isEmpty) return null;
+    return _buildDesignPageLink(
+      context,
+      key: ValueKey('bc-api-inbound-link-${api.id}'),
+      bc: bc,
+      targets: targets,
+      icon: Icons.hub_outlined,
+      shortLabel: 'Points d’entrée',
+      pageTitle: 'Points d’entrée entrants',
+      onOpenTarget: (target) {
+        final filters = _resolveApiFilters(api, target);
+        callback(
+          target.domainId,
+          target.serviceId,
+          searchQuery: filters.searchQuery,
+          protocolFilter: filters.protocolFilter,
+        );
+      },
+    );
+  }
+
+  Widget? _buildEventDesignLink(
+    BuildContext context,
+    BoundedContext bc,
+    PublishedEventSpec ev,
+  ) {
+    final resolved = _resolveTargetsForEvent(bc, ev);
+    final callback = resolved.isInbound
+        ? onOpenInboundEntryPoints
+        : onOpenOutboundMapping;
+    if (callback == null || resolved.targets.isEmpty) return null;
+    return _buildDesignPageLink(
+      context,
+      key: ValueKey(
+        resolved.isInbound
+            ? 'bc-event-inbound-link-${ev.id}'
+            : 'bc-event-outbound-link-${ev.id}',
+      ),
+      bc: bc,
+      targets: resolved.targets,
+      icon: resolved.isInbound ? Icons.hub_outlined : Icons.map_outlined,
+      shortLabel: resolved.isInbound ? 'Points d’entrée' : 'Mapping sortant',
+      pageTitle: resolved.isInbound
+          ? 'Points d’entrée entrants'
+          : 'Mapping sortant',
+      onOpenTarget: (target) {
+        final filters = _resolveEventFilters(
+          ev,
+          target,
+          isInbound: resolved.isInbound,
+        );
+        callback(
+          target.domainId,
+          target.serviceId,
+          searchQuery: filters.searchQuery,
+          protocolFilter: filters.protocolFilter,
+        );
+      },
+    );
+  }
+
+  Widget _buildDesignPageLink(
+    BuildContext context, {
+    required Key key,
+    required BoundedContext bc,
+    required List<_DesignPageTarget> targets,
+    required IconData icon,
+    required String shortLabel,
+    required String pageTitle,
+    required ValueChanged<_DesignPageTarget> onOpenTarget,
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final bgColor = colors.primaryContainer.withValues(alpha: 0.35);
+    final borderColor = colors.primary.withValues(alpha: 0.35);
+
+    if (targets.length == 1) {
+      final target = targets.single;
+      final chipText = target.serviceName != null
+          ? '$shortLabel · ${target.serviceName}'
+          : shortLabel;
+      final tooltip = target.serviceName != null
+          ? 'Ouvrir « $pageTitle » de ${target.serviceName} (${target.domainName})'
+          : 'Ouvrir « $pageTitle » (${target.domainName})';
+      return ActionChip(
+        key: key,
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        avatar: Icon(icon, size: 14, color: colors.primary),
+        backgroundColor: bgColor,
+        side: BorderSide(color: borderColor),
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 220),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              Flexible(
+                child: Text(
+                  chipText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Icon(Icons.open_in_new, size: 12, color: colors.primary),
+            ],
+          ),
+        ),
+        labelStyle: theme.textTheme.labelSmall?.copyWith(
+          color: colors.primary,
+          fontWeight: FontWeight.w600,
+        ),
+        tooltip: tooltip,
+        onPressed: () => onOpenTarget(target),
+      );
+    }
+
+    final distinctDomainIds = {for (final t in targets) t.domainId};
+    final hasBcDomain = catalog.domains.any((d) => d.id == bc.domainId);
+
+    return PopupMenuButton<_DesignPageTarget>(
+      key: key,
+      tooltip: 'Ouvrir « $pageTitle » d’un applicatif associé',
+      padding: EdgeInsets.zero,
+      onSelected: onOpenTarget,
+      itemBuilder: (menuCtx) => [
+        for (final target in targets)
+          PopupMenuItem<_DesignPageTarget>(
+            key: ValueKey(
+              'bc-design-link-option-${target.domainId}-${target.serviceId ?? 'global'}',
+            ),
+            value: target,
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(Icons.dns_outlined, size: 16, color: colors.primary),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        target.serviceName ?? target.domainName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (distinctDomainIds.length > 1)
+                        Text(
+                          target.domainName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.open_in_new, size: 14, color: colors.onSurfaceVariant),
+              ],
+            ),
+          ),
+        if (hasBcDomain) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem<_DesignPageTarget>(
+            key: ValueKey('bc-design-link-option-${bc.domainId}-global'),
+            value: _DesignPageTarget(
+              domainId: bc.domainId,
+              domainName: _domainName(bc.domainId),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                Icon(icon, size: 16, color: colors.onSurfaceVariant),
+                Expanded(
+                  child: Text(
+                    'Domaine global (${_domainName(bc.domainId)})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            Icon(icon, size: 14, color: colors.primary),
+            Text(
+              '$shortLabel (${targets.length})',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.primary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Icon(Icons.arrow_drop_down, size: 16, color: colors.primary),
+          ],
+        ),
       ),
     );
   }
@@ -838,6 +2018,20 @@ class BoundedContextsTab extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DesignPageTarget {
+  const _DesignPageTarget({
+    required this.domainId,
+    required this.domainName,
+    this.serviceId,
+    this.serviceName,
+  });
+
+  final String domainId;
+  final String domainName;
+  final String? serviceId;
+  final String? serviceName;
 }
 
 class _BoundedContextEditDialog extends StatefulWidget {
